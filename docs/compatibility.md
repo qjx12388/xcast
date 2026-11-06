@@ -1360,3 +1360,29 @@ current inspected screenshots. Complete Raycast visual parity, cross-Space
 movement, multi-display and real non-UTF-8 filesystem operations remain open.
 Phase B remains open; no Store, SaaS production or release work was started.
 Git delivery is local only; no GitHub Actions run is claimed.
+
+## 2026-11-06 — List detail pane and Metadata alignment
+
+`List.isShowingDetail` now keeps the list on the left and the selected item's
+detail in a separate right pane, replacing the previous below-list rendering.
+Each item's detail scroll container uses its item ID; SDK-generated IDs cover
+items that omit an explicit ID. Metadata titles use a muted left column, while
+icons, values and wrapping tags align to the right. Separators use a real line,
+and metadata links attach their handler to the value region.
+
+[Committed evidence](evidence/2026-11-06-metadata-layout/README.md) records four
+long details (two explicit IDs, two generated IDs) starting at the top and
+scrolling to the bottom without moving the left list or changing selection.
+An item without detail clears the right pane; returning restores metadata.
+Accessory tooltip, non-clickable/clickable tags, root/empty callbacks, action
+panel, controlled List/Grid and navigation into standalone Detail passed native
+regressions. Final desktop tests passed 153/153; build, ad-hoc bundle, formatting
+and clippy passed with existing warnings. Independent review found no concrete
+production-path issue with omitted IDs; the SDK assigns them before publication.
+
+The official Raycast app was not rerun; the preceding archive remains the fixed
+comparison reference. This closes the stacked-layout defect, not complete
+typography, hit-target or visual-combination parity. Native link opening was not
+rerun in this increment. Phase B remains open, including cross-Space movement,
+multi-display and actual non-UTF-8 filesystem operations; later phases have not
+started. Delivery remains local only, with no GitHub Actions run claimed.

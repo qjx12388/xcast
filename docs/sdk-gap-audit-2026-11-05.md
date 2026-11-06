@@ -2,6 +2,16 @@
 
 ## Current authoritative status (2026-11-06)
 
+Latest Metadata evidence is retained in
+[the split-detail archive](evidence/2026-11-06-metadata-layout/README.md).
+Selected List details now occupy an independently scrolling right pane instead
+of appearing below the list. Metadata titles and right-aligned values/tags use
+separate columns. Four long details, including two generated item IDs, passed
+top-to-bottom scrolling and selection checks without moving the left list;
+empty detail, tooltips, callbacks, controlled List/Grid and standalone Detail
+navigation also passed focused native acceptance. Desktop tests pass 153/153.
+The official app was not rerun; complete visual parity remains open.
+
 Latest Grid evidence is retained in
 [the Grid archive](evidence/2026-11-06-grid-layout/README.md): root/section tile
 aspect ratios, labels/accessories below content, visible one-line ellipsis,
@@ -201,8 +211,10 @@ implemented subset.
   explicitly unsupported: a real two-Space experiment failed and neither
   unverified private movement call ships. Symbol presence alone does not prove
   a working ABI or behavior; no SIP cause is established.
-* Metadata accessories, TagList callbacks, root/empty callbacks and the
-  ActionPanel screenshot have passed the focused native Metadata run, but all
+* Metadata now uses a split List/detail layout with independent scrolling and
+  two-column title/value alignment. Explicit and generated IDs, empty detail,
+  accessories, TagList callbacks, root/empty callbacks and the ActionPanel
+  screenshot passed the [focused native run](evidence/2026-11-06-metadata-layout/README.md), but all
   native typography, hit targets and visual combinations have not been
   accepted; this is not a pixel-parity claim.
 * MenuBarExtra item/alternate protocol and callback semantics have focused native

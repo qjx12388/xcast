@@ -42,16 +42,17 @@ import React from 'react';
 import {Action, ActionPanel, Color, Icon, Image, List, LocalStorage} from '@raycast/api';
 
 export default function Command() {
+  const [selected, setSelected] = React.useState('metadata-item');
   const [tagClicks, setTagClicks] = React.useState(0);
   const [rootClicks, setRootClicks] = React.useState(0);
   const [empty, setEmpty] = React.useState(false);
   const [emptyClicks, setEmptyClicks] = React.useState(0);
   React.useEffect(() => {
-    void LocalStorage.setItem('state', JSON.stringify({tagClicks, rootClicks, empty, emptyClicks}));
-  }, [tagClicks, rootClicks, empty, emptyClicks]);
+    void LocalStorage.setItem('state', JSON.stringify({selected, tagClicks, rootClicks, empty, emptyClicks}));
+  }, [selected, tagClicks, rootClicks, empty, emptyClicks]);
   const rootAction = () => setRootClicks(value => value + 1);
   return React.createElement(List, {
-    isShowingDetail: true,
+    isShowingDetail: true, selectedItemId: selected, onSelectionChange: setSelected,
     actions: React.createElement(ActionPanel, null,
       React.createElement(Action, {title: 'Auto Focus Root', autoFocus: true,
         shortcut: {modifiers: ['cmd'], key: 'r'}, onAction: rootAction}),
@@ -97,7 +98,12 @@ export default function Command() {
         }),
       ),
     }),
-  }));
+  }), ...(!empty ? ['first', 'second', 'third', 'fourth'].map(name => React.createElement(List.Item, {
+    key: name, id: ['first', 'second'].includes(name) ? name : undefined, title: `${name.toUpperCase()} LONG ROW`,
+    detail: React.createElement(List.Item.Detail, {
+      markdown: `# ${name.toUpperCase()} TOP\n\n` + Array.from({length: 30}, (_, i) => `${name} paragraph ${i}\n\n`).join('') + `${name.toUpperCase()} BOTTOM`,
+    }),
+  })).concat(React.createElement(List.Item, {key: 'blank', id: 'blank', title: 'BLANK ROW'})) : []));
 }
 ''')
 subprocess.run(["node", "--check", str(EXTENSION / "dist/metadata.js")], check=True)
@@ -145,6 +151,19 @@ def capture(label, expected):
     wait_for(visible, f"OCR {label}")
 
 
+def detail_text(label):
+    return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
+                                    "0.41,0.22,0.52,0.54"], text=True, timeout=8)
+
+
+def key(code):
+    subprocess.run(["osascript", "-e", f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+set frontmost of targetProcess to true
+tell targetProcess to key code {code}
+end tell'''], check=True)
+
+
 try:
     original_source = subprocess.check_output([str(HELPER), "source"], text=True).strip()
     subprocess.run([str(HELPER), "source", "com.apple.keylayout.ABC"], check=True)
@@ -161,14 +180,45 @@ end tell'''], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([str(HELPER), "click-window", str(gui.pid), "300", "40"], check=True)
     wait_for(lambda: state().get("tagClicks") == 0, "metadata mount")
     capture("metadata-visible", ["Metadata Acceptance", "READY", "BETA", "PLAIN", "CLICK TAG", "Documentation"])
-    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "22", "174"], check=True)
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "480", "300"], check=True)
+    time.sleep(.2)
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "22", "170"], check=True)
     capture("accessory-tooltip", ["ICON ACCESSORY TOOLTIP"])
-    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "120", "300"], check=True)
-    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "120", "300"], check=True)
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "480", "207"], check=True)
+    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "480", "207"], check=True)
     time.sleep(.3)
     assert state().get("tagClicks") == 0, "plain tag must not inherit adjacent callback"
-    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "210", "300"], check=True)
+    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "550", "207"], check=True)
     wait_for(lambda: state().get("tagClicks") == 1, "TagList.Item.onAction callback")
+    assert "PLAIN" in detail_text("metadata-visible"), "metadata must be in the right pane"
+    for name, selected in [("first", "first"), ("second", "second"),
+                           ("third", "auto:3"), ("fourth", "auto:4")]:
+        key(125)
+        wait_for(lambda: state().get("selected") == selected, f"selection {name}")
+        capture(f"{name}-top", [f"{name.upper()} TOP"])
+        assert f"{name.upper()} TOP" in detail_text(f"{name}-top"), "new detail must start at top"
+        left_before = subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{name}-top.png"),
+                                               "0.08,0.22,0.31,0.54"], text=True, timeout=8)
+        for _ in range(4):
+            subprocess.run([str(HELPER), "scroll-window-id", WINDOW_ID, "480", "300", "-900"], check=True)
+            time.sleep(.1)
+        capture(f"{name}-bottom", [f"{name.upper()} BOTTOM"])
+        assert f"{name.upper()} BOTTOM" in detail_text(f"{name}-bottom"), "detail must scroll independently"
+        left_after = subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{name}-bottom.png"),
+                                              "0.08,0.22,0.31,0.54"], text=True, timeout=8)
+        assert left_before.strip() and left_before == left_after, "detail scrolling must leave the list unchanged"
+        assert state().get("selected") == selected, "detail scrolling must preserve selection"
+        print(f"PASS {name} selected={selected}: TOP -> BOTTOM; left list unchanged", flush=True)
+    key(125)
+    wait_for(lambda: state().get("selected") == "blank", "blank detail selection")
+    capture("blank-detail", ["BLANK ROW"])
+    assert not detail_text("blank-detail").strip(), "missing detail must clear the right pane"
+    for _ in range(5):
+        key(126)
+    wait_for(lambda: state().get("selected") == "metadata-item", "return to metadata")
+    capture("metadata-return", ["PLAIN", "CLICK TAG", "Documentation"])
+    assert "PLAIN" in detail_text("metadata-return"), "returning detail must be visible"
+
     subprocess.run([str(HELPER), "click-window", str(gui.pid), "300", "40"], check=True)
     subprocess.run(["osascript", "-e", f'''tell application "System Events"
 set targetProcess to first application process whose unix id is {gui.pid}
@@ -200,7 +250,8 @@ set frontmost of targetProcess to true
 tell targetProcess to keystroke "n" using command down
 end tell'''], check=True)
     wait_for(lambda: state().get("emptyClicks") == 1, "empty action callback")
-    print(f"PASS metadata accessories/icons/colors/tags/links/tooltips; TagList, root and empty callbacks; action panel screenshot; artifacts {ARTIFACTS}")
+    (ARTIFACTS / "result.json").write_text(json.dumps(state(), indent=2) + "\n")
+    print(f"PASS split List/detail, selection and independent detail scrolling; metadata accessories/icons/colors/tags/links/tooltips; TagList, root and empty callbacks; artifacts {ARTIFACTS}", flush=True)
 finally:
     if gui is not None:
         gui.terminate()

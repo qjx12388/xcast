@@ -1924,13 +1924,7 @@ fn extension_detail_rows(
     if let Some(metadata) = detail["metadata"].as_array() {
         for row in metadata {
             if row["kind"] == "separator" {
-                metadata_rows.push(
-                    div()
-                        .px_4()
-                        .py_2()
-                        .text_color(rgb(0x596170))
-                        .child("────────────────────────────"),
-                );
+                metadata_rows.push(div().mx_4().my_2().h(px(1.)).bg(rgb(0x596170)));
             } else if row["kind"] == "tags" {
                 let title = row["title"].as_str().unwrap_or_default().to_owned();
                 let items = row["tag_items"].as_array();
@@ -2005,8 +1999,24 @@ fn extension_detail_rows(
                         .gap_2()
                         .px_4()
                         .py_2()
-                        .child(title)
-                        .children(tags),
+                        .text_sm()
+                        .child(
+                            div()
+                                .w(gpui::relative(0.3))
+                                .flex_shrink_0()
+                                .text_color(rgb(0x9da5b5))
+                                .child(title),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_wrap()
+                                .justify_end()
+                                .gap_1()
+                                .children(tags),
+                        ),
                 );
             } else if let Some(title) = row["title"].as_str() {
                 let target = (row["kind"] == "link")
@@ -2016,26 +2026,28 @@ fn extension_detail_rows(
                     .as_str()
                     .and_then(grid_color_rgba)
                     .unwrap_or([0xf2, 0xf4, 0xf8, 0xff]);
-                let mut line = div()
+                let mut value = div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .items_center()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
+                    .justify_end()
+                    .gap_1()
                     .text_color(extension_rgba(color));
                 if let Some(path) = row["icon_path"].as_str() {
-                    line = line.child(
+                    value = value.child(
                         img(std::path::PathBuf::from(path))
                             .size(px(16.))
+                            .flex_shrink_0()
                             .when(row["icon_mask"] == "circle", |image| image.rounded_full())
                             .when(row["icon_mask"] == "roundedRectangle", |image| {
                                 image.rounded_md()
                             }),
                     );
                 }
-                line = line.child(format!("{title}: {text}"));
+                value = value.child(div().min_w_0().text_right().child(text));
                 if let (Some(target), Some(control)) = (target, control.cloned()) {
-                    line = line.text_color(rgb(0x91b9ff)).on_mouse_down(
+                    value = value.text_color(rgb(0x91b9ff)).on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |_, _, _, _| {
                             let _ = control.send(
@@ -2044,7 +2056,23 @@ fn extension_detail_rows(
                         }),
                     );
                 }
-                metadata_rows.push(line);
+                metadata_rows.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .child(
+                            div()
+                                .w(gpui::relative(0.3))
+                                .flex_shrink_0()
+                                .text_color(rgb(0x9da5b5))
+                                .child(title.to_owned()),
+                        )
+                        .child(value),
+                );
             }
         }
     }
@@ -5685,6 +5713,36 @@ impl Render for Launcher {
         } else {
             Vec::new()
         };
+        let list_detail = match &self.mode {
+            Mode::ExtensionView { view, .. }
+                if view["kind"] == "list" && view["isShowingDetail"] == true =>
+            {
+                view["items"].as_array().and_then(|items| {
+                    items.get(self.selected).map(|item| {
+                        div()
+                            .id((
+                                gpui::ElementId::from("extension-list-detail-scroll"),
+                                item["id"].as_str().unwrap_or_default().to_owned(),
+                            ))
+                            .w(gpui::relative(0.62))
+                            .flex_shrink_0()
+                            .min_w_0()
+                            .overflow_y_scroll()
+                            .overflow_x_hidden()
+                            .border_l_1()
+                            .border_color(rgb(0x3b4150))
+                            .flex()
+                            .flex_col()
+                            .children(extension_detail_rows(
+                                &item["detail"],
+                                self.extension_control.as_ref(),
+                                cx,
+                            ))
+                    })
+                })
+            }
+            _ => None,
+        };
         let mut extension_rows = match &self.mode {
             Mode::ExtensionView { view, .. } if view["kind"] == "detail" => {
                 extension_detail_rows(view, self.extension_control.as_ref(), cx)
@@ -6087,15 +6145,18 @@ impl Render for Launcher {
                                         .child(
                                             div()
                                                 .id(("extension-title", index))
-                                                .when(is_grid, |label| {
-                                                    label
-                                                        .flex_1()
-                                                        .min_w_0()
-                                                        .text_sm()
-                                                        .line_clamp(1)
-                                                        .whitespace_normal()
-                                                        .text_ellipsis()
-                                                })
+                                                .when(
+                                                    is_grid || view["isShowingDetail"] == true,
+                                                    |label| {
+                                                        label
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .text_sm()
+                                                            .line_clamp(1)
+                                                            .whitespace_normal()
+                                                            .text_ellipsis()
+                                                    },
+                                                )
                                                 .when_some(
                                                     item["titleTooltip"].as_str(),
                                                     |label, text| {
@@ -6127,7 +6188,7 @@ impl Render for Launcher {
                                         .id(("extension-subtitle", index))
                                         .text_color(rgb(0x9da5b5))
                                         .text_sm()
-                                        .when(is_grid, |label| {
+                                        .when(is_grid || view["isShowingDetail"] == true, |label| {
                                             label
                                                 .w_full()
                                                 .line_clamp(1)
@@ -6294,15 +6355,6 @@ impl Render for Launcher {
                             );
                         }
                         return groups;
-                    }
-                    if view["isShowingDetail"] == true {
-                        if let Some(detail) = items.get(self.selected).map(|item| &item["detail"]) {
-                            rows.extend(extension_detail_rows(
-                                detail,
-                                self.extension_control.as_ref(),
-                                cx,
-                            ));
-                        }
                     }
                     if view["pagination"]["hasMore"] == true {
                         rows.push(
@@ -7147,18 +7199,27 @@ impl Render for Launcher {
             .when_some(action_panel, |view, panel| view.child(panel))
             .child(
                 div()
-                    .id("launcher-results-scroll")
+                    .flex()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.results_scroll)
-                    .flex()
-                    .flex_col()
-                    .children(rows)
-                    .children(clipboard_rows)
-                    .children(note_rows)
-                    .children(argument_rows)
-                    .children(extension_rows),
+                    .child(
+                        div()
+                            .id("launcher-results-scroll")
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .when(list_detail.is_some(), |list| list.overflow_x_hidden())
+                            .track_scroll(&self.results_scroll)
+                            .flex()
+                            .flex_col()
+                            .children(rows)
+                            .children(clipboard_rows)
+                            .children(note_rows)
+                            .children(argument_rows)
+                            .children(extension_rows),
+                    )
+                    .children(list_detail),
             )
             .child(
                 div()

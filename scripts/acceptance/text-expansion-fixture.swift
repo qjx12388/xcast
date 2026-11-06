@@ -45,7 +45,7 @@ if args[1] == "source" {
     // synthetic pointer movement.
     if args.contains("--option") { event.flags = .maskAlternate }
     event.post(tap: .cghidEventTap)
-} else if args[1] == "click-window" || args[1] == "click-window-id" || args[1] == "move-window" || args[1] == "move-window-id" {
+} else if args[1] == "click-window" || args[1] == "click-window-id" || args[1] == "move-window" || args[1] == "move-window-id" || args[1] == "scroll-window-id" {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     guard let window = windows.first(where: {
         if args[1].hasSuffix("-id") { return ($0[kCGWindowNumber as String] as? UInt32) == UInt32(args[2]) }
@@ -54,6 +54,13 @@ if args[1] == "source" {
           let bounds = window[kCGWindowBounds as String] as? NSDictionary,
           let frame = CGRect(dictionaryRepresentation: bounds) else { exit(1) }
     let point = CGPoint(x: frame.minX + Double(args[3])!, y: frame.minY + Double(args[4])!)
+    if args[1] == "scroll-window-id" {
+        guard args.count == 6, let delta = Int32(args[5]) else { exit(2) }
+        let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0)!
+        event.location = point
+        event.post(tap: .cghidEventTap)
+        exit(0)
+    }
     let types: [CGEventType] = args[1].hasPrefix("move-window") ? [.mouseMoved] : [.leftMouseDown, .leftMouseUp]
     for type in types {
         CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)

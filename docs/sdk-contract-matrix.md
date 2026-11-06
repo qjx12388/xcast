@@ -6,6 +6,8 @@
 
 最新 Grid 布局证据见 [Grid 归档](evidence/2026-11-06-grid-layout/README.md)：内容 tile 按 root/section 宽高比显示，标题/字幕/附件在下方，长标签显示单行省略号；八列、分组键盘滚动、List/Grid tooltip 实窗通过，desktop 153 项通过。此前执行证据见 [续轮归档](evidence/2026-11-06-phase-b-continuation/README.md)，此前专项证据保留于 [前轮归档](evidence/2026-11-06-phase-b/README.md)。前轮原生日历、Quick Look 强杀清理、AX 全屏恢复、Chromium、受控 List/Grid 等专项通过。本轮真实双 Space 实验移动失败，最终代码移除未验证的移动调用并明确拒绝跨 Space；之后单 Space 跳过仅证明清理。真实 Cmd+G 和同 Space/全屏回归通过。与已安装 Raycast 2.11.1.0 的截图比较发现明显布局差异，完整视觉组合、多显示器仍未完成。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
 
+最新 Metadata 证据见 [双栏详情归档](evidence/2026-11-06-metadata-layout/README.md)：`List.isShowingDetail` 的选中详情移到右栏并独立滚动；标题与值分列，值/标签右对齐。显式和自动 ID 的四个长详情切换、空详情、tooltip/标签/根与空视图回调、受控 List/Grid 和独立 Detail 导航实窗通过；desktop 153 项通过。此结果修正此前的上下堆叠布局，不构成完整视觉 parity。
+
 ## 核心公共 API 与宿主
 
 | 范围 | 已实现行为 | 验收与边界 |
@@ -28,7 +30,7 @@
 | --- | --- | --- |
 | List / Grid | hooks/context 自定义 slot、root/empty/item actions、过滤/分页、selection/search callbacks、受控 props、itemSize、section layout；受控搜索/选中项实时更新与安全 clamp | 桥接/宿主协议已覆盖；[最新实窗](evidence/2026-11-06-grid-layout/README.md) 验证八列、root/section 宽高比、标签/附件在内容下方、可见省略号和跨组键盘滚动；全部原生视觉组合仍不宣称完全等价 |
 | Item / EmptyView | title/subtitle tooltips、图标/fallback/mask/tint、accessories icon/text/tag/date/tooltip/color、empty icon、detail、quickLook | title/subtitle、EmptyView 图标及 Metadata accessories 已实窗通过；完整 typography、hit-target 和视觉组合仍不宣称像素 parity |
-| Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children | Metadata accessories、TagList callback、root/empty callback、ActionPanel 截图已通过专项实窗验收（`/tmp/xcast-metadata-resume.log`）；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
+| Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children；List 选中详情位于右栏并独立滚动，Metadata 标题/值分列 | [双栏实窗证据](evidence/2026-11-06-metadata-layout/README.md)：显式/自动 ID 长详情切换和滚动、空详情、accessories tooltip、TagList/root/empty 回调通过；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
 | Form | 字段 ref focus/reset、非键盘 focus/blur、draft/storeValue 重启持久化、submit 成功清草稿/失败保留、Markdown textarea；可搜索 Dropdown/TagPicker | bridge/host popup 协议和专项测试已覆盖；Date/DateTime 与直接 `Action.PickDate` cancel/accept 已通过；完整视觉 parity 仍 pending |
 | Dropdown slots | 自定义 React 组件选项、图标/fallback/mask/tint/keywords、throttle；搜索和选中回传 | 可搜索弹窗协议已实现并测试；不宣称与 Raycast 原生弹窗像素级相同 |
 | Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | Cmd+K/Escape、鼠标/submenu 回调、滚动、执行关闭和动态 `useActionPanel` override 已通过 `/tmp/xcast-action-panel-final2.log`；完整视觉 parity 仍 pending |
@@ -76,6 +78,7 @@
 | Searchable Dropdown/TagPicker | `/tmp/xcast-searchable-dropdown5.log`；`/private/tmp/xcast-searchable-dropdown-3nhcc9up`；Form.Dropdown、Form.TagPicker、List.Dropdown 搜索过滤与回调原生通过；不宣称像素 parity |
 | Navigation callbacks | `/tmp/xcast-navigation-callback6.log`；`/private/tmp/xcast-navigation-callback-0d291hmq`；Action.Push、onPush、useNavigation.pop、onPop 原生通过 |
 | Metadata native resume | `/tmp/xcast-metadata-resume.log`；`/private/tmp/xcast-metadata-accessories-jbmjlc8h`；accessories、TagList callback、root/empty callback、ActionPanel screenshot 通过；不代表完整像素 parity |
+| Metadata 双栏详情 | [持久证据](evidence/2026-11-06-metadata-layout/README.md)；四个长详情（含 `auto:3`、`auto:4`）从顶部切换并各自滚到底部，左栏不变；空详情清空右栏；tooltip、标签/根/空视图回调和导航回归通过 |
 | Metadata ImageLike / 混合 Tag | `/tmp/xcast-metadata-fallback-native1.log`；`/private/tmp/xcast-metadata-accessories-5b5jpodh`；备用图像与 tint、circle/roundedRectangle 截图人工检查通过；PLAIN 不触发相邻回调、CLICK TAG 正常触发；不代表全部 ImageLike 组合或像素 parity |
 | SaaS Teams native resume | `/tmp/xcast-saas-teams-resume.log`；`/private/tmp/xcast-saas-ui-sm5ug4vm`；创建团队、添加成员、修改 admin、删除成员通过；更完整 Account/Teams/Billing/AI all-surfaces 证据见下行 |
 | SaaS AI native resume | `/tmp/xcast-saas-ai-resume4.log`；`/private/tmp/xcast-saas-ui-xg2owbmd`；textarea 输入、Cmd+Return、team AI SSE 请求及 native reply 通过；仅 loopback stub，生产 credentials/provider parity 仍 pending |
@@ -92,7 +95,7 @@
 | Window bounds / fullscreen | [同 Space](evidence/2026-11-06-phase-b-continuation/window-same-space.log)、[全屏](evidence/2026-11-06-phase-b-continuation/window-fullscreen.log)；无效 desktop 拒绝后 AXFullScreen 仍为 true |
 | Cross-Space | [双 Space 实验失败](evidence/2026-11-06-phase-b-continuation/cross-space-experiment-result.json)；最终代码明确不支持。后续单 Space skip 与清理结果单列，不算通过 |
 | List item / Grid root Cmd+G | [真实快捷键验收](evidence/2026-11-06-phase-b-continuation/cmd-g.log)、[计数](evidence/2026-11-06-phase-b-continuation/cmd-g-result.json)；观察区间内依次为 1、2，无重复 |
-| Official visual comparison | [样例及截图](evidence/2026-11-06-phase-b-continuation/README.md#official-raycast-comparison)；Metadata 双栏/堆叠、ActionPanel 大小位置、日期输入、List 间距、Grid 标签布局存在差异；未宣称 parity。Date 官方样例为表达式下拉，原生日历为用户选择的产品差异 |
+| Official visual comparison | [样例及截图](evidence/2026-11-06-phase-b-continuation/README.md#official-raycast-comparison)；当时 Metadata 为上下堆叠，现已改为双栏；Grid 布局亦已修正，官方应用未重跑。ActionPanel 大小位置、日期输入、List 间距及完整视觉组合仍有差异或待验收，未宣称 parity。Date 官方样例为表达式下拉，原生日历为用户选择的产品差异 |
 
 前轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过，见 [前轮归档](evidence/2026-11-06-phase-b/README.md)。本续轮重新通过 desktop build、152 项 desktop 测试、fmt、clippy（既有警告）、ad-hoc bundle、Python/Node 语法检查和上述实窗回归；五项清理/结果自检通过。未重跑 bridge/parser/workspace 全套；不等于发行签名或完整兼容。
 
