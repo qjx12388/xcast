@@ -3,7 +3,7 @@
 
 This fixture is deliberately not run automatically: it requires a logged-in
 macOS GUI session with Accessibility and Screen Recording permission.  It
-checks that List icons, Grid content images and Grid accessory icons expose
+checks that List icons and legacy accessories, Grid content images and Grid accessory icons expose
 their Raycast tooltip text through the native host tooltip window.
 """
 import argparse
@@ -53,6 +53,7 @@ export default function Command() {
   return React.createElement(List, {actions}, React.createElement(List.Item, {
     id: 'list-tooltip', title: 'List Tooltip Item',
     icon: {value: Icon.Circle, tintColor: Color.Blue, tooltip: 'LIST ICON TOOLTIP'},
+    accessoryIcon: {value: Icon.Star, tintColor: Color.Orange, tooltip: 'LIST LEGACY ACCESSORY TOOLTIP'},
     accessories: [{text: 'Hover icon'}],
   }));
 }
@@ -141,12 +142,14 @@ try:
     wait_for(lambda: state().get("mode") == "list", "List mount")
     hover("list-icon-tooltip", ["LIST ICON TOOLTIP"], [(26, 126), (32, 126)])
 
+    hover("list-legacy-accessory-tooltip", ["LIST LEGACY ACCESSORY TOOLTIP"], [(26, 149), (26, 153), (26, 145)])
+
     osa('tell targetProcess to keystroke "g" using command down')
     wait_for(lambda: state().get("mode") == "grid", "Grid transition")
     # Coordinates are relative to the CGWindow frame (without screenshot
     # shadows). The first medium card occupies the leftmost grid column.
     hover("grid-content-tooltip", ["GRID CONTENT TOOLTIP"], [(60, 155), (50, 160)])
-    hover("grid-accessory-tooltip", ["GRID ACCESSORY TOOLTIP"], [(28, 291), (30, 292)])
+    hover("grid-accessory-tooltip", ["GRID ACCESSORY TOOLTIP"], [(107, 231), (107, 236), (106, 240)])
     print(f"PASS image tooltip rendering for List/Grid; artifacts {ARTIFACTS}", flush=True)
 finally:
     if GUI is not None:

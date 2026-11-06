@@ -2,7 +2,14 @@
 
 ## Current authoritative status (2026-11-06)
 
-Latest execution evidence is retained in
+Latest Grid evidence is retained in
+[the Grid archive](evidence/2026-11-06-grid-layout/README.md): root/section tile
+aspect ratios, labels/accessories below content, visible one-line ellipsis,
+eight-column layout, section keyboard scrolling and List/Grid tooltips passed
+focused native acceptance. Independent review caught and corrected a shared
+legacy List accessory placement regression; the rebuilt final bundle passed
+its added tooltip acceptance. Desktop tests now pass 153/153.
+Preceding execution evidence is retained in
 [the continuation archive](evidence/2026-11-06-phase-b-continuation/README.md),
 alongside [the preceding Phase B archive](evidence/2026-11-06-phase-b/README.md). Native calendar
 selection (with text editing retained), Quick Look host-SIGKILL cleanup,
@@ -36,13 +43,13 @@ credentials, and macOS/browser/Accessibility/Keychain permission flows remain
 environment-specific acceptance boundaries. Extension workers remain
 untrusted and retain only the documented host-mediated capability boundary.
 
-This continuation passed desktop build, bundle, 152 desktop tests, formatting,
+This Grid continuation passed desktop build, bundle, 153 desktop tests, formatting,
 clippy with existing warnings, and focused native regressions. The preceding
 archive's complete terminating snapshot is bridge 250/250 plus parser 4/4;
 the latest completed workspace snapshot is 180/180 tests
 (core 24 + desktop 152 + server 4). Formatting, clippy (with existing warnings),
 export/member name checks and the ad-hoc debug bundle pass. Logs and focused
-native screenshots are in the committed Phase B evidence archive. These results
+native screenshots are in the Grid and earlier Phase B evidence archives. These results
 do not certify full Raycast compatibility: comparative visual parity,
 external-provider acceptance and the explicit open boundaries remain gates.
 
@@ -212,12 +219,14 @@ implemented subset.
   regression confirms fullscreen is preserved. A later one-Space skip does not
   replace the earlier two-Space failure evidence.
 
-Small Grid title/subtitle widths now account for all 32 px of horizontal
-padding. Native mount OCR passed (`/tmp/xcast-grid-small-native5.log`); manual
-inspection of `/private/tmp/xcast-grid-small-labels-6xcle70h/grid-small-labels.png`
-confirmed eight distinct cards with single-line ellipsis and content/accessory
-icons inside their card boundaries. This is representative layout acceptance,
-not OCR proof of each truncated label or complete pixel parity.
+Grid titles/subtitles and accessory icons now sit below the content tile and
+within its column. Tile aspect ratio follows section overrides, then root,
+then square. Long labels use a one-line clamp and display an ellipsis; native
+inspection caught and corrected the previous clipping-only behavior.
+[Durable acceptance evidence](evidence/2026-11-06-grid-layout/README.md) covers
+eight columns, root 3:2, section 16:9/3:4, keyboard scrolling across sections
+and back, and List/Grid tooltip regressions. Complete typography, spacing,
+image scaling and comparative visual combinations remain open.
 
 ## OAuth and SaaS boundary
 

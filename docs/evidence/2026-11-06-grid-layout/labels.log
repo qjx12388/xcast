@@ -1,0 +1,7 @@
+Registered 1 commands
+action AXRaise of window 1 of application process xcast-desktop
+PASS: grid-small-labels OCR; inspect layout in artifacts /private/tmp/xcast-grid-small-labels-4_ovboyj
+PASS: grid-wide-sections OCR; inspect layout in artifacts /private/tmp/xcast-grid-small-labels-4_ovboyj
+PASS: grid-tall-section-scrolled OCR; inspect layout in artifacts /private/tmp/xcast-grid-small-labels-4_ovboyj
+PASS: grid-wide-section-return OCR; inspect layout in artifacts /private/tmp/xcast-grid-small-labels-4_ovboyj
+PASS: small labels, section overrides and keyboard scrolling; artifacts /private/tmp/xcast-grid-small-labels-4_ovboyj

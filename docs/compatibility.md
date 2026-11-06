@@ -6,7 +6,12 @@ This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-The latest execution evidence is retained in
+The latest Grid layout evidence is retained in
+[the Grid archive](evidence/2026-11-06-grid-layout/README.md). Content tiles now
+follow root/section aspect ratios, with labels/accessories below and visible
+single-line ellipsis. Eight-column, mixed-section keyboard scrolling and
+List/Grid tooltips passed focused native acceptance; 153 desktop tests passed.
+The preceding execution evidence is retained in
 [the Phase B continuation archive](evidence/2026-11-06-phase-b-continuation/README.md),
 alongside [the preceding archive](evidence/2026-11-06-phase-b/README.md).
 Native calendar selection with retained text input, Quick Look host-SIGKILL
@@ -1327,3 +1332,31 @@ add-desktop control did not succeed. Multi-display and complete comparative
 visual-combination acceptance remain open. Phase B is not complete, so Store,
 SaaS production hardening and release phases have not begun. The development
 bundle is not Developer ID signed or notarized.
+
+
+## 2026-11-06 — Grid content geometry and visible label ellipsis
+
+Grid now separates the aspect-ratio content tile from its labels/accessories.
+Section aspect ratios override the root; the default is square. Selection
+outlines the content tile. Titles and subtitles stay on one line within their
+column, and accessory icons trail the title. Native inspection exposed GPUI
+nowrap measurement caching that clipped labels without an ellipsis; normal
+whitespace plus a one-line clamp fixes the visible result.
+
+[Committed evidence](evidence/2026-11-06-grid-layout/README.md) records eight
+square tiles, eight long-label 3:2 tiles, 24 eight-column 16:9 section items,
+three 3:4 section items, exact keyboard selection/scrolling across sections and
+back, real List-item/Grid-root Cmd+G counts, and List/Grid content/accessory
+hover tooltips. Review also caught and corrected an unintended legacy List
+accessoryIcon placement change; its original below-title position and tooltip
+passed native regression on the rebuilt final bundle. Final desktop tests passed 153/153; build, ad-hoc bundle,
+formatting and clippy passed with existing warnings. Independent read-only
+review is recorded in the archive. The official Raycast comparison is the
+preceding archive's fixed reference; it was not rerun. Previous bridge and
+workspace counts remain historical, not new checks from this increment.
+
+The earlier claim that small Grid labels showed ellipsis is superseded by the
+current inspected screenshots. Complete Raycast visual parity, cross-Space
+movement, multi-display and real non-UTF-8 filesystem operations remain open.
+Phase B remains open; no Store, SaaS production or release work was started.
+Git delivery is local only; no GitHub Actions run is claimed.

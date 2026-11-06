@@ -1,0 +1,6 @@
+Registered 1 commands
+PASS: initial-list OCR
+PASS: controlled-props-applied OCR
+PASS: grid-item-size-small OCR
+PASS: action-panel OCR
+PASS: controlled List/Grid search, selection, callbacks, Action prop changes, Cmd-G item/root dispatch exactly once, and Grid itemSize; artifacts /private/tmp/xcast-controlled-list-grid-9ospg_xe

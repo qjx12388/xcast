@@ -4,7 +4,7 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-最新执行证据见 [续轮归档](evidence/2026-11-06-phase-b-continuation/README.md)，此前专项证据保留于 [前轮归档](evidence/2026-11-06-phase-b/README.md)。前轮原生日历、Quick Look 强杀清理、AX 全屏恢复、Chromium、受控 List/Grid 等专项通过。本轮真实双 Space 实验移动失败，最终代码移除未验证的移动调用并明确拒绝跨 Space；之后单 Space 跳过仅证明清理。真实 Cmd+G 和同 Space/全屏回归通过。与已安装 Raycast 2.11.1.0 的截图比较发现明显布局差异，完整视觉组合、多显示器仍未完成。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
+最新 Grid 布局证据见 [Grid 归档](evidence/2026-11-06-grid-layout/README.md)：内容 tile 按 root/section 宽高比显示，标题/字幕/附件在下方，长标签显示单行省略号；八列、分组键盘滚动、List/Grid tooltip 实窗通过，desktop 153 项通过。此前执行证据见 [续轮归档](evidence/2026-11-06-phase-b-continuation/README.md)，此前专项证据保留于 [前轮归档](evidence/2026-11-06-phase-b/README.md)。前轮原生日历、Quick Look 强杀清理、AX 全屏恢复、Chromium、受控 List/Grid 等专项通过。本轮真实双 Space 实验移动失败，最终代码移除未验证的移动调用并明确拒绝跨 Space；之后单 Space 跳过仅证明清理。真实 Cmd+G 和同 Space/全屏回归通过。与已安装 Raycast 2.11.1.0 的截图比较发现明显布局差异，完整视觉组合、多显示器仍未完成。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
 
 ## 核心公共 API 与宿主
 
@@ -26,7 +26,7 @@
 
 | 范围 | 当前实现 | 待确认行为 |
 | --- | --- | --- |
-| List / Grid | hooks/context 自定义 slot、root/empty/item actions、过滤/分页、selection/search callbacks、受控 props、itemSize、section layout；受控搜索/选中项实时更新与安全 clamp | 桥接/宿主协议已覆盖；八列 small Grid 已通过挂载 OCR 和截图人工检查，全部原生视觉组合仍不宣称完全等价 |
+| List / Grid | hooks/context 自定义 slot、root/empty/item actions、过滤/分页、selection/search callbacks、受控 props、itemSize、section layout；受控搜索/选中项实时更新与安全 clamp | 桥接/宿主协议已覆盖；[最新实窗](evidence/2026-11-06-grid-layout/README.md) 验证八列、root/section 宽高比、标签/附件在内容下方、可见省略号和跨组键盘滚动；全部原生视觉组合仍不宣称完全等价 |
 | Item / EmptyView | title/subtitle tooltips、图标/fallback/mask/tint、accessories icon/text/tag/date/tooltip/color、empty icon、detail、quickLook | title/subtitle、EmptyView 图标及 Metadata accessories 已实窗通过；完整 typography、hit-target 和视觉组合仍不宣称像素 parity |
 | Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children | Metadata accessories、TagList callback、root/empty callback、ActionPanel 截图已通过专项实窗验收（`/tmp/xcast-metadata-resume.log`）；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
 | Form | 字段 ref focus/reset、非键盘 focus/blur、draft/storeValue 重启持久化、submit 成功清草稿/失败保留、Markdown textarea；可搜索 Dropdown/TagPicker | bridge/host popup 协议和专项测试已覆盖；Date/DateTime 与直接 `Action.PickDate` cancel/accept 已通过；完整视觉 parity 仍 pending |
@@ -71,7 +71,7 @@
 | MenuBarExtra title/loading/callback/images | `/tmp/xcast-menu-bar-template-native2.log`；`/private/tmp/xcast-menu-bar-window-ebao321j`；primary/alternate tooltip、图标、title/loading、Option 选择和回调通过；独立读取实际初始与异步替换图标的 template 属性与尺寸，截图已人工检查；完整视觉 parity 仍 pending |
 | useForm 多字段 reset | `/tmp/xcast-form-reset-native1.log`；`/private/tmp/xcast-form-reset-window-2w8mgly9`；真实键盘修改两字段后 Action 无参 reset 恢复 Alpha/Beta、活动输入框同步、错误清除；LocalStorage/OCR 和前后截图人工检查通过；桥接另覆盖 reset 后关闭、导航及同层页面替换隔离 |
 | 受控 List/Grid | `/tmp/xcast-controlled-list-grid7.log`；`/private/tmp/xcast-controlled-list-grid-ejnr3x0c`；搜索、selection、受控 props、回调和 Grid itemSize 原生回归通过；不宣称像素 parity |
-| Small Grid 长标题/副标题 | `/tmp/xcast-grid-small-native5.log`；`/private/tmp/xcast-grid-small-labels-6xcle70h/grid-small-labels.png`；挂载 OCR 通过，人工检查八个独立卡片、单行省略号和图标均位于卡片边界内；不声称 OCR 识别了完整截断标签或像素 parity |
+| Small Grid 长标题/副标题 | [Grid 证据](evidence/2026-11-06-grid-layout/README.md)：八列标题/字幕在内容框下方，显式单行 clamp 修复仅裁切无省略号；星形附件留在对应列，hover/OCR tooltip 回归通过；3:2 root、16:9/3:4 section 和跨组滚动通过，不宣称完整 parity |
 | List/Grid/Detail/Form loading 与回调 | `/tmp/xcast-components-loading-window9.log`；`/private/tmp/xcast-components-loading-window-4vyjugm5`；组件切换、React loading、action callbacks 和 LocalStorage 状态原生通过；不宣称完整视觉 parity |
 | Searchable Dropdown/TagPicker | `/tmp/xcast-searchable-dropdown5.log`；`/private/tmp/xcast-searchable-dropdown-3nhcc9up`；Form.Dropdown、Form.TagPicker、List.Dropdown 搜索过滤与回调原生通过；不宣称像素 parity |
 | Navigation callbacks | `/tmp/xcast-navigation-callback6.log`；`/private/tmp/xcast-navigation-callback-0d291hmq`；Action.Push、onPush、useNavigation.pop、onPop 原生通过 |
@@ -87,7 +87,7 @@
 | Stream JSON | `/tmp/xcast-stream-json-window2.log` |
 | Quicklink metadata | `/tmp/xcast-quicklink-metadata3.log` |
 | Quick Look | `/tmp/xcast-quick-look-native2.log`；`/private/tmp/xcast-quick-look-window-605a1uj8`；历史运行；本轮持久归档 `quick-look-native.log` 补充宿主 SIGKILL 清理及独立预览不受影响的实窗证据 |
-| ImageLike tooltips | `/tmp/xcast-image-tooltip-final4.log`；`/private/tmp/xcast-image-tooltip-ws7v8g82`；List icon、Grid content/accessory icon 原生 hover/OCR 通过 |
+| ImageLike tooltips | [最新 Grid 归档](evidence/2026-11-06-grid-layout/README.md)：List icon、legacy List accessoryIcon、Grid content/accessory icon 原生 hover/OCR 通过；复查纠正 List 附件位置变化后重建验收 |
 | MCP install / management | `/tmp/xcast-mcp-final3.log`；`/private/tmp/xcast-mcp-servers-window-m_czfht3`；取消、确认、安装、CLI export/remove、重装及启动器 list/export/remove 通过；仅保存配置，不执行服务或工具 |
 | Window bounds / fullscreen | [同 Space](evidence/2026-11-06-phase-b-continuation/window-same-space.log)、[全屏](evidence/2026-11-06-phase-b-continuation/window-fullscreen.log)；无效 desktop 拒绝后 AXFullScreen 仍为 true |
 | Cross-Space | [双 Space 实验失败](evidence/2026-11-06-phase-b-continuation/cross-space-experiment-result.json)；最终代码明确不支持。后续单 Space skip 与清理结果单列，不算通过 |

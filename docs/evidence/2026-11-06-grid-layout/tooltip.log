@@ -1,0 +1,6 @@
+Registered 1 commands
+PASS: list-icon-tooltip OCR
+PASS: list-legacy-accessory-tooltip OCR
+PASS: grid-content-tooltip OCR
+PASS: grid-accessory-tooltip OCR
+PASS image tooltip rendering for List/Grid; artifacts /private/tmp/xcast-image-tooltip-0epy0ht6
