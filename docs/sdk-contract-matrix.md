@@ -33,7 +33,7 @@
 | Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children；List 选中详情位于右栏并独立滚动，Metadata 标题/值分列 | [双栏实窗证据](evidence/2026-11-06-metadata-layout/README.md)：显式/自动 ID 长详情切换和滚动、空详情、accessories tooltip、TagList/root/empty 回调通过；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
 | Form | 字段 ref focus/reset、非键盘 focus/blur、draft/storeValue 重启持久化、submit 成功清草稿/失败保留、Markdown textarea；可搜索 Dropdown/TagPicker | bridge/host popup 协议和专项测试已覆盖；Date/DateTime 与直接 `Action.PickDate` cancel/accept 已通过；完整视觉 parity 仍 pending |
 | Dropdown slots | 自定义 React 组件选项、图标/fallback/mask/tint/keywords、throttle；搜索和选中回传 | 可搜索弹窗协议已实现并测试；不宣称与 Raycast 原生弹窗像素级相同 |
-| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | Cmd+K/Escape、鼠标/submenu 回调、滚动、执行关闭和动态 `useActionPanel` override 已通过 `/tmp/xcast-action-panel-final2.log`；完整视觉 parity 仍 pending |
+| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | [紧凑弹层归档](evidence/2026-11-06-action-panel-layout/README.md)：右下覆盖、短子菜单、滚轮/键盘、分组/长标题、快捷键、执行关闭和动态 override 实窗通过；独立动作搜索与完整视觉 parity 仍 pending |
 | MenuBarExtra | 原生 status item、template icon、动态 loading/title/tooltip、section/submenu、item callback；各会话独立图标目录与异步刷新、alternate 图标 | `/tmp/xcast-menu-bar-template-native2.log` 实窗通过 primary/alternate tooltip、title/loading、Option 选择及回调；独立观察到实际初始/替换图标 `NSImage.isTemplate=true`；完整视觉 parity 仍 pending |
 | Image / Icon / Color | theme sources、mask/fallback/tint、远程受限加载、FileIcon 系统提取；公开 enum 值 | FileIcon 已有 bridge/host 测试和无效路径 fallback；仍不自动等同于实窗像素验收或跨平台图标完全一致 |
 
@@ -95,7 +95,7 @@
 | Window bounds / fullscreen | [同 Space](evidence/2026-11-06-phase-b-continuation/window-same-space.log)、[全屏](evidence/2026-11-06-phase-b-continuation/window-fullscreen.log)；无效 desktop 拒绝后 AXFullScreen 仍为 true |
 | Cross-Space | [双 Space 实验失败](evidence/2026-11-06-phase-b-continuation/cross-space-experiment-result.json)；最终代码明确不支持。后续单 Space skip 与清理结果单列，不算通过 |
 | List item / Grid root Cmd+G | [真实快捷键验收](evidence/2026-11-06-phase-b-continuation/cmd-g.log)、[计数](evidence/2026-11-06-phase-b-continuation/cmd-g-result.json)；观察区间内依次为 1、2，无重复 |
-| Official visual comparison | [样例及截图](evidence/2026-11-06-phase-b-continuation/README.md#official-raycast-comparison)；当时 Metadata 为上下堆叠，现已改为双栏；Grid 布局亦已修正，官方应用未重跑。ActionPanel 大小位置、日期输入、List 间距及完整视觉组合仍有差异或待验收，未宣称 parity。Date 官方样例为表达式下拉，原生日历为用户选择的产品差异 |
+| Official visual comparison | [样例及截图](evidence/2026-11-06-phase-b-continuation/README.md#official-raycast-comparison)；当时 Metadata 为上下堆叠，现已改为双栏；Grid 布局亦已修正，官方应用未重跑。ActionPanel 已改为右下紧凑弹层；动作搜索、日期输入、List 间距及完整视觉组合仍有差异或待验收，未宣称 parity。Date 官方样例为表达式下拉，原生日历为用户选择的产品差异 |
 
 前轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过，见 [前轮归档](evidence/2026-11-06-phase-b/README.md)。本续轮重新通过 desktop build、152 项 desktop 测试、fmt、clippy（既有警告）、ad-hoc bundle、Python/Node 语法检查和上述实窗回归；五项清理/结果自检通过。未重跑 bridge/parser/workspace 全套；不等于发行签名或完整兼容。
 

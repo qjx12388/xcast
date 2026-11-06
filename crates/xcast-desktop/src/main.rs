@@ -771,6 +771,37 @@ fn menu_bar_title(view: &serde_json::Value) -> String {
     }
 }
 
+fn action_shortcut_label(shortcut: &serde_json::Value) -> Option<String> {
+    let key = shortcut["key"].as_str()?;
+    let modifiers = shortcut["modifiers"].as_array();
+    let has = |name| modifiers.is_some_and(|values| values.iter().any(|value| value == name));
+    let mut label = String::new();
+    for (enabled, symbol) in [
+        (has("ctrl"), "⌃"),
+        (has("opt") || has("alt"), "⌥"),
+        (has("shift"), "⇧"),
+        (has("cmd"), "⌘"),
+    ] {
+        if enabled {
+            label.push_str(symbol);
+        }
+    }
+    label.push_str(&match key {
+        "return" | "enter" => "↵".to_owned(),
+        "arrowUp" => "↑".to_owned(),
+        "arrowDown" => "↓".to_owned(),
+        "arrowLeft" => "←".to_owned(),
+        "arrowRight" => "→".to_owned(),
+        "escape" => "⎋".to_owned(),
+        "backspace" | "delete" => "⌫".to_owned(),
+        "deleteForward" => "⌦".to_owned(),
+        "space" => "Space".to_owned(),
+        "tab" => "⇥".to_owned(),
+        other => other.to_uppercase(),
+    });
+    Some(label)
+}
+
 fn extension_shortcut_action<'a>(
     view: &'a serde_json::Value,
     selected: usize,
@@ -1381,6 +1412,26 @@ mod action_tests {
             assert_eq!(
                 std::fs::metadata(&first).unwrap().permissions().mode() & 0o777,
                 0o600
+            );
+        }
+    }
+
+    #[test]
+    fn action_shortcuts_show_modifiers_and_special_keys() {
+        use serde_json::json;
+        assert_eq!(super::action_shortcut_label(&json!(null)), None);
+        for (shortcut, expected) in [
+            (json!({"modifiers":["cmd"], "key":"return"}), "⌘↵"),
+            (
+                json!({"modifiers":["cmd","shift","alt","ctrl"], "key":"a"}),
+                "⌃⌥⇧⌘A",
+            ),
+            (json!({"modifiers":["opt","alt"], "key":"arrowDown"}), "⌥↓"),
+            (json!({"modifiers":[], "key":"deleteForward"}), "⌦"),
+        ] {
+            assert_eq!(
+                super::action_shortcut_label(&shortcut).as_deref(),
+                Some(expected)
             );
         }
     }
@@ -5283,6 +5334,13 @@ impl Launcher {
                                             }
                                         }
                                         launcher.action_selection = initial_action;
+                                        if launcher.action_panel_open {
+                                            if let Mode::ExtensionView { view, .. } = &launcher.mode {
+                                                launcher.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
+                                                    &extension_actions(view, launcher.selected), initial_action,
+                                                ));
+                                            }
+                                        }
                                         launcher.status = None;
                                         debug_dev_launch(format!("event view applied mode={} notify", mode_name(&launcher.mode)));
                                     } else if event["type"] == "search_clear_request" {
@@ -6593,10 +6651,16 @@ impl Render for Launcher {
                     .as_array()
                     .cloned()
                     .unwrap_or_default();
-                let title = view["items"]
+                let title = view["submenuPath"]
                     .as_array()
-                    .and_then(|items| items.get(self.selected))
-                    .and_then(|item| item["actionPanelTitle"].as_str())
+                    .and_then(|path| path.last())
+                    .and_then(|title| title.as_str())
+                    .or_else(|| {
+                        view["items"]
+                            .as_array()
+                            .and_then(|items| items.get(self.selected))
+                            .and_then(|item| item["actionPanelTitle"].as_str())
+                    })
                     .or_else(|| view["actionPanelTitle"].as_str())
                     .unwrap_or("Actions")
                     .to_owned();
@@ -6619,27 +6683,40 @@ impl Render for Launcher {
                         let selected = index == self.action_selection;
                         let item_title = action["title"].as_str().unwrap_or("Action").to_owned();
                         let destructive = action["style"] == "destructive";
-                        let shortcut = action["shortcut"]
-                            .get("key")
-                            .and_then(|key| key.as_str())
-                            .map(|key| key.to_owned());
+                        let shortcut = action_shortcut_label(&action["shortcut"])
+                            .or_else(|| selected.then(|| "↵".to_owned()));
+                        let submenu = action["submenu"] == true;
                         let icon = action["icon_path"].as_str().map(PathBuf::from);
                         rows.push(
                             div()
                                 .px_3()
-                                .py_2()
+                                .h(px(36.))
+                                .rounded_md()
                                 .flex()
                                 .items_center()
                                 .gap_2()
                                 .bg(rgb(if selected { 0x3a4050 } else { 0x282c36 }))
+                                .hover(|row| row.bg(rgb(0x3a4050)))
                                 .text_color(rgb(if destructive { 0xff7777 } else { 0xf2f4f8 }))
                                 .when_some(icon, |row, path| row.child(img(path).size(px(16.))))
-                                .child(div().flex_1().child(item_title))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .child(item_title),
+                                )
                                 .when_some(shortcut, |row, shortcut| {
                                     row.child(
-                                        div().text_sm().text_color(rgb(0x9da5b5)).child(shortcut),
+                                        div()
+                                            .flex_shrink_0()
+                                            .text_sm()
+                                            .text_color(rgb(0xc7cbd3))
+                                            .child(shortcut),
                                     )
                                 })
+                                .when(submenu, |row| row.child("›"))
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
@@ -6662,33 +6739,38 @@ impl Render for Launcher {
                         )
                     },
                 );
-                // `ScrollHandle::scroll_to_item` addresses direct children of
-                // the scroll container.  Account for the title and any
-                // section headings so keyboard selection is always visible.
-                self.action_panel_scroll
-                    .scroll_to_item(action_panel_scroll_index(
-                        &serde_json::Value::Array(
-                            extension_actions(view, self.selected)
-                                .as_array()
-                                .cloned()
-                                .unwrap_or_default(),
-                        ),
-                        self.action_selection,
-                    ));
                 Some(
                     div()
                         .id("action-panel-scroll")
-                        .px_3()
+                        .absolute()
+                        .right_2()
+                        .bottom(px(40.))
+                        .w(px(350.))
+                        .max_w_full()
+                        .max_h(px(320.))
+                        .text_sm()
+                        .px_2()
                         .py_2()
-                        .h(px(320.))
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(rgb(0x454a57))
+                        .shadow_lg()
                         .overflow_y_scroll()
+                        .occlude()
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.action_panel_open = false;
+                            cx.notify();
+                        }))
                         .track_scroll(&self.action_panel_scroll)
-                        .bg(rgb(0x20232c))
+                        .bg(rgb(0x282c36))
                         .child(
                             div()
+                                .px_2()
                                 .pb_1()
                                 .text_sm()
                                 .text_color(rgb(0x9da5b5))
+                                .overflow_hidden()
+                                .text_ellipsis()
                                 .child(title),
                         )
                         .children(rows),
@@ -6783,6 +6865,15 @@ impl Render for Launcher {
                     cx.notify();
                     return;
                 }
+                if let Mode::ExtensionView { view, .. } = &this.mode {
+                    if let Some(id) = extension_shortcut_action(view, this.selected, &event.keystroke) {
+                        if let Some(control) = this.extension_control.as_ref() {
+                            let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
+                        }
+                        cx.notify();
+                        return;
+                    }
+                }
                 if this.action_panel_open {
                     if let Mode::ExtensionView { view, .. } = &this.mode {
                         let count = extension_actions(view, this.selected)
@@ -6794,7 +6885,7 @@ impl Render for Launcher {
                                 cx.notify();
                                 return;
                             }
-                            "up" if count > 0 => {
+                            "up" | "tab" if count > 0 && (event.keystroke.key == "up" || event.keystroke.modifiers.shift) => {
                                 this.action_selection = if this.action_selection == 0 {
                                     count - 1
                                 } else {
@@ -6809,7 +6900,7 @@ impl Render for Launcher {
                                 cx.notify();
                                 return;
                             }
-                            "down" if count > 0 => {
+                            "down" | "tab" if count > 0 => {
                                 this.action_selection = (this.action_selection + 1) % count;
                                 if let Mode::ExtensionView { view, .. } = &this.mode {
                                     this.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
@@ -6830,15 +6921,6 @@ impl Render for Launcher {
                             }
                             _ => {}
                         }
-                    }
-                }
-                if let Mode::ExtensionView { view, .. } = &this.mode {
-                    if let Some(id) = extension_shortcut_action(view, this.selected, &event.keystroke) {
-                        if let Some(control) = this.extension_control.as_ref() {
-                            let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
-                        }
-                        cx.notify();
-                        return;
                     }
                 }
                 if matches!(this.mode, Mode::ClipboardHistory) && event.keystroke.modifiers.platform {
@@ -7179,6 +7261,7 @@ impl Render for Launcher {
             }))
             .flex()
             .flex_col()
+            .relative()
             .size_full()
             .bg(rgb(0x20232c))
             .text_color(rgb(0xf2f4f8))
@@ -7196,7 +7279,6 @@ impl Render for Launcher {
             .when_some(dropdown_row, |view, row| view.child(row))
             .children(dropdown_popup_rows)
             .when_some(link_row, |view, row| view.child(row))
-            .when_some(action_panel, |view, panel| view.child(panel))
             .child(
                 div()
                     .flex()
@@ -7248,6 +7330,7 @@ impl Render for Launcher {
                     })
                     .child(action_hint),
             )
+            .when_some(action_panel, |view, panel| view.child(panel))
     }
 }
 

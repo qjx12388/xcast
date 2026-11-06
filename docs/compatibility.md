@@ -1386,3 +1386,35 @@ typography, hit-target or visual-combination parity. Native link opening was not
 rerun in this increment. Phase B remains open, including cross-Space movement,
 multi-display and actual non-UTF-8 filesystem operations; later phases have not
 started. Delivery remains local only, with no GitHub Actions run claimed.
+
+
+### 2026-11-06 — ActionPanel compact overlay and pointer scrolling
+
+ActionPanel renders as a 350-point lower-right overlay with a 320-point maximum
+height, leaving the main List/Grid layout in place. Short submenus shrink to
+content and use the current submenu title. Rounded rows show modifier symbols,
+a default Return hint, submenu chevrons, destructive color and one-line title
+ellipsis. Outside clicks dismiss the panel; Up/Down and Tab/Shift-Tab wrap and
+keep the selected row visible. Automatic scrolling now runs on opening,
+keyboard navigation and submenu snapshots instead of every render, fixing
+pointer scrolling that snapped back to the selected action.
+The Return hint follows the selected action when it has no explicit shortcut,
+and the fallback key handler
+dispatches declared shortcuts before plain panel navigation. Native acceptance
+checks Cmd-Shift-Return both with the panel closed and open, with exact callback
+counts and no selected-action misfire.
+
+[Committed evidence](evidence/2026-11-06-action-panel-layout/README.md) retains
+isolated native screenshots, synthetic fixtures and callback counts, plus the
+controlled List/Grid regression. Desktop tests pass 154/154; build, ad-hoc
+bundle, formatting and clippy pass with existing warnings. An earlier full run
+hit the existing browser replacement/disconnection test once; its targeted
+retry and subsequent full runs passed without changing browser code.
+
+The official Raycast app was not rerun; the retained 2.11.1.0 screenshots are
+the reference. Independent action search, exact typography/material, all icon
+combinations, screen-reader behavior and complete pixel parity remain open.
+Phase B is still open; cross-Space movement remains unsupported, and real
+multi-display and non-UTF-8 file-operation acceptance remain pending. Store,
+SaaS production and release phases have not started. Local commits only;
+GitHub Actions has not run.

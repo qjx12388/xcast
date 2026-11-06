@@ -29,7 +29,7 @@ EXTENSION.joinpath("package.json").write_text(json.dumps({
 }))
 EXTENSION.joinpath("dist/panel.js").write_text(r'''
 import React from 'react';
-import {Action, ActionPanel, List, LocalStorage, useActionPanel} from '@raycast/api';
+import {Action, ActionPanel, Icon, List, LocalStorage, useActionPanel} from '@raycast/api';
 
 const many = Array.from({length: 48}, (_, i) => i + 1);
 async function bump(key) {
@@ -60,16 +60,17 @@ export default function Command() {
     }
   }, [counts, overridden]);
     const actionPanel = React.createElement(ActionPanel, {title: 'Acceptance Panel Overlay'},
-    React.createElement(Action, {title: 'Keyboard First', onAction: run('keyboardFirst')}),
-    React.createElement(Action, {title: 'Keyboard Second', onAction: run('keyboardSecond')}),
-    React.createElement(Action, {title: 'Mouse Action', onAction: run('mouse')}),
+    React.createElement(Action, {title: 'Keyboard First', icon: Icon.Star, onAction: run('keyboardFirst')}),
+    React.createElement(Action, {title: 'Keyboard Second', shortcut: {modifiers: ['cmd', 'shift'], key: 'return'}, onAction: run('keyboardSecond')}),
+    React.createElement(Action, {title: 'Mouse Action', style: Action.Style.Destructive, onAction: run('mouse')}),
     React.createElement(ActionPanel.Submenu, {title: 'Open Submenu',
       onOpen: () => setCounts(previous => ({...previous, submenuOpened: previous.submenuOpened + 1}))},
       React.createElement(Action, {title: 'Nested Action', onAction: run('nested')})),
     React.createElement(Action, {title: 'Override Actions', onAction: override}),
-    many.map(number => React.createElement(Action, {key: number,
-      title: `Scrollable Action ${String(number).padStart(2, '0')}`,
-      onAction: run('scroll')})));
+    React.createElement(ActionPanel.Section, {title: 'Overflow Actions'},
+      many.map(number => React.createElement(Action, {key: number,
+        title: `Scrollable Action ${String(number).padStart(2, '0')}` + (number === 48 ? ' with a deliberately long title that must stay on one line and preserve the popup width' : ''),
+        onAction: run('scroll')}))));
   return React.createElement(List, {searchBarPlaceholder: 'Search actions'},
     React.createElement(List.Item, {title: 'ACTION PANEL READY', subtitle: overridden ? 'OVERRIDE READY' : 'NATIVE READY',
       actions: actionPanel}),
@@ -170,8 +171,8 @@ def screen_text_content(label):
     """Read only the window content, excluding the persistent action footer.
 
     Vision's region coordinates are normalized from the bottom-left.  The
-    footer occupies the bottom ~20% of these screenshots, so starting at 25%
-    keeps the action list while excluding footer echoes of action titles.
+    footer is below the popup. Starting at 18% retains its bottom action row
+    while excluding footer echoes of action titles.
     """
     image = ARTIFACTS / f"{label}.png"
     window = None
@@ -190,7 +191,7 @@ def screen_text_content(label):
         return ""
     try:
         return subprocess.check_output(
-            [str(OCR), "--read-region", str(image), "0,0.25,1,0.75"],
+            [str(OCR), "--read-region", str(image), "0,0.18,1,0.82"],
             text=True, timeout=8,
         ).lower()
     except subprocess.TimeoutExpired:
@@ -258,6 +259,17 @@ try:
     capture_content("initial", ["NATIVE READY"])
 
     open_panel(); capture_content("opened", ["Keyboard First", "Keyboard Second"])
+    # The left side of the main list must remain visible at the same position.
+    def list_text(label):
+        return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
+                                        "0.08,0.60,0.29,0.16"], text=True).strip()
+    initial_list = list_text("initial")
+    assert "PANEL READY" in initial_list, initial_list
+    assert initial_list == list_text("opened"), "popup moved or covered the left list"
+    print("PASS main list remains in place behind popup", flush=True)
+    subprocess.run([str(HELPER), "click-window", str(gui.pid), "80", "310"], check=True)
+    capture_absent("outside-closed", ["Keyboard Second"])
+    open_panel()
     # The footer keeps echoing the selected ActionPanel title after the
     # overlay is dismissed.  Use a list-only item as the absence oracle.
     key(53); capture_absent("escape-closed", ["Keyboard Second"])
@@ -265,18 +277,23 @@ try:
     wait_for(lambda: state().get("keyboardSecond") == 1, "Down/Return second action")
     open_panel(); key(36)
     wait_for(lambda: state().get("keyboardFirst") == 1, "Return first action")
+    osa('tell p to key code 36 using {command down, shift down}')
+    wait_for(lambda: state().get("keyboardSecond") == 2, "Cmd-Shift-Return shortcut")
+    open_panel()
+    osa('tell p to key code 36 using {command down, shift down}')
+    wait_for(lambda: state().get("keyboardSecond") == 3, "shortcut while panel is open")
+    assert state().get("keyboardFirst") == 1, "modified Return ran the selected action"
+    capture_absent("shortcut-closed", ["Keyboard Second"])
 
-    # Native row click: click-window coordinates are relative to the content
-    # origin (the screenshot includes the titlebar/shadow).  Mouse Action is
-    # the third row at roughly y=243 in that coordinate space.
-    open_panel(); subprocess.run([str(HELPER), "click-window", str(gui.pid), "430", "243"], check=True)
+    # Coordinates are relative to the owned window frame; target the row center.
+    open_panel(); subprocess.run([str(HELPER), "click-window", str(gui.pid), "430", "230"], check=True)
     wait_for(lambda: state().get("mouse") == 1, "mouse action callback")
 
     open_panel()
     for _ in range(3): key(125)
     key(36)
     wait_for(lambda: state().get("submenuOpened") == 1, "submenu onOpen callback")
-    capture_content("submenu", ["Nested Action"])
+    capture_content("submenu", ["Open Submenu", "Nested Action"])
     key(53); capture_absent("submenu-panel-closed", ["Nested Action"])
     open_panel(); capture_content("submenu-panel-reopened", ["Nested Action"])
     key(36); wait_for(lambda: state().get("nested") == 1, "nested action callback")
@@ -290,8 +307,17 @@ try:
 
     # Check the native panel viewport before useActionPanel replaces its list.
     open_panel()
+    window_id = subprocess.check_output([str(HELPER), "window", str(gui.pid)], text=True).strip()
+    subprocess.run([str(HELPER), "scroll-window-id", window_id, "430", "320", "-4000"], check=True)
+    capture_content("wheel-bottom", ["Scrollable Action 48"])
+    # Keyboard navigation brings selection back into view after pointer scrolling.
     for _ in range(52): key(125)
     capture_content("scrollable", ["Scrollable Action 48"])
+    key(125); capture_content("wrapped-first", ["Keyboard First"])
+    osa('tell p to key code 48 using {shift down}')
+    capture_content("shift-tab-last", ["Scrollable Action 48"])
+    key(48); capture_content("tab-first", ["Keyboard First"])
+    key(126); capture_content("wrapped-last", ["Scrollable Action 48"])
     key(36)
     wait_for(lambda: state().get("scroll") == 1, "last scroll action callback")
     capture_absent("scrollable-closed", ["Scrollable Action 48", "Keyboard Second"])
@@ -313,6 +339,7 @@ try:
     key(36); wait_for(lambda: state().get("override") == 1, "override callback")
     key(53)
 
+    (ARTIFACTS / "result.json").write_text(json.dumps(state(), indent=2) + "\n")
     print(f"PASS: ActionPanel Cmd-K/Escape, keyboard, mouse, submenu, override, and overflow; artifacts {ARTIFACTS}")
 finally:
     if gui is not None:

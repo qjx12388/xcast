@@ -171,11 +171,13 @@ implemented subset.
   confirmed actual `NSImage.isTemplate` on initial and asynchronously replaced
   status icons, plus both primary/alternate item images. Complete visual parity
   remains open.
-* ActionPanel Cmd+K/Escape keyboard and mouse/submenu callbacks, scrolling,
-  execution close behavior and dynamic `useActionPanel` overrides passed the
-  focused native run (`/tmp/xcast-action-panel-final2.log`; artifacts
-  `/private/tmp/xcast-action-panel-window-vfndm43j`). Complete visual parity
-  remains open.
+* ActionPanel now overlays a compact lower-right popup; short submenus shrink
+  to their content. Pointer scrolling no longer snaps back to keyboard selection.
+  Keyboard/Tab wrapping, sections, long-title ellipsis, modifier shortcuts,
+  mouse/submenu callbacks and dynamic overrides have committed
+  [native evidence](evidence/2026-11-06-action-panel-layout/README.md).
+  Independent action search, full typography/material and combination parity
+  remain open.
 * DatePicker has a native calendar alongside editable text. Calendar selection,
   inclusive min bounds, DateTime cancel/accept and calendar time preservation,
   plus direct `Action.PickDate` cancel/accept passed in the committed Phase B
