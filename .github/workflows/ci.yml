@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.15.0'
+      - run: npm ci
+        working-directory: extensions/bridge
       - run: cargo test --workspace
       - run: cargo clippy --workspace
       - run: npm test
