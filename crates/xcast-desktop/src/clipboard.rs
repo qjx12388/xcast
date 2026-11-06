@@ -1,0 +1,300 @@
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, AtomicU32, Ordering},
+        mpsc, Arc,
+    },
+    time::Duration,
+};
+use xcast_core::{ClipboardItem, Store};
+
+// Captured immediately before the launcher takes focus. A zero value means
+// there is no safe cross-application paste target; callers fail closed.
+static PASTE_TARGET_PID: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_paste_target_pid(pid: Option<u32>) {
+    PASTE_TARGET_PID.store(pid.unwrap_or(0), Ordering::SeqCst);
+}
+
+pub fn request(request: &Value) -> Result<Value> {
+    let encoded = serde_json::to_string(request)?;
+    if encoded.len() > 1_048_576 {
+        bail!("clipboard content exceeds 1 MiB");
+    }
+    // Clipboard contents must not appear in process arguments; stdin also avoids
+    // the much smaller macOS per-argument limit for otherwise valid content.
+    let mut child = Command::new("/usr/bin/osascript")
+        .args(["-l", "JavaScript", "-e", include_str!("clipboard.jxa")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let written = child
+        .stdin
+        .take()
+        .context("clipboard stdin")?
+        .write_all(encoded.as_bytes());
+    let output = child.wait_with_output()?;
+    written?;
+    if !output.status.success() {
+        bail!(
+            "clipboard operation failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    if output.stdout.len() > 1_048_576 {
+        bail!("clipboard read exceeds 1 MiB");
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// Shared by the SDK and history UI. macOS restores the previous application on hide.
+pub fn paste() -> Result<()> {
+    let target_pid = PASTE_TARGET_PID.load(Ordering::SeqCst);
+    if target_pid != 0 && target_pid != std::process::id() {
+        let script = "on run argv\nset xcastPid to item 1 of argv as integer\nset targetPid to item 2 of argv as integer\nset failure to \"\"\ntell application \"System Events\"\nset xcastProcess to first application process whose unix id is xcastPid\ntry\nset targetProcess to first application process whose unix id is targetPid\nset visible of xcastProcess to false\ndelay 0.2\nset frontmost of targetProcess to true\ndelay 0.1\nif (frontmost of targetProcess) is false then error \"paste target could not be activated\"\nkeystroke \"v\" using command down\non error errMsg\nset failure to errMsg\nend try\nif failure is not \"\" then\nset visible of xcastProcess to true\nset frontmost of xcastProcess to true\nerror failure\nend if\nend tell\nend run";
+        let output = Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(script)
+            .arg(std::process::id().to_string())
+            .arg(target_pid.to_string())
+            .output()?;
+        if !output.status.success() {
+            bail!(
+                "clipboard paste failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        return Ok(());
+    }
+    // Clipboard history can be invoked without a launcher activation snapshot.
+    // Preserve its legacy macOS focus handoff in that case.
+    let script = "on run argv\ntell application \"System Events\"\nset visible of first application process whose unix id is (item 1 of argv as integer) to false\ndelay 0.2\nkeystroke \"v\" using command down\nend tell\nend run";
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .arg(std::process::id().to_string())
+        .output()?;
+    if !output.status.success() {
+        bail!(
+            "clipboard paste failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+/// Paste into the application that was active immediately before XCast.
+///
+/// The launcher must temporarily relinquish keyboard focus for macOS to route
+/// Command-V to that application. Unlike `paste`, this restores and activates
+/// XCast's launcher immediately afterwards, so `closeMainWindow: false` keeps
+/// the command window available to the user. The clipboard payload itself is
+/// never passed through process arguments.
+pub fn paste_keep_open() -> Result<()> {
+    let target_pid = PASTE_TARGET_PID.load(Ordering::SeqCst);
+    if target_pid == 0 || target_pid == std::process::id() {
+        bail!("clipboard paste target is unavailable; activate the target application first");
+    }
+    let script = "on run argv\nset xcastPid to item 1 of argv as integer\nset targetPid to item 2 of argv as integer\nset failure to \"\"\ntell application \"System Events\"\nset xcastProcess to first application process whose unix id is xcastPid\ntry\nset targetProcess to first application process whose unix id is targetPid\nif (unix id of targetProcess) is xcastPid then error \"invalid paste target\"\nset visible of xcastProcess to false\ndelay 0.2\nset frontmost of targetProcess to true\ndelay 0.1\nif (frontmost of targetProcess) is false then error \"paste target could not be activated\"\nkeystroke \"v\" using command down\ndelay 0.1\non error errMsg\nset failure to errMsg\nend try\ntry\nset visible of xcastProcess to true\nset frontmost of xcastProcess to true\non error restoreError\nif failure is \"\" then set failure to restoreError\nend try\nif failure is not \"\" then error failure\nend tell\nend run";
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .arg(std::process::id().to_string())
+        .arg(target_pid.to_string())
+        .output()?;
+    if !output.status.success() {
+        bail!(
+            "clipboard paste failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
+pub fn write_item(item: &ClipboardItem) -> Result<()> {
+    let mut content = item.content();
+    if let Some(file) = &item.file_path {
+        if !Path::new(file).is_absolute() || !Path::new(file).exists() {
+            bail!("clipboard file no longer exists");
+        }
+    }
+    content["method"] = "write".into();
+    request(&content)?;
+    Ok(())
+}
+
+pub fn read(store: &Store, payload: &Value) -> Result<Value> {
+    let offset = match payload.get("offset") {
+        None => 0,
+        Some(value) => value
+            .as_u64()
+            .filter(|n| *n <= 5)
+            .context("clipboard offset must be an integer from 0 to 5")?,
+    };
+    let current = request(&json!({"method":"read"}))?;
+    if offset == 0 {
+        return Ok(current);
+    }
+    let item = ClipboardItem {
+        text: current["text"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned),
+        html: current["html"].as_str().map(str::to_owned),
+        file_path: current["file"].as_str().map(str::to_owned),
+        ..Default::default()
+    };
+    Ok(store
+        .clipboard_previous(offset as usize, &item)?
+        .map_or_else(|| json!({}), |item| item.content()))
+}
+
+pub fn helper_path(data: &Path) -> Result<PathBuf> {
+    use sha2::{Digest, Sha256};
+    let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/xcast-clipboard-watcher"));
+    let directory = data.join("helpers");
+    std::fs::create_dir_all(&directory)?;
+    std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o700))?;
+    let path = directory.join(format!("clipboard-{:x}", Sha256::digest(bytes)));
+    if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+        let temporary = directory.join(format!(".clipboard-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&temporary, bytes)?;
+        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::rename(temporary, &path)?;
+    }
+    Ok(path)
+}
+
+pub enum WatchEvent {
+    Changed,
+    Status(String),
+}
+
+pub struct Watcher {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+    pub events: mpsc::Receiver<WatchEvent>,
+}
+
+impl Watcher {
+    pub fn start(db: PathBuf) -> Result<Self> {
+        let helper = helper_path(db.parent().context("clipboard data directory")?)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
+        let (send, events) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let store = match Store::open(&db) {
+                Ok(store) => store,
+                Err(error) => {
+                    let _ = send.send(WatchEvent::Status(error.to_string()));
+                    return;
+                }
+            };
+            while !stopped.load(Ordering::Relaxed) {
+                let result = watch_child(&helper, &store, &stopped, &send);
+                if stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                let message = result
+                    .err()
+                    .map_or_else(|| "clipboard helper stopped".into(), |e| e.to_string());
+                let _ = send.send(WatchEvent::Status(format!("{message}; restarting")));
+                for _ in 0..20 {
+                    if stopped.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        });
+        Ok(Self {
+            stop,
+            thread: Some(thread),
+            events,
+        })
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn watch_child(
+    helper: &Path,
+    store: &Store,
+    stop: &AtomicBool,
+    send: &mpsc::Sender<WatchEvent>,
+) -> Result<()> {
+    let mut child = Command::new(helper)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take().context("clipboard helper stdout")?;
+    // Bound both the line size and the queue; never accumulate clipboard changes in memory.
+    let (lines, incoming) = mpsc::sync_channel(2);
+    let reader = std::thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut line = Vec::new();
+            let count = reader
+                .by_ref()
+                .take(8 * 1_048_576 + 1)
+                .read_until(b'\n', &mut line);
+            match count {
+                Ok(0) | Err(_) => break,
+                Ok(_) if line.len() > 8 * 1_048_576 => break,
+                Ok(_) => {
+                    if lines.send(line).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let result = (|| -> Result<()> {
+        while !stop.load(Ordering::Relaxed) {
+            match incoming.recv_timeout(Duration::from_millis(100)) {
+                Ok(line) => {
+                    let value: Value = serde_json::from_slice(&line)?;
+                    if value["ready"] == true {
+                        let _ = send.send(WatchEvent::Status(
+                            "Clipboard capture active · local only".into(),
+                        ));
+                    } else {
+                        let item: ClipboardItem = serde_json::from_value(value)?;
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)?
+                            .as_secs() as i64;
+                        if store.capture_clipboard(&item, now)? {
+                            let _ = send.send(WatchEvent::Changed);
+                        }
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if child.try_wait()?.is_some() {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    drop(incoming);
+    let _ = reader.join();
+    result
+}

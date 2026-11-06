@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "XCast Browser Bridge",
+  "version": "0.1.0",
+  "description": "Connects browser tabs and page content to local XCast extensions.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtRgVRsntR4LkRSGtL/1DavOTzkqnLIaty3BjDAsmmj6ZJr6Wr1GV9JXp+2yUkXBqdmSH9eWTq4WvelQ0GNJ3H5tUive2Wh8IdpE/5fzL+AF9gcP78xQPLKVQK3kx+imlZvm7gjUDraa9H1rAEq+mYlgsKKSzZ7DzXnwtNHWtsQ+5PeYdg4FGfoqBTAscxkeFbYAxVMa6sMN+JX+06vyWSWv2vaxZ4SwRsHK1TE7Uhrw8p9ZBsYjkNBhgupqAmviTdYCCaZKbdwYz7SyVpownNjilpweEcjoPYCS4c51FMF1R0opDnZSkDl7YHbUhDS2Ijn+kMwWOaAszLkGBBi2tFQIDAQAB",
+  "permissions": ["nativeMessaging", "tabs", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "service-worker.js" }
+}

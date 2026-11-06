@@ -1,0 +1,125 @@
+use anyhow::{bail, Context as _, Result};
+use image::{ImageReader, Limits, Rgba, RgbaImage};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::Cursor,
+    path::{Path, PathBuf},
+};
+
+pub(crate) fn render(source: &Path, color: u32, cache: &Path) -> Result<PathBuf> {
+    render_rgba(
+        source,
+        [(color >> 16) as u8, (color >> 8) as u8, color as u8, 255],
+        cache,
+    )
+}
+
+pub(crate) fn render_rgba(source: &Path, color: [u8; 4], cache: &Path) -> Result<PathBuf> {
+    let bytes = fs::read(source)?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        bail!("tinted image exceeds 2 MiB");
+    }
+    let digest = Sha256::digest([bytes.as_slice(), &color].concat());
+    let output = cache.join(format!("tint-{digest:x}.png"));
+    if output.exists() {
+        return Ok(output);
+    }
+    let alpha = if source
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
+    {
+        let tree = resvg::usvg::Tree::from_data(&bytes, &resvg::usvg::Options::default())?;
+        let size = tree.size();
+        let (width, height) = (size.width().ceil() as u32, size.height().ceil() as u32);
+        if width == 0
+            || height == 0
+            || width > 2048
+            || height > 2048
+            || width as u64 * height as u64 > 4_000_000
+        {
+            bail!("tinted SVG dimensions exceed limit");
+        }
+        let mut pixmap =
+            resvg::tiny_skia::Pixmap::new(width, height).context("invalid SVG dimensions")?;
+        resvg::render(
+            &tree,
+            resvg::tiny_skia::Transform::identity(),
+            &mut pixmap.as_mut(),
+        );
+        (
+            width,
+            height,
+            pixmap
+                .data()
+                .chunks_exact(4)
+                .map(|pixel| pixel[3])
+                .collect::<Vec<_>>(),
+        )
+    } else {
+        let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(2048);
+        limits.max_image_height = Some(2048);
+        limits.max_alloc = Some(16 * 1024 * 1024);
+        reader.limits(limits);
+        let image = reader.decode()?.to_rgba8();
+        let (width, height) = image.dimensions();
+        if width as u64 * height as u64 > 4_000_000 {
+            bail!("tinted image dimensions exceed limit");
+        }
+        (
+            width,
+            height,
+            image.pixels().map(|pixel| pixel[3]).collect::<Vec<_>>(),
+        )
+    };
+    let (width, height, alpha) = alpha;
+    let mut image = RgbaImage::new(width, height);
+    for (pixel, alpha) in image.pixels_mut().zip(alpha) {
+        *pixel = Rgba([
+            color[0],
+            color[1],
+            color[2],
+            ((u16::from(alpha) * u16::from(color[3]) + 127) / 255) as u8,
+        ]);
+    }
+    fs::create_dir_all(cache)?;
+    image.save(&output)?;
+    Ok(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tints_svg_alpha_without_changing_transparent_pixels() {
+        let root = std::env::temp_dir().join(format!("xcast-tint-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("icon.svg");
+        fs::write(&source, b"<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='1' height='2' fill='white'/></svg>").unwrap();
+        let output = render(&source, 0xff8000, &root).unwrap();
+        let image = image::open(output).unwrap().to_rgba8();
+        assert_eq!(image.get_pixel(0, 0).0, [255, 128, 0, 255]);
+        assert_eq!(image.get_pixel(1, 0).0[3], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn tints_png_using_original_alpha() {
+        let root =
+            std::env::temp_dir().join(format!("xcast-tint-png-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("icon.png");
+        let mut original = RgbaImage::new(1, 1);
+        original.put_pixel(0, 0, Rgba([0, 0, 255, 128]));
+        original.save(&source).unwrap();
+        let output = render(&source, 0x12ab34, &root).unwrap();
+        assert_eq!(
+            image::open(output).unwrap().to_rgba8().get_pixel(0, 0).0,
+            [0x12, 0xab, 0x34, 128]
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+}

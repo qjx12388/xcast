@@ -1,0 +1,83 @@
+# XCast
+
+An open-source Rust launcher for macOS, under active development. This repository contains a GPUI search window, SQLite-backed application/Quicklink/Snippet entries, an interactive React extension bridge, and a self-hosted PostgreSQL API. See [compatibility status](docs/compatibility.md) before evaluating Raycast compatibility.
+
+See the [roadmap](docs/roadmap.md) for the remaining work toward extension compatibility and self-hostable SaaS.
+
+## Build
+
+Requires macOS 14+, Rust 1.99.1, Xcode command line tools, and Node.js 22.15+ for the extension experiment.
+
+```sh
+cargo test --workspace
+cargo run -p xcast-desktop
+```
+
+The desktop app scans top-level `/Applications` and `/System/Applications` app bundles on startup. It stores local entries in `~/Library/Application Support/XCast/xcast.sqlite`. Set `XCAST_DATA_DIR` to use a separate directory during development.
+
+Build a minimal signed development bundle with `scripts/bundle-macos.sh`
+(`--release` is optional). It produces `target/debug/bundle/XCast.app`, with Bundle
+ID `dev.xcast.XCast`. The default signature is ad-hoc; set
+`XCAST_CODESIGN_IDENTITY` to a local signing identity to use that instead. A fixed
+bundle path/ID is useful for permission settings, but ad-hoc signing does not
+guarantee TCC grants survive rebuilds. The embedded window helper still uses a
+temporary executable path. This bundle is not notarized or ready for distribution;
+extension execution still requires the source checkout and Node on PATH.
+
+Executable scripts with Raycast metadata can be registered using
+`script-commands-add FOLDER`. See [Script Commands](docs/script-commands.md) for
+arguments, output modes, permissions and compatibility limits.
+
+Search **Clipboard History** to enable local clipboard capture, search previous
+copies, paste, pin or clear items. Capture starts off. See
+[Clipboard history](docs/clipboard-history.md) for retention, shortcuts and privacy.
+
+Select a Snippet and press **⌘K** to assign its keyword, then search **Text
+Expansion** to grant permissions and enable system-wide expansion. It starts off;
+keywords and app exclusions stay local. See [Text Expansion](docs/text-expansion.md)
+for shortcuts, permissions and compatibility limits.
+
+```sh
+cargo run -p xcast-desktop -- add-link Docs https://example.com
+cargo run -p xcast-desktop -- add-snippet Greeting 'Hello from XCast'
+cargo run -p xcast-desktop -- search docs
+cargo run -p xcast-desktop -- list
+cargo run -p xcast-desktop -- delete 'link:Docs'
+```
+
+Adding a Quicklink or Snippet with the same name updates it. `list` shows IDs for `delete`; Quicklinks, Snippets and registered extensions can be deleted locally. The launcher has a GPUI native text input with selection, clipboard editing and macOS text composition support. Use ⌘L to create a Quicklink, ⌘S to create a Snippet, ⌘E to edit the selected item, and ⌘D to delete it with confirmation. Return advances or saves; Escape returns to search. Type `= (12 + 8) / 4` for a local calculator result; Return copies it. Snippet selection also copies text to the clipboard. Application indexing includes apps in nested folders up to three levels under `/Applications`, `/System/Applications`, and `~/Applications`. Option+Space focuses the launcher while it is running; a registration failure is shown in the window. Keyboard, IME and accessibility behavior still needs hands-on macOS verification.
+
+## Local sync API development
+
+Copy `.env.example` to `.env`, replace the password, then run `docker compose up -d postgres`. Export `DATABASE_URL` from the same configuration and start `cargo run -p xcast-server`. `xcast-server provision EMAIL` creates an account and prints a bearer token once. Keep it private. The API is bound to localhost by default and must be placed behind TLS before remote use.
+
+`GET /v1/sync/{collection}?after=REVISION` returns up to 500 changes and a cursor. `PUT /v1/sync/{collection}/{item_id}` accepts `{ "payload": {...}, "deleted": false, "expected_revision": null }`; update `expected_revision` with the last server revision on later writes. Collections: `settings`, `quicklinks`, `snippets`, `notes`.
+
+With a bearer token, `GET /v1/account` returns the account ID and email, `POST /v1/tokens` issues another token, and `DELETE /v1/tokens/current` revokes the calling token. Provision an account, then set its password using `xcast-server set-password EMAIL` on a terminal. `--password-stdin` accepts two newline-separated copies for non-interactive setup. Setting or changing the password revokes all existing tokens. `POST /v1/login` accepts JSON `{ "email": "...", "password": "..." }` and returns a bearer token; repeated failures temporarily lock the email. The desktop CLI can call this login endpoint, but there is no account sign-in UI or saved session yet.
+
+Authenticated team endpoints are `GET/POST /v1/teams`, `GET/POST /v1/teams/{team}/members`, `PATCH/DELETE /v1/teams/{team}/members/{account_id}`, and `GET /v1/teams/{team}/billing`. Members must already have provisioned accounts. Owners can promote or demote members; owners and admins can add allowed roles and manage billing. Configure the Stripe variables in `.env.example` to enable `POST /v1/teams/{team}/checkout`, `POST /v1/teams/{team}/portal`, and the signed webhook at `POST /v1/billing/stripe/webhook`. Payment requires your own Stripe account and live configuration; no live payment has been validated here.
+
+Configure `XCAST_AI_ENDPOINT` and `XCAST_AI_MODEL` to enable `POST /v1/teams/{team}/ai/chat` with JSON `{ "messages": [{ "role": "user", "content": "Hello" }] }`. The endpoint must use HTTPS or local loopback; `XCAST_AI_API_KEY` is optional for a self-hosted compatible provider. Team usage is limited to 20 requests per month on free and 1000 on pro. Provider failures release the reserved request.
+
+The desktop CLI can explicitly synchronize Quicklinks and Snippets with this API. Local changes, deletions, revisions and cursors are kept in SQLite. A conflicting remote update leaves a local conflict copy; a conflicting local deletion preserves a copy of the remote item before retrying the deletion. The local database binds to one server URL and token fingerprint to avoid mixing accounts. The token is read from the environment and is never stored in SQLite. Use HTTPS for a remote server; HTTP is accepted only on localhost.
+
+```sh
+XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- sync
+```
+
+Synchronization is manual. There is no desktop sign-in window, background sync, device management, end-to-end encryption, or graphical billing/AI interface yet. Keep a backup of the local SQLite database while this development protocol is evolving.
+The desktop CLI also exposes the self-hosted SaaS endpoints. Set `XCAST_SYNC_URL` to the server URL. `login EMAIL` reads the password from standard input and prints a new bearer token; keep stdout private and set `XCAST_SYNC_TOKEN` yourself for later calls. `account`, `teams`, `billing TEAM_ID`, and `ai TEAM_ID` (prompt from standard input) use that token. These commands do not save credentials. The billing command shows plan state; it does not open Stripe Checkout or Customer Portal.
+
+```sh
+XCAST_SYNC_URL=http://127.0.0.1:8787 cargo run -p xcast-desktop -- login you@example.com < password.txt
+XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- teams
+printf 'Hello' | XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- ai TEAM_ID
+```
+
+## Local extensions
+
+Register a local extension with `cargo run -p xcast-desktop -- extension-add /absolute/path/to/extension`, or invoke a command explicitly with `cargo run -p xcast-desktop -- extension-run /absolute/path/to/extension hello`. The manifest must define `no-view` or `view` commands, each with a matching `dist/COMMAND.js` default export. Registered commands appear in launcher search. The Node bridge keeps view commands alive and streams React `List`, `Grid`, `Detail`, and basic `Form` updates. Up/Down select an item or form field, Tab cycles actions, Return invokes a callback or declared action, and Escape pops a pushed page or returns to search. List and Grid filter titles/subtitles/keywords by default and call `onSearchTextChange` when supplied; `filtering={false}` disables automatic filtering. Empty views display their title and description and can run actions. `Action.Push` and `useNavigation` preserve parent view state. Forms support `TextField`, multiline `TextArea` (Return inserts a line break; ⌘ Return submits), `PasswordField`, `Checkbox` (Space toggles), `Dropdown` (Space selects the next option), `DatePicker` with date (`YYYY-MM-DD`) and date-time (`YYYY-MM-DD HH:mm:ss`) text input, `TagPicker` (array values), `FilePicker` (native macOS file dialog and path arrays), display-only `Description` and `Separator` rows, and `Action.SubmitForm` with current field values. Password input is masked in the launcher and the launcher copy shortcut is disabled; its value still travels through the extension protocol and resides in host process memory. DatePicker and `Action.PickDate` have no native calendar popup; `Action.PickDate` opens a nested text-input form. `FilePicker.showHiddenFiles` is not yet honored, and the sandbox does not grant extensions read access to selected paths outside their allowed directories. Form refs support focus and reset; focus and blur callbacks receive the current value. The SDK remains a small subset of Raycast 2.10.1; full filtering semantics and many host APIs are missing. macOS `sandbox-exec` denies network and limits writes to extension storage; Node permissions limit reads and deny child processes and native addons. The OS sandbox still allows broad reads, so read isolation depends on Node permissions. Inspect extension source and dependencies before installation.
+
+## License
+
+Apache-2.0. Third-party extensions keep their own licenses.

@@ -1,0 +1,15 @@
+[package]
+name = "xcast-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
+strsim = "0.11"
+evalexpr = { version = "13", default-features = false }
+sha2 = "0.10"
+

@@ -1,0 +1,467 @@
+#!/usr/bin/env python3
+"""Real macOS status-item acceptance for MenuBarExtra.
+
+This intentionally observes the native status item through System Events. The
+React LocalStorage snapshot is only used to know when the callback completed;
+the title and tooltip assertions come from the actual status item.
+"""
+import hashlib
+import argparse
+import base64
+import json
+import os
+from pathlib import Path
+import subprocess
+import struct
+import tempfile
+import time
+import zlib
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-menu-bar-window-", dir="/tmp")).resolve()
+EXTENSION = ARTIFACTS / "extension"
+(EXTENSION / "dist").mkdir(parents=True)
+# A monochrome transparent asset exercises the real template-image path.
+def png_chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+pixels = b"".join(b"\x00" + b"".join(bytes((0, 0, 0, 255 if (x - 8.5) ** 2 + (y - 8.5) ** 2 < 49 else 0)) for x in range(18)) for y in range(18))
+(EXTENSION / "template.png").write_bytes(b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 18, 18, 8, 6, 0, 0, 0)) + png_chunk(b"IDAT", zlib.compress(pixels)) + png_chunk(b"IEND", b""))
+ready_pixels = b"".join(b"\x00" + bytes((0, 0, 0, 255)) * 12 for _ in range(18))
+(EXTENSION / "template-ready.png").write_bytes(b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 12, 18, 8, 6, 0, 0, 0)) + png_chunk(b"IDAT", zlib.compress(ready_pixels)) + png_chunk(b"IEND", b""))
+STATUS_IMAGES = ARTIFACTS / "native-status-images.jsonl"
+STATUS_IMAGES.touch()
+OBSERVER = ARTIFACTS / "menu-bar-observer.dylib"
+subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-dynamiclib", "-fobjc-arc",
+                "-framework", "AppKit", str(Path(__file__).with_name("menu-bar-observer.m")),
+                "-o", str(OBSERVER)], check=True)
+HELPER = Path(__file__).with_name("text-expansion-fixture.swift")
+WINDOW_HELPER = ARTIFACTS / "window-helper"
+subprocess.run(["swiftc", str(HELPER), "-o", str(WINDOW_HELPER)], check=True)
+OCR = ARTIFACTS / "ocr-helper"
+subprocess.run(["swiftc", str(Path(__file__).with_name("oauth-callback.swift")), "-o", str(OCR)], check=True)
+
+ENV = {
+    **os.environ,
+    "XCAST_DATA_DIR": str(ARTIFACTS / "data"),
+    "XCAST_DEV_LAUNCH": "Menu Bar Acceptance",
+}
+STORAGE = ARTIFACTS / "data/extensions" / hashlib.sha256(str(EXTENSION).encode()).hexdigest() / "storage.json"
+EXTENSION.joinpath("package.json").write_text(json.dumps({
+    "name": "menu-bar-extra-acceptance",
+    "type": "module",
+    "commands": [{"name": "menu", "title": "Menu Bar Acceptance", "mode": "menu-bar"}],
+}))
+EXTENSION.joinpath("dist/menu.js").write_text(r'''
+import React from 'react';
+import { Action, MenuBarExtra, LocalStorage } from '@raycast/api';
+
+export default function Command() {
+  const [loading, setLoading] = React.useState(true);
+  const [toggles, setToggles] = React.useState(0);
+  const [eventType, setEventType] = React.useState(null);
+  React.useEffect(() => {
+    void LocalStorage.setItem('snapshot', JSON.stringify({loading, toggles, eventType}));
+  }, [loading, toggles, eventType]);
+  const title = loading ? 'Menu Loading' : 'Menu Ready';
+  const tooltip = loading ? 'Menu tooltip loading' : 'Menu tooltip ready';
+  return React.createElement(MenuBarExtra, {title, tooltip,
+    icon: loading ? 'template.png' : READY_ICON, isLoading: loading},
+    React.createElement(MenuBarExtra.Item, {title: 'Toggle loading', tooltip: 'Toggle loading tooltip', icon: 'template.png',
+      onAction: event => { setEventType(event.type); setLoading(value => !value); setToggles(value => value + 1); },
+      alternate: React.createElement(MenuBarExtra.Item, {title: 'Toggle quietly', tooltip: 'Toggle quietly tooltip', icon: 'template-ready.png',
+        onAction: event => { setEventType(event.type); setLoading(value => !value); setToggles(value => value + 10); }} )}),
+    React.createElement(MenuBarExtra.Item, {title: 'Status ' + toggles}));
+}
+'''.replace('READY_ICON', json.dumps('data:image/png;base64,' + base64.b64encode(
+    (EXTENSION / 'template-ready.png').read_bytes()).decode())))
+
+subprocess.run(["node", "--check", str(EXTENSION / "dist/menu.js")], check=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--static", action="store_true", help="Compile and validate fixtures without opening a window")
+if parser.parse_args().static:
+    print(f"PASS static MenuBarExtra fixtures; artifacts {ARTIFACTS}")
+    raise SystemExit(0)
+
+gui = None
+log = (ARTIFACTS / "launcher.log").open("w")
+tooltip_failures = []
+
+
+def reset_modifiers():
+    """Leave the desktop in a neutral input state after any UI attempt."""
+    script = '''tell application "System Events"
+key code 53
+key up option
+key up command
+key up control
+key up shift
+end tell'''
+    subprocess.run(["osascript", "-e", script], check=False)
+
+
+def wait_for(predicate, label, seconds=30):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(0.15)
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+
+
+def snapshot():
+    try:
+        raw = json.loads(STORAGE.read_text()).get("snapshot", "{}")
+        return json.loads(raw)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+
+
+def native_template_image(title, width):
+    for line in STATUS_IMAGES.read_text().splitlines():
+        try:
+            state = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if (state.get("pid") == gui.pid and state.get("title") == title
+                and state.get("hasImage") is True and state.get("isTemplate") is True
+                and state.get("width") == width and state.get("height") == 18):
+            return True
+    return False
+
+
+def native_menu_images():
+    for line in STATUS_IMAGES.read_text().splitlines():
+        try:
+            state = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if state.get('pid') != gui.pid:
+            continue
+        items = {item['title']: item for item in state.get('items', [])}
+        if all(items.get(title, {}).get('hasImage') is True
+               for title in ['Toggle loading', 'Toggle quietly']):
+            return True
+    return False
+
+
+def status_items():
+    # Status items are owned by the real XCast process. Searching only this
+    # process avoids accepting an unrelated menu-bar item with fixture text.
+    script = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+set resultRows to ""
+try
+  repeat with barRef in menu bars of targetProcess
+  repeat with itemRef in menu bar items of barRef
+    set itemName to ""
+    set itemHelp to ""
+    try
+      set itemName to name of itemRef
+    end try
+    try
+      set itemHelp to help of itemRef
+    end try
+    set resultRows to resultRows & itemName & tab & itemHelp & linefeed
+  end repeat
+  end repeat
+end try
+return resultRows
+end tell'''
+    output = subprocess.check_output(["osascript", "-e", script], text=True)
+    return [line.split("\t", 1) for line in output.splitlines() if line.strip()]
+
+
+def native_status(expected_title, expected_help):
+    for name, help_text in status_items():
+        if name == expected_title and expected_help in help_text:
+            return True
+    return False
+
+
+def menu_rows(option=False):
+    option_down = "key down option" if option else ""
+    option_up = "key up option" if option else ""
+    script = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+repeat with barRef in menu bars of targetProcess
+repeat with itemRef in menu bar items of barRef
+  if name of itemRef is "Menu Loading" or name of itemRef is "Menu Ready" or name of itemRef is "⟳ Menu Loading" then
+    key code 53
+    delay 0.1
+    {option_down}
+    perform action "AXPress" of itemRef
+    delay 0.5
+    set resultRows to ""
+    repeat with menuItem in menu items of menu 1 of itemRef
+      set itemName to ""
+      set itemHelp to ""
+      try
+        set itemName to name of menuItem
+      end try
+      try
+        set itemHelp to help of menuItem
+      end try
+      set resultRows to resultRows & itemName & tab & itemHelp & linefeed
+    end repeat
+    key code 53
+    {option_up}
+    return resultRows
+  end if
+end repeat
+end repeat
+error "XCast native MenuBarExtra status item not found"
+end tell'''
+    rows = [line.split("\t", 1) for line in subprocess.check_output(
+        ["osascript", "-e", script], text=True
+    ).splitlines() if line.strip()]
+    (ARTIFACTS / ('alternate-menu.json' if option else 'primary-menu.json')).write_text(json.dumps(rows))
+    return rows
+
+
+def hover_tooltip(title, option=False):
+    """Hover a real NSMenuItem and OCR the native AppKit tooltip window."""
+    option_down = "key down option" if option else ""
+    option_up = "key up option" if option else ""
+    script = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+repeat with barRef in menu bars of targetProcess
+repeat with itemRef in menu bar items of barRef
+  if name of itemRef is "Menu Loading" or name of itemRef is "Menu Ready" or name of itemRef is "⟳ Menu Loading" then
+    key code 53
+    delay 0.1
+    {option_down}
+    perform action "AXPress" of itemRef
+    delay 0.5
+    repeat with menuItem in menu items of menu 1 of itemRef
+      if name of menuItem is "{title}" then
+        set p to position of menuItem
+        set s to size of menuItem
+        return (item 1 of p as text) & " " & (item 2 of p as text) & " " & (item 1 of s as text) & " " & (item 2 of s as text)
+      end if
+    end repeat
+  end if
+end repeat
+end repeat
+error "native menu item not found"
+end tell'''
+    geometry = []
+    for attempt in range(3):
+        try:
+            geometry = subprocess.check_output(["osascript", "-e", script], text=True).strip().split()
+        except subprocess.CalledProcessError:
+            geometry = []
+        valid = len(geometry) == 4
+        if valid:
+            try:
+                valid = all(float(value) > 0 for value in geometry)
+            except ValueError:
+                valid = False
+        if valid:
+            break
+        # A stale/closed AX menu can report the item at {0, 0, 0, 0}.
+        # Reset the tracking session before reopening it for a bounded retry.
+        subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], check=True)
+        if option:
+            subprocess.run(["osascript", "-e", 'tell application "System Events" to key up option'], check=True)
+        if attempt < 2:
+            time.sleep(0.2)
+    if not valid:
+        raise AssertionError(f"invalid geometry for {title!r} after 3 attempts: {geometry}")
+    x, y, width, height = [float(value) for value in geometry]
+    (ARTIFACTS / ("alternate-tooltip-geometry.json" if option else "primary-tooltip-geometry.json")).write_text(
+        json.dumps({"title": title, "option": option, "x": x, "y": y,
+                    "width": width, "height": height}, indent=2))
+    # Capture the menu while it is definitely open.  If the later hover move
+    # closes it, this distinguishes an invalid AX rectangle from modifier
+    # state being lost during the synthetic mouse event.
+    before = ARTIFACTS / ("alternate-tooltip-before-move.png" if option else "primary-tooltip-before-move.png")
+    subprocess.run(["screencapture", "-x", "-m", str(before)], check=True)
+    ax_snapshot = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+set resultRows to ""
+try
+  repeat with barRef in menu bars of targetProcess
+    repeat with itemRef in menu bar items of barRef
+      if name of itemRef is "Menu Loading" or name of itemRef is "Menu Ready" or name of itemRef is "⟳ Menu Loading" then
+        repeat with menuItem in menu items of menu 1 of itemRef
+          set itemDescription to ""
+          set itemRole to ""
+          set itemSubrole to ""
+          set itemHelp to ""
+          try
+            set itemDescription to description of menuItem as text
+          end try
+          try
+            set itemRole to role of menuItem as text
+          end try
+          try
+            set itemSubrole to subrole of menuItem as text
+          end try
+          try
+            set itemHelp to help of menuItem as text
+          end try
+          set resultRows to resultRows & (name of menuItem as text) & tab & ((value of menuItem) as text) & tab & itemDescription & tab & itemRole & tab & itemSubrole & tab & itemHelp & linefeed
+        end repeat
+      end if
+    end repeat
+  end repeat
+end try
+return resultRows
+end tell'''
+    snapshot_output = subprocess.check_output(["osascript", "-e", ax_snapshot], text=True)
+    (ARTIFACTS / ("alternate-tooltip-before-move.txt" if option else "primary-tooltip-before-move.txt")).write_text(snapshot_output)
+    # Keep System Events' Option key held through the hover.  Transferring
+    # modifier ownership to a second process causes AppKit to dismiss the
+    # tracked alternate menu before its tooltip timer can fire.
+    # A same-coordinate mouseMoved event is not guaranteed to retrigger
+    # AppKit's menu-item tracking (especially when primary/alternate rows have
+    # identical geometry).  Move outside the menu first, then back over the
+    # target while retaining System Events' Option state for alternates.
+    try:
+        expected_text = "Toggle quietly tooltip" if option else "Toggle loading tooltip"
+        text = ""
+        image = ARTIFACTS / ("alternate-tooltip.png" if option else "primary-tooltip.png")
+        # AppKit can occasionally miss the first tracking transition. Retry
+        # one complete menu session, including a fresh open and geometry read,
+        # while preserving the exact tooltip assertion.
+        for attempt in range(2):
+            if attempt:
+                subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], check=True)
+                if option:
+                    subprocess.run(["osascript", "-e", 'tell application "System Events" to key up option'], check=True)
+                time.sleep(0.2)
+                reopened = subprocess.check_output(["osascript", "-e", script], text=True).strip().split()
+                if len(reopened) != 4 or any(float(value) <= 0 for value in reopened):
+                    raise AssertionError(f"invalid retry geometry for {title!r}: {reopened}")
+                x, y, width, height = [float(value) for value in reopened]
+            hover_x = x + width / 2
+            hover_y = y + height / 2
+            leave_args = [str(WINDOW_HELPER), "move-point", str(max(0.0, x - 30)), str(hover_y)]
+            return_args = [str(WINDOW_HELPER), "move-point", str(hover_x), str(hover_y)]
+            if option:
+                leave_args.append("--option")
+                return_args.append("--option")
+            subprocess.run(leave_args, check=True)
+            time.sleep(0.15)
+            subprocess.run(return_args, check=True)
+            time.sleep(3.0)
+            subprocess.run(["screencapture", "-x", "-m", str(image)], check=True)
+            # Keep the full-resolution screenshot as evidence, but scope OCR
+            # to the menu/tooltip neighborhood.
+            ocr_image = ARTIFACTS / ("alternate-tooltip-ocr.png" if option else "primary-tooltip-ocr.png")
+            with Image.open(image) as screenshot:
+                margin_x, margin_y = 360, 220
+                crop_box = (
+                    max(0, int(x - margin_x)),
+                    max(0, int(y - margin_y)),
+                    min(screenshot.width, int(x + width + margin_x)),
+                    min(screenshot.height, int(y + height + margin_y)),
+                )
+                screenshot.crop(crop_box).save(ocr_image)
+            text = subprocess.check_output([str(OCR), "--read", str(ocr_image)], text=True, timeout=8)
+            if expected_text in text:
+                break
+        if expected_text not in text:
+            tooltip_failures.append({
+                "title": title,
+                "option": option,
+                "ocr": text,
+                "artifact": str(image),
+            })
+    finally:
+        subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], check=True)
+        if option:
+            subprocess.run(["osascript", "-e", 'tell application "System Events" to key up option'], check=True)
+
+
+def click_status_menu(title, option=False):
+    rows = menu_rows(option)
+    expected = "Toggle quietly" if option else title
+    if not any(name == expected for name, _ in rows):
+        raise AssertionError(f"native menu item {expected!r} not visible (option={option}): {rows}")
+    option_down = "key down option" if option else ""
+    option_up = "key up option" if option else ""
+    script = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+repeat with barRef in menu bars of targetProcess
+repeat with itemRef in menu bar items of barRef
+  if name of itemRef is "Menu Loading" or name of itemRef is "Menu Ready" or name of itemRef is "⟳ Menu Loading" then
+    {option_down}
+    perform action "AXPress" of itemRef
+    delay 0.3
+    repeat with menuItem in menu items of menu 1 of itemRef
+      if name of menuItem is "{expected}" then
+        click menuItem
+        {option_up}
+        return
+      end if
+    end repeat
+    {option_up}
+  end if
+end repeat
+end repeat
+error "XCast native MenuBarExtra menu item not found"
+end tell'''
+    subprocess.run(["osascript", "-e", script], check=True)
+
+
+try:
+    reset_modifiers()
+    subprocess.run([str(BINARY), "extension-add", str(EXTENSION)], env=ENV, check=True)
+    gui = subprocess.Popen([str(BINARY)], env={**ENV,
+        "DYLD_INSERT_LIBRARIES": str(OBSERVER),
+        "XCAST_ACCEPTANCE_STATUS_IMAGES": str(STATUS_IMAGES)},
+        stdout=log, stderr=subprocess.STDOUT)
+    wait_for(lambda: subprocess.run(
+        [str(WINDOW_HELPER), "window", str(gui.pid)], capture_output=True
+    ).returncode == 0, "launcher window")
+    wait_for(lambda: snapshot().get("loading") is True, "initial loading state")
+    wait_for(lambda: native_status("⟳ Menu Loading", "Menu tooltip loading"),
+             "native loading title/tooltip")
+    wait_for(lambda: native_template_image("⟳ Menu Loading", 18),
+             "native initial NSImage.isTemplate and dimensions")
+    wait_for(native_menu_images, "native primary and alternate NSMenuItem images")
+    wait_for(lambda: any(name == "Toggle loading" for name, _ in menu_rows()),
+             "native primary item")
+    hover_tooltip("Toggle loading")
+    print("PASS native MenuBarExtra loading title and tooltip", flush=True)
+
+    click_status_menu("Toggle loading")
+    wait_for(lambda: snapshot().get("loading") is False and snapshot().get("toggles") == 1 and snapshot().get("eventType") == "left-click",
+             "toggle callback")
+    wait_for(lambda: native_status("Menu Ready", "Menu tooltip ready"),
+             "native ready title/tooltip")
+    wait_for(lambda: native_template_image("Menu Ready", 12),
+             "native replacement image retains NSImage.isTemplate and changes dimensions")
+    print("PASS native MenuBarExtra loading-to-ready update and callback", flush=True)
+
+    wait_for(lambda: any(name == "Toggle quietly" for name, _ in menu_rows(option=True)),
+             "native Option alternate item")
+    hover_tooltip("Toggle quietly", option=True)
+    click_status_menu("Toggle quietly", option=True)
+    wait_for(lambda: snapshot().get("toggles") == 11 and snapshot().get("loading") is True and snapshot().get("eventType") == "left-click",
+             "alternate callback")
+    print("PASS native MenuBarExtra Option alternate callback", flush=True)
+
+    # AX checks titles/callbacks; the test-only observer independently reads the
+    # actual status button's NSImage properties inside this isolated process.
+    screenshot = ARTIFACTS / "status-item-template-observation.png"
+    subprocess.run(["screencapture", "-x", "-m", str(screenshot)], check=True)
+    print(f"PASS native NSImage.isTemplate on initial/replacement icons; observations {STATUS_IMAGES}; screenshot {screenshot}", flush=True)
+    if tooltip_failures:
+        details = "\n".join(
+            f"{failure['title']!r} option={failure['option']}: "
+            f"OCR artifact {failure['artifact']}\n{failure['ocr']}"
+            for failure in tooltip_failures
+        )
+        raise AssertionError(f"native tooltip OCR missing after callback checks:\n{details}")
+finally:
+    reset_modifiers()
+    if gui is not None:
+        gui.terminate()
+        gui.wait(timeout=10)
+    log.close()

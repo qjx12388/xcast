@@ -1,0 +1,864 @@
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+mod arguments;
+pub use arguments::{parse_arguments, substitute_arguments, Argument};
+mod conversion;
+pub use conversion::{convert_units, format_conversion};
+mod clipboard;
+pub use clipboard::{ClipboardItem, ClipboardSettings};
+mod text_expansion;
+pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Entry {
+    pub id: String,
+    pub kind: EntryKind,
+    pub title: String,
+    pub subtitle: String,
+    pub target: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    Application,
+    Quicklink,
+    Snippet,
+    Note,
+    Command,
+    Extension,
+    Calculator,
+    File,
+    ScriptCommand,
+}
+
+impl EntryKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Application => "application",
+            Self::Quicklink => "quicklink",
+            Self::Snippet => "snippet",
+            Self::Note => "note",
+            Self::Command => "command",
+            Self::Extension => "extension",
+            Self::Calculator => "calculator",
+            Self::File => "file",
+            Self::ScriptCommand => "script_command",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "application" => Ok(Self::Application),
+            "quicklink" => Ok(Self::Quicklink),
+            "snippet" => Ok(Self::Snippet),
+            "note" => Ok(Self::Note),
+            "command" => Ok(Self::Command),
+            "extension" => Ok(Self::Extension),
+            "calculator" => Ok(Self::Calculator),
+            "file" => Ok(Self::File),
+            "script_command" => Ok(Self::ScriptCommand),
+            _ => bail!("unknown entry kind: {value}"),
+        }
+    }
+}
+
+pub struct Store {
+    db: Connection,
+}
+
+#[derive(Debug, Clone)]
+pub struct PendingChange {
+    pub id: String,
+    pub kind: EntryKind,
+    pub entry: Option<Entry>,
+    pub expected_revision: Option<i64>,
+    pub local_version: i64,
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+        let db = Connection::open(path).with_context(|| format!("open {}", path.display()))?;
+        db.busy_timeout(std::time::Duration::from_secs(3))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            // The clipboard table can contain private, local-only content.
+            if path != Path::new(":memory:") {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+            }
+        }
+        db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE IF NOT EXISTS entries (
+               id TEXT PRIMARY KEY,
+               kind TEXT NOT NULL,
+               title TEXT NOT NULL,
+               subtitle TEXT NOT NULL DEFAULT '',
+               target TEXT NOT NULL,
+               updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+             );
+             CREATE TABLE IF NOT EXISTS extension_subtitles (
+               id TEXT PRIMARY KEY,
+               subtitle TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS script_folders (
+               path TEXT PRIMARY KEY
+             );
+             CREATE TABLE IF NOT EXISTS script_entries (
+               id TEXT PRIMARY KEY, folder TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS sync_items (
+               id TEXT PRIMARY KEY,
+               kind TEXT NOT NULL,
+               revision INTEGER,
+               pending INTEGER NOT NULL DEFAULT 0,
+               deleted INTEGER NOT NULL DEFAULT 0,
+               local_version INTEGER NOT NULL DEFAULT 1
+             );
+             CREATE TABLE IF NOT EXISTS sync_cursors (
+               collection TEXT PRIMARY KEY,
+               revision INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS sync_binding (
+               id INTEGER PRIMARY KEY CHECK(id=1),
+               fingerprint TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS quicklink_metadata (
+               id TEXT PRIMARY KEY REFERENCES entries(id), icon TEXT, application TEXT
+             );",
+        )?;
+        let has_version = db
+            .prepare("PRAGMA table_info(sync_items)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .any(|column| column.as_deref() == Ok("local_version"));
+        if !has_version {
+            db.execute(
+                "ALTER TABLE sync_items ADD COLUMN local_version INTEGER NOT NULL DEFAULT 1",
+                [],
+            )?;
+        }
+        db.execute(
+            "INSERT OR IGNORE INTO sync_items (id, kind, pending, deleted)
+            SELECT id, kind, 1, 0 FROM entries WHERE kind IN ('quicklink', 'snippet', 'note')",
+            [],
+        )?;
+        let store = Self { db };
+        store.init_clipboard()?;
+        store.init_text_expansion()?;
+        #[cfg(unix)]
+        if path != Path::new(":memory:") {
+            use std::os::unix::fs::PermissionsExt;
+            for suffix in ["-wal", "-shm"] {
+                let mut sidecar = path.as_os_str().to_owned();
+                sidecar.push(suffix);
+                match std::fs::set_permissions(&sidecar, std::fs::Permissions::from_mode(0o600)) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        }
+        Ok(store)
+    }
+
+    pub fn upsert(&self, entry: &Entry) -> Result<()> {
+        if entry.kind == EntryKind::Note && entry.target.len() > 1024 * 1024 {
+            bail!("note body exceeds 1 MiB");
+        }
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO entries (id, kind, title, subtitle, target, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, unixepoch())
+             ON CONFLICT(id) DO UPDATE SET
+               kind=excluded.kind, title=excluded.title, subtitle=excluded.subtitle,
+               target=excluded.target, updated_at=unixepoch()",
+            params![
+                entry.id,
+                entry.kind.as_str(),
+                entry.title,
+                entry.subtitle,
+                entry.target
+            ],
+        )?;
+        if matches!(
+            entry.kind,
+            EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+        ) {
+            tx.execute(
+                "INSERT INTO sync_items (id, kind, pending, deleted) VALUES (?1, ?2, 1, 0)
+                 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, pending=1, deleted=0,
+                   local_version=sync_items.local_version+1",
+                params![entry.id, entry.kind.as_str()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn delete(&self, id: &str) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        if let Some(kind) = tx
+            .query_row("SELECT kind FROM entries WHERE id=?1", [id], |r| {
+                r.get::<_, String>(0)
+            })
+            .optional()?
+        {
+            if kind == "quicklink" || kind == "snippet" || kind == "note" {
+                tx.execute(
+                    "INSERT INTO sync_items (id, kind, pending, deleted) VALUES (?1, ?2, 1, 1)
+                    ON CONFLICT(id) DO UPDATE SET pending=1, deleted=1,
+                      local_version=sync_items.local_version+1",
+                    params![id, kind],
+                )?;
+            }
+        }
+        tx.execute("DELETE FROM quicklink_metadata WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM entries WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM extension_subtitles WHERE id=?1", [id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_quicklink_metadata(
+        &self,
+        id: &str,
+        icon: Option<&str>,
+        application: Option<&str>,
+    ) -> Result<()> {
+        let kind: Option<String> = self
+            .db
+            .query_row("SELECT kind FROM entries WHERE id=?1", [id], |r| r.get(0))
+            .optional()?;
+        if kind.as_deref() != Some("quicklink") {
+            bail!("metadata can only be assigned to quicklinks");
+        }
+        if icon.is_none() && application.is_none() {
+            self.db
+                .execute("DELETE FROM quicklink_metadata WHERE id=?1", [id])?;
+        } else {
+            self.db.execute("INSERT INTO quicklink_metadata(id,icon,application) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET icon=excluded.icon, application=excluded.application", params![id, icon, application])?;
+        }
+        Ok(())
+    }
+
+    pub fn quicklink_metadata(&self, id: &str) -> Result<Option<(Option<String>, Option<String>)>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT icon,application FROM quicklink_metadata WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn replace_extension_entries(&self, prefix: &str, entries: &[Entry]) -> Result<()> {
+        if entries
+            .iter()
+            .any(|entry| entry.kind != EntryKind::Extension || !entry.id.starts_with(prefix))
+        {
+            bail!("extension entry identity mismatch");
+        }
+        let tx = self.db.unchecked_transaction()?;
+        {
+            let mut stmt =
+                tx.prepare("SELECT id FROM entries WHERE substr(id, 1, length(?1))=?1")?;
+            let old = stmt
+                .query_map([prefix], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for id in old {
+                if !entries.iter().any(|entry| entry.id == id) {
+                    tx.execute("DELETE FROM entries WHERE id=?1", [&id])?;
+                    tx.execute("DELETE FROM extension_subtitles WHERE id=?1", [&id])?;
+                }
+            }
+        }
+        for entry in entries {
+            let subtitle = tx
+                .query_row(
+                    "SELECT subtitle FROM extension_subtitles WHERE id=?1",
+                    [&entry.id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .unwrap_or_else(|| entry.subtitle.clone());
+            tx.execute(
+                "INSERT INTO entries (id, kind, title, subtitle, target, updated_at)
+                 VALUES (?1, 'extension', ?2, ?3, ?4, unixepoch())
+                 ON CONFLICT(id) DO UPDATE SET kind='extension', title=excluded.title,
+                   subtitle=excluded.subtitle, target=excluded.target, updated_at=unixepoch()",
+                params![entry.id, entry.title, subtitle, entry.target],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Replace one folder's local-only script index atomically.
+    pub fn replace_script_commands(&self, folder: &str, entries: &[Entry]) -> Result<()> {
+        if entries
+            .iter()
+            .any(|e| e.kind != EntryKind::ScriptCommand || !e.id.starts_with("script:"))
+        {
+            bail!("script entry identity mismatch");
+        }
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO script_folders(path) VALUES (?1)",
+            [folder],
+        )?;
+        let old = {
+            let mut stmt = tx.prepare("SELECT id FROM script_entries WHERE folder=?1")?;
+            let ids = stmt
+                .query_map([folder], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            ids
+        };
+        for id in old {
+            if !entries.iter().any(|e| e.id == id) {
+                tx.execute(
+                    "DELETE FROM entries WHERE id=?1 AND kind='script_command'",
+                    [&id],
+                )?;
+                tx.execute("DELETE FROM script_entries WHERE id=?1", [&id])?;
+            }
+        }
+        for e in entries {
+            tx.execute("INSERT INTO entries(id,kind,title,subtitle,target) VALUES (?1,'script_command',?2,?3,?4)
+                ON CONFLICT(id) DO UPDATE SET kind='script_command',title=excluded.title,subtitle=excluded.subtitle,target=excluded.target",
+                params![e.id,e.title,e.subtitle,e.target])?;
+            tx.execute("INSERT INTO script_entries(id,folder) VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET folder=excluded.folder", params![e.id,folder])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn script_folders(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT path FROM script_folders ORDER BY path")?;
+        let rows = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    pub fn script_folder(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT folder FROM script_entries WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn update_extension_subtitle(
+        &self,
+        id: &str,
+        subtitle: Option<&str>,
+        default_subtitle: &str,
+    ) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        let changed = tx.execute(
+            "UPDATE entries SET subtitle=?2, updated_at=unixepoch() WHERE id=?1 AND kind='extension'",
+            params![id, subtitle.unwrap_or(default_subtitle)],
+        )?;
+        if changed != 1 {
+            bail!("extension command is not registered");
+        }
+        if let Some(subtitle) = subtitle {
+            tx.execute(
+                "INSERT INTO extension_subtitles (id, subtitle) VALUES (?1, ?2)
+                 ON CONFLICT(id) DO UPDATE SET subtitle=excluded.subtitle",
+                params![id, subtitle],
+            )?;
+        } else {
+            tx.execute("DELETE FROM extension_subtitles WHERE id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn pending(&self, kind: EntryKind) -> Result<Vec<PendingChange>> {
+        let mut stmt = self.db.prepare("SELECT id, kind, revision, deleted, local_version FROM sync_items WHERE kind=?1 AND pending=1 ORDER BY id")?;
+        let rows = stmt.query_map([kind.as_str()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<i64>>(2)?,
+                r.get::<_, bool>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, kind, expected_revision, deleted, local_version) = row?;
+            let entry = if deleted {
+                None
+            } else {
+                Some(
+                    self.get(&id)?
+                        .with_context(|| format!("pending entry missing: {id}"))?,
+                )
+            };
+            Ok(PendingChange {
+                id,
+                kind: EntryKind::parse(&kind)?,
+                entry,
+                expected_revision,
+                local_version,
+            })
+        })
+        .collect()
+    }
+
+    pub fn get(&self, id: &str) -> Result<Option<Entry>> {
+        Ok(self.list()?.into_iter().find(|entry| entry.id == id))
+    }
+
+    pub fn revision(&self, id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .db
+            .query_row("SELECT revision FROM sync_items WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
+    pub fn is_pending(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .query_row("SELECT pending FROM sync_items WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    pub fn mark_uploaded(&self, id: &str, revision: i64, local_version: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE sync_items SET revision=?2,
+             pending=CASE WHEN local_version=?3 THEN 0 ELSE pending END WHERE id=?1",
+            params![id, revision, local_version],
+        )?;
+        Ok(())
+    }
+
+    pub fn apply_remote(
+        &self,
+        id: &str,
+        kind: EntryKind,
+        entry: Option<&Entry>,
+        revision: i64,
+    ) -> Result<()> {
+        if !matches!(
+            kind,
+            EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+        ) {
+            bail!("remote sync cannot modify this entry kind");
+        }
+        if let Some(existing) = self.get(id)? {
+            if existing.kind != kind {
+                bail!("remote sync item conflicts with a different local entry kind");
+            }
+        }
+        let tx = self.db.unchecked_transaction()?;
+        if let Some(entry) = entry {
+            if entry.id != id || entry.kind != kind {
+                bail!("remote item identity mismatch");
+            }
+            if kind == EntryKind::Note && entry.target.len() > 1024 * 1024 {
+                bail!("note body exceeds 1 MiB");
+            }
+            tx.execute(
+                "INSERT INTO entries (id, kind, title, subtitle, target, updated_at)
+                VALUES (?1, ?2, ?3, ?4, ?5, unixepoch())
+                ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, title=excluded.title,
+                subtitle=excluded.subtitle, target=excluded.target, updated_at=unixepoch()",
+                params![
+                    entry.id,
+                    kind.as_str(),
+                    entry.title,
+                    entry.subtitle,
+                    entry.target
+                ],
+            )?;
+        } else {
+            tx.execute("DELETE FROM entries WHERE id=?1", [id])?;
+        }
+        tx.execute("INSERT INTO sync_items (id, kind, revision, pending, deleted) VALUES (?1, ?2, ?3, 0, ?4)
+            ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, pending=0, deleted=excluded.deleted",
+            params![id, kind.as_str(), revision, entry.is_none()])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn cursor(&self, collection: &str) -> Result<i64> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT revision FROM sync_cursors WHERE collection=?1",
+                [collection],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    pub fn set_cursor(&self, collection: &str, revision: i64) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO sync_cursors (collection, revision) VALUES (?1, ?2)
+            ON CONFLICT(collection) DO UPDATE SET revision=excluded.revision",
+            params![collection, revision],
+        )?;
+        Ok(())
+    }
+
+    pub fn check_sync_binding(&self, fingerprint: &str) -> Result<()> {
+        let current: Option<String> = self
+            .db
+            .query_row(
+                "SELECT fingerprint FROM sync_binding WHERE id=1",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if current
+            .as_deref()
+            .is_some_and(|current| current != fingerprint)
+        {
+            bail!("this local database is already bound to another sync account or server");
+        }
+        Ok(())
+    }
+
+    pub fn bind_sync(&self, fingerprint: &str) -> Result<()> {
+        self.check_sync_binding(fingerprint)?;
+        self.db.execute(
+            "INSERT OR IGNORE INTO sync_binding (id, fingerprint) VALUES (1, ?1)",
+            [fingerprint],
+        )?;
+        Ok(())
+    }
+
+    pub fn list(&self) -> Result<Vec<Entry>> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT id, kind, title, subtitle, target FROM entries")?;
+        let rows = stmt.query_map([], |row| {
+            let kind: String = row.get(1)?;
+            Ok((row.get(0)?, kind, row.get(2)?, row.get(3)?, row.get(4)?))
+        })?;
+        rows.map(|row| {
+            let (id, kind, title, subtitle, target) = row?;
+            Ok(Entry {
+                id,
+                kind: EntryKind::parse(&kind)?,
+                title,
+                subtitle,
+                target,
+            })
+        })
+        .collect()
+    }
+
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Entry>> {
+        if let Some(expression) = query.trim().strip_prefix('=') {
+            let expression = expression.trim();
+            if let Some((value, unit)) = convert_units(expression) {
+                let result = format_conversion(value);
+                return Ok(vec![Entry {
+                    id: format!("calculator:{expression}"),
+                    kind: EntryKind::Calculator,
+                    title: format!("{result} {unit}"),
+                    subtitle: format!("Copy result · {expression}"),
+                    target: result,
+                }]
+                .into_iter()
+                .take(limit)
+                .collect());
+            }
+            if let Ok(value) = evalexpr::eval_number(expression) {
+                if value.is_finite() {
+                    let result = value.to_string();
+                    return Ok(vec![Entry {
+                        id: format!("calculator:{expression}"),
+                        kind: EntryKind::Calculator,
+                        title: result.clone(),
+                        subtitle: format!("Copy result · {expression}"),
+                        target: result,
+                    }]
+                    .into_iter()
+                    .take(limit)
+                    .collect());
+                }
+            }
+            return Ok(Vec::new());
+        }
+        let query = query.trim().to_lowercase();
+        let mut entries: Vec<(i64, Entry)> = self
+            .list()?
+            .into_iter()
+            .filter_map(|entry| {
+                if query.is_empty() {
+                    return Some((0, entry));
+                }
+                let title = entry.title.to_lowercase();
+                let subtitle = entry.subtitle.to_lowercase();
+                let body_matches =
+                    entry.kind == EntryKind::Note && entry.target.to_lowercase().contains(&query);
+                let score = if title == query {
+                    1000
+                } else if title.starts_with(&query) {
+                    800
+                } else if title.contains(&query) {
+                    600
+                } else if subtitle.contains(&query) {
+                    300
+                } else if body_matches {
+                    260
+                } else {
+                    (strsim::jaro_winkler(&title, &query) * 250.0) as i64
+                };
+                (score >= 180).then_some((score, entry))
+            })
+            .collect();
+        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
+        Ok(entries
+            .into_iter()
+            .take(limit)
+            .map(|(_, entry)| entry)
+            .collect())
+    }
+}
+
+pub fn note_preview(body: &str) -> String {
+    body.lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(100)
+        .collect()
+}
+
+pub fn default_db_path() -> PathBuf {
+    let base = std::env::var_os("XCAST_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("."));
+            home.join("Library/Application Support/XCast")
+        });
+    base.join("xcast.sqlite")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_keep_identity_sync_and_search_body() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = Entry {
+            id: "note:one".into(),
+            kind: EntryKind::Note,
+            title: "Daily".into(),
+            subtitle: note_preview("\nFirst line\nSecond line"),
+            target: "First line\nSecret telescope".into(),
+        };
+        assert_eq!(entry.subtitle, "First line");
+        store.upsert(&entry).unwrap();
+        assert_eq!(store.search("telescope", 10).unwrap(), vec![entry.clone()]);
+        assert_eq!(store.pending(EntryKind::Note).unwrap().len(), 1);
+        store.mark_uploaded(&entry.id, 2, 1).unwrap();
+        store.delete(&entry.id).unwrap();
+        assert!(store.pending(EntryKind::Note).unwrap()[0].entry.is_none());
+        store
+            .apply_remote(&entry.id, EntryKind::Note, Some(&entry), 3)
+            .unwrap();
+        assert_eq!(store.get(&entry.id).unwrap(), Some(entry));
+    }
+
+    #[test]
+    fn oversized_note_is_rejected() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = Entry {
+            id: "note:large".into(),
+            kind: EntryKind::Note,
+            title: "Large".into(),
+            subtitle: String::new(),
+            target: "x".repeat(1024 * 1024 + 1),
+        };
+        assert!(store.upsert(&entry).is_err());
+        assert!(store.list().unwrap().is_empty());
+        assert!(store
+            .apply_remote(&entry.id, EntryKind::Note, Some(&entry), 1)
+            .is_err());
+    }
+
+    #[test]
+    fn search_orders_exact_before_prefix_and_contains() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for (id, title) in [("1", "Notes backup"), ("2", "Notes"), ("3", "Notes app")] {
+            store
+                .upsert(&Entry {
+                    id: id.into(),
+                    kind: EntryKind::Quicklink,
+                    title: title.into(),
+                    subtitle: String::new(),
+                    target: "https://example.com".into(),
+                })
+                .unwrap();
+        }
+        let result = store.search("notes", 10).unwrap();
+        assert_eq!(result[0].title, "Notes");
+        assert_eq!(result.len(), 3);
+    }
+
+    #[test]
+    fn local_edits_and_deletion_keep_sync_revision() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let mut entry = Entry {
+            id: "link:Docs".into(),
+            kind: EntryKind::Quicklink,
+            title: "Docs".into(),
+            subtitle: "https://example.com".into(),
+            target: "https://example.com".into(),
+        };
+        store.upsert(&entry).unwrap();
+        assert_eq!(store.pending(EntryKind::Quicklink).unwrap().len(), 1);
+        store.mark_uploaded(&entry.id, 7, 1).unwrap();
+        entry.target = "https://example.org".into();
+        store.upsert(&entry).unwrap();
+        assert_eq!(
+            store.pending(EntryKind::Quicklink).unwrap()[0].expected_revision,
+            Some(7)
+        );
+        store.delete(&entry.id).unwrap();
+        let pending = store.pending(EntryKind::Quicklink).unwrap();
+        assert!(pending[0].entry.is_none());
+        assert_eq!(pending[0].expected_revision, Some(7));
+        store
+            .apply_remote(&entry.id, EntryKind::Quicklink, None, 8)
+            .unwrap();
+        assert!(store.pending(EntryKind::Quicklink).unwrap().is_empty());
+        assert!(store.get(&entry.id).unwrap().is_none());
+    }
+
+    #[test]
+    fn remote_changes_do_not_become_pending() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = Entry {
+            id: "snippet:Hi".into(),
+            kind: EntryKind::Snippet,
+            title: "Hi".into(),
+            subtitle: "Copy snippet".into(),
+            target: "Hello".into(),
+        };
+        store
+            .apply_remote(&entry.id, entry.kind, Some(&entry), 12)
+            .unwrap();
+        store.set_cursor("snippets", 12).unwrap();
+        assert_eq!(store.cursor("snippets").unwrap(), 12);
+        assert_eq!(store.get(&entry.id).unwrap(), Some(entry));
+        assert!(store.pending(EntryKind::Snippet).unwrap().is_empty());
+    }
+
+    #[test]
+    fn upload_ack_does_not_clear_a_newer_local_edit() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let mut entry = Entry {
+            id: "snippet:Hi".into(),
+            kind: EntryKind::Snippet,
+            title: "Hi".into(),
+            subtitle: "Copy snippet".into(),
+            target: "first".into(),
+        };
+        store.upsert(&entry).unwrap();
+        let sent = store.pending(EntryKind::Snippet).unwrap().remove(0);
+        entry.target = "second".into();
+        store.upsert(&entry).unwrap();
+        store
+            .mark_uploaded(&entry.id, 3, sent.local_version)
+            .unwrap();
+        let pending = store.pending(EntryKind::Snippet).unwrap();
+        assert_eq!(pending[0].expected_revision, Some(3));
+        assert_eq!(pending[0].entry.as_ref().unwrap().target, "second");
+    }
+
+    #[test]
+    fn sync_binding_rejects_another_account() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.bind_sync("first").unwrap();
+        assert!(store.check_sync_binding("first").is_ok());
+        assert!(store.check_sync_binding("second").is_err());
+    }
+
+    #[test]
+    fn calculator_returns_finite_result_without_persisting_it() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let results = store.search("= (12 + 8) / 4", 8).unwrap();
+        assert_eq!(results[0].kind, EntryKind::Calculator);
+        assert_eq!(results[0].target, "5");
+        assert!(store.list().unwrap().is_empty());
+        assert!(store.search("= 1 / 0", 8).unwrap().is_empty());
+    }
+
+    #[test]
+    fn quicklink_metadata_and_snippet_keyword_persist_with_entries() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store
+            .upsert(&Entry {
+                id: "link:test".into(),
+                kind: EntryKind::Quicklink,
+                title: "Test".into(),
+                subtitle: "https://example.com".into(),
+                target: "https://example.com".into(),
+            })
+            .unwrap();
+        store
+            .set_quicklink_metadata("link:test", Some("star"), Some("Safari"))
+            .unwrap();
+        assert_eq!(
+            store.quicklink_metadata("link:test").unwrap(),
+            Some((Some("star".into()), Some("Safari".into())))
+        );
+        store
+            .upsert(&Entry {
+                id: "snippet:test".into(),
+                kind: EntryKind::Snippet,
+                title: "Test".into(),
+                subtitle: "Copy snippet".into(),
+                target: "hello".into(),
+            })
+            .unwrap();
+        store.set_snippet_keyword("snippet:test", ";hi").unwrap();
+        assert_eq!(
+            store.snippet_keyword("snippet:test").unwrap(),
+            Some(";hi".into())
+        );
+        store.delete("link:test").unwrap();
+        assert!(store.quicklink_metadata("link:test").unwrap().is_none());
+    }
+
+    #[test]
+    fn conversion_search_is_ephemeral_and_respects_limit() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let results = store.search("= 1 mi to km", 8).unwrap();
+        assert_eq!(results[0].title, "1.609344 km");
+        assert_eq!(results[0].target, "1.609344");
+        assert_eq!(results[0].kind, EntryKind::Calculator);
+        assert!(store.search("= 1 mi to km", 0).unwrap().is_empty());
+        assert!(store.search("= 1 kg to m", 8).unwrap().is_empty());
+        assert!(store.list().unwrap().is_empty());
+        assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
+    }
+}

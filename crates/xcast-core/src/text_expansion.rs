@@ -1,0 +1,258 @@
+use crate::{parse_arguments, EntryKind, Store};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct TextExpansionSettings {
+    pub enabled: bool,
+    pub excluded_apps: Vec<String>,
+}
+
+impl Default for TextExpansionSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            excluded_apps: [
+                "com.apple.Terminal",
+                "com.googlecode.iterm2",
+                "com.1password.1password",
+                "com.agilebits.onepassword7",
+                "com.apple.systempreferences",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SnippetExpansion {
+    pub keyword: String,
+    pub text: String,
+}
+
+fn validate_expansion(text: &str) -> Result<()> {
+    if text.is_empty() || text.encode_utf16().count() > 16_384 || !parse_arguments(text)?.is_empty()
+    {
+        bail!("automatic expansion needs 1–16384 UTF-16 units of plain text without argument placeholders");
+    }
+    Ok(())
+}
+
+impl Store {
+    pub(crate) fn init_text_expansion(&self) -> Result<()> {
+        self.db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS snippet_keywords (
+                id TEXT PRIMARY KEY REFERENCES entries(id), keyword TEXT NOT NULL UNIQUE,
+                enabled INTEGER NOT NULL DEFAULT 1
+             );
+             CREATE TABLE IF NOT EXISTS text_expansion_settings (
+                id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS delete_snippet_keyword AFTER DELETE ON entries
+             BEGIN DELETE FROM snippet_keywords WHERE id=OLD.id; END;
+             CREATE TRIGGER IF NOT EXISTS remove_non_snippet_keyword AFTER UPDATE OF kind ON entries
+             WHEN NEW.kind != 'snippet'
+             BEGIN DELETE FROM snippet_keywords WHERE id=NEW.id; END;",
+        )?;
+        Ok(())
+    }
+
+    pub fn snippet_keyword(&self, id: &str) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT keyword FROM snippet_keywords WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_snippet_keyword(&self, id: &str, keyword: &str) -> Result<()> {
+        let entry = self
+            .list()?
+            .into_iter()
+            .find(|e| e.id == id)
+            .context("snippet not found")?;
+        if entry.kind != EntryKind::Snippet {
+            bail!("keywords can only be assigned to snippets");
+        }
+        if keyword.is_empty() {
+            self.db
+                .execute("DELETE FROM snippet_keywords WHERE id=?1", [id])?;
+            return Ok(());
+        }
+        if !(2..=64).contains(&keyword.len()) || !keyword.bytes().all(|c| c.is_ascii_graphic()) {
+            bail!("keyword must contain 2–64 visible ASCII characters without spaces");
+        }
+        validate_expansion(&entry.target)?;
+        self.db.execute(
+            "INSERT INTO snippet_keywords(id,keyword) VALUES(?1,?2)
+             ON CONFLICT(id) DO UPDATE SET keyword=excluded.keyword,enabled=1",
+            params![id, keyword],
+        )?;
+        Ok(())
+    }
+
+    pub fn text_expansion_settings(&self) -> Result<TextExpansionSettings> {
+        let value: Option<String> = self
+            .db
+            .query_row(
+                "SELECT value FROM text_expansion_settings WHERE id=1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(match value {
+            Some(v) => serde_json::from_str(&v)?,
+            None => TextExpansionSettings::default(),
+        })
+    }
+
+    pub fn set_text_expansion_settings(&self, settings: &TextExpansionSettings) -> Result<()> {
+        if settings.excluded_apps.len() > 100
+            || settings.excluded_apps.iter().any(|id| {
+                id.is_empty()
+                    || id.len() > 255
+                    || !id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b".-_".contains(&c))
+            })
+        {
+            bail!("use at most 100 application bundle IDs, each containing letters, digits, dots, hyphens or underscores");
+        }
+        self.db.execute("INSERT INTO text_expansion_settings VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET value=excluded.value", [serde_json::to_string(settings)?])?;
+        Ok(())
+    }
+
+    pub fn snippet_expansions(&self) -> Result<Vec<SnippetExpansion>> {
+        let mut stmt = self.db.prepare(
+            "SELECT keyword,target FROM snippet_keywords JOIN entries USING(id)
+             WHERE entries.kind='snippet' AND snippet_keywords.enabled=1 ORDER BY keyword",
+        )?;
+        let records = stmt.query_map([], |r| {
+            Ok(SnippetExpansion {
+                keyword: r.get(0)?,
+                text: r.get(1)?,
+            })
+        })?;
+        let mut result = Vec::new();
+        for record in records {
+            let record = record?;
+            // Synced or edited snippets can become templates or exceed the native limit.
+            if validate_expansion(&record.text).is_ok() {
+                result.push(record);
+                if result.len() > 1000 {
+                    bail!("automatic expansion supports at most 1000 enabled keywords");
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Entry;
+    use std::path::Path;
+    fn snippet(store: &Store, id: &str, target: &str) {
+        store
+            .upsert(&Entry {
+                id: id.into(),
+                kind: EntryKind::Snippet,
+                title: id.into(),
+                subtitle: "".into(),
+                target: target.into(),
+            })
+            .unwrap();
+    }
+    #[test]
+    fn keywords_are_unique_local_and_cleaned_up() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        snippet(&store, "s1", "你好 👋");
+        snippet(&store, "s2", "second");
+        let pending = store.pending(EntryKind::Snippet).unwrap().len();
+        store.set_snippet_keyword("s1", ";hello").unwrap();
+        assert_eq!(store.pending(EntryKind::Snippet).unwrap().len(), pending);
+        assert!(store.set_snippet_keyword("s2", ";hello").is_err());
+        assert_eq!(store.snippet_expansions().unwrap()[0].text, "你好 👋");
+        store.set_snippet_keyword("s1", ";hi").unwrap();
+        store.set_snippet_keyword("s2", ";hello").unwrap();
+        store.delete("s1").unwrap();
+        assert!(store.snippet_keyword("s1").unwrap().is_none());
+        store.set_snippet_keyword("s2", "").unwrap();
+        assert!(store.snippet_expansions().unwrap().is_empty());
+    }
+    #[test]
+    fn unsafe_or_ambiguous_expansions_are_rejected() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        snippet(&store, "s", "literal");
+        for keyword in ["a", "a b", "a\nb", "中文"] {
+            assert!(store.set_snippet_keyword("s", keyword).is_err());
+        }
+        assert!(store.set_snippet_keyword("s", &"x".repeat(65)).is_err());
+        store.set_snippet_keyword("s", ";ok").unwrap();
+        snippet(&store, "s", "{argument name=\"name\"}");
+        assert!(store.snippet_expansions().unwrap().is_empty());
+        assert!(store.set_snippet_keyword("s", ";bad").is_err());
+        snippet(&store, "s", &"😀".repeat(8193));
+        assert!(store.snippet_expansions().unwrap().is_empty());
+    }
+    #[test]
+    fn expansion_settings_are_opt_in_and_persist() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let mut settings = store.text_expansion_settings().unwrap();
+        assert!(!settings.enabled);
+        assert!(settings
+            .excluded_apps
+            .contains(&"com.googlecode.iterm2".into()));
+        settings.enabled = true;
+        store.set_text_expansion_settings(&settings).unwrap();
+        assert_eq!(store.text_expansion_settings().unwrap(), settings);
+        settings.excluded_apps.push("invalid bundle id".into());
+        assert!(store.set_text_expansion_settings(&settings).is_err());
+    }
+
+    #[test]
+    fn keyword_limit_counts_valid_expansions_without_hiding_later_records() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let tx = store.db.unchecked_transaction().unwrap();
+        for i in 0..1000 {
+            tx.execute(
+                "INSERT INTO entries(id,kind,title,target) VALUES(?1,'snippet',?1,'hello')",
+                [format!("s{i:04}")],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO snippet_keywords(id,keyword) VALUES(?1,?1)",
+                [format!("s{i:04}")],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        assert_eq!(store.snippet_expansions().unwrap().len(), 1000);
+        for i in 1000..1002 {
+            snippet(&store, &format!("s{i:04}"), "hello");
+            store
+                .set_snippet_keyword(&format!("s{i:04}"), &format!("s{i:04}"))
+                .unwrap();
+        }
+        assert!(store.snippet_expansions().is_err());
+        // An edit/sync can turn existing keyword entries into argument templates.
+        store
+            .db
+            .execute(
+                "UPDATE entries SET target='{argument}' WHERE id != 's1001'",
+                [],
+            )
+            .unwrap();
+        let remaining = store.snippet_expansions().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].keyword, "s1001");
+    }
+}

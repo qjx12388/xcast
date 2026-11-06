@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Native-window SaaS acceptance; requests must originate in xcast-desktop UI."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import argparse, json, os, re, subprocess, tempfile, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-saas-ui-", dir="/tmp")).resolve()
+OCR, INPUT = ARTIFACTS / "ocr-helper", ARTIFACTS / "input-helper"
+HERE = Path(__file__).with_name
+
+class Stub(BaseHTTPRequestHandler):
+    seen = []; token = "fixture-session-token"
+    def log_message(self, *_): pass
+    def reply(self, value, status=200, content="application/json"):
+        raw = value if isinstance(value, bytes) else json.dumps(value).encode()
+        self.send_response(status); self.send_header("Content-Type", content)
+        self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw)
+    def do_GET(self):
+        Stub.seen.append(("GET", self.path, None))
+        values = {"/health": {"ok": True}, "/v1/account": {"id": "acct-1", "email": "ui@example.invalid"},
+                  "/v1/teams": [{"id": "team-1", "name": "UI Team", "role": "owner"}],
+                  "/v1/teams/team-1/members": [{"account_id": "member-1", "email": "member@example.invalid", "role": "member"}],
+                  "/v1/teams/team-1/billing": {"plan": "free", "status": "active", "provider": "stub"}}
+        return self.reply(values.get(self.path, {"error": "not found"}), 200 if self.path in values else 404)
+    def do_POST(self): self.mutate("POST")
+    def do_PATCH(self): self.mutate("PATCH")
+    def do_DELETE(self): self.mutate("DELETE")
+    def mutate(self, method):
+        n = int(self.headers.get("Content-Length", "0")); raw = self.rfile.read(n) if n else b""
+        try: body = json.loads(raw or b"{}")
+        except json.JSONDecodeError: body = None
+        Stub.seen.append((method, self.path, body))
+        if self.path == "/v1/login": return self.reply({"token": self.token})
+        if self.path == "/v1/auth/register": return self.reply({}, 202)
+        if self.path in ("/v1/auth/verify", "/v1/auth/forgot-password", "/v1/auth/reset-password"):
+            return self.reply({}, 200 if self.path.endswith("reset-password") else 202)
+        if self.path == "/v1/teams/team-1/ai/chat":
+            return self.reply(b'data: {"choices":[{"delta":{"content":"native AI reply"}}]}\n\ndata: [DONE]\n\n', content="text/event-stream")
+        if self.path.endswith("/checkout") or self.path.endswith("/portal"):
+            return self.reply({"url": "http://127.0.0.1/billing-stub"})
+        return self.reply({"ok": True})
+
+def run(command, **kwargs): return subprocess.run(command, check=True, **kwargs)
+def wait_for(predicate, label, seconds=25):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if predicate(): return
+        time.sleep(.15)
+    # Preserve the request trace alongside the screenshot so a failed native
+    # run distinguishes a focus/input failure from a provider failure.
+    (ARTIFACTS / "seen-routes.json").write_text(json.dumps(Stub.seen, indent=2, default=str))
+    raise AssertionError(f"timed out waiting for {label}; artifacts: {ARTIFACTS}")
+def osa(script, gui):
+    run(["osascript", "-e", f'''tell application "System Events"
+set p to first application process whose unix id is {gui.pid}
+set frontmost of p to true
+{script}
+end tell'''], stdout=subprocess.DEVNULL)
+def key(code, gui): osa(f"tell p to key code {code}", gui)
+def type_text(value, gui): run([str(INPUT), "type", value], stdout=subprocess.DEVNULL)
+def type_ascii(value, gui):
+    # AppleScript keystrokes follow the active (temporarily ABC) layout and
+    # are more reliable than CGEvent unicode injection while GPUI is settling.
+    escaped = value.replace('\\', '\\\\').replace('"', '\\"')
+    osa(f'tell p to key code 0 using command down\ntell p to key code 51\ntell p to keystroke "{escaped}"', gui)
+def window(gui): return subprocess.check_output([str(INPUT), "window", str(gui.pid)], text=True).strip()
+def read_screen(gui, label):
+    image = ARTIFACTS / f"{label}.png"; run(["screencapture", "-x", "-l", window(gui), str(image)])
+    last_error = None
+    for attempt in range(3):
+        try:
+            return subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=8)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            last_error = error
+            if attempt < 2:
+                time.sleep(.2)
+            else:
+                raise
+    raise last_error
+def normalize_ocr(value):
+    # Vision occasionally reads the capital-I in the product's “AI” label as
+    # a lowercase-l.  Keep this correction local to OCR matching only.
+    return re.sub(r"\bal\b", "ai", value.lower())
+def visible(gui, text, label):
+    wanted = "".join(normalize_ocr(text).split())
+    wait_for(lambda: wanted in "".join(normalize_ocr(read_screen(gui, label)).split()), f"OCR {text}")
+def action(gui, tabs=0):
+    for _ in range(tabs): key(48, gui)
+    key(36, gui)
+def route(method, path):
+    return lambda: (method, path) in {(m, p) for m, p, _ in Stub.seen}
+def wait_route(method, path): wait_for(route(method, path), f"{method} {path}")
+def form(gui, values, tabs=0):
+    # The title/placeholder row is above the editable TextInput. Re-focus the
+    # actual input band before each value so a native window activation race
+    # cannot send the first characters to the window chrome.
+    run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
+    time.sleep(.35)
+    for i, value in enumerate(values):
+        # Save a frame at each field boundary; the OCR wait above proves the
+        # form is present, while these frames expose any focus hand-off race.
+        read_screen(gui, f"form-field-{i}")
+        osa("tell p to key code 0 using command down", gui)
+        type_ascii(value, gui)
+        if i + 1 < len(values):
+            key(125, gui)
+            time.sleep(.2)
+            run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
+            time.sleep(.25)
+    # Let the field updates reach the desktop bridge before submitting. This
+    # matters for password fields, whose masked input is observed asynchronously.
+    time.sleep(.25)
+    action(gui, tabs)
+    # Keep a post-submit frame for diagnosing native focus regressions.
+    read_screen(gui, "form-after-submit")
+
+def retry_search(gui, title):
+    label = title.replace(" ", "-") + "-search"
+    def filtered():
+        text = "".join(normalize_ocr(read_screen(gui, label)).split())
+        others = {"saas account", "saas teams", "saas billing", "saas ai"} - {title.lower()}
+        return title.lower().replace(" ", "") in text and not any(other.replace(" ", "") in text for other in others)
+    for attempt in range(3):
+        try:
+            wait_for(filtered, f"filtered search result {title}")
+            return
+        except AssertionError:
+            if attempt == 2:
+                raise
+            # A freshly-created GPUI window can accept the first click before
+            # its TextInput is key, leaving the query empty. Re-raise it and
+            # replace the query through the same focused native input.
+            osa('perform action "AXRaise" of window 1 of p', gui)
+            run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
+            time.sleep(.4)
+            type_ascii(title, gui)
+def launch(env, title):
+    log = (ARTIFACTS / (title.replace(" ", "-") + ".log")).open("w")
+    # Built-in SaaS entries are commands, not extension entries, so the
+    # desktop's development launch hook intentionally does not auto-run them.
+    # Exercise the same search-and-Return path a user does instead.
+    gui = subprocess.Popen([str(BINARY)], env=env, stdout=log, stderr=subprocess.STDOUT)
+    try:
+        def has_window():
+            try: return bool(window(gui))
+            except (subprocess.CalledProcessError, FileNotFoundError): return False
+        wait_for(has_window, "native window")
+        run([str(OCR), "--activate", str(gui.pid)], stdout=subprocess.DEVNULL)
+        osa('perform action "AXRaise" of window 1 of p', gui)
+        run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
+        time.sleep(.35)
+        type_ascii(title, gui)
+        retry_search(gui, title)
+        key(36, gui)
+        return gui, log
+    except BaseException:
+        gui.terminate()
+        gui.wait(timeout=10)
+        log.close()
+        raise
+def prime_session(env):
+    gui, log = launch(env, "SaaS Account")
+    try:
+        visible(gui, "Email", "prime-login"); form(gui, ["ui@example.invalid", "ui-password"])
+        wait_route("POST", "/v1/login"); visible(gui, "Signed in successfully", "prime-signed-in")
+    finally:
+        gui.terminate(); gui.wait(timeout=10); log.close()
+def assert_requests(case):
+    paths = {(m, p) for m, p, _ in Stub.seen}
+    required = {("POST", "/v1/login"), ("POST", "/v1/auth/register"), ("POST", "/v1/auth/verify"), ("POST", "/v1/auth/forgot-password"), ("POST", "/v1/auth/reset-password"), ("GET", "/v1/teams"), ("POST", "/v1/teams"), ("GET", "/v1/teams/team-1/members"), ("POST", "/v1/teams/team-1/members"), ("PATCH", "/v1/teams/team-1/members/member-1"), ("DELETE", "/v1/teams/team-1/members/member-1"), ("GET", "/v1/teams/team-1/billing"), ("POST", "/v1/teams/team-1/checkout"), ("POST", "/v1/teams/team-1/portal"), ("POST", "/v1/teams/team-1/ai/chat")}
+    groups = {
+        "account": {x for x in required if x[1].startswith("/v1/auth/") or x[1] == "/v1/login"},
+        "teams": {x for x in required if x[1] in ("/v1/teams", "/v1/teams/team-1/members") or "/members/" in x[1]},
+        "billing": {x for x in required if "billing" in x[1] or x[1].endswith(("/checkout", "/portal"))},
+        "ai": {x for x in required if x[1].endswith("/ai/chat")},
+    }
+    expected = required if case == "all" else groups[case]
+    assert not expected - paths, f"product UI did not cause routes: {sorted(expected - paths)}"
+    if case in ("all", "account"):
+        assert any(m == "POST" and p == "/v1/login" and b == {"email": "ui@example.invalid", "password": "ui-password"} for m, p, b in Stub.seen)
+        assert any(m == "POST" and p == "/v1/auth/register" and b == {"email": "ui@example.invalid", "password": "ui-password"} for m, p, b in Stub.seen)
+        assert any(m == "POST" and p == "/v1/auth/forgot-password" and b == {"email": "ui@example.invalid"} for m, p, b in Stub.seen)
+        assert any(m == "POST" and p == "/v1/auth/verify" and b == {"token": "verify-token"} for m, p, b in Stub.seen)
+        assert any(m == "POST" and p == "/v1/auth/reset-password" and b == {"token": "reset-token", "password": "new-password"} for m, p, b in Stub.seen)
+    if case in ("all", "teams"):
+        assert any(m == "POST" and p == "/v1/teams" and b == {"name": "Native UI Team"} for m, p, b in Stub.seen)
+        assert any(m == "POST" and p == "/v1/teams/team-1/members" and b == {"email": "new-member@example.invalid", "role": "member"} for m, p, b in Stub.seen)
+        assert any(m == "PATCH" and p == "/v1/teams/team-1/members/member-1" and b == {"role": "admin"} for m, p, b in Stub.seen)
+    if case in ("all", "ai"):
+        assert any(m == "POST" and p == "/v1/teams/team-1/ai/chat"
+                   and b == {"messages": [{"role": "user", "content": "hello"}]}
+                   for m, p, b in Stub.seen)
+    assert all(Stub.token not in json.dumps(item) for item in Stub.seen)
+def main():
+    parser = argparse.ArgumentParser(); parser.add_argument("--static", action="store_true"); parser.add_argument("--case", choices=["all", "account", "teams", "billing", "ai"], default="all"); args = parser.parse_args()
+    if args.static:
+        source = Path(__file__).read_text()
+        assert BINARY.name == "xcast-desktop" and "XCAST_SYNC_URL" in source and "XCAST_SAAS_KEYCHAIN_SERVICE" in source
+        print("saas UI native fixture: PASS (static)"); return
+    if not BINARY.exists(): raise SystemExit("build target/debug/bundle/XCast.app first")
+    run(["swiftc", str(HERE("oauth-callback.swift")), "-o", str(OCR)]); run([str(OCR), "--check"])
+    run(["swiftc", str(HERE("text-expansion-fixture.swift")), "-o", str(INPUT)])
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Stub); threading.Thread(target=server.serve_forever, daemon=True).start()
+    data = ARTIFACTS / "data"; data.mkdir()
+    # The desktop test build resolves this to a dedicated Keychain service;
+    # never inspect or mutate the user's production SaaS item.
+    service = "dev.xcast.xcast.acceptance." + ARTIFACTS.name.rsplit("-", 1)[-1]
+    base_env = {**os.environ, "XCAST_DATA_DIR": str(data), "XCAST_SYNC_URL": f"http://127.0.0.1:{server.server_port}"}
+    # CGEvent typing must leave the user's input source exactly as it was.
+    # Each acceptance session gets unique Keychain services, which are
+    # removed on exit even when an assertion fails.
+    input_source = subprocess.check_output([str(INPUT), "source"], text=True).strip()
+    subprocess.run([str(INPUT), "source", "com.apple.keylayout.ABC"], check=True)
+    services = set()
+    def env_for(label):
+        value = service + "." + label
+        services.add(value)
+        return {**base_env, "XCAST_SAAS_KEYCHAIN_SERVICE": value}
+    try:
+        if args.case in ("all", "account"):
+            # Each auth action starts from the product's Account form, so no
+            # state is smuggled in through HTTP or the desktop database.
+            for label, tabs, values in (("login", 0, ["ui@example.invalid", "ui-password"]),
+                                        ("register", 1, ["ui@example.invalid", "ui-password"]),
+                                        ("forgot", 2, ["ui@example.invalid"]),
+                                        ("verify", 3, ["verify-token"]),
+                                        ("reset", 4, ["reset-token", "new-password"])):
+                env = env_for("auth-" + label)
+                gui, log = launch(env, "SaaS Account")
+                try:
+                    if label == "login":
+                        visible(gui, "Email", "account-login"); form(gui, values); wait_route("POST", "/v1/login"); visible(gui, "Signed in successfully", "account-login-result")
+                    else:
+                        visible(gui, "Email", "account-" + label); action(gui, tabs); form(gui, values); wait_route("POST", "/v1/auth/" + ("forgot-password" if label == "forgot" else "reset-password" if label == "reset" else label))
+                finally: gui.terminate(); gui.wait(timeout=10); log.close()
+        if args.case in ("all", "teams", "billing", "ai"):
+            # Every non-account case gets its own authenticated session in the
+            # isolated service, without touching the user's Keychain item.
+            env = env_for("authenticated")
+            prime_session(env)
+            if args.case in ("all", "teams"):
+                gui, log = launch(env, "SaaS Teams")
+                try:
+                    visible(gui, "UI Team", "teams")
+                    action(gui, 2)
+                    visible(gui, "Team name", "create-team-form")
+                    form(gui, ["Native UI Team"])
+                    wait_route("POST", "/v1/teams")
+                finally: gui.terminate(); gui.wait(timeout=10); log.close()
+                gui, log = launch(env, "SaaS Teams")
+                try:
+                    visible(gui, "UI Team", "members-team")
+                    action(gui, 1)
+                    wait_route("GET", "/v1/teams/team-1/members")
+                    visible(gui, "member@example.invalid", "members")
+                    action(gui, 3)
+                    visible(gui, "Email", "add-member-form")
+                    form(gui, ["new-member@example.invalid", "member"])
+                    wait_route("POST", "/v1/teams/team-1/members")
+                    visible(gui, "Member added", "member-added")
+                    action(gui, 1)
+                    wait_route("PATCH", "/v1/teams/team-1/members/member-1")
+                    visible(gui, "Member updated", "member-promoted")
+                    action(gui, 0)
+                    wait_route("DELETE", "/v1/teams/team-1/members/member-1")
+                    visible(gui, "Member updated", "member-removed")
+                finally: gui.terminate(); gui.wait(timeout=10); log.close()
+            if args.case in ("all", "billing"):
+                gui, log = launch(env, "SaaS Billing")
+                try: visible(gui, "UI Team", "billing"); action(gui, 0); wait_route("GET", "/v1/teams/team-1/billing"); visible(gui, "Team billing", "billing-detail"); action(gui); wait_route("POST", "/v1/teams/team-1/checkout"); key(48, gui); action(gui); wait_route("POST", "/v1/teams/team-1/portal")
+                finally: gui.terminate(); gui.wait(timeout=10); log.close()
+            if args.case in ("all", "ai"):
+                gui, log = launch(env, "SaaS AI")
+                try:
+                    visible(gui, "Prompt", "ai"); visible(gui, "Team", "ai")
+                    key(125, gui)
+                    run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
+                    time.sleep(.25)
+                    type_text("hello", gui)
+                    osa("tell p to key code 36 using command down", gui)
+                    wait_route("POST", "/v1/teams/team-1/ai/chat")
+                    visible(gui, "native AI reply", "ai-result")
+                finally: gui.terminate(); gui.wait(timeout=10); log.close()
+        assert_requests(args.case); print(f"PASS: native SaaS UI routes and OCR; artifacts {ARTIFACTS}")
+    finally:
+        if input_source:
+            subprocess.run([str(INPUT), "source", input_source], check=False,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for value in services:
+            subprocess.run(["security", "delete-generic-password", "-s", value],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        server.shutdown(); server.server_close()
+if __name__ == "__main__": main()

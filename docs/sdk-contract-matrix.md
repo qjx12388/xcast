@@ -1,0 +1,99 @@
+# XCast / Raycast SDK contract matrix
+
+审计日期：2026-11-06。固定比较输入为 Raycast `@raycast/api` 2.11.1
+(`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
+这是行为与验收台账；导出名字齐全不构成完整兼容证明。
+
+## 核心公共 API 与宿主
+
+| 范围 | 已实现行为 | 验收与边界 |
+| --- | --- | --- |
+| Clipboard / Paste actions | 文本、数字、HTML、文件、concealed/transient、历史 offset；宿主向先前应用粘贴与恢复窗口 | 真实窗口粘贴已通过；需要 macOS Accessibility |
+| AI | ask 流式事件、abort、模型 provider、refreshModels、experimental_decide；本地或自有 SaaS 服务 | 本地流式窗口已通过；SaaS 隔离端到端验收单独记录 |
+| OAuth / OAuthService | PKCE、state 单次消费、扩展包名绑定、Keychain、refresh、provider presets | 本地回调及刷新通过；使用 XCast 自有 client/redirect/relay，第三方生产 consent 和部署不由本地测试证明 |
+| Toast / HUD / Alert | 可更新原生浮层、操作按钮、确认与取消、记住选择、破坏性操作、图标 | 有桥接和原生窗口证据；多显示器布局/同时多通知不宣称与 Raycast 像素相同 |
+| Storage / Cache | extension-scoped storage、namespace、LRU、TTL、订阅、持久化与损坏缓存回退 | bridge/host 测试；不复用 Raycast 数据库格式 |
+| Window / Search / navigation | closeMainWindow、clearSearchBar、popToRoot、持久化默认窗口行为、React push/pop callbacks；受控 `searchText`、`selectedItemId`、用户输入协调及组件替换 selection 已进入实时协议 | 协议/桥接测试已覆盖；没有把每种组件替换和跨窗口原生视觉行为宣称为完整 GUI 验收 |
+| Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 字节路径不支持，系统权限由当前设备决定 |
+| BrowserExtension | browser/native messaging 内容及标签页读取 | 已有浏览器验收；需用户安装并连接浏览器扩展 |
+| WindowManagement | 当前窗口/bounds、opaque Space ID、desktop-only move | 同 Space 窗口验收通过；跨 Space 仍待真实多桌面验证 |
+| launchCommand / metadata / deeplink | host 路由、launch props、generation、metadata、命令和工具入口 | 不复用 Raycast 私有 Store 身份或 URL 所有权 |
+| preferences / environment / diagnostics | manifest defaults、命令覆盖、Keychain 密码、capability flags、诊断持久化及 Developer Tools | canAccess 是宿主能力标识，不能代替 macOS 授权结果；诊断/工具窗口已验收 |
+
+## React 组件与 props
+
+| 范围 | 当前实现 | 待确认行为 |
+| --- | --- | --- |
+| List / Grid | hooks/context 自定义 slot、root/empty/item actions、过滤/分页、selection/search callbacks、受控 props、itemSize、section layout；受控搜索/选中项实时更新与安全 clamp | 桥接/宿主协议已覆盖；八列 small Grid 已通过挂载 OCR 和截图人工检查，全部原生视觉组合仍不宣称完全等价 |
+| Item / EmptyView | title/subtitle tooltips、图标/fallback/mask/tint、accessories icon/text/tag/date/tooltip/color、empty icon、detail、quickLook | title/subtitle、EmptyView 图标及 Metadata accessories 已实窗通过；完整 typography、hit-target 和视觉组合仍不宣称像素 parity |
+| Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children | Metadata accessories、TagList callback、root/empty callback、ActionPanel 截图已通过专项实窗验收（`/tmp/xcast-metadata-resume.log`）；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
+| Form | 字段 ref focus/reset、非键盘 focus/blur、draft/storeValue 重启持久化、submit 成功清草稿/失败保留、Markdown textarea；可搜索 Dropdown/TagPicker | bridge/host popup 协议和专项测试已覆盖；Date/DateTime 与直接 `Action.PickDate` cancel/accept 已通过；完整视觉 parity 仍 pending |
+| Dropdown slots | 自定义 React 组件选项、图标/fallback/mask/tint/keywords、throttle；搜索和选中回传 | 可搜索弹窗协议已实现并测试；不宣称与 Raycast 原生弹窗像素级相同 |
+| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | Cmd+K/Escape、鼠标/submenu 回调、滚动、执行关闭和动态 `useActionPanel` override 已通过 `/tmp/xcast-action-panel-final2.log`；完整视觉 parity 仍 pending |
+| MenuBarExtra | 原生 status item、template icon、动态 loading/title/tooltip、section/submenu、item callback；各会话独立图标目录与异步刷新、alternate 图标 | `/tmp/xcast-menu-bar-template-native2.log` 实窗通过 primary/alternate tooltip、title/loading、Option 选择及回调；独立观察到实际初始/替换图标 `NSImage.isTemplate=true`；完整视觉 parity 仍 pending |
+| Image / Icon / Color | theme sources、mask/fallback/tint、远程受限加载、FileIcon 系统提取；公开 enum 值 | FileIcon 已有 bridge/host 测试和无效路径 fallback；仍不自动等同于实窗像素验收或跨平台图标完全一致 |
+
+组件通过受控 React render tree 和宿主协议实现。组件函数在 renderer 中不产生 DOM
+不等于动作或 slot 缺失；判断依据是回调注册、快照及实际宿主副作用。
+
+## Hooks 与工具包
+
+| 范围 | 当前实现与证据 |
+| --- | --- |
+| useNavigation / useActionPanel / IDs | React session/context、push/pop callbacks、菜单上下文、稳定 React ID |
+| useCachedState / useLocalStorage | extension-scoped cache/storage、Date/Buffer/undefined 编码、损坏缓存回退、乐观更新/失败回滚 |
+| useForm | values/itemProps/validation/handleSubmit/reset/focus、imperative ref、同步状态引用；无参 reset 不直接替换 hook state，仅 truthy 显式 values 替换；缺失字段仍 reset ref，其 onChange 可更新 state；多字段 reset 串行执行；已有桥接和部分原生表单验收 |
+| usePromise / useCachedPromise / useFetch | lifecycle callbacks、abort、mutate、分页累计/动态 pageSize/onData、`usePromise` 默认 terminal page size=50（`Stream` 默认 20）、非分页 pagination undefined、缓存及 revalidate |
+| useAI / frecency / failure toast | streaming/abort、execute:false 时 revalidate 不发请求、decay/排序、错误描述/log copy/自定义 callback；AI.Model 包含 2.11.1 新增值，实际模型由 provider 提供 |
+| process / AppleScript / PowerShell | host-mediated 运行、流/取消/超时；PowerShell 平台限定；process 原生窗口已验收 |
+| SQL / StreamJSON | 受限只读数据库、hook lifecycle、增量 JSON 解析/过滤/取消；已有独立及原生验收 |
+| OAuth helpers / icon / deeplink / cached functions | 公开参数行为通过专项测试；生产 provider/identity 保留上述外部边界 |
+| useUnstableAI | 官方声明返回 undefined；当前实现符合该合同，不是功能缺口 |
+
+## Manifest、Tools、权限与 SaaS
+
+- Manifest 使用本地扩展的最小安装合同，发布元数据和平台/参数/偏好/后台调度另按官方字段审计；不要求测试 fixture 具有 Store 发布身份。
+- Tools 采用官方 name/title/description/icon/functionalities，resourceProvider 为顶层字符串入口；确认图片、mention、resource 输出按公开合同处理。Developer Tools 真实窗口已通过确认拒绝/批准、JSON 输入、工具与资源输出、Esc 返回。
+- 扩展进程是不可信进程，文件访问受 Node permission 与授权路径约束，网络、进程、原生对话框、Keychain 等通过宿主能力调用；不能把组件支持描述成任意宿主权限。
+- 自有 SaaS 注册/邮箱验证/登录/密码重置/旧会话撤销/团队接口已通过隔离真实 PostgreSQL/邮件 stub 端到端测试。
+- Stripe checkout 并发幂等、签名 webhook 去重/过期事件/异步未支付 entitlement 已通过隔离服务；生产支付尚未执行。
+- SaaS Account/Teams/Billing/AI 的协议、host action 路由和隔离服务测试及 focused native flow 已通过；all-surfaces run 使用隔离 test data/Keychain 与 loopback stub，生产 OAuth/Stripe/AI 与完整生产 E2E 仍未验收。本地功能无需账号。
+- Raycast 签名 Store、私有团队分发和 Raycast 计费身份不是 XCast 自有服务的兼容承诺；生产邮件、OAuth relay、Stripe、AI provider 的部署需环境验收。
+
+## 原生验收证据
+
+| 场景 | 最近通过的证据或待修复记录 |
+| --- | --- |
+| title/subtitle tooltip、EmptyView icon | `presentation-window.py`；`/tmp/xcast-presentation-window3.log`；`/private/tmp/xcast-presentation-window-_02jtx6q` |
+| Developer Tools | `/tmp/xcast-tool-info-native5.log`；`/private/tmp/xcast-developer-tools-rszpgsmh`；undefined info 整项隐藏、显式空值保留、拒绝/批准、Tool/resource 输出与 Esc 返回通过 |
+| MenuBarExtra title/loading/callback/images | `/tmp/xcast-menu-bar-template-native2.log`；`/private/tmp/xcast-menu-bar-window-ebao321j`；primary/alternate tooltip、图标、title/loading、Option 选择和回调通过；独立读取实际初始与异步替换图标的 template 属性与尺寸，截图已人工检查；完整视觉 parity 仍 pending |
+| useForm 多字段 reset | `/tmp/xcast-form-reset-native1.log`；`/private/tmp/xcast-form-reset-window-2w8mgly9`；真实键盘修改两字段后 Action 无参 reset 恢复 Alpha/Beta、活动输入框同步、错误清除；LocalStorage/OCR 和前后截图人工检查通过；桥接另覆盖 reset 后关闭、导航及同层页面替换隔离 |
+| 受控 List/Grid | `/tmp/xcast-controlled-list-grid7.log`；`/private/tmp/xcast-controlled-list-grid-ejnr3x0c`；搜索、selection、受控 props、回调和 Grid itemSize 原生回归通过；不宣称像素 parity |
+| Small Grid 长标题/副标题 | `/tmp/xcast-grid-small-native5.log`；`/private/tmp/xcast-grid-small-labels-6xcle70h/grid-small-labels.png`；挂载 OCR 通过，人工检查八个独立卡片、单行省略号和图标均位于卡片边界内；不声称 OCR 识别了完整截断标签或像素 parity |
+| List/Grid/Detail/Form loading 与回调 | `/tmp/xcast-components-loading-window9.log`；`/private/tmp/xcast-components-loading-window-4vyjugm5`；组件切换、React loading、action callbacks 和 LocalStorage 状态原生通过；不宣称完整视觉 parity |
+| Searchable Dropdown/TagPicker | `/tmp/xcast-searchable-dropdown5.log`；`/private/tmp/xcast-searchable-dropdown-3nhcc9up`；Form.Dropdown、Form.TagPicker、List.Dropdown 搜索过滤与回调原生通过；不宣称像素 parity |
+| Navigation callbacks | `/tmp/xcast-navigation-callback6.log`；`/private/tmp/xcast-navigation-callback-0d291hmq`；Action.Push、onPush、useNavigation.pop、onPop 原生通过 |
+| Metadata native resume | `/tmp/xcast-metadata-resume.log`；`/private/tmp/xcast-metadata-accessories-jbmjlc8h`；accessories、TagList callback、root/empty callback、ActionPanel screenshot 通过；不代表完整像素 parity |
+| Metadata ImageLike / 混合 Tag | `/tmp/xcast-metadata-fallback-native1.log`；`/private/tmp/xcast-metadata-accessories-5b5jpodh`；备用图像与 tint、circle/roundedRectangle 截图人工检查通过；PLAIN 不触发相邻回调、CLICK TAG 正常触发；不代表全部 ImageLike 组合或像素 parity |
+| SaaS Teams native resume | `/tmp/xcast-saas-teams-resume.log`；`/private/tmp/xcast-saas-ui-sm5ug4vm`；创建团队、添加成员、修改 admin、删除成员通过；更完整 Account/Teams/Billing/AI all-surfaces 证据见下行 |
+| SaaS AI native resume | `/tmp/xcast-saas-ai-resume4.log`；`/private/tmp/xcast-saas-ui-xg2owbmd`；textarea 输入、Cmd+Return、team AI SSE 请求及 native reply 通过；仅 loopback stub，生产 credentials/provider parity 仍 pending |
+| SaaS all-surfaces native resume | `/tmp/xcast-saas-all-resume2.log`；`/private/tmp/xcast-saas-ui-i7rlbi9u`；Account 登录/注册/忘密/验证/重置、Teams CRUD、Billing checkout/portal、AI prompt 流式回复通过；隔离 test data/Keychain + loopback stub，生产服务仍 pending |
+| Date / DateTime / PickDate | `/tmp/xcast-date-picker-final1.log`；`/tmp/xcast-date-picker-i0kfy9md`；min bound、DateTime cancel/accept、直接 Action.PickDate cancel/accept 通过；完整 DatePicker 视觉 parity 仍 pending |
+| FilePicker | `/tmp/xcast-file-picker-read-window4.log` |
+| Clipboard paste | `/tmp/xcast-clipboard-paste-window7.log` |
+| Stream JSON | `/tmp/xcast-stream-json-window2.log` |
+| Quicklink metadata | `/tmp/xcast-quicklink-metadata3.log` |
+| Quick Look | `/tmp/xcast-quick-look-native2.log`；`/private/tmp/xcast-quick-look-window-605a1uj8`；同项切换关闭、重新打开、A→B 替换与 Esc 退出扩展后清理通过；不证明强制终止宿主后的清理 |
+| ImageLike tooltips | `/tmp/xcast-image-tooltip-final4.log`；`/private/tmp/xcast-image-tooltip-ws7v8g82`；List icon、Grid content/accessory icon 原生 hover/OCR 通过 |
+| MCP install / management | `/tmp/xcast-mcp-final3.log`；`/private/tmp/xcast-mcp-servers-window-m_czfht3`；取消、确认、安装、CLI export/remove、重装及启动器 list/export/remove 通过；仅保存配置，不执行服务或工具 |
+| Window bounds | `/tmp/xcast-window-management5.log` |
+
+最终完整回归已通过：bridge 246/246（`/tmp/xcast-sdk-2.11-bridge-final.log`）、parser 4/4、Rust workspace 175/175
+（core 24 + desktop 147 + server 4；`/tmp/xcast-sdk-menu-session-workspace2.log`）；签名 bundle 构建通过
+（`/tmp/xcast-sdk-menu-session-bundle.log`）。useFetch 的禁用分页工厂与启用切换、CIMD 自有身份配置有回归测试。上述环境和视觉边界仍未全部验收，
+因此不作完整兼容结论。
+
+明确保持 pending 的边界：Metadata 的完整原生 typography/hit-target/组合视觉、MenuBarExtra
+完整视觉 parity、SaaS 生产 OAuth/Stripe/AI 服务与完整生产 E2E、DatePicker
+的完整视觉 parity，以及跨 Space 的真实多桌面移动验证。协议或专项测试通过不等于这些
+原生验收已完成。

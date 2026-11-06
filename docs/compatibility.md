@@ -1,0 +1,1227 @@
+# Compatibility status
+
+## Current authoritative status (2026-11-06)
+
+This summary is authoritative for the current implementation. The dated notes
+below are an implementation log and may describe an earlier state; they do not
+override this summary or constitute a claim of complete Raycast SDK parity.
+
+Implemented locally and covered by focused tests or isolated acceptance where
+noted: extension-scoped Keychain-backed password/session handling; account
+registration, verification and password reset; Stripe billing checkout
+idempotency, concurrent request sharing, signed webhook replay protection,
+out-of-order handling and non-entitling unpaid/async states; host-mediated
+Raycast API and `@raycast/utils` subsets; and the documented React view,
+callback, navigation, slot and form paths. SSE AI transport is implemented;
+end-to-end provider acceptance is still in progress. React slots/forms have
+focused bridge and native-window acceptance; complete visual parity remains
+open.
+
+Local features remain usable without a SaaS account. Extensions remain
+untrusted processes with their documented host-mediated permission boundary.
+External production OAuth consent/relay deployment, live Stripe payment and
+webhook reconciliation, AI provider credentials, and macOS Accessibility,
+Keychain, browser and other user-granted permissions are not implied by local
+tests and require separate environment-specific acceptance.
+
+The bridge currently covers every runtime value declared by the pinned
+`@raycast/api` 2.11.1 declaration audit (`missing: []`) and the implemented
+`@raycast/utils` surface is covered by focused bridge tests. This is an API
+surface statement, not a claim of pixel-perfect native UI or of third-party
+service parity. Extension model providers, OAuth provider presets, AI
+streaming, `launchCommand`, menu-bar commands, and host-mediated callbacks
+are implemented locally; provider consent, production relay, and OS-permission
+acceptance remain deployment concerns.
+
+`List` and `Grid` now preserve `SearchBarInterface.throttle` and coalesce
+rapid `onSearchTextChange` events to the latest query after a short delay;
+without `throttle`, callbacks remain immediate. The bridge regression covers
+both collection types and verifies that concurrent input only delivers the
+final query. This is callback timing compatibility; native search-bar visuals
+remain host-rendered.
+
+The nested runtime-member audit (`scripts/check-raycast-members.mjs`) also
+passes the pinned declaration: 100 expected member paths with `missing: []`,
+including deprecated `ActionPanel.Item`, `Form` item aliases, and the `Grid`
+`Inset`/`ItemSize`/`Fit` enum values. Parser regressions are covered by
+`scripts/check-raycast-members.test.mjs`; this verifies names only, not exact
+behavior, rendering, permissions, or side effects.
+
+An earlier root validation reached bridge 239/239 plus parser
+4/4 (`/tmp/xcast-sdk-bridge-quicklook.log`), with icon tooltip hover/OCR acceptance
+for List icons, Grid content and Grid accessory icons
+(`/tmp/xcast-image-tooltip-final4.log`). The final DatePicker run also passed
+direct `Action.PickDate` cancel/accept without an intermediate Form
+(`/tmp/xcast-date-picker-final1.log`).
+
+An earlier complete automated run passed bridge 239/239 and parser regressions
+4/4, with workspace 173/173 (core 24, desktop 145, server 4), formatting,
+strict export checks and the latest signed debug bundle passing
+(`/tmp/xcast-sdk-final-bundle6.log`).
+Focused native evidence additionally
+passes Metadata accessories/TagList/root-empty callbacks and all SaaS launcher
+surfaces. The SaaS run uses isolated test data/Keychain plus a loopback stub;
+production OAuth/Stripe/AI parity remains outside scope. ActionPanel Cmd+K,
+Escape, mouse/submenu callbacks, scrolling and dynamic `useActionPanel`
+overrides now pass the focused real-window run
+(`/tmp/xcast-action-panel-final2.log`; artifacts `/private/tmp/xcast-action-panel-window-vfndm43j`). MenuBarExtra primary/alternate callbacks, native
+tooltips, title/loading updates and Option alternate selection now pass the
+focused real-window run (`/tmp/xcast-menu-bar-template-native2.log`). A test-only
+observer independently confirmed actual `NSImage.isTemplate` on initial and
+asynchronously replaced status icons; complete visual parity remains open. The focused DatePicker flow
+passes, but complete official interaction and visual parity remains open. The SaaS AI focused run uses a loopback stub and is not
+production provider acceptance.
+
+The all-surfaces SaaS native run is recorded at
+`/tmp/xcast-saas-all-resume2.log` with artifacts in
+`/private/tmp/xcast-saas-ui-i7rlbi9u`; it covered Account auth flows, Teams CRUD,
+Billing checkout/portal and AI prompt streaming with isolated test data.
+
+On 2026-11-06, password-preference migration was hardened so a successful
+Keychain write is returned immediately during the same invocation even if the
+macOS security daemon has not made the item visible to an immediate read.
+This preserves the documented migration result under concurrent workloads;
+the next invocation still reads from the extension-scoped Keychain. The
+bridge suite passed 217/217 tests and the targeted desktop regression passed.
+
+The isolated SaaS auth acceptance (`scripts/acceptance/saas-auth.py`) runs the
+real server against a disposable PostgreSQL 17 container and a local mail
+stub. It passed registration, verification token replacement/replay, login,
+team creation, password reset replacement/replay, old-token revocation,
+unknown-email responses, mail-failure rollback, concurrent single-use
+consumption, and expiry checks. The container and server are removed in the
+script cleanup path; this does not claim production email-provider delivery.
+
+## 2026-11-06 — MCP install action and accessory semantics
+
+`Action.InstallMCPServer` now matches the public Raycast 2.10.1 action shape
+and routes through the host-owned `install_mcp_server` call. The host validates
+stdio/SSE server fields, requires HTTPS for non-loopback SSE URLs, asks for
+confirmation, and only records configuration; it never starts an extension-
+supplied process. ImageLike `{ value, tooltip }` wrappers are accepted for
+List icons and Grid content, and accessory dates/tags use compact relative
+values (`now`, `1m`, `2h`, `1d`, etc.) while preserving ColorLike values.
+Bridge coverage includes the install action and the existing focused suite.
+
+MCP management is now available from both the launcher (`MCP Servers`) and
+the CLI (`xcast mcp-servers list|export|remove NAME`). Export produces the
+standard client shape: stdio entries contain only `command`, `args`, and
+`env`; SSE entries contain `type: "sse"`, `url`, and `headers`. Export refuses
+duplicate names from different extension registries instead of silently
+overwriting one. Installation confirmation shows the extension directory and
+the actual command/arguments or SSE URL, while secret environment/header
+values are never shown. Registries are atomically written with mode `0600`.
+The launcher can inspect, export, and remove installed configurations; a
+launcher remove action is scoped to the selected registry source, while the
+CLI `remove NAME` intentionally removes that name across registries. XCast
+does not start MCP processes, connect to SSE servers, or execute MCP tools as
+part of AI; users must export configurations to a trusted MCP client. Extension
+workers remain untrusted and can only request this host-mediated installation
+and management operation.
+
+Focused MCP native acceptance passed cancellation without a registry write,
+host confirmation, installation, CLI export/removal, reinstallation, and launcher
+list/export/removal (`/tmp/xcast-mcp-final3.log`; artifacts
+`/private/tmp/xcast-mcp-servers-window-m_czfht3`).
+
+The bridge now implements `AI.experimental_decide` from the Raycast API
+contract. It validates `noul`, `score`, and `choice` question schemas, sends a
+strict JSON decision request through the existing host-mediated AI transport,
+and validates the returned answer shape and numeric bounds. Provider
+availability and model configuration remain host concerns; extension workers
+still cannot access the provider directly.
+
+Extension action shortcuts are intercepted before launcher text-editing key bindings. A matched extension shortcut (including `cmd-a`/`cmd-c`) wins; unmatched keys retain normal input editing behavior.
+
+`Action.ToggleQuickLook` preserves List/Grid `quickLook` metadata and normalizes
+string, UTF-8 Buffer and file-URL paths. The trusted host validates an absolute,
+existing regular file before changing the preview. Each extension session owns
+its `qlmanage -p` child: repeating the same canonical path closes it, selecting
+another path replaces it, and normal session exit kills and reaps it. Closing a
+preview independently permits the next action to reopen it. Invalid paths leave
+the current preview intact. The worker cannot launch Quick Look directly.
+Bridge and Rust regressions cover dispatch and lifecycle; native toggle,
+replacement and Escape/session cleanup passed in `/tmp/xcast-quick-look-native2.log`
+(artifacts `/private/tmp/xcast-quick-look-window-605a1uj8`). This does not establish
+pixel-identical Quick Look UI or cleanup after forced host termination.
+PathLike Buffers containing non-UTF-8 filenames are rejected by the JSON bridge;
+arbitrary byte paths are not currently supported.
+
+Window behavior: explicit `immediate`/`suspended` values override the local default. The `default` mode follows the launcher's searchable `Window Behavior` toggle, persisted locally in `window-settings.json` without an account.
+
+## 2026-11-06 — Password preference storage
+
+Password preferences are now stored in a per-extension macOS Keychain item. On
+first use, a legacy plaintext value in `preferences.json` is written to the
+Keychain before it is removed from the JSON record; a failed Keychain write
+leaves the legacy value intact. New worker invocations receive merged
+preference values in the host's stdin invoke payload rather than a new process
+environment variable. The environment-variable path remains a compatibility
+fallback for older workers and tests. Non-password preferences continue to use
+the extension-scoped `preferences.json` file. The extension worker cannot access
+the Keychain directly; only the desktop host mediator can read or write these
+items. This change has bridge and Rust unit coverage, but no GUI or interactive
+Keychain-consent acceptance was run in this cycle.
+
+## 2026-11-06 — OAuth callback binding
+
+OAuth PKCE callbacks now require the registered extension package name when the
+redirect URI includes one; a callback with a matching state but a missing or
+different package name is rejected and does not consume the pending request.
+State remains single-use and session-scoped, callback routes are compared with
+scheme/host/port/path, and native/loopback callbacks never accept fragments or
+credentials. XCast uses caller-supplied provider client IDs and its own
+`xcast://oauth`, `dev.xcast.xcast:/oauth`, loopback, or explicitly configured
+XCast HTTPS relay; no Raycast client ID, relay, or credential is used. Token
+exchange and refresh remain host-mediated and tokens are stored in the
+extension-scoped Keychain. Local tests cover missing-package rejection,
+single-use delivery, denial, replay and relay routing; deployed relay and real
+provider consent remain unverified.
+
+On 2026-11-05, the separate `@raycast/utils` shim gained `FormValidation.Required` and `useForm`. The hook exposes `itemProps`, `values`, `handleSubmit`, `setValue`, `setValidationError`, `focus`, and `reset`; required and custom validation show field errors and focus the first invalid field. The bridge test covers validation, changed values, submission, reset, programmatic values, and errors. An isolated macOS window rendered the form, showed the required error after an empty submission, and cleared the error after typing a value (`/private/tmp/xcast-useform-BBnPBQ/useform-front.png`, `/private/tmp/xcast-useform-BBnPBQ/useform-error-2.png`, `/private/tmp/xcast-useform-BBnPBQ/useform-saved.png`). The window returned to search during subsequent action attempts, so successful submission and reset were verified by the bridge test but not accepted in the native window. Full `@raycast/utils` and `@raycast/api` compatibility remain incomplete. The hook executes in the existing untrusted extension worker with its current Node and macOS permission boundary; local use needs no account.
+
+On 2026-11-05, clicking a launcher search result now selects it; Return then launches that result. In an isolated macOS window, clicking the second result moved the visible highlight from Developer Diagnostics to Activity Monitor (`/tmp/xcast-click-before.png`, `/tmp/xcast-click-selected.png`); the test process and data were cleaned up. The `@raycast/utils` shim gained `usePromise(fn, args, options)`: argument changes and `revalidate()` rerun a request, stale results are ignored, an optional AbortController ref cancels the previous request, lifecycle callbacks run, and `mutate()` supports optimistic updates, rollback, and optional revalidation. Paginated functions now start at page 0, accumulate `data`, pass `cursor` and `lastItem`, expose `pagination` to List/Grid, and reset on revalidation. The desktop view requests more through a visible Load more row or Down at the end. The default failure path logs and requests a failure toast. An isolated macOS extension window displayed `PROMISE WINDOW 1` after its async request and `PROMISE WINDOW 2` after the Reload action invoked `revalidate()` (`/tmp/xcast-usepromise-window2.png`, `/tmp/xcast-usepromise-revalidated.png`); the test instance and fixture were cleaned up. An isolated real macOS window loaded pages 0, 1, and 2 by pressing Down; page 2 showed the prior item and cursor chain, and the Load more row disappeared after `hasMore` became false (`/tmp/xcast-pagination-page1-key-fixed.png`, `/tmp/xcast-pagination-page2-key.png`). The temporary process and data were removed. Full `@raycast/utils` exports and exact Raycast toast behavior remain unsupported. The hook runs inside the untrusted extension worker under its existing Node permission boundary; local use needs no account.
+
+On 2026-11-05, `@raycast/utils` gained `useCachedPromise`. It reads JSON-serializable results from extension-scoped `Cache`, returns stale data on a later command run, and refreshes through `usePromise`; argument changes select a separate cached value, with `initialData` and `keepPreviousData` fallbacks. The cache key uses the command name, source call site, and serialized arguments, so multiple hook instances at the same source call site with identical arguments can share a value. Debounced persistence and typed command/callsite/function/argument identity were added later, as described in the command/cache acceptance entry below; exact parity with Raycast’s private identity algorithm is not claimed. An isolated macOS window showed `CACHED PROMISE 1793875673997`, displayed that same value immediately after reopening the command, then refreshed to `CACHED PROMISE 1793875757745` (`/tmp/xcast-cached-promise-first.png`, `/tmp/xcast-cached-promise-restored.png`, `/tmp/xcast-cached-promise-refreshed.png`). The temporary extension, data, and process were removed. The extension worker writes only inside its existing local storage permission boundary; no account is required.
+
+On 2026-11-05, the extension loader gained a `@raycast/utils` entry point and `useCachedState(key, initialState, { cacheNamespace })`. It stores JSON values through the extension-scoped `Cache`, restores them on a later command run, and synchronizes mounted components using the same key in one worker. Bridge tests exercise persistence, namespace isolation, mounted-component updates, and an actual extension import. In an isolated real macOS window, the command displayed `CACHED WINDOW 0`, its Increment action updated the view to `CACHED WINDOW 1`, and reopening the command restored `CACHED WINDOW 1` (`/tmp/xcast-cached-window-zero.png`, `/tmp/xcast-cached-window-one.png`, `/tmp/xcast-cached-window-restored.png`). That acceptance revealed that macOS resolves `/tmp` to `/private/tmp`: the Node write permission used the canonical path while `XCAST_DATA_DIR` passed to the worker did not. The desktop host now passes the canonical data directory to match its permission grant. `useLocalStorage(key, initialValue)` also implements the documented asynchronous `value`, `setValue`, `removeValue`, and `isLoading` contract by storing JSON through extension-scoped `LocalStorage`; bridge tests cover initial loading, array persistence across command sessions, and removal. Additional hooks/helpers and debounced writes were added later (see the dated entries below); cross-process live updates remain unsupported. This is separate from `@raycast/api` and does not complete the full Raycast extension ecosystem. The untrusted extension can read and write only its assigned storage directory under the existing Node permission boundary; these values stay local and need no account.
+
+On 2026-11-05, the Browser Extension bridge was exercised end to end in an isolated real macOS XCast window with an isolated Chrome profile and Native Messaging host. A React command rendered `BROWSER ACCEPTED`, `Access: true`, `Tabs: 1`, and `HTML`, `Text`, and `Markdown: true` after reading a local test page (`/tmp/xcast-browser-accepted.png`). The Chrome injection now passes `null` for an omitted selector because `chrome.scripting.executeScript` rejects `undefined` in `args`. Regression tests cover that serialization, replacement of a disconnected socket, and idle disconnect detection. `xcast-desktop browser-install` now installs the same host manifest for detected Chrome, Chromium, Edge, Brave, Vivaldi, and Arc profiles (Chrome remains the fresh-machine default). This validates host installation paths and the Chromium-compatible protocol, but not a live session in every browser. Browser page data is available to any installed XCast extension while the connector is active, subject to protected-page restrictions described below.
+
+On 2026-11-04, `BrowserExtension.getTabs()` and `getContent({ format, cssSelector, tabId })` use a Chromium extension and a local Native Messaging bridge. Run `xcast-desktop browser-install`, then load `browser/chrome` as an unpacked Chrome/Chromium-family extension (ID `gfoncphelbnhancjlplelbogdgbekimj`). `environment.canAccess(BrowserExtension)` reports whether the bridge was connected when the command started. Without a connection, calls reject. HTML returns the selected element's `outerHTML`, text returns its visible text, and Markdown uses a small reader-mode heuristic; Markdown cannot be combined with a CSS selector. Browser protected pages can block content scripting, and this bridge does not claim Raycast's exact reader-mode conversion. The extension has `tabs`, `scripting`, and `<all_urls>` permissions: it can read tab metadata and page DOM. The untrusted XCast extension worker cannot connect to the browser or local socket from its sandbox; it requests browser operations through the host protocol. Any installed XCast extension may request browser data while this bridge is connected, so the host does not provide per-extension browser permission prompts. This is a material privacy boundary, not full SDK parity.
+
+On 2026-11-04, `Detail.markdown` and `List.Item.Detail.markdown` now render CommonMark inline bold, italic and code spans, plus GitHub-style strikethrough and tables. Table headers and rows appear as separate bordered cells; inline code has a shaded background. On 2026-11-05, ordinary paragraphs and table cells preserve every supported HTTP(S)/mailto link's exact text range and target; each link is an independent host hit target, including single-link paragraphs. The isolated acceptance fixture verified that a non-link click emits no metadata-link control and that three link clicks emit the three expected targets (`/one`, `/two`, `/table`) in order (`/tmp/xcast-markdown-links-reyxdtrf`). The host's `XCAST_METADATA_LINK_LOG` diagnostic is opt-in and local-only. GPUI 0.2.2 has no public glyph-level InteractiveText callback, so this uses independent inline children rather than true glyph layout. The untrusted extension still supplies Markdown as data; the host parses and draws it without executing HTML.
+
+On 2026-11-04, `confirmAlert` also accepts supported public HTTPS and `data:image/...` icon sources and falls back to `Image.fallback` when resolution fails. The host applies the same URL, format, size, and network limits used for extension view images, stores the resolved image in a temporary directory, and removes it after the native alert returns. An isolated native macOS alert displayed an orange PNG from a data URI (`/tmp/xcast-alert-data-window-isolated.png`). The extension worker supplies the source, while the trusted host performs image loading; it does not grant the worker general network access. A failed source with no fallback leaves the alert without an icon. `confirmAlert` now forwards `ImageLike.tintColor` for six-digit hex and supported `raycast-*` semantic colors; the host tints the resolved local, data, or HTTPS image in a bounded temporary cache before displaying the native alert. An isolated macOS alert displayed an orange tinted SVG (`/tmp/xcast-alert-tint-window-isolated.png`).
+
+On 2026-11-04, `Detail.markdown` and `List.Item.Detail.markdown` render CommonMark image nodes through the host's restricted image resolver. The official Raycast assets example `![Title](example.png)` now resolves inside an extension's assets directory; `raycast-width` and `raycast-height` query parameters set bounded rendered dimensions. HTTPS and data image sources use the limits described below. A real isolated macOS XCast window displayed a 250 × 120 SVG assets image between a heading and paragraph (`/tmp/xcast-markdown-image-window.png`). Desktop tests and build passed. The alt text appears if the image is unavailable. A separate isolated XCast window displayed a 250 × 120 orange SVG after `raycast-tint-color=%23ff8000` (`/tmp/xcast-tint-window-accepted.png`); desktop tests and build passed again. `raycast-tint-color` accepts CSS ColorLike values including named colors, CSS RGB/HSLA colors with alpha, six-digit hex, and the supported `raycast-*` semantic colors; tint alpha is composited with source image alpha in a bounded host-generated PNG. On 2026-11-05, an isolated real XCast window displayed a purple SVG checkmark tinted with `rebeccapurple` (`/tmp/xcast-named-tint-window.png`); 42 desktop tests and the build passed. An isolated Grid window also displayed orange and green tinted SVG content, a purple item icon, and a red accessory icon (`/tmp/xcast-icon-tint-layout-accepted.png`). The Grid item icon now uses a 20 px accessory size so a content image and icon fit in the visible card. Image layout parity remains missing. The extension worker supplies Markdown as untrusted data; the host resolves local files only inside the extension or bundled icon directories and fetches remote images under its existing restrictions. Official behavior references and remaining gaps are recorded in `docs/raycast-sdk-research.md`.
+
+On 2026-11-04, List and Grid item images, Grid content, accessory icons, and action icons accept public HTTPS sources and `data:image/...` URIs in addition to local assets. The host fetches HTTPS images off the window update path, allows only port 443 and public DNS addresses, pins the selected address, disables redirects and proxies, and caps responses at 2 MiB and eight seconds. Data URIs accept PNG, JPEG, GIF, WebP, ICO and SVG with matching file signatures and a 2 MiB decoded limit. A failed source uses its local fallback where supplied. At most 32 remote or data images are cached per launcher instance; the temporary cache is removed when the launcher exits. An isolated real macOS window displayed a Rust SVG from `rust-lang.org` and an orange inline SVG in separate Grid cards (`/tmp/xcast-remote-data-window.png`); desktop tests and build passed. This is image source compatibility, not general network access for the sandboxed extension. The untrusted worker supplies the URL, while the host makes the network request under these restrictions. Other Raycast image behaviors and full SDK parity remain unverified.
+
+On 2026-11-06, ColorLike appearance objects (`{ light, dark }`) are preserved by the bridge for List/Grid accessories, Grid content, and Detail metadata labels/tags, alongside named and semantic colors. The active host appearance resolves the selected variant before native rendering; dedicated light/dark bridge regressions pass. This covers serialization and host color selection, not pixel-identical native styling.
+
+On 2026-11-04, `Detail.markdown` and `List.Item.Detail.markdown` now pass through a Markdown parser in the desktop host. Headings, paragraphs, ordered and unordered list items, task markers, quotes, rules, and fenced code blocks render as separate rows; fenced code uses a monospaced shaded row. Raw HTML is displayed as text, not executed. Link activation traverses the validated extension control channel; precise per-link hit targets are covered by the Markdown link acceptance above. The extension worker remains untrusted. Full SDK compatibility remains unfinished.
+
+On 2026-11-04, `List` and `Grid` now forward `onSelectionChange(id | null)` from the native window. Initial selection, keyboard Up/Down, mouse row selection, and search results with no selected item send the current item ID; repeated selection of the same item is suppressed in the bridge. Explicit item IDs are preserved. Items without an ID receive a deterministic `auto:<unfiltered index>` ID for the current list order, which can change if items are inserted or reordered. The Grid host uses `columns` (default 5) and moves selection one card with Left/Right or one row with Up/Down. An isolated macOS window showed the initial `Selected: alpha`, changed to `Selected: beta` after clicking the second card, then `Selected: epsilon` after Down; screenshots: `/tmp/xcast-grid-live2.png`, `/tmp/xcast-grid-beta.png`, `/tmp/xcast-grid-down.png`. The extension worker remains untrusted: it receives selection events only through the host control channel. Full SDK compatibility remains unfinished.
+
+Grid cards now have visible outlines, verified in the rebuilt macOS window at `/tmp/xcast-grid-border2.png`. Escape from Grid returned to root search; another Escape hid the launcher window. The extension worker now defers unmounting a view until its active callback finishes and suppresses view/result messages from closed sessions. A worker process test covers a delayed action followed by close. This prevents stale updates from a closed extension view; it does not cancel extension code that is already running. The sandbox and host permission boundary remain unchanged.
+
+On 2026-11-04, `Clipboard.Content.file`, `showInFinder`, `getApplications`, `getDefaultApplication`, `trash`, and `Action.OpenWith` gained Node `PathLike` conversion for strings, UTF-8 Buffers, and local `file:` URLs. URL escapes are decoded before host calls; non-file URLs and invalid UTF-8 Buffers are rejected. The desktop host still validates clipboard file existence and absolute paths, and all these requests pass through the untrusted extension's host protocol. An isolated real XCast window ran a React extension that copied `/etc/hosts` from a Buffer and read the resulting file URL from the macOS pasteboard; the visible row showed `PATHLIKE FILE ACCEPTED` in `/tmp/xcast-pathlike-gui-2.png`. The file API conversions and URL form have bridge tests; only the Buffer clipboard path was exercised in the real window. Complete SDK compatibility remains unfinished.
+
+An isolated GUI run of the prior clipboard work launched `Clipboard Acceptance` and its process log confirmed HTML and file readback; no HUD screenshot was captured in that run, so it establishes a live extension path but not HUD visual acceptance. Earlier HUD popup visual acceptance is recorded below.
+
+On 2026-11-04, an isolated launcher window searched for the registered `Alert Icon Acceptance` command, launched it with Return, and displayed its native alert with the blue extension PNG. Clicking Cancel closed the alert. The search and alert screenshots are `/tmp/xcast-search-accept.png` and `/tmp/xcast-launch-alert-enter.png`; this verifies the launcher-to-extension alert path in a real macOS window.
+
+`Clipboard.copy`, `Clipboard.paste`, `Clipboard.read`, and `Clipboard.readText` now use the macOS pasteboard for plain text, HTML with optional alternative text, and existing absolute file paths. The host validates file existence and caps request and response size at 1 MiB. Clipboard history integer offsets 1–5 now read the opt-in local history; `concealed` and `transient` are published atomically with content and excluded from capture. `Clipboard.paste({ closeMainWindow: false })` captures the frontmost target PID before XCast activation, temporarily relinquishes focus, verifies that exact process can become frontmost, sends Command+V, then restores and activates the XCast launcher; stale/missing targets fail closed without sending a key. `Action.Paste` follows the same path. Paste requires Accessibility permission. This is host-mediated functionality: the untrusted extension does not receive direct macOS pasteboard access, but it can request the host to read the current clipboard and receive its contents.
+
+`List.Section` and `Grid.Section` preserve their `title` and `subtitle` in the extension view snapshot and render a heading before each group of matching items. Filtering removes headings for groups with no remaining items. On 2026-11-04, an isolated macOS XCast window displayed two List section headings; searching for `Gamma` left only the second heading and item visible. A later Grid window verified that section headings sit above the card rows. Grid headings are separate visual elements, but List headings still occupy the first selectable row; neither uses sticky headers. The extension worker remains sandboxed and the desktop host only renders its validated view data. This does not complete Raycast SDK compatibility.
+
+The bridge now exports the deprecated `ListItem`, `ListSection`, `OpenAction`, `OpenInBrowserAction`, `PasteAction`, `PushAction`, `ShowInFinderAction`, `SubmitFormAction`, `ToastStyle`, `preferences`, `render`, and `unstable_AI` names from Raycast API 2.10.1. The component and AI names use their current equivalents. Deprecated `render(<View />)` starts a view when a command has no default export. `Toast.Style` and `ToastStyle` expose the public uppercase `SUCCESS`, `FAILURE`, and `ANIMATED` values, which the host accepts. `openCommandPreferences()` and `openExtensionPreferences()` now open macOS dialogs for their respective manifest preferences. `getPreferenceValues()` and the deprecated `preferences` object read defaults plus saved extension and command overrides on the next command launch. This does not complete SDK compatibility.
+
+`updateCommandMetadata({ subtitle })` updates the running command's launcher subtitle through the host. A string, including an empty string, persists across `extension-add` registration; `null` clears the override and restores the extension's default subtitle. The host checks the registered command identity before changing SQLite and refreshes an open root search view. The API accepts the public `subtitle` field. An isolated macOS window showed the search row change to `LIVE SUBTITLE ACCEPTED` after running the command, retain that value after re-registration, and return to the default subtitle after a second command run with `null`.
+
+Preference editors support manifest `textfield`, `password`, `checkbox`, and `dropdown` declarations, with separate extension and command scopes. Each edit is saved in the extension support directory as a mode 0600 JSON file; password values are currently plain text in that file and are also passed to the sandboxed worker as process environment data, so this is not secure secret storage. The dialogs are separate macOS prompts, rather than Raycast's settings screen. Updates become visible after relaunching the command, not in the current view. On 2026-11-04 an isolated macOS window opened both editors, saved command `count=9` and extension `region=East`, and showed `Region: East; Count: 9` after closing and reopening the command. The same window also verified deprecated `render(<View />)` displayed `Legacy Render Accepted` and a failure toast used red styling. These checks do not establish parity for other preference types or all SDK behavior.
+
+Reference: installed Raycast for macOS 2.10.1.0, plus official [manual](https://manual.raycast.com/) and [developer documentation](https://developers.raycast.com/). The installed application was inspected only for version and packaged resources; private behavior analysis has not been completed.
+
+| Area | Current state | Next acceptance gate |
+| --- | --- | --- |
+| Native launcher window | GPUI window, native text input, selection and composition support, keyboard search, Option+Space focus shortcut, and Escape to hide the root search window | Hands-on visual, shortcut, IME, VoiceOver and multi-display tests |
+| Application search | App bundles within three directory levels under system and user Applications folders, SQLite ranking | Background indexing, latency test |
+| Quicklinks and Snippets | CLI and in-window create/edit/delete, search and open/copy; named argument prompts with URL-safe Quicklink substitution; opt-in local system-wide Snippet keywords; extension-prefilled creation and keyword settings have real-window acceptance | Dynamic placeholders, synced/per-snippet keyword controls, broader editor and IME acceptance; see dated subset and limits |
+| Calculator | Local arithmetic search with `=` prefix; Return copies a finite result | GUI interaction test, advanced units and conversions |
+| File search, clipboard history, notes, window management | Local Notes, Spotlight search, opt-in clipboard history and partial native window operations; see dated evidence | Remaining Raycast behavior and broader native acceptance |
+| Extension manifests | Raycast command modes, metadata, arguments/preferences (including dropdown schemas, string defaults and platform-specific defaults), one-minute-or-longer intervals, `disabledByDefault`, tools/resource-provider metadata, duplicate/name checks, strict optional-field validation, and strict `macOS`/`Windows` platform validation; extension and command arguments are collected and passed as a named object at launch | Publish/store metadata and Windows runtime |
+| Extension runtime | `extension-add DIRECTORY` registers local `no-view`, `view` and `menu-bar` commands. A Node 22.15+ process stays alive for an interactive view; JSON-lines controls invoke actions, update form fields, pop pages and close the session. Initial and action requests have a 10-second timeout, and total response output is limited to 4 MiB. ESM/CommonJS imports of `@raycast/api` and the implemented `@raycast/utils` subset resolve to XCast shims. | Longer session/resource limits, richer protocol, full package exports |
+| Extension views | React 19 `List`, `Grid`, `Detail`, and basic `Form` state updates and callback actions stream to the launcher. `isLoading` is forwarded for all four components and displays a loading row while active. List and Grid filter titles, subtitles, and `keywords` case-insensitively by default; text and tag `List.Item.accessories` are shown under the row, including official object text values such as `{value: 'READY', color: Color.Green}`. `List.EmptyView`/`Grid.EmptyView` display a title and description and expose actions when no items remain after filtering; List and Grid item icons render from bundled Lucide approximations or supported image files inside the extension directory. Action icons use the same path validation and render beside the selected action hint. `List.Item.Detail` and `Detail.Metadata` labels, links, separators and tag lists are serialized with React updates; metadata links are clickable and open their target through the host; selected list item details appear below the rows when `isShowingDetail` is true; mouse clicks also change the selected row. The list detail and metadata update after a real macOS mouse selection. With `onSearchTextChange`, filtering defaults to the extension unless `filtering={true}` is explicit. `filtering={false}` disables built-in filtering. `List.Dropdown` and `Grid.Dropdown` search accessories show the selected title and cycle options on mouse click or ⌥ Left/Right; `onChange` updates React state. Their `onSearchTextChange` callbacks receive launcher input. `Form.LinkAccessory` shows a clickable search-bar link and opens its current target through the host. `Form.TextField` accepts text; `Form.TextArea` accepts line breaks with Return and submits with ⌘ Return. `Form.PasswordField` masks graphemes in the launcher and disables the launcher copy shortcut, but raw values remain in the extension protocol and host process memory. `Form.Checkbox` toggles with Space and submits a boolean. `Form.Dropdown` opens a host-rendered searchable popup; typing filters titles and `keywords` case-insensitively, and mouse/Up/Down/Enter/Escape select or dismiss it. The popup filter temporarily makes the shared launcher input editable and restores the field's read-only choice behavior on close. Space still cycles options when the popup is closed, and submit receives the selected value. `Form.DatePicker` supports `Date` and `DateTime` values as local `YYYY-MM-DD` and `YYYY-MM-DD HH:mm:ss` text; DateTime is the Raycast default. It passes JavaScript `Date` values to callbacks and submission. Invalid or out-of-range dates block submission, and `min`/`max` compare inclusive dates. DatePicker has no native calendar popup. `Form.TagPicker` submits string arrays and supports keyboard selection; its searchable popup uses the same filtering and dismissal behavior. `Form.FilePicker` opens the native macOS file dialog on Space and submits selected path arrays; file/directory and multiple-selection options are passed to the dialog. `showHiddenFiles` is accepted but does not change dialog behavior. `Form.Description` and `Form.Separator` render in declaration order, are skipped by keyboard field selection, and are excluded from submit values. Form field `info` and `error` text appear below the field; the first `autoFocus` field is selected when the form opens. Form refs expose `focus()` and `reset()`; `onFocus` runs for the initially selected field, while keyboard or mouse field selection invokes `onBlur` then `onFocus` with current values. Mouse focus and ref.reset() were exercised in the real macOS window; reset restored both the input and displayed field value. `Action.SubmitForm` receives current values. `Action.Push`, `useNavigation().push/pop`, and `popToRoot` support a page stack and `onPop`；popping preserves parent React state. Up/Down select rows or fields, Tab cycles actions, Return executes outside TextArea, Escape pops or closes. TagPicker, FilePicker, Action.Open and Action.Push/onPop were exercised in the real XCast window on macOS. | Automatic validation, native date picker, remaining form behavior, Raycast's full filtering semantics, richer Markdown and list/grid rendering, richer dropdown menus, IME acceptance |
+| Extension API shim | `Clipboard.copy/readText/read/clear/paste` (text, HTML, one file; opt-in history offsets 1–5), synchronous persistent `Cache` (LRU capacity and local subscriptions; deprecated custom directory works only inside the extension support directory and rejects symbolic-link traversal), `closeMainWindow(options)` with `clearRootSearch` and `PopToRootType`, `LocalStorage.allItems/getItem/setItem/removeItem/clear` and deprecated storage/clipboard aliases, `captureException` and opt-in `captureMemorySnapshot` (host-persisted diagnostics; see below), `showToast`, `showHUD(options)`, `open`, `showInFinder`, `getSelectedText` (Accessibility selection snapshot), `getPreferenceValues`, `openCommandPreferences`, and `openExtensionPreferences` (manifest defaults plus per-extension and per-command saved overrides on the next command launch), environment command metadata and paths (XCast reports version 0.1.0 and denies gated API access), `Toast.Style`, basic `Action`, `Action.OpenInBrowser`, `Action.Open`, `Action.ShowInFinder`, `Action.CopyToClipboard`, `Action.Paste`, `Action.Push`, `Action.SubmitForm`, `List`, `Grid`, `Detail`, basic `Form.TextField`/`TextArea`/`PasswordField`/`Checkbox`/`Dropdown`/`DatePicker` (date and date-time)/`TagPicker`/`FilePicker`, `Form.Description`/`Separator`/`LinkAccessory`, `List.Item.Detail`, `Detail.Metadata`, `List.Dropdown`, `Grid.Dropdown`, `useNavigation`, `useActionPanel`, `useId`, `clearSearchBar`, `popToRoot`, and deprecated `useUnstableAI` (returns `undefined`). `Icon` (478 names) and `Color` (9 names) expose the public Raycast 2.10.1 enum values; List/Grid/Action icons are drawn: all 459 unique built-in values resolve to bundled public SVG approximations (353 Lucide assets from public 1.67.0/1.69.0, 100 generated numeric SVGs, and semantic/custom variants including explicit progress and signal geometry; no generated question-mark fallback), and local extension PNG/JPEG/WebP/GIF/SVG/ICO files render after path confinement; both `assets/name.png` and Raycast-style `name.png` resolve to bundled assets. Local image sources support `Image.Mask.Circle` and `Image.Mask.RoundedRectangle` on list/grid items and action icons. `Image.fallback` resolves a local or bundled icon when the primary source cannot be resolved, including theme-aware fallback. Supported public HTTPS and data images, plus six-digit hex and supported Raycast semantic tint colors, are available in the listed view and alert paths. Image behavior across every SDK component and all fallback cases remains unverified. `showToast` returns a mutable `Toast` with `show()` and `hide()`; updates appear in a native GPUI popup and the launcher status line. Visible `primaryAction` and `secondaryAction` buttons in the popup and launcher invoke `onAction(toast)` in the live extension worker. `showHUD` closes the launcher through the host, uses the same popup, and dismisses after two seconds. `closeMainWindow` and `showHUD` accept `clearRootSearch` and `popToRootType`: `immediate` always returns to root search, `suspended` retains the current view, and `default` follows the local XCast launcher preference. The searchable `Window Behavior` command toggles that preference; it is persisted locally in `window-settings.json` without an account, and explicit values override it. Root search clearing also resets selection. Closing the launcher depends on macOS System Events access. Popup placement currently uses the first display, and toast windows are not stacked. Host mediates clipboard and open calls. `Clipboard.paste` hides XCast and sends ⌘V to the captured previous app via Accessibility automation; `closeMainWindow: false` also restores the launcher, verifies the exact target PID, and fails closed if it changed or disappeared. A real acceptance script is available at `scripts/acceptance/clipboard-paste-window.py`; GUI execution requires an unlocked macOS session with Accessibility enabled. `onOpen`, `onCopy`, `onPaste`, `onPush`, and `onPop` callbacks run after successful supported actions. | Complete public Raycast 2.10.1 SDK surface, user-configurable Pop to Root Search preference, Raycast-style preferences UI and secure password storage, remaining components and host APIs; `@raycast/utils` is a separate package |
+
+Action shortcuts pass through view snapshots and dispatch from the macOS window for the selected item, form, detail, or empty view. The shim exports `Keyboard.Shortcut.Common`; exact modifier matching and macOS platform variants are supported. A real XCast window accepted ⌘N and updated the React list title from `Before` to `Shortcut Accepted`. `confirmAlert` shows a native macOS alert through the host, returns the selected action, and calls its callback; Escape maps to dismissal, and user time in the dialog no longer consumes the extension response timeout. With `rememberUserChoice: true`, the alert displays a checkbox and stores the chosen answer for the same title, message, button titles, and action styles in that extension's local support directory. A later call with the same options returns the stored answer without showing an alert. An isolated macOS alert window showed the checkbox; clicking it and then Cancel returned `false`, and a second command invocation returned `false` immediately without a dialog. The primary action callback and `true` result were observed in an earlier isolated `no-view` command. `Alert.ActionStyle.Destructive` marks either button as a macOS destructive action; an isolated window displayed the primary Delete button in red. `Default` and `Cancel` currently use the native default button layout, without separate style handling. `confirmAlert` now forwards `icon` and `Image.fallback`; the host confines local files to the extension or bundled icons directory before loading them in AppKit. Public HTTPS and supported data URL alert icons use the bounded host image loader and temporary cache described above. The alert choice file is scoped to the extension's support directory, which its sandboxed worker can write; this is persistence for the extension's own prompt, not a protected trust decision. The shim also exports `Action.Style`, `AlertActionStyle`, and deprecated component aliases for the already-supported Form and Action components. These additions do not make the SDK fully compatible.
+Host-side environment metadata is injected on every command, tool, and resource invocation: `environment.raycastVersion` identifies XCast itself, while appearance, text size, and development mode are host-provided values. The current compatibility baseline is Raycast API 2.11.1; XCast does not impersonate Raycast, and `environment.canAccess()` reports XCast capability flags rather than proving macOS authorization.
+
+| Extension Store | Not implemented | Publish, install, update and license checks |
+| Cloud sync | PostgreSQL change API; explicit desktop CLI sync for Quicklinks and Snippets with local tombstones, revision cursors and conflict copies. Temporary PostgreSQL round-trip checked create, download, conflicting edits and delete. | Repeatable CI acceptance, background sync, devices, encrypted payloads |
+| SaaS account and tokens | Self-hosted account provisioning and password CLI; Argon2 password login, temporary lockout, token issue/revoke and account-scoped sync. Password reset revokes existing tokens. Desktop CLI `login` reads a password from stdin and prints a token; `account` uses `XCAST_SYNC_TOKEN`. Tokens are not saved by the client. | Self-registration, account recovery, client sign-in UI and saved session, device management, end-to-end tests |
+| Teams | Create/list teams; owner/admin/member roles; list, add, remove and change members with role checks. Adding a member requires an existing account. Desktop CLI can list teams. | Client team administration, invitations, ownership transfer, richer administration |
+| Billing | Stripe Checkout and Customer Portal endpoints when configured. Checkout requests persist a Stripe idempotency key/session; signed webhooks deduplicate event IDs, reject older events, and use the current Stripe subscription snapshot to resolve same-second delivery; only `active`/`trialing` subscriptions grant pro, while unpaid/async states remain free. Free/pro plan state is stored per team. Desktop CLI can read billing status. | Client Checkout/Portal flow, live Stripe payment acceptance, and provider reconciliation |
+| AI | Team-scoped OpenAI-compatible chat proxy with configured endpoint/model, optional API key, and atomic monthly request quotas (free 20, pro 1000). Provider failures release quota. Desktop CLI can submit one prompt from stdin. Extension `AI.ask` accepts OpenAI-compatible SSE chunks from a configured host provider and emits `data` events; local-provider streaming was accepted in a macOS window. | SaaS AI streaming, model controls, client AI UI, external provider acceptance testing |
+| Windows/Linux | Not implemented | Separate platform plans after macOS baseline |
+
+“Full compatibility” remains a final target. The current shim covers the pinned public `@raycast/api` 2.11.1 runtime names, with the behavioral and acceptance limits in the authoritative summary above; this does not establish that arbitrary Raycast extensions will work. Each release must publish the exact API baseline, test samples, passing behavior and known differences. XCast cloud services are independent of Raycast services.
+
+The SDK now exposes `getApplications()`, `getApplications(path)`, `getDefaultApplication(path)`, `getFrontmostApplication()`, `getSelectedFinderItems()`, `getSelectedText()`, and `trash(path)`. The unfiltered application list uses the same shallow `/Applications`, `/System/Applications`, and user Applications scan as launcher search; it may omit apps installed elsewhere and returns only `name` and `path`. File-specific application queries use macOS NSWorkspace and include a bundle identifier when available. Frontmost app and Finder selection queries use macOS automation; Finder selection rejects when Finder is not frontmost. `trash()` moves one or more absolute paths to the system Trash through macOS Foundation. `Action.Trash` and the deprecated `TrashAction` alias invoke it and call `onTrash` after host success. These calls cross the extension sandbox only through the host protocol. Local protocol tests, host queries for `/etc/hosts`, and a real temporary-file Trash operation passed; Finder selection has not yet been exercised with Finder frontmost in a real extension session. Browser extension APIs and many other SDK features are still missing. AI support and its limits are described below.
+
+On macOS, extension processes use `sandbox-exec` with network denied and writes restricted to per-extension storage. Node's permission model restricts reads to the extension, bridge and storage directories and denies child processes and native addons. The OS profile still permits broad file reads, so file read isolation depends on Node's permission model; this is not a complete security boundary against a malicious runtime escape. The implementation has been tested locally on macOS only. Inspect extension source and dependencies before installation.
+
+`Form.FilePicker` currently returns the selected original path without granting the extension process permission to read that path. Extensions that call `fs.readFile` on a selected file outside their allowed directories may receive a Node permission error. File selection and file access must be treated as separate compatibility gates.
+
+On macOS, `Form.FilePicker` with `showHiddenFiles` uses the native `NSOpenPanel` setting to show hidden files. Other platforms accept the option but retain the platform picker’s default behavior.
+
+## Launch, AI, OAuth, menu bar and diagnostics (2026-11-03)
+
+- `launchCommand` accepts same-extension `view`, `no-view` and `menu-bar` targets, plus cross-extension targets identified by `ownerOrAuthorName` and `extensionName`. It passes `launchType`, `arguments`, `draftValues` and `launchContext` to the target. Background launches run in a separate sandboxed worker; user-initiated launches switch the launcher to the target. Cross-extension launches require a unique installed target and a native Allow/Cancel confirmation; cancellation rejects the call. Sandbox-to-sandbox integration tests confirm that launch fields reach the target command. This authorization does not grant the source extension access to the target's files or network.
+- `AI.ask` uses a host-owned OpenAI-compatible endpoint configured by `XCAST_AI_ENDPOINT`, `XCAST_AI_MODEL` and optionally `XCAST_AI_API_KEY`. It requests streaming responses, forwards OpenAI-compatible SSE `delta.content` chunks to `data` listeners, and resolves with their concatenated text. A provider that responds with a standard JSON completion remains supported and emits one `data` event. The public `creativity` option is mapped to provider temperature (numeric values are clamped to 0–2), and abort rejects the returned promise immediately while suppressing later callbacks; the host request may finish in the background because cancellation is not yet in the extension protocol. Extension model providers are not implemented. `AI.refreshModels()` resolves without changing the host model list. Loopback mock-provider tests cover SSE and JSON paths. This extension API uses the host's local provider configuration and does not require an XCast account.
+- On 2026-11-03, an isolated macOS XCast window showed `WINDOW`, then `WINDOW STREAM`, then `WINDOW STREAM ACCEPTED` while a local provider emitted three SSE chunks 0.8 seconds apart. React state now flushes during an async action instead of waiting for its host request to finish; a bridge regression test checks both intermediate views. The provider request runs off the launcher event loop. The host separates its own AI responses from untrusted worker output in the channel type, and rejects streams that exhaust the 2 MiB input limit. This acceptance covers text chunks in a List row with one local provider; it does not establish full Raycast AI feature parity.
+- `OAuth.PKCEClient` creates SHA-256 PKCE challenges and random state; the host opens the provider in a browser and listens on `http://127.0.0.1:18443/callback`. A provider OAuth app must register that URI. This differs from Raycast's `raycast://` and hosted redirect URIs, so existing Raycast OAuth provider registrations cannot be used unchanged. The host validates callback state. `exchangeCode()` is an XCast addition for host-mediated token exchange because sandboxed extensions cannot directly contact providers. `setTokens`, `getTokens` and `removeTokens` use a per-extension macOS Keychain item; removal attempts provider revocation if configured. A Keychain lookup returns an empty result only for `errSecItemNotFound`; other Keychain errors are surfaced. OAuth network requests require HTTPS, except local loopback test providers, and token exchange rejects a response without a valid `access_token`. OAuth callback and SDK protocol tests pass; a live third-party provider sign-in and a real Keychain round trip have not been accepted.
+- `MenuBarExtra` snapshots items, sections, submenus and separators into native macOS menu bar menus. Root/item icons (including tint/fallback resolution), disabled state and macOS shortcuts are serialized and applied to native tray/menu items; React updates replace the menu and root tray icon. Item clicks call the live React callback. The root `tooltip` is applied to the native macOS status item and updated with React renders. Alternate items use AppKit's native `NSMenuItem` alternate state and Option modifier; their item tooltip is assigned after enabling alternate state so AppKit retains it during menu tracking. Registered menu bar commands start with the desktop app and each keeps its own worker and tray item while normal launcher views change. Menu bar rendering, metadata and callback routing have bridge/native tests. An isolated macOS GUI session confirmed that clicking `Increase to 1` changed the native menu title from `XCast 0` to `XCast 1`. Menu event routing goes directly to the matching worker, so it does not depend on the launcher window being available for a GPUI update. `isLoading` updates the native title with a `⟳` prefix; this is not an animated native spinner. The macOS icon path invokes AppKit `NSImage.setTemplate`; independent runtime observation now confirms that property for initial and asynchronously replaced icons (`/tmp/xcast-menu-bar-template-native2.log`). Exact Raycast image parity remains unverified.
+- `captureException` and opt-in `captureMemorySnapshot` (`XCAST_MEMORY_REPORTING=1`) persist bounded records to `diagnostics.jsonl` in the XCast data directory; new files use mode `0600`. Search for **Developer Diagnostics** in the launcher to view the latest 100 records, or run `xcast-desktop diagnostics` to inspect the JSON lines. An isolated macOS GUI session confirmed that an extension's `captureException` record appears in this view. This is a local diagnostic view, not a full Raycast Developer Hub.
+
+The older API summary above predates this section. Full Raycast SDK compatibility remains incomplete; these implementations cover the stated paths with the limitations listed here.
+
+On 2026-11-04, `WindowManagement.getActiveWindow()`, `getWindowsOnActiveDesktop()`, `getDesktops()` and `setWindowBounds()` use a host-owned macOS Accessibility and CoreGraphics helper. Window IDs contain the process ID and CG window number, and the host matches that visible window to its Accessibility element before changing bounds; stale IDs fail. `environment.canAccess(WindowManagement)` returns true. `setWindowBounds` accepts position, size, and `"fullscreen"` where the Accessibility attribute is settable. Cross-desktop moves are rejected, and `getDesktops()` reports one active desktop per current screen, including its current fullscreen type, rather than enumerating all macOS Spaces. An isolated macOS window displayed the active application, eight visible windows and one screen (`/tmp/xcast-window-retest2.png`); selecting an action moved an independent test window to `(300, 500)` at `500 × 300` (`/tmp/xcast-window-move-accept.png`). The helper also put that independent window into macOS fullscreen (`/tmp/xcast-window-fullscreen-accept.png`); that direct helper check did not traverse the extension protocol. The untrusted extension can request window operations only through the host control protocol; the host validates bounds and invokes the Accessibility helper. This gives extensions authority to move other applications' visible windows when macOS Accessibility permission is granted to XCast. Full Raycast SDK compatibility remains incomplete.
+
+`Action.PickDate` opens a nested `Form.DatePicker` page, defaults to `DateTime`, accepts `Date` or `DateTime` types, validates inclusive `min`/`max`, and calls `onChange(Date | null)` on submission before returning to the parent view. `Action.PickDate.Type` and `isFullDay` match the corresponding Form members. The picker is a text field, not Raycast's native calendar. A new visit to the same navigation depth starts with a fresh field value. The post-fix focused window run passed the current nested-form flow's min-bound changes, DateTime cancel/accept, picker push, native picker submission and callback (`/tmp/xcast-date-picker-resume4.log`; artifacts `/tmp/xcast-date-picker-z_69wjb1`). Direct official Action.PickDate interaction and complete visual parity remain open. Bridge tests cover date-time bounds, date-only bound comparison, null submission, callback values, navigation and reset. The deprecated `randomId()` and `specialKeys` exports are available; `randomId()` returns a UUID string, and `specialKeys` maps its public key names to those same string values.
+
+List/Grid native search synchronization uses a monotonic `search_revision` control and `searchRevision` view acknowledgment. Delayed snapshots with an older revision are ignored by the host; an equal revision is authoritative even when a controlled React callback normalizes or replaces the entered string. This avoids relying on timing, trimming, case folding, or string equality. Worker controls remain FIFO and close still drops queued controls through the existing generation boundary.
+
+The root search view calls GPUI's application hide operation on Escape; edit and extension views retain their existing return behavior. In an isolated macOS instance, an Escape key event sent to the focused launcher made its window leave the screen while the process stayed alive. The window appeared again after unhiding and activating the instance. The desktop build and tests pass.
+
+The List search accessory's ⌥ Right and ⌥ Left shortcuts were accepted in an isolated macOS window: the visible dropdown and React item title changed from `One` to `Two` and back. The test extension and data were temporary. The same keyboard branch applies to Grid; a Grid window was not separately exercised.
+
+The empty-view behavior was accepted in a separate real macOS XCast window on 2026-11-03: filtering a populated List to zero results displayed the custom title and description, showed `Return: Retry`, and pressing Return changed the title through a React state update. The test instance used a temporary data directory and was closed afterward.
+
+The Toast lifecycle was accepted in a separate real macOS XCast window on 2026-11-03: `showToast` displayed `Loading`, changing the returned Toast's message displayed `Loading — Done`, and `hide()` cleared the status line. The temporary instance used an isolated data directory and was closed afterward. The inline Toast primary action was clicked in the real macOS window and changed `Ready` to `Confirmed`. Built-in and custom SVG icons were visible in the same isolated test window. Native popup acceptance was completed in another isolated XCast window: the Toast popup displayed its title, message and readable action button; clicking the popup button changed its message from `Initial` to `Clicked`. A `showHUD` popup displayed `XCAST HUD ACCEPTED` and disappeared about two seconds later (window sampling observed it at 0.06 seconds and gone at 2.11 seconds).
+
+`Detail.Metadata.Link` was accepted in the same isolated macOS window. Clicking the rendered link sent a host-mediated open request; a local HTTP server recorded `GET /xcast-link-accept`. This confirms the displayed link target reached the host open call for this test case.
+
+`Form.LinkAccessory` was accepted in an isolated real macOS XCast window on 2026-11-03. Clicking its label sent a request through the extension control channel and host `open` call; a local HTTP server received `GET /xcast-link-accepted`. This acceptance exposed a missing `link` entry in the Rust control allowlist, which is now fixed and covered by a regression test.
+
+`ActionPanel.Submenu` and its deprecated `ActionPanelSubmenu` alias expose nested actions in live views. Activating a submenu runs `onOpen`; Escape returns one submenu level before popping the view, including at the root. Actions remain attached to their owning item, form, detail or empty view. The launcher heading shows the active submenu path, and changing the selected List/Grid item closes its action submenu. Bridge tests cover two nested levels, returning to the parent, item changes, and React state updates in `onOpen`. In a macOS test window, Return opened `Tools` then `More`, Down selected a second item and cleared the old path, Return opened that item's `Other` submenu, and Escape returned to the root view.
+
+`Action.OpenWith` and the deprecated `OpenWithAction` alias query macOS for applications capable of opening `path`, then display them in the existing action submenu. Selecting an application opens the path with that application and calls `onOpen(path)` after host success. Bridge tests cover application discovery, submenu navigation, host open and callback ordering. On 2026-11-05, an isolated macOS window displayed `TextEdit` as the first action for a temporary text file, and Return opened that file in TextEdit with `XCAST_OPEN_WITH_ACCEPTED` visible (`/tmp/xcast-openwith-apps.png`, `/tmp/xcast-openwith-textedit.png`). Application choices depend on the host's NSWorkspace results and installed applications.
+
+`Image.Mask` and local `Image.fallback` passed bridge and desktop unit tests on 2026-11-03. `Image.ImageLike` file icons (`{ fileIcon: path }`) are preserved with a `file-icon:` protocol marker; on macOS the trusted host asks `NSWorkspace.iconForFile` for a derived PNG, so PDFs/directories are not decoded as image files and arbitrary file contents are not sent to the renderer. Missing or unsupported paths resolve through the normal fallback path. A real-window check was attempted with an isolated extension, but two running `xcast-desktop` processes shared the macOS application identity; Accessibility raised a window showing the pre-existing instance, so this check did not establish visual acceptance of the new rendering. The temporary process was stopped and the pre-existing process was restored. `getSelectedText()` now reads the foreground application's `AXSelectedText` before XCast activates on ⌥ Space and passes that selection to the extension session. CLI extension runs take a selection snapshot at invocation. It rejects when the selection is empty, the control does not expose `AXSelectedText`, or Accessibility permission is unavailable. A selection changed after XCast opens is not reflected; the bridge and host tests pass, and a real TextEdit selection returned `XCAST_SELECTED_TEXT_ACCEPTED` through the CLI `extension-run` host path. The ⌥ Space launcher path still needs real-window acceptance.
+
+On 2026-11-03, an isolated macOS launcher window executed a no-view `showHUD` command with `clearRootSearch: true` and `PopToRootType.Immediate`. The launcher disappeared, and reopening that process showed the root search with empty input and the first result selected. The isolated process and data were removed. The `Suspended` branch is covered by bridge protocol tests but has not been accepted in a real window.
+
+`Action.CreateQuicklink` and `Action.CreateSnippet` open XCast's native creation flow with the supplied name and link/text prefilled. The user confirms the entry before it is saved. Quicklink `icon`/`application` and Snippet `keyword` props now persist in host-owned SQLite metadata (snippet keywords use the same validation and uniqueness rules as native keyword assignment). Snippet text retains leading and trailing whitespace when saved; an all-whitespace value is still rejected. Quicklink application metadata is now used with an argument-resolved target through an argv-safe `open -a <application> <target>` invocation; the bridge accepts both the official application string and `Application` object, selecting its path (then bundle ID/name fallback) before sending the host event. Bundled `*-16` Quicklink icons are rendered in search rows, while arbitrary filesystem and remote icon paths are ignored. This creation flow is local and does not require an account. The action event is produced by an untrusted extension worker; the desktop host validates the entry kind, metadata size, icon allowlist, and application string before writing SQLite or launching. Focused GUI acceptance passed for these metadata fields (`/tmp/xcast-quicklink-metadata3.log`); the fixture is `scripts/acceptance/quicklink-metadata.py`.
+`AI.ask` now accepts the public Raycast `creativity` option (`none`, `low`, `medium`, `high`, `maximum`, or a number clamped to 0–2) and forwards it as provider temperature. An `AbortSignal` rejects the returned promise immediately on abort and suppresses subsequent stream callbacks; the host request may finish in the background because the extension protocol does not yet expose cancellation. This improves API behavior but does not complete AI provider parity.
+
+On 2026-11-04, `Grid.Item.content` accepts local image and built-in icon sources, fallback, mask, and a `{ color }` swatch; `accessory.icon` is drawn. `Grid.columns` and `Grid.Section.columns` control card widths and vertical keyboard movement. Root and section `aspectRatio` (`1`, `3/2`, `2/3`, `4/3`, `3/4`, `16/9`, `9/16`), `fit` (`contain` or `fill`), and `inset` (`zero`, `sm`, `md`, `lg`) now determine local image and color swatch dimensions; section values override root values. These are approximate pixel spacings, not measured Raycast layout parity, and the grid still limits media width to 160 px. Sections form separate card rows, and content images shrink to fit narrow cards. The results region scrolls within the fixed launcher window while the action hint stays visible; keyboard selection scrolls the selected card row into view. Grid section headings are outside the first card and no longer overlap its content. An isolated macOS window showed a `16/9` first section with `fill` and `lg` inset (`/tmp/xcast-grid-props-open.png`), then reached the second section's `small-0` item after two Down presses; all eight cards, its heading, and the action hint were visible (`/tmp/xcast-grid-props-down.png`). This earlier Grid acceptance covered local sources; the separate image source acceptance above covers HTTPS and data URIs. Local image paths are resolved by the host only inside the extension or bundled icon directories; the untrusted worker cannot supply arbitrary host paths through the view protocol. This is partial Grid compatibility, not complete Raycast SDK parity.
+
+Grid keyboard scrolling now targets the selected card row, including later rows within the same section. A 24-card second section was exercised in an isolated macOS window: four Down presses from the first item selected `small-16` and showed its row plus the fixed action hint (`/tmp/xcast-grid-multirow.png`).
+
+On 2026-11-04, a separate `extension-run` process with an isolated `XCAST_DATA_DIR` displayed a native macOS `confirmAlert` containing a blue PNG icon loaded from the extension's `assets` directory. The screenshot is `/tmp/xcast-alert-icon-accept-2.png`. Clicking Cancel returned `false` and invoked only the dismiss callback in the sandboxed worker. This verifies the native alert path; it is not an acceptance test of the full launcher search window. The public Raycast 2.10.1 type declares `Alert.Options.icon` as `Image.ImageLike`; XCast currently supports local or bundled image sources and local fallbacks through this path, with the existing Node and host path restrictions.
+
+
+### 2026-11-05 — Local Notes and Quicklink/Snippet arguments (Phase A1/A2)
+
+References: [Raycast Notes](https://manual.raycast.com/notes), [Quicklinks](https://manual.raycast.com/quicklinks), and [Dynamic Placeholders](https://manual.raycast.com/dynamic-placeholders).
+
+Notes now have independent UUID identities, title/body editing, body search, previews, and the existing revision-aware sync queue/backfill/remote-apply path through the `notes` collection. ⌘N creates, ⌘E edits, Tab or clicking a summary row switches fields, Return moves from title to body or inserts a body newline, and ⌘Return saves. Delete requires confirmation. Empty titles and bodies above 1 MiB are rejected. Local Notes require no account. Notes are plaintext in SQLite and sync payloads; end-to-end encryption and end-to-end remote Notes sync acceptance remain absent.
+
+Quicklinks and Snippets recognize `{argument}`, `name`, `placeholder`, and `default` attributes. Unnamed occurrences are independent; matching named occurrences share one input and conflicting attributes fail. Fields are required unless a default is present (including an explicitly empty default). Tab/Shift Tab or clicking a field switches input; Return advances/runs, ⌘Return runs, and Escape cancels. Missing required fields receive focus and an error. Quicklink values, including defaults, are percent-encoded as URL components; Snippets preserve raw text and whitespace. Substitution scans original tokens once, so user values containing placeholder syntax remain literal. Executing a resolved copy leaves the saved template unchanged. `options`, modifiers, other dynamic placeholders, and Raycast's three-argument limit are not implemented. This is partial built-in compatibility, not complete SDK compatibility.
+
+Validation: `cargo test --workspace` passed (core 13, desktop 45, server 0), `cargo clippy --workspace` completed with existing warnings, and the desktop debug build passed. Regression tests cover malformed/quoted Unicode attributes, independent/shared fields, required/default values, single-pass substitution, URL component escaping/defaults, Notes identity/body search/sync revisions and body size limits. CI was added for macOS workspace tests, Clippy, and bridge tests; it has not run on GitHub.
+
+Real macOS acceptance used only `/tmp/xcast-phase-a-acceptance`. Notes creation, multiline input, Tab, editing the same UUID, two identical titles, mouse switching with body retention, cancelled deletion, confirmed deletion of only the selected UUID, and Escape discarding an unsaved note passed. Screenshots: `/tmp/xcast-notes-body-acceptance.png`, `/tmp/xcast-notes-search-acceptance.png`, `/tmp/xcast-note-click.png`. Argument acceptance covered required validation (`/tmp/xcast-args-required.png`), Tab/Shift Tab/mouse navigation, raw Unicode Snippet output and defaults with exact clipboard comparison (original clipboard restored), and cancellation without opening a URL. A loopback HTTP receiver verified a path and repeated query value containing `京都/&?#% -._~` remained encoded, while the default query value decoded to `tea & 🍵`; SQLite retained both original templates. Screenshot: `/tmp/xcast-args-url-acceptance.png`. These native built-ins run in the trusted desktop host; no extension process permission boundary was expanded.
+
+### 2026-11-05 — Unit and currency conversion (Phase A3)
+
+References: [Raycast Calculator](https://manual.raycast.com/calculator) and [Frankfurter v1 API](https://frankfurter.dev/docs/v1/).
+
+The `=` calculator accepts four-token conversions such as `= 1 mi to km` and `= 32 F in C`. Supported dimensions are length, mass, volume (explicit US/Imperial gallon names), and Celsius/Fahrenheit/Kelvin temperature. Incompatible dimensions, nonfinite results, ambiguous bare gallons, and temperatures below absolute zero are rejected. Results remain ephemeral and Return copies the numeric value. Natural-language parsing, dates, arbitrary units and other Raycast calculator features remain absent.
+
+Currency conversion such as `= 100 USD to CNY` runs in the trusted desktop host, using Frankfurter/ECB daily rates with EUR as pivot. The host fetches in the background, validates the response, limits response/cache size to 128 KiB, caches for 24 hours, permits one request at a time, and applies a 60-second retry backoff. It displays provider/as-of date and `cached/offline` for stale rates. The HTTPS provider is fixed, DNS is pinned to a public address, and proxies/redirects are disabled. `xcast-core` has no network client. Local units and cached currencies require no account. Coverage is limited to provider currencies; cryptocurrency, intraday market rates, and natural-language currency parsing are not supported.
+
+Real macOS acceptance: `= 1 mi to km` copied exactly `1.609344`; `= 100 USD to CNY` fetched rates dated 2026-11-04 and displayed `667.231738706 CNY`. After restarting the isolated app under a Seatbelt profile denying outbound network and forcing the cache stale, the same result remained visible with its date and `cached/offline`; Return copied exactly `667.231738706`. The original clipboard and keyboard input source were restored. Screenshots: `/tmp/xcast-unit-acceptance.png`, `/tmp/xcast-currency-live-acceptance.png`, `/tmp/xcast-currency-offline-acceptance.png`.
+
+Validation: core tests cover dimensions, affine temperatures, invalid conversions, formatting, zero result limit, no persisted entries and no Calculator sync queue. Desktop tests cover query classification, cross rates/EUR, invalid dates/rates, overflow, cache reopening, offline fallback, concurrent request suppression and backoff. The workspace suite passed (core 16, desktop 54 including A4 tests, server 0), Clippy completed with existing warnings and the desktop debug build passed. One earlier workspace run hit the existing browser replacement/disconnection test; the subsequent full suite passed. This does not establish complete Raycast or SDK compatibility.
+
+### 2026-11-05 — Spotlight file search (Phase A4)
+
+Reference: [Raycast File Search](https://manual.raycast.com/file-search). The root command `Search Files` opens a dedicated local search mode. Filenames use `/usr/bin/mdfind -0 -onlyin ROOT -name QUERY`; `content: QUERY` uses Spotlight's indexed content/metadata query syntax. Default scope is the user's home directory; `XCAST_FILE_SEARCH_ROOTS` accepts 1–16 existing absolute directories separated by the platform path separator (`:` on macOS). This relies on Spotlight indexing and existing OS access; it does not request Full Disk Access or build another index.
+
+Queries debounce for 180 ms and run outside the UI thread. Changing the query, leaving the mode, or dropping the launcher cancels prior work; generation checks prevent stale results from updating another query/mode. Each Spotlight process has a four-second deadline and a 1 MiB output cap. Results are capped at 80, deduplicated, and checked against canonical root paths, including symlink targets. NUL-separated paths preserve newline-containing filenames. Results are ephemeral `File` entries; nothing is written to entries or sync queues. Return opens with the default macOS application; ⌘Return reveals in Finder; ↑/↓ select and scroll; Escape returns to root search. Quick Look, content previews, non-indexed filesystem traversal, custom ranking and complete Raycast search/action parity remain absent. This trusted host feature does not expand extension permissions and needs no account.
+
+Validation: workspace tests passed (core 16, desktop 54, server 0), Clippy completed with existing warnings and the desktop debug build passed. Five file-search tests cover literal argument boundaries/content mode, canonical scope/symlink escapes, deduplication/newline paths, process failure/cancellation, success/output cap, and timeout after stdout closes.
+
+Real macOS acceptance used `/tmp/xcast-phase-a-acceptance` with the project as its configured root. Filename search returned `docs/compatibility.md`; ⌘Return selected exactly that path in Finder, verified through Finder's selection API. `content: Frankfurter` returned the compatibility document and currency source even though their filenames do not contain the term. Return opened the document in the default app (`mdnb`, window `compatibility`). Escape during a new query returned to root search without late results replacing root entries. Screenshots: `/tmp/xcast-files-name-acceptance.png`, `/tmp/xcast-files-content-acceptance.png` (Spotlight metadata expression), `/tmp/xcast-files-text-acceptance.png` (content words), `/tmp/xcast-files-cancel-acceptance.png`. The owned test process was stopped and the original keyboard source restored.
+
+### 2026-11-05 — Local sandboxed Script Commands (Phase A5)
+
+References: [Raycast Script Commands](https://github.com/raycast/script-commands),
+[arguments](https://github.com/raycast/script-commands/blob/master/documentation/ARGUMENTS.md)
+and [output modes](https://github.com/raycast/script-commands/blob/master/documentation/OUTPUTMODES.md).
+
+`script-commands-add FOLDER` registers executable UTF-8 shebang scripts with
+schemaVersion 1, title and mode metadata. Startup rescans registered folders;
+removed scripts and missing directories lose their entries, broken links are
+skipped and escaping symlinks are excluded. Registrations are local and do not
+enter synchronization queues. Text arguments 1–3 support optional and
+percentEncoded values through the launcher's argument form. Values are separate
+argv entries, without shell interpolation. packageName, platform macos and
+currentDirectoryPath are supported. Password/dropdown/secure arguments and
+needsConfirmation true are explicitly rejected.
+
+fullOutput uses a plain fenced-code Detail page; compact displays the last stdout
+line; inline displays the first line on manual execution; silent emits no output.
+There is no ANSI terminal emulation, inline subtitle refresh or refreshTime
+scheduler. Silent behavior follows the XCast plan and differs from Raycast's HUD
+behavior. Esc cancels; stale runs cannot overwrite the active view. Failures show
+status and the last stderr line.
+
+Seatbelt is the sole script boundary: no network by default and writes restricted
+to per-script storage, with **broad file reads allowed**. There is no Node
+permission layer or secret-file isolation. The script's own @xcast.network true
+and @xcast.writePaths JSON metadata opt into network (including local network) or
+up to 16 existing writable directories, without a separate authorization dialog.
+The host clears inherited environment variables. Runs have a 10-second deadline
+and combined 1 MiB stdout/stderr cap. Process-group cleanup kills ordinary
+descendants, but a script deliberately creating a new session can survive while
+retaining Seatbelt. CPU and process counts are not hard-limited. See
+[Script Commands](script-commands.md) for the precise supported subset.
+
+Validation: workspace tests passed (core 16, desktop 61, server 0), including seven
+Script Commands tests covering metadata, literal/encoded arguments, removal and
+missing-directory recovery, links, default/explicit writes, real loopback network
+denial/allow, output limits, timeout, cancellation and exit/stderr handling. Clippy
+completed with six existing desktop warnings. Successful sandbox tests use the
+production 10-second budget to allow concurrent macOS sandbox startup; the
+independent 150 ms timeout regression remains.
+
+Real isolated macOS acceptance (`/tmp/xcast-a5-acceptance`) verified two arguments
+containing Unicode and shell syntax, exact argv output and storage contents, and
+absence of an injected file; compact last-line output; silent storage writes
+without stdout appearing; forbidden /tmp writes rejected with visible status;
+and Esc cancellation with no delayed write or view replacement after nine
+seconds. Screenshots: `/tmp/xcast-a5-full-acceptance.png`,
+`/tmp/xcast-a5-compact-acceptance.png`, `/tmp/xcast-a5-silent-acceptance.png`,
+`/tmp/xcast-a5-denied-acceptance.png`, `/tmp/xcast-a5-cancel-acceptance.png`.
+The owned process was stopped and the previous keyboard input source restored.
+This implements the planned A5 subset, not full Raycast Script Commands or SDK
+compatibility.
+
+### 2026-11-05 — A6 local clipboard history and SDK history offsets
+
+The launcher now provides opt-in Clipboard History with text/HTML/one-file capture,
+search, copy, paste, pin, delete, confirmed clear and configurable retention.
+Capture runs in a native helper, skips concealed/transient/generated/restored
+pasteboard markers and payloads above 1 MiB, and restarts after failure. History
+stays local and is excluded from sync. The data directory and SQLite files have
+private permissions. This is not encryption or secure physical deletion.
+
+`Clipboard.read` / `readText` support integer offsets 0–5; prior items exclude
+current content and follow capture order independently of pin ordering. Clipboard
+copy/actions publish concealed/transient markers atomically. Host clipboard JSON
+uses stdin. History paste hides the launcher and runs automation off the main
+thread so focus can return to the previous application before Command+V.
+
+Validation: core 19, desktop 61 and bridge 98 tests passed; desktop build and the
+ad-hoc-signed development bundle passed. The real isolated macOS acceptance script
+`/tmp/xcast-a6-final-acceptance.py` verified exact `A6_ALPHA` delivery into an
+NSTextView, paused capture, rejection of an actual oversized pasteboard payload,
+Escape cancelling clear, and repeated confirmation clearing pinned items too.
+Screenshots: `/tmp/xcast-a6-paste-accepted.png` and
+`/tmp/xcast-a6-clear-accepted.png`. Test processes stopped, clipboard and keyboard
+input source restored. See [Clipboard History](clipboard-history.md) for the
+permission boundary and limitations, including missing images/multi-file capture
+and `closeMainWindow: false` paste.
+
+References: [Raycast Clipboard](https://developers.raycast.com/api-reference/clipboard),
+[Actions](https://developers.raycast.com/api-reference/user-interface/actions),
+[pasteboard conventions](https://nspasteboard.org/).
+
+
+### 2026-11-05 — A7 local snippet keyword expansion
+
+Reference: [Raycast Snippets](https://manual.raycast.com/snippets).
+
+Select a Snippet and press ⌘K to set a unique, case-sensitive visible-ASCII
+keyword of 2–64 characters. Text Expansion settings provide explicit permission
+requests, Enable/retry, Pause and editable app exclusions. Observation is off by
+default and requires at least one eligible snippet. Keywords and settings stay
+local; no account is needed. Terminal, iTerm2, 1Password and System Settings are
+excluded by default. Space, Tab and Return trigger expansion and retain their
+normal behavior. Live snippet edits reload; helper crashes restart, permission
+denial requires a manual retry, and parent termination stops observation.
+
+The trusted native CGEventTap helper has the user's Accessibility/Input Monitoring
+access without its own Seatbelt profile; Node extensions gain no new permission.
+It receives configuration through stdin, never uses the clipboard, and keeps the
+current token, pending body and up to 256 subsequent keyboard events in memory.
+Bodies are capped at 16,384 UTF-16 units and inserted asynchronously in chunks of
+at most 4,096 units without splitting surrogate pairs. A temporary AX failure
+pauses insertion pending confirmation of the same safe field; a one-second
+failure, focus change or cancellation discards pending input. Already inserted
+text cannot be rolled back. Secure-field detection is best effort. Browser
+password fields, IME, remapped keys and custom editors are not generally accepted.
+Argument templates and non-ASCII keywords are unsupported. See
+[Text Expansion](text-expansion.md) for the complete boundary.
+
+Validation: workspace tests passed (core 23, desktop 64, server 0), bridge 98 tests
+passed, formatting and the ad-hoc-signed bundle passed. Clippy completed with six
+existing desktop warnings. Native helper self-tests include transient and sustained
+AX failures. The reproducible real-window suite
+`python3 scripts/acceptance/text-expansion.py` passed nine checks: input control,
+maximum 8,192-emoji body, ordered buffered typing, surrogate boundary and consecutive
+expansions, suffix rejection, Tab, Return, secure field and maximum-length keyword.
+An additional eight real-window checks covered ⌘K without implicit enable,
+enable into another app, Pause, exclusions, live Unicode/multiline edits, helper
+crash recovery, secure fields and parent cleanup. Logs:
+`/tmp/xcast-a7-durable-acceptance.log`, `/tmp/xcast-a7-window-acceptance.log`.
+Screenshots: `/tmp/xcast-a7-teh8p8o1/accepted.png`,
+`/tmp/xcast-a7-settings-window.png`, `/tmp/xcast-a7-active-window.png`.
+Owned test processes stopped and the keyboard input source was restored.
+This completes the planned A7 subset; full Raycast SDK compatibility remains open.
+
+### 2026-11-05 — B1 streaming AI, frecency and failure toasts
+
+References: [useAI](https://developers.raycast.com/utilities/react-hooks/useai.md),
+[useFrecencySorting](https://developers.raycast.com/utilities/react-hooks/usefrecencysorting.md),
+[showFailureToast](https://developers.raycast.com/utilities/functions/showfailuretoast.md).
+
+The separate `@raycast/utils` shim now provides `useAI`: streamed text updates,
+`execute` and `stream` options, creativity/model forwarding, loading/error state,
+awaitable manual revalidation, latest lifecycle callbacks, and stale/unmounted
+result suppression. `onData` receives `undefined`, matching the upstream hook's
+void task result; text is exposed as `data`. Default failures show Retry and Copy
+Logs; custom `onError` suppresses the default toast. `showFailureToast` supports
+custom title/message/primary action and copies stack/message only on demand.
+It does not implement the public Raycast extension Report Error submission flow.
+Background-toast suppression relies on `environment.launchType`, which currently
+reports `userInitiated`; background launch metadata remains a separate gap.
+
+`useFrecencySorting` uses a ten-day exponential half-life and 100 points per
+visit, persists rankings through extension-scoped Cache, and supports namespaces,
+custom string keys, stable unvisited order or a comparator, visit and single-item
+reset. Legacy score/timestamp entries are normalized on writes. Same-worker
+consumers update together; cache eviction and the lack of live cross-worker
+synchronization still apply.
+
+Validation: bridge 108/108 and desktop 64/64 tests passed; the development bundle
+built and passed ad-hoc signature verification. The ten tests in
+`extensions/bridge/utils.test.mjs` cover streaming, prompt changes, manual and
+non-streaming requests, failure/retry, cancellation, latest callbacks, custom
+errors, persistence/reset/namespaces/decay/subscriptions, and Copy Logs.
+`python3 scripts/acceptance/utils-hooks.py` passed seven real isolated macOS
+window checks using the host's local SSE provider: partial and complete text,
+visited order, ranking restored after process restart, reset, provider failure,
+and recovery after clicking the visible inline Retry button. Screenshots:
+`/private/tmp/xcast-utils-window-zzq6e7q6/stream-partial.png`,
+`/private/tmp/xcast-utils-window-zzq6e7q6/ranking-persisted-after-restart.png`,
+`/private/tmp/xcast-utils-window-zzq6e7q6/provider-error.png`, and
+`/private/tmp/xcast-utils-window-zzq6e7q6/provider-recovered.png`.
+The Reload action was invoked with Tab/Return; an earlier Command+R attempt did
+not start a request, so this run does not establish that shortcut's compatibility.
+Owned processes stopped and the prior keyboard input source was restored.
+
+The untrusted Node worker gains no new network or process permission. AI uses
+the existing host-mediated provider path and needs provider configuration;
+aborting a hook suppresses worker results but does not cancel host HTTP work.
+Local ranking and failure toasts need no account. This completes these B1 items,
+not all utilities or the complete SDK. Remaining utilities and limits are tracked
+in [SDK research](raycast-sdk-research.md).
+
+The user selected research into Raycast's OAuth callback convention for B4.
+[OAuth research](raycast-oauth-research.md) records official Web/App/AppURI/CIMD
+contracts and their difference from XCast's fixed loopback redirect. Research
+does not establish hosted-relay ownership, scheme registration, third-party
+provider login, or compatibility with existing Raycast-only OAuth registrations.
+
+### 2026-11-05 — B4 OAuth PKCE with XCast callback identities
+
+References: [OAuth](https://developers.raycast.com/api-reference/oauth.md),
+[OAuthService](https://developers.raycast.com/utilities/oauth/oauthservice.md),
+and [RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636).
+
+`OAuth.PKCEClient` now follows the public Authorization Code + PKCE S256 request
+conventions using XCast's own identities. App uses
+`xcast://oauth?package_name=<manifest.name>`; AppURI uses
+`dev.xcast.xcast:/oauth?package_name=<manifest.name>`. The macOS development bundle
+registers both schemes. Web requires an explicitly configured owned HTTPS relay
+or `extraParameters.redirect_uri`, including queryless URLs. CIMD requires an
+explicit owned HTTPS client metadata URL and uses `dev.xcast.xcast:/oauth` as its
+callback. XCast-specific Loopback retains `http://127.0.0.1:18443/callback` and
+only listens during that authorization. No Raycast login, relay, metadata,
+credentials or URL schemes are used as XCast's identity. Provider registrations
+must accept the XCast client ID and exact redirect URI.
+
+Requests use random state/verifier and enforce client ID, redirect URI and S256
+bindings, reject duplicate protected parameters and concurrent authorization on
+one client, and route callbacks to a pending session. Wrong routes, supplied
+wrong package names, denial and replay are handled; ending an extension session
+cancels pending authorization. Native URL delivery wakes the launcher. A mode-0600
+local socket supports explicit CLI callback forwarding. Tokens use macOS
+Keychain namespaces scoped by extension directory and providerId (providerName
+fallback), survive worker restarts, and preserve stored client/revocation
+metadata across token updates. Logout removes local tokens before best-effort
+asynchronous provider revocation, preferring refresh tokens and sending client ID
+and token type hint, with no redirects and a ten-second timeout.
+
+`PKCEClient.exchangeCode()` is an XCast addition for host-mediated token exchange;
+the shim supplies the authorized code and original request parameters. Host token
+responses are read with a 64 KiB limit and requests time out after thirty seconds.
+The untrusted worker still has seatbelt network denial and Node filesystem,
+child-process and native-addon restrictions. OAuth network operations and
+Keychain access run in the host; HTTPS and local HTTP endpoints are allowed.
+This does not transparently support existing extension token requests made with
+fetch/axios or establish host authorization of arbitrary worker-supplied codes.
+Local launcher features and extension OAuth need no XCast account.
+
+Validation: bridge 114/114 and desktop 72/72 tests passed, including six OAuth
+shim tests, callback routing/replay/cancellation/socket tests, and a local token
+provider test for successful and oversized responses. The development app built
+and passed ad-hoc signature verification. A local sandboxed-extension protocol
+run completed five exact PKCE exchanges, provider namespace isolation, restart
+restore, denial/replay rejection, local logout and provider revocation; artifacts:
+`/private/tmp/xcast-oauth-window-wr8nm2m3`. That run's screenshots were stale
+because the macOS session was locked: it establishes protocol behavior, not
+visual correctness. The revised `scripts/acceptance/oauth.py` preflights lock and
+Accessibility state and requires expected screenshot text via OCR. Its current
+preflight correctly stops on the locked desktop; full visual rerun is pending
+user unlock. No real-window success is claimed for this change.
+
+The fixture disables browser consent and simulates owned Web/CIMD configuration;
+real provider consent, deployed HTTPS relay and CIMD discovery remain unverified.
+`OAuthService`, automatic refresh, transparent extension network-client support,
+and a unified settings logout UI remain open. Setup and examples:
+[XCast OAuth](oauth.md). This completes the underlying B4 PKCE work, not all
+OAuth utilities or full Raycast SDK compatibility.
+
+### 2026-11-05 — B4 unlocked OAuth window acceptance
+
+After the user unlocked macOS, `python3 scripts/acceptance/oauth.py` passed
+with the final development bundle. A sandboxed extension completed five exact
+PKCE exchanges against the local provider using App, AppURI, Web, Loopback and
+ClientIdMetadataDocument. Real Keychain storage, providerId isolation, restoration
+after a process restart, local logout and provider revocation, rejected routes,
+denial and replay were exercised. Native callback delivery also restored the
+extension's hidden window before the screenshot helper activated the app.
+
+Expected window text was checked by OCR for each initial, authorized and signed
+out state, plus restart restoration and provider denial. Representative final
+screenshots were visually inspected. The acceptance harness now sends keyboard
+input through System Events scoped to the test PID: its earlier direct
+`CGEvent.postToPid` Return did not trigger the action in this run. No OAuth
+production-code change was needed for this input correction.
+
+Final log: `/tmp/xcast-oauth-unlocked-final-acceptance.log`. Artifacts:
+`/private/tmp/xcast-oauth-window-43oejdpv`, including
+`ClientIdMetadataDocument-authorized.png`, `App-restored-after-restart.png`,
+`App-denied.png` and `Web-signed-out.png`. The run exited successfully; owned
+processes stopped, fixture Keychain entries were removed and the prior input
+source was restored. The earlier bridge 114/114, desktop 72/72, formatting,
+bundle-build and signature checks remain applicable; subsequent edits only
+changed the acceptance harness and documentation.
+
+Browser consent remains disabled in this fixture; Web relay and CIMD endpoints
+are simulated owned configuration. This verifies local window/protocol behavior,
+not real provider consent, a deployed relay or remote metadata discovery. The
+remaining OAuth utilities and full SDK gaps above remain open.
+
+### 2026-11-05 — B1 OAuthService, access-token wrapper and refresh
+
+References: [OAuthService](https://developers.raycast.com/utilities/oauth/oauthservice.md),
+[withAccessToken](https://developers.raycast.com/utilities/oauth/withaccesstoken.md),
+[getAccessToken](https://developers.raycast.com/utilities/oauth/getaccesstoken.md).
+
+The separate `@raycast/utils` package now exports generic `OAuthService`,
+`withAccessToken` and `getAccessToken`. The service coalesces concurrent calls,
+reuses valid tokens, reauthorizes when the granted scope is insufficient and
+refreshes expired tokens. It supports a separate refresh URL, JSON/form body
+encoding, personal tokens and custom token/refresh response parsers. Refresh
+preserves omitted refresh/id tokens and scope, and persists rotated fields.
+Any refresh HTTP failure clears the old credentials and falls back to
+authorization (including 503), matching `@raycast/utils@2.3.3`; token response
+parser errors still surface directly.
+
+The wrapper authenticates view, no-view and menu-bar commands before invoking
+their implementation, preserves props, calls `onAuthorize`, and publishes
+command-scoped synchronous access through `getAccessToken`. The id token is
+included in callback parameters only when a client was supplied. View failures
+render Retry; menu-bar failures expose a retry item. Unmounted views suppress
+late results/callbacks; in-flight host HTTP requests are not cancelled.
+
+The Rust host handles both grants, with HTTPS or loopback HTTP endpoints,
+30-second timeout, no redirects, 32 KiB request and 64 KiB response limits.
+Provider error descriptions/bodies are not returned to the worker; only status
+and a bounded OAuth error identifier are exposed. `refreshTokens` and the
+encoding/raw-response transport options on `exchangeCode` are XCast additions,
+not official PKCEClient methods. Extensions still run with the existing
+Seatbelt network denial and Node permissions. Host-mediated OAuth requests do
+not enforce a manifest provider-domain allowlist or independently prove the
+worker's submitted code/refresh-token ownership. Local use needs no account.
+
+Validation: bridge 124/124 tests passed, including ten new OAuth utility tests.
+One regression specifically verifies that unmounting during an asynchronous
+`onAuthorize` immediately clears the published token, before the callback ends.
+Desktop transport tests exercise real local HTTP requests for both grants and
+encodings, exact fields/escaping, custom raw responses, input rejection, size
+limits and redacted errors. A further end-to-end regression,
+`oauth_service_refresh_and_retry_through_sandboxed_worker`, passed with the real
+Seatbelt/Node worker, Rust host, local HTTP provider and isolated Keychain item:
+503 preserves old credentials, the serialized Retry action recovers, omitted
+refresh/id/scope fields survive, and a new worker reuses the saved token without
+another provider request. This test exercises protocol behavior, not a window.
+The development bundle built and passed ad-hoc signature verification.
+
+Final desktop serial suite: 75/75 passed (`cargo test -p xcast-desktop --
+--test-threads=1`). The preceding default parallel run passed 74 tests but failed
+the existing `older_disconnection_preserves_replacement_and_idle_disconnection_clears_it`
+browser test; that test passed in isolation and in the serial suite. The cause
+of that intermittent parallel failure is not established by this OAuth change.
+Formatting, JavaScript syntax and the new Python acceptance script's AST checks
+also passed.
+
+Logs: `/tmp/xcast-oauth-utils-bridge-final-tests.log`,
+`/tmp/xcast-oauth-utils-desktop-tests.log` (74/74 before the new sandbox test),
+`/tmp/xcast-oauth-utils-desktop-final-tests.log` (parallel failure),
+`/tmp/xcast-oauth-utils-browser-retry.log`,
+`/tmp/xcast-oauth-utils-desktop-serial-tests.log`,
+`/tmp/xcast-oauth-service-sandbox-test.log`,
+`/tmp/xcast-oauth-utils-bundle.log`.
+`scripts/acceptance/oauth-service.py` now provides isolated form/JSON window
+acceptance for PKCE, custom parsers, wrapper callbacks/helpers, Keychain restart,
+successive refreshes and 503 Retry, with screenshot OCR and test-only cleanup.
+The initial attempt stopped at the locked-session preflight (`/tmp/xcast-oauth-service-acceptance.log`). After unlocking, a complete rerun passed ten real-window checks: form/JSON authorization, restart restoration, refresh, transient 503 failure and Retry recovery (`/tmp/xcast-sdk-oauth-service-window.log`; screenshots `/private/tmp/xcast-oauth-service-stu5uur5`). Error/Retry and recovered-state screenshots were visually inspected. This uses an isolated local fake provider; real provider consent and a deployed HTTPS relay are still unverified. The prior five-mode PKCE window acceptance remains separate evidence.
+
+Provider presets (`asana/github/google/jira/linear/slack/zoom`), transparent
+fetch/axios networking, real provider consent, deployed owned HTTPS relay/CIMD
+and a unified settings logout UI remain open. XCast uses its own application
+identity and never defaults to Raycast-owned clients/proxies. This completes
+the generic utilities and refresh path, not all OAuth utilities or the full SDK.
+
+### 2026-11-05 — Command routing, utility helpers and cached-hook cleanup
+
+`launchCommand` now accepts `extensionName`, `ownerOrAuthorName` and
+`fallbackText` according to the official [Command API](https://developers.raycast.com/api-reference/command.md).
+Cross-extension launches require a unique installed owner/extension/command
+identity and a built, enabled target. The host asks for native Allow/Cancel
+confirmation before running another extension; cancellation rejects the call
+and preserves the source view. Same-extension calls remain prompt-free.
+Foreground events carry the host-resolved target directory, rather than assuming
+the source directory. Arguments, launch context, draft values and List/Form
+fallback text reach the target through the existing launch props. Background
+commands run in their own worker; menu-bar commands enter the native menu session
+path and replace/relaunch that session with new props. The Promise resolves after
+the host accepts the launch, without waiting for target completion.
+
+Foreground worker dispatch must consume one matching host-approved payload from
+the current session (at most 64 pending). A forged stdout protocol event cannot
+bypass host validation or the native cross-extension prompt. Native confirmation
+does not grant the source extension access to the target's files or network.
+The host still lacks a comprehensive per-extension capability grant system.
+
+`createDeeplink`/`DeeplinkType` support command and script URLs, string arguments,
+launch type, JSON context and fallback text; generated defaults use `xcast://`.
+The macOS URL handler resolves installed identities before showing confirmation.
+Its GPUI callback now obtains the root from the already-updating window, avoiding
+a nested window borrow that previously prevented delivery. Escape cancellation,
+foreground/background/menu execution, List search callbacks, first text Form
+field prefilling, literal script arguments and unknown-identity rejection passed
+the isolated real-window script `scripts/acceptance/deeplink.py`.
+Log: `/tmp/xcast-sdk-deeplink-confirmation.log`; screenshots:
+`/private/tmp/xcast-deeplink-window-kvdyp2ly`.
+
+`withCache` adds extension-scoped argument caching, expiration, validation and clearing,
+including Date/Buffer result restoration and typed argument identities.
+`getProgressIcon` and `getAvatarIcon` generate SVG data images;
+`getFavicon` selects a provider URL or fallback without bypassing host image
+loading restrictions. It accepts the official provider names, including the
+`duckDuckGo` spelling alias. XCast intentionally keeps DuckDuckGo as its
+default instead of Raycast's private relay default; network access to every
+favicon provider has not been accepted. These are separate `@raycast/utils`
+exports.
+
+`useFetch` accepts a function input without requiring `mapResult`, matching the
+official runtime default (`{ data: response, hasMore: false }`); when supplied,
+custom mappings still control cursor pagination. `useFetch` retains XCast's
+host-mediated HTTP limits and does not expose direct extension networking.
+
+`useCachedState` now supports `cacheWriteDebounce`: pending values are visible to
+subscribers immediately, functional setters read the latest pending value, and
+key/namespace changes select independent state. The final subscriber unmount
+flushes pending values. `useCachedPromise` uses typed command/callsite/function/
+argument keys and persists fetched, paginated and optimistic results. It supports
+default/custom/disabled rollback, preserves stale data on errors and prevents a
+mutation from revalidating a changed key. This does not assert byte-for-byte
+identity parity with Raycast's private cache algorithm or cross-process live
+subscriptions.
+
+The Rust host now sends a bounded worker close request and waits up to one second
+for its matching acknowledgement before hard kill/wait. The worker suppresses
+stale output, finishes the current action and unmounts React so pending cache
+writes can flush. During shutdown, host calls are rejected, not executed. A
+hanging action/cleanup, crash, forced kill or a disk failure can still lose
+unflushed values. Real Seatbelt worker tests verify close and disconnected-control
+shutdown restore 60-second-debounced values across runs; another test verifies
+shutdown rejects host calls and respects its deadline.
+
+The bridge suite passed 141/141 and the desktop serial suite passed 82/82.
+Logs: `/tmp/xcast-sdk-bridge-final-tests.log`,
+`/tmp/xcast-sdk-desktop-final-tests.log`. The macOS development bundle built and
+passed ad-hoc codesign validation (`/tmp/xcast-sdk-final-bundle.log`). Local cache,
+launch and helper features require no SaaS account. The Node and Seatbelt worker
+boundary is unchanged: extension/bridge/own-storage reads, own-storage writes,
+denied direct network and mediated host APIs. This is additional compatibility,
+not complete Raycast SDK or extension ecosystem parity. `useFetch` and the SQL
+helpers have since been added with the limits in the following sections;
+OAuth provider presets, complete CommonMark/Spaces behavior and the extension
+store remain open. `useExec`, `useStreamJSON` and `runAppleScript` are now
+host-mediated and covered by bridge tests; `stream-json-window.py` additionally
+verifies an item arrives before a real HTTP response reaches EOF. Process
+helpers retain explicit timeout, cancellation and argument limits, and are not
+a direct Node child-process escape hatch.
+
+#### Command, cache, icon and native alert window acceptance
+
+The isolated `scripts/acceptance/sdk-command-cache.py` passed real-window checks
+for native cross-extension Allow/Cancel, foreground/background/menu routing,
+fallback text, pending cached state, optimistic cached data and restart
+restoration. Screenshots: `/private/tmp/xcast-command-cache-kiyrr_36`.
+`scripts/acceptance/utils-icons.py` also passed its SVG avatar/progress/fallback
+and dynamic icon recomputation checks; screenshots:
+`/private/tmp/xcast-icons-window-6wfkutnn`. Representative screenshots from both
+runs were visually inspected.
+
+Native NSAlert helpers explicitly activate their application before displaying
+the modal and bind the cancel button to Escape. The scripts identify the owned
+alert by parent PID and command line and capture its elevated window layer.
+They raise the launcher before inspecting its view after the helper exits.
+These checks do not establish every application-focus transition or arbitrary
+keyboard shortcut reliability.
+
+### 2026-11-05 — Host-mediated useFetch
+
+`@raycast/utils.useFetch` now supports JSON or text defaults, custom Response
+parsers, `mapResult`, methods, headers and string/URLSearchParams/ArrayBuffer/
+typed-array/Blob/FormData/ReadableStream bodies. Function inputs support
+cursor/lastItem pagination, with only the first page restored from persistent
+cache and the official 50-item terminal-page default. URL factories resolve
+after render; thrown factory errors enter the normal error/onError lifecycle
+instead of escaping React rendering. Execution gating, keep-previous-data,
+loading/error callbacks, revalidate, optimistic mutation, rollback,
+AbortSignal and stale/unmounted result suppression use the existing hook
+lifecycle. Optimistic mutations cancel the in-flight request and revalidate in
+the `finally` path, including failed mutations. Complex request bodies are
+encoded asynchronously from a clone where necessary, so a Request created
+during render is not consumed by key calculation.
+
+`useStreamJSON` uses the same host transport in streaming mode: the host sends
+response headers immediately and forwards bounded binary chunks into a native
+`ReadableStream`; completed array items are exposed before EOF, with
+`dataPath`, RegExp paths, transforms, filters, pagination and first-page cache
+support. `Response.body` is therefore genuinely incremental for this hook and
+for callers using the internal `hostFetch(..., { stream: true })` bridge.
+
+The Rust host handles HTTP(S) with at most four in-flight requests per command
+session, a 256 KiB request body, 2 MiB response, 64 KiB response-header budget,
+15-second request timeout, five-second connect timeout and five redirects.
+URL credentials, transport-controlled headers and CONNECT/TRACE/TRACK methods
+are rejected. Cancellation is checked between host operations and response
+reads; it cannot immediately interrupt an already-blocked connect/read.
+
+This transport allows explicit HTTP(S) destinations, including loopback and
+private network addresses. There is no per-extension network grant or manifest
+domain allowlist. It does not replace global `fetch` or adapt arbitrary Undici,
+Node or third-party network clients. Request bodies are capped at 256 KiB;
+multipart boundaries are deterministic for hook identity, and stream bodies are
+fully bounded before the host request starts.
+The Node permission and Seatbelt direct-network denial remain in place.
+
+Seven new bridge tests and two Rust transport tests cover the new path.
+`scripts/acceptance/use-fetch.py` passed six real-window checkpoints for JSON,
+text, POST body/headers, custom parsing, cursor paging, 503 with old data kept,
+Retry recovery, first-page cache restoration after restart and suppression of
+a stale slow result. Direct worker networking was rejected. Log:
+`/tmp/xcast-fetch-window-retry.log`; screenshots:
+`/private/tmp/xcast-fetch-window-sgeabhby`. Normal, error, restart and final FAST
+screenshots were visually inspected. An earlier attempt timed out waiting for
+one shortcut; the full rerun passed, and its intermittent cause is unresolved.
+
+### 2026-11-05 — Read-only executeSQL and useSQL
+
+`@raycast/utils.executeSQL(databasePath, query)` returns typed JSON rows from a
+local SQLite database through the Rust host. `useSQL` adds execute gating,
+callbacks, revalidate, optimistic mutation/rollback and stale-result
+suppression. `permissionPriming` appears in the native prompt. Access-denied
+errors produce `permissionView`, a Detail with a Full Disk Access Settings
+action and Retry; ordinary errors have a customizable failure toast and Retry.
+
+The host requires an absolute regular-file path. Each command session tracks
+approved canonical path/device/inode identities; an unseen identity requires
+native Allow/Cancel. The identity is checked again after the prompt to detect
+replacement during approval. This is not a file-descriptor-pinned VFS: concurrent
+filesystem changes after checking and before SQLite opens remain a race.
+The extension gains no direct database file permission. Host SQLite opens
+read-only, sets query_only and disables trusted schema. Its authorizer rejects
+writes, ATTACH, PRAGMA and library loading; calls accept a single row-returning
+statement. Committed WAL rows are supported with a concurrently open writer.
+
+Limits: 64 KiB SQL, 256 columns, expression depth 128, 10,000 rows, 1 MiB
+result/value, 500 ms lock wait and a three-second SQLite progress deadline.
+Queries run synchronously in the session host loop with no immediate query
+cancellation. The progress deadline is not a hard timeout for arbitrary OS I/O.
+Binary blobs must be converted with SQL hex()/CAST unless already UTF-8 text.
+General write SQL and unrestricted filesystem/database access are unsupported.
+
+Four bridge tests cover transport, gating, callbacks, query changes, stale
+results, mutation rollback and the permission view's Settings/Retry actions.
+Rust tests cover grants, cancellation, session/file isolation, replacement,
+WAL, typed rows, empty results, denied SQL and resource/time limits.
+`scripts/acceptance/use-sql.py` passed real-window checks for Escape cancellation,
+native Allow, typed query results, optimistic updates, query changes, direct
+executeSQL and write rejection; independent SQLite inspection confirmed the
+database was unchanged. Direct Node file access was rejected. Log:
+`/tmp/xcast-sql-window.log`; screenshots:
+`/private/tmp/xcast-sql-window-tzjgxko2`. Native approval, query, mutation and
+write-denied screenshots were visually inspected. The actual macOS Full Disk
+Access grant/restart flow is not yet accepted; its hook view is bridge-tested.
+The final rebuilt bundle passed the same complete window script again after
+the file-replacement check was added (`/tmp/xcast-sql-final-window.log`;
+screenshots `/private/tmp/xcast-sql-window-n3s73xil`).
+
+All local HTTP/SQL/cache/launch capabilities above work without a SaaS account.
+These additions do not establish complete Raycast SDK compatibility.
+
+### 2026-11-06 — FilePicker read authorization
+
+`Form.FilePicker` now grants only the canonical paths selected by the user in
+that form session. Extension `fs.readFile` and `fs.promises.readFile` calls for
+those paths are mediated by the trusted desktop host; reads are limited to
+regular files of at most 16 MiB, and directory paths, unselected paths,
+symlink escapes, and malformed paths are rejected. The host returns bytes as
+base64 and the bridge restores the requested encoding or `Buffer` value.
+Synchronous reads continue to use Node's normal extension/storage permission
+boundary and cannot read a FilePicker-selected external file. The extension
+worker never receives a broad filesystem grant; local features remain usable
+without an account.
+
+### 2026-11-05 — Background command schedule persistence
+
+The desktop host now has a persistent scheduler for manifest commands with an
+`interval` (minimum 60 seconds). It claims each due command before launching it
+with `launchType: "background"`, prevents overlapping runs, records timestamps
+atomically, and restores them after restart. `disabledByDefault` is applied only
+when a command is first discovered; a later local enable/disable choice is
+persisted and survives manifest rescans. Scheduling is local and does not
+require a SaaS account. The desktop host re-reads registered extension
+commands and manifests every 15 seconds, reconciles them without resetting
+timestamps or local enable choices, and executes claimed commands locally.
+The scheduler and `extension-schedule enable|disable DIRECTORY COMMAND` CLI
+share an atomic lockfile read-modify-write path, so a running host does not
+overwrite a concurrent local choice. The CLI changes persisted local enable
+state without requiring a SaaS account.
+
+`scripts/acceptance/extension-scheduler.py` ran a real host process with a
+60-second no-view command that incremented extension LocalStorage. It verified
+live enable after startup, an automatic second increment after a complete
+60-second period without re-enable, no increment across a complete 60-second
+disable period, a third increment after re-enable, and no further increment
+after the manifest interval was removed. Result: `extension scheduler 60s
+enable/disable + interval removal: PASS`.
+
+Manifest normalization now also preserves the official `license` and
+`external` extension fields and command-level `keywords`, alongside the
+previous command modes, arguments, preferences, metadata, and interval fields.
+The macOS host rejects registration and background scheduling for manifests
+whose `platforms` list excludes `macOS`; missing `platforms` remains portable.
+Command search entries now use the manifest command subtitle when present.
+
+Final bridge suite: 152/152 passed; desktop serial suite: 88/88 passed. Logs:
+`/tmp/xcast-sdk-sql-bridge-final-tests.log` and
+`/tmp/xcast-sdk-sql-desktop-final-tests.log`. The development bundle built and
+passed ad-hoc signature verification (`/tmp/xcast-sdk-sql-final-bundle.log`).
+Rust formatting and the two new acceptance scripts' Python syntax checks passed.
+On 2026-11-05, Window Management gained macOS Space enumeration and movement. The helper resolves `CGSCopyManagedDisplaySpaces`, the reverse-engineered SkyLight ABI `SLSCopySpacesForWindows(connection, kCGSAllSpacesMask=7, windowList)` (exported as `CGSCopySpacesForWindows` on some hosts), and `CGSMoveWindowToManagedSpace` dynamically. The copy API is used instead of the unstable `CGSGetWindowWorkspace` ABI, so visible windows report their Space ID safely; active-space filtering is performed per display rather than against the first active display. `getDesktops()` returns opaque `space:<id>` entries (with active Spaces marked) and `setWindowBounds({ desktopId })` validates the target against the enumerated Spaces before moving the window. Systems where the private Space symbols are unavailable retain the prior screen-based fallback. The host never exposes the CoreGraphics connection or raw private IDs to extension code; Accessibility permission is still required for the window lookup/move path. The helper compiles on macOS; cross-Space pixel acceptance remains pending.
+
+### 2026-11-06 — List/Grid controlled search and selection
+
+List and Grid now preserve the official `searchText` and `selectedItemId` props in the live view protocol. The bridge applies these as initial values without overwriting later user search or selection events, exposes the effective selected index after filtering, and keeps null/no-match selections unselected. Deprecated `Grid.itemSize` is supported with the official Raycast mapping (small=8, medium=5, large=3 columns), while an explicit `columns` value remains authoritative. The desktop host consumes the initial search text and selected item index when entering an extension view. This is protocol and behavior compatibility; native pixel layout remains approximate.
+
+The official `setWindowBounds` contract also permits a desktop-only move (the `desktopId` branch may omit `bounds`); XCast now accepts that form and returns after the Space move. Window enumeration uses all CoreGraphics windows and filters by the active Space, rather than relying on `optionOnScreenOnly`. Space display sizes now use the matching `NSScreen` when the CoreGraphics display UUID is available, with the primary screen as a safe fallback if a display identifier cannot be resolved.
+
+### 2026-11-06 — Incremental `useStreamJSON` parser hardening
+
+`useStreamJSON` now reads `file:` inputs (including `URL` objects) through a backpressured Node stream and parses HTTP/file bodies incrementally. String paths match the complete nested path (`a.items` will not select `b.items`), regular-expression paths are evaluated against the parsed dotted path, and the parser emits completed array items before EOF. EOF validates the complete JSON document, so nested wrapper braces are accepted while trailing garbage, trailing commas, and truncated nested documents are rejected. A 16 MiB decoded-document limit bounds the retained document needed for final JSON validation. Abort and parse-error cleanup cancels the body reader and always releases its lock. Pending `mutate` work from an obsolete input key can no longer revalidate or roll back the current key's data. This remains compatibility behavior inside the existing untrusted extension worker boundary; it is not a Node/filesystem sandbox.
+
+On 2026-11-05, Raycast Tools and `resourceProvider` gained a complete local host round trip: manifest discovery, sandboxed worker dispatch, structured input/output validation, request-scoped native confirmation (including destructive styling, confirmation images, optional info values, and cancellation), and resource URI results. The Developer Tools launcher entry now lists both tools and resource providers and renders their JSON/markdown result in a detail view. The extension worker remains untrusted: it cannot open the confirmation dialog, access the host filesystem, or perform direct network I/O; it can only request these operations through the host protocol and its existing storage boundary. Local use remains account-free. The isolated acceptance fixture now raises the real launcher window, opens Developer Tools through System Events, then passes native confirmation approval, Tool output, and resourceProvider output; its artifacts are written under `/tmp/xcast-developer-tools-*`. Verification also passed `cargo check -p xcast-desktop`, `cargo fmt --all`, and the bridge suite (102 tests). This validates the host protocol and launcher entry, not pixel-identical Raycast Developer Hub behavior or every optional SDK field.
+### 2026-11-06 — AI experimental decision API
+
+The bridge now implements `AI.experimental_decide` from the Raycast API
+contract. It validates `noul`, `score`, and `choice` question schemas, sends a
+strict JSON decision request through the existing host-mediated AI transport,
+and validates the returned answer shape and numeric bounds. This keeps the
+extension process unable to access the provider directly; provider availability
+and model configuration remain host concerns.
+
+### 2026-11-06 — Searchable form and accessory dropdowns
+
+`Form.Dropdown`, `Form.TagPicker`, and List/Grid search accessory dropdowns now open a host search popup. The popup filters titles and `keywords` case-insensitively, displays prepared icons and keyword hints, and supports mouse selection plus Up/Down/Enter/Escape. Dropdown selection sends its value; TagPicker toggles the selected value in its string array. The popup is a host-rendered compatibility surface and is not yet pixel-identical to Raycast's native menu.
+
+### 2026-11-06 — Form persistence and search dropdown metadata
+
+Form items now preserve the official `storeValue` metadata and restore values
+after a successful `Action.SubmitForm` within the command worker. Values are
+namespaced by command and are not shared with other extensions. `Form`
+`enableDrafts` is carried into the view protocol and keeps form values while a
+draft-enabled page is temporarily removed by navigation. Checkbox `label`,
+and search dropdown `id`, `placeholder`, `defaultValue`, and `storeValue` are
+also represented in snapshots. This is local process-scoped persistence; the
+host may discard it when the worker exits, so it does not claim Raycast's
+cross-launch durable storage semantics yet.
+
+`Action.SubmitForm` preserves `enableDrafts` values when `onSubmit` returns
+`false`, matching Raycast's documented failed-submit contract; thrown submission
+errors already preserve the draft. A bridge regression test covers this path.
+
+### 2026-11-06 — Window Management desktop-only moves
+
+`WindowManagement.setWindowBounds` now accepts the host-supported
+`{ id, desktopId }` form without requiring `bounds`, allowing an extension to
+move a window to another macOS Space while preserving its current geometry.
+The bridge regression test verifies the exact request and successful response;
+the native host continues to validate the opaque desktop ID and Accessibility
+permission. Bounds and fullscreen requests retain their existing validation.
+
+### 2026-11-06 — `@raycast/utils` cache, storage, form, AI, and frecency parity
+
+The bridge preserves Raycast-compatible cached-state sentinels and Date/Buffer
+serialization, safely falls back on corrupted cache data, performs optimistic
+LocalStorage updates/removals with failure toasts, and keeps `useForm` state
+updates safe for imperative setters. `useAI`, `useFrecencySorting`, and
+`showFailureToast` retain their streaming, decay, callback, and log-copy
+behaviors inside the existing untrusted extension worker boundary.
+
+### 2026-11-06 — List/Grid controlled search and selection
+
+List and Grid now preserve the official `searchText` and `selectedItemId` props
+in the live view protocol. The bridge applies these as initial values without
+overwriting later user search or selection events, exposes the effective
+selected index after filtering, and supports deprecated `Grid.itemSize` with
+the official mapping (small=8, medium=5, large=3 columns). Explicit
+`columns` remains authoritative. The desktop host consumes the initial search
+text and selected item index when entering an extension view.
+
+### 2026-11-05 — Native navigation callback acceptance fixture
+
+The standalone `scripts/acceptance/navigation-callback-window.py` fixture now
+covers the public callback sequence for `Action.Push`: `onPush` runs after the
+page is mounted, `useNavigation().pop()` returns to the parent, and `onPop`
+updates the parent React state. It records state through the extension's
+LocalStorage and captures OCR evidence for the pushed and returned native
+windows. `--static` validates the generated Raycast-style fixture
+without launching a window; a full run requires an unlocked macOS session with
+Accessibility and screen-recording grants. This verifies callback ordering and
+host routing, not pixel-identical Raycast navigation animation.
+
+### 2026-11-06 — SaaS launcher surfaces
+
+The launcher exposes account, teams, billing, and AI entries backed by the
+existing `/v1/account`, `/v1/teams`, team billing/entitlements, and team AI SSE
+endpoints. Responses are redacted before rendering and errors show an
+account-free local-use message; session tokens and passwords are never placed
+in a view. Teams and AI use the existing ExtensionView list/form protocol.
+Team member management is also reachable from each team: the members list
+loads through `GET /v1/teams/{team}/members`, and its add, role, and remove
+actions use the corresponding POST/PATCH/DELETE routes. Background SaaS
+success and error status updates explicitly invalidate the native view so
+results are visible without another key event.
+For a populated Teams list, the global Create team action is also exposed in
+the selected item's ActionPanel so it remains reachable through normal Tab/
+Return keyboard navigation while preserving the root action for an empty list.
+The same selected-item ActionPanel route exposes Add member for populated
+member lists. Logging out now immediately replaces the account detail with the
+login form, allowing another account to authenticate without reopening the
+launcher command.
+
+### 2026-11-06 — live view host parity
+
+Headless `no-view` invocations close after the initial command result. Headless
+`view` and `menu-bar` invocations remain alive as sessions, matching the
+interactive launcher and allowing asynchronous hooks such as `useAI` to finish;
+the SaaS acceptance harness waits for the completed `no-view` process. The
+isolated SaaS AI acceptance passed the real worker → host → team SSE route,
+stream aggregation (`SAAS STREAM`), entitlement usage, invalid-bearer rejection,
+and free-plan request-21 quota rejection. It uses a dynamically unique Keychain
+service and the bundle's normal `login` command (which calls the production
+`session::store()` path); it neither reads nor modifies the production SaaS
+service. The acceptance cleans up that isolated service after the run. The
+focused native launcher evidence is also recorded in
+`/tmp/xcast-saas-ai-resume4.log` with artifacts in
+`/private/tmp/xcast-saas-ui-xg2owbmd`; it uses a loopback stub and does not
+establish production AI credentials/provider parity.
+AI
+capability probing validates only the configured endpoint and never reads the
+Keychain synchronously; authentication occurs when `AI.ask` is actually used.
+
+### 2026-11-06 — ImageLike appearance variants
+
+`ImageLike` sources, fallbacks, and tint colors now select their `light` or
+`dark` variant from `environment.appearance`, with a deterministic fallback when
+only one variant is supplied. Bridge coverage verifies both appearances; the
+host still applies the selected mask/tint and enforces its existing image
+resolution limits.
+
+Controlled `List`/`Grid` `searchText` updates now immediately synchronize the
+native search input, including updates that keep the same navigation depth.
+Selection notifications clamp safely when a Form navigates to a shorter List,
+so stale indices cannot produce an unknown selected item. Small Grid cards use
+single-line ellipsis for title and subtitle. `ActionPanel.title` is preserved
+in the snapshot and shown in the native action footer for root and item action
+panels.
+
+Small Grid title/subtitle widths now subtract the full 32 px of horizontal
+card padding, keeping single-line ellipsis inside each card's content area.
+Native mount OCR passed in `/tmp/xcast-grid-small-native5.log`; manual inspection
+of `/private/tmp/xcast-grid-small-labels-6xcle70h/grid-small-labels.png` confirmed
+eight distinct cards, title/subtitle ellipsis and visible content/accessory icons
+inside card boundaries. OCR verifies mounting, not every clipped label or pixel
+parity. The fixture explicitly activates/raises its owned window before capture;
+a coordinate-only click can hit an occluding window and retain an old frame.
+
+Tool confirmation omits the entire info name/value pair when `value` is
+undefined, as specified by the public SDK, while retaining explicitly empty
+values. Native acceptance passed cancellation, approval, the optional-info
+display, Tool output, Escape back to visible Search, and resource-provider
+selection/output (`/tmp/xcast-tool-info-native5.log`; artifacts
+`/private/tmp/xcast-developer-tools-rszpgsmh`). The fixture selects the resource
+through the searchable Dropdown popup rather than assuming Space cycles it.
+
+The native host reconciles controlled List/Grid search snapshots with
+in-flight user edits. Older React snapshots cannot overwrite text while a
+native `search` callback is pending; the pending edit is released when the
+worker publishes the matching controlled value, while action-driven
+programmatic updates remain authoritative.
+
+Controlled List/Grid selection uses the same monotonic reconciliation fence.
+The bridge emits `selectionRevision` in both the view payload and the
+top-level `view` event whenever a controlled item or native selection changes;
+the host sends `selection_revision` with native selection controls and the
+worker acknowledges that revision in the next top-level event. The host
+immediately applies same-depth `selectedIndex`/`selectedItemId` updates and
+ignores older snapshots, so a late native callback cannot replace a newer
+programmatic selection. Rust and bridge regression tests cover stale, equal,
+newer, and top-level acknowledgement revisions.
+
+# 2026-11-05 metadata ColorLike and TagList click
+
+Detail metadata labels and TagList colors accept transparent CSS ColorLike values; the native host preserves alpha for label text and tag chips. TagList items with `onAction` use stable hit-test IDs for mouse activation.
+
+`List.Item.Detail` now registers TagList item `onAction` callbacks through the
+same live action table as standalone `Detail` metadata, so native chip clicks
+dispatch back to the owning extension worker after React updates.
+
+The native launcher protocol now carries an extension ActionPanel with ⌘K. The
+focused Metadata run includes an ActionPanel screenshot, but complete native
+Cmd+K interaction acceptance subsequently passed (`/tmp/xcast-action-panel-final2.log`). The protocol renders the active
+item's action title, icon, destructive style, and shortcut hint;
+Up/Down and Return execute the selected action, mouse clicks execute directly,
+and Escape closes the panel before closing or popping the view. Submenu and
+panel override state continue to come from the existing worker snapshot/action
+protocol. ActionPanel sections are preserved as ordered section headings in the
+bridge action payload and rendered in the native panel. Selecting a submenu
+keeps the panel open while the worker snapshot is reconciled; a normal action
+closes it. The action list is bounded and scrollable when an extension exposes
+more actions than fit in the launcher window.
+
+
+### 2026-11-06 — Native host forms and search clearing
+
+SaaS forms now retain native text and dropdown edits without an extension worker,
+using the same host-only field update path as Developer Hub. Entering a new
+view initializes its action selection, so moving from a multi-action account
+page into a one-action registration/reset form cannot leave Return pointing
+past the available actions. Worker-backed extension forms continue to send
+updates over their existing field protocol. Regression tests cover built-in
+SaaS values and rejection of unrelated view kinds.
+
+Host-owned navigation also initializes a valid selected row in the new view,
+honoring form autofocus and list selection. Returning from a multi-field member
+form to a shorter members list therefore restores the member's actions instead
+of falling back to the root Add member action. Worker snapshots retain their
+existing controlled-selection lifecycle.
+
+`clearSearchBar({ forceScrollToTop })` follows the public default `true` and
+validates the optional boolean. The host clears text in both cases; by default
+it also selects and scrolls to the first result, while `false` preserves the
+current selection and scroll position.
+
+### 2026-11-06 — OAuth client metadata identity
+
+`OAuth.clientIdMetadataDocument` exposes the deployment's
+`XCAST_OAUTH_CLIENT_METADATA_URL`. Missing, empty or whitespace-only values
+leave it undefined; CIMD authorization then requires an explicit HTTPS
+`clientId`. The host passes an empty environment value when unconfigured,
+which is covered alongside the missing-value case. XCast follows the public
+CIMD/PKCE mechanism with its own callback and identity; Raycast's metadata URL
+is not used as a default client identity. Bridge tests cover configuration,
+explicit client IDs and failure before authorization when identity is absent.
+
+`usePromise` binds `Promise.all` to its constructor, matching the official
+utility when it is passed directly as the promise function. Aborted requests
+are ignored by both initial and paginated loads instead of being surfaced as
+errors or failure toasts. `useStreamJSON` invokes `onData` for every page with
+the Raycast pagination shape (`page`, `lastItem`, and `cursor`), including the
+initial page and subsequent `onLoadMore` calls.
+
+### 2026-11-06 — Menu session images and API 2.11.1
+
+Each MenuBarExtra session now resolves root, nested item and alternate icons
+from its own extension directory, including commands started before a launcher
+extension is open. Completed image loads refresh stored menu views through the
+same confined loader; remote-source restrictions remain unchanged.
+
+Native acceptance passed (`/tmp/xcast-menu-bar-template-native2.log`; artifacts
+`/private/tmp/xcast-menu-bar-window-ebao321j`). A test-only AppKit observer,
+injected only into the isolated acceptance process, independently read the
+actual status button's `NSImage.isTemplate == true` on the initial 18×18 icon
+and the asynchronously loaded 12×18 replacement. It also confirmed images on
+both primary and alternate native menu items. Native title/loading, tooltip
+OCR, Option selection and callbacks passed; screenshots were inspected. This
+closes the template-property observation gap, not complete visual parity.
+
+The declaration baseline is now `@raycast/api` 2.11.1. Its two new AI.Model
+values, `OpenAI_GPT-6.1_Terra` and `Vercel_Kimi_K3.1_Pro`, are included;
+provider support still depends on the configured provider. Export (79 names)
+and nested member (100 paths) audits report no missing values, with parser
+regressions 4/4.
+
+`useForm.reset()` clears errors and resets native refs without replacing hook
+state unless truthy explicit values are supplied, matching `@raycast/utils`
+2.3.3. Multiple native ref resets execute in sequence to avoid overlapping
+React updates; each ref keeps its public void return contract, and its onChange
+may subsequently update hook state. Queued resets are discarded when the
+session closes or navigation replaces their original page, including a
+same-depth replacement with identical field IDs. `useAI({ execute: false }).revalidate()`
+leaves AI requests disabled until execution is enabled.
+
+The two-field form passed real keyboard editing and no-argument reset through
+a native Action shortcut (`/tmp/xcast-form-reset-native1.log`; artifacts
+`/private/tmp/xcast-form-reset-window-2w8mgly9`). Both values returned to
+Alpha/Beta, the active native input updated, and validation errors cleared.
+LocalStorage assertions and manually inspected before/after screenshots agree.
+This covers the exercised reset flow, not every form component or visual state.
+
+Current complete regression: bridge 246/246
+(`/tmp/xcast-sdk-2.11-bridge-final.log`), parser 4/4, Rust workspace 175/175
+(core 24 + desktop 147 + server 4;
+`/tmp/xcast-sdk-menu-session-workspace2.log`). Formatting and signed debug
+bundle build passed (`/tmp/xcast-sdk-menu-session-bundle.log`).
+
+### 2026-11-06 — Metadata images, tag alignment and disabled fetch
+
+Detail and List.Item.Detail metadata Label/TagList icons now preserve ImageLike
+`mask` and `fallback`. The host uses its existing confined image loader for
+fallbacks, applies tint and renders circle/rounded-rectangle masks. Plain tags
+retain their array position alongside decorated or clickable tags, preventing
+an adjacent tag from inheriting the wrong icon or callback.
+
+Native acceptance passed (`/tmp/xcast-metadata-fallback-native1.log`; artifacts
+`/private/tmp/xcast-metadata-accessories-5b5jpodh`): clicking PLAIN leaves the
+callback count unchanged, clicking CLICK TAG increments it, and existing
+tooltip/root/empty/action-panel checks still pass. Manual screenshot inspection
+confirmed the tinted fallback circle and rounded tag image. This covers the
+exercised image combinations, not complete visual parity.
+
+`useFetch` no longer evaluates a paginated URL factory while `execute: false`.
+Enabling execution resolves page 0 and starts the request. A disabled mount
+cannot resolve the request's cache key until the factory is enabled; regression
+coverage checks the initial data and disabled-to-enabled transition.
+
+Earlier metadata snapshot: bridge 240/240
+(`/tmp/xcast-sdk-bridge-metadata-fallback-final.log`), parser 4/4, Rust workspace
+174/174 (core 24 + desktop 146 + server 4;
+`/tmp/xcast-sdk-workspace-metadata-fallback.log`). Formatting and signed bundle
+build passed (`/tmp/xcast-sdk-bundle-metadata-fallback-final.log`).

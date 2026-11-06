@@ -1,0 +1,4721 @@
+use crate::{browser_bridge, session};
+use anyhow::{bail, Context, Result};
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    env, fs,
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::{mpsc, OnceLock},
+    thread,
+    time::{Duration, Instant},
+};
+use xcast_core::{Entry, EntryKind, Store};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Default)]
+struct QuickLook {
+    preview: Option<(PathBuf, Child)>,
+}
+
+impl QuickLook {
+    fn toggle(&mut self, path: &Path) -> Result<()> {
+        self.toggle_with(path, |path| {
+            Command::new("/usr/bin/qlmanage")
+                .args(["-p", "--"])
+                .arg(path)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("start Quick Look")
+        })
+    }
+
+    fn toggle_with(
+        &mut self,
+        path: &Path,
+        spawn: impl FnOnce(&Path) -> Result<Child>,
+    ) -> Result<()> {
+        if !path.is_absolute() || !path.is_file() || path.to_string_lossy().len() > 4096 {
+            bail!("invalid Quick Look path");
+        }
+        let path = path.canonicalize().context("resolve Quick Look path")?;
+        let same_preview = match self.preview.as_mut() {
+            Some((current, child)) => child.try_wait()?.is_none() && *current == path,
+            None => false,
+        };
+        self.close()?;
+        if !same_preview {
+            self.preview = Some((path.clone(), spawn(&path)?));
+        }
+        Ok(())
+    }
+
+    fn close(&mut self) -> Result<()> {
+        if let Some((_, mut child)) = self.preview.take() {
+            if child.try_wait()?.is_none() {
+                child.kill().context("close Quick Look")?;
+            }
+            child.wait().context("reap Quick Look")?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for QuickLook {
+    fn drop(&mut self) {
+        let _ = self.close();
+    }
+}
+
+fn window_management_request(operation: &str, payload: &Value) -> Result<Value> {
+    if operation == "set" {
+        let id = payload["id"].as_str().context("window id required")?;
+        let (pid, number) = id.split_once(':').context("invalid window id")?;
+        pid.parse::<u32>().context("invalid window id")?;
+        number.parse::<u32>().context("invalid window id")?;
+        if let Some(desktop_id) = payload.get("desktopId") {
+            let desktop_id = desktop_id.as_str().context("invalid desktop id")?;
+            if !(desktop_id.starts_with("space:") || desktop_id.starts_with("screen:"))
+                || desktop_id.len() <= "space:".len()
+            {
+                bail!("invalid desktop id");
+            }
+        }
+        if payload.get("desktopId").is_some() && payload.get("bounds").is_none() {
+            // Desktop-only move; Raycast's type permits omitting bounds.
+        } else if payload["bounds"] == "fullscreen" {
+            // The Accessibility helper checks whether this window permits fullscreen.
+        } else if !payload["bounds"].is_object() {
+            bail!("invalid window bounds");
+        } else {
+            let mut changed = false;
+            for key in ["position", "size"] {
+                if let Some(fields) = payload["bounds"].get(key) {
+                    let fields = fields.as_object().context("invalid window bounds")?;
+                    for (name, value) in fields {
+                        let valid = match key {
+                            "position" => matches!(name.as_str(), "x" | "y"),
+                            _ => matches!(name.as_str(), "width" | "height"),
+                        };
+                        let number = value.as_f64().context("invalid window bounds")?;
+                        if !valid
+                            || !number.is_finite()
+                            || number.abs() > 100_000.0
+                            || (key == "size" && number <= 0.0)
+                        {
+                            bail!("invalid window bounds");
+                        }
+                        changed = true;
+                    }
+                }
+            }
+            // Raycast permits a desktop-only move with an empty bounds object.
+            // The desktopId is validated above and by the native helper.
+            if !changed && payload.get("desktopId").is_none() {
+                bail!("window bounds are empty");
+            }
+        }
+    }
+    static HELPER: OnceLock<std::result::Result<PathBuf, String>> = OnceLock::new();
+    let helper = HELPER
+        .get_or_init(|| {
+            let result = (|| -> Result<PathBuf> {
+                let directory =
+                    env::temp_dir().join(format!("xcast-window-{}", uuid::Uuid::new_v4()));
+                fs::create_dir(&directory)?;
+                let path = directory.join("helper");
+                fs::write(
+                    &path,
+                    include_bytes!(concat!(env!("OUT_DIR"), "/xcast-window-management")),
+                )?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+                }
+                Ok(path)
+            })();
+            result.map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("window helper unavailable: {error}"))?;
+    let output = Command::new(helper)
+        .arg(operation)
+        .arg(std::process::id().to_string())
+        .arg(serde_json::to_string(payload)?)
+        .output();
+    let output = output?;
+    if !output.status.success() {
+        bail!(
+            "window management failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+use crate::clipboard::request as clipboard_request;
+
+fn supported_control(kind: &str) -> bool {
+    matches!(
+        kind,
+        "action"
+            | "toast_action"
+            | "link"
+            | "metadata_link"
+            | "pop"
+            | "close"
+            | "search"
+            | "selection"
+            | "load_more"
+            | "dropdown"
+            | "field"
+            | "focus"
+            | "invoke_tool"
+            | "tool"
+            | "resource"
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct ExtensionTarget {
+    pub directory: PathBuf,
+    pub command: String,
+}
+
+fn supports_current_platform(manifest: &Value) -> Result<bool> {
+    let Some(platforms) = manifest.get("platforms") else {
+        return Ok(true);
+    };
+    let platforms = platforms
+        .as_array()
+        .context("manifest platforms must be an array")?;
+    let mut supports_macos = false;
+    for platform in platforms {
+        let platform = platform
+            .as_str()
+            .context("manifest platforms must contain strings")?;
+        if !matches!(platform, "macOS" | "Windows") {
+            bail!("manifest platforms must contain only macOS or Windows");
+        }
+        supports_macos |= platform == "macOS";
+    }
+    Ok(supports_macos)
+}
+
+fn validate_command_interval(command: &Value) -> Result<()> {
+    let Some(interval) = command.get("interval") else {
+        return Ok(());
+    };
+    let value = interval
+        .as_str()
+        .context("command interval must be a string")?;
+    let (number, unit) = value.split_at(
+        value
+            .len()
+            .checked_sub(1)
+            .context("invalid command interval")?,
+    );
+    let number = number.parse::<u64>().context("invalid command interval")?;
+    let multiplier = match unit {
+        "s" => 1,
+        "m" => 60,
+        "h" => 60 * 60,
+        "d" => 24 * 60 * 60,
+        _ => bail!("invalid command interval"),
+    };
+    let seconds = number
+        .checked_mul(multiplier)
+        .context("invalid command interval")?;
+    if seconds < 60 {
+        bail!("command interval must be at least 1m");
+    }
+    if command["mode"] == "view" {
+        bail!("command interval requires no-view or menu-bar mode");
+    }
+    Ok(())
+}
+
+pub fn register(store: &Store, directory: &Path) -> Result<usize> {
+    let directory = directory.canonicalize().context("extension directory")?;
+    let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+    if !supports_current_platform(&manifest)? {
+        bail!("extension does not support macOS");
+    }
+    let name = manifest["name"]
+        .as_str()
+        .context("extension name required")?;
+    if name.is_empty() {
+        bail!("extension name required");
+    }
+    let commands = manifest["commands"]
+        .as_array()
+        .context("extension commands required")?;
+    let prefix = format!(
+        "extension:{:x}:",
+        Sha256::digest(directory.to_string_lossy().as_bytes())
+    );
+    let mut entries = Vec::new();
+    let mut names = std::collections::HashSet::new();
+    for item in commands {
+        if !matches!(item["mode"].as_str(), Some("no-view" | "view" | "menu-bar")) {
+            bail!("unsupported command mode");
+        }
+        validate_command_interval(item)?;
+        let command = item["name"].as_str().context("command name required")?;
+        if command.is_empty()
+            || !command
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            bail!("invalid command name: {command}");
+        }
+        if !names.insert(command) {
+            bail!("duplicate command name: {command}");
+        }
+        if !directory
+            .join("dist")
+            .join(format!("{command}.js"))
+            .is_file()
+        {
+            bail!("built command missing: {command}");
+        }
+        let title = item["title"].as_str().unwrap_or(command);
+        let subtitle = item["subtitle"].as_str().unwrap_or(name);
+        let target = serde_json::to_string(&ExtensionTarget {
+            directory: directory.clone(),
+            command: command.to_owned(),
+        })?;
+        entries.push(Entry {
+            id: format!("{prefix}{command}"),
+            kind: EntryKind::Extension,
+            title: title.to_owned(),
+            subtitle: format!("{subtitle} · extension"),
+            target,
+        });
+    }
+    if entries.is_empty() {
+        bail!("extension has no supported commands");
+    }
+    store.replace_extension_entries(&prefix, &entries)?;
+    Ok(entries.len())
+}
+
+pub fn run(directory: &Path, command: &str) -> Result<()> {
+    let selected_text = capture_selected_text();
+    run_inner(directory, command, None, None, selected_text, None, None)
+}
+
+pub fn run_with_launch(directory: &Path, command: &str, launch: Value) -> Result<()> {
+    run_inner(directory, command, None, None, None, Some(launch), None)
+}
+
+/// Run an AI tool entry point directly through the same sandbox and host
+/// confirmation path as an extension command.
+pub fn run_tool(directory: &Path, tool: &str, input: Value) -> Result<()> {
+    let (tx, rx) = mpsc::channel();
+    run_inner(
+        directory,
+        "",
+        None,
+        Some(tx),
+        None,
+        None,
+        Some(json!({"type":"invoke_tool", "request_id":"1", "tool":tool, "input":input})),
+    )?;
+    let message = rx
+        .recv_timeout(TIMEOUT)
+        .context("tool produced no result")?;
+    if message["type"] == "result" && message["ok"] == true {
+        return Ok(());
+    }
+    bail!(
+        "tool failed: {}",
+        message["error"].as_str().unwrap_or("unknown error")
+    );
+}
+
+pub fn run_tool_value(directory: &Path, tool: &str, input: Value) -> Result<Value> {
+    let (tx, rx) = mpsc::channel();
+    run_inner(
+        directory,
+        "",
+        None,
+        Some(tx),
+        None,
+        None,
+        Some(json!({"type":"invoke_tool", "request_id":"1", "tool":tool, "input":input})),
+    )?;
+    let message = rx
+        .recv_timeout(TIMEOUT)
+        .context("tool produced no result")?;
+    if message["type"] == "result" && message["ok"] == true {
+        return Ok(message["value"].clone());
+    }
+    bail!(
+        "tool failed: {}",
+        message["error"].as_str().unwrap_or("unknown error")
+    );
+}
+
+pub fn run_resource_value(directory: &Path, uri: &str) -> Result<Value> {
+    let (tx, rx) = mpsc::channel();
+    run_inner(
+        directory,
+        "",
+        None,
+        Some(tx),
+        None,
+        None,
+        Some(json!({"type":"resource", "request_id":"1", "uri":uri})),
+    )?;
+    let message = rx
+        .recv_timeout(TIMEOUT)
+        .context("resource provider produced no result")?;
+    if message["type"] == "result" && message["ok"] == true {
+        return Ok(message["value"].clone());
+    }
+    bail!(
+        "resource provider failed: {}",
+        message["error"].as_str().unwrap_or("unknown error")
+    );
+}
+
+#[cfg(test)]
+pub fn run_interactive(
+    directory: &Path,
+    command: &str,
+    controls: mpsc::Receiver<Value>,
+    events: mpsc::Sender<Value>,
+) -> Result<()> {
+    run_interactive_with_selection(directory, command, controls, events, None)
+}
+
+pub fn run_interactive_with_selection(
+    directory: &Path,
+    command: &str,
+    controls: mpsc::Receiver<Value>,
+    events: mpsc::Sender<Value>,
+    selected_text: Option<String>,
+) -> Result<()> {
+    run_interactive_with_launch(directory, command, controls, events, selected_text, None)
+}
+
+pub fn run_interactive_with_launch(
+    directory: &Path,
+    command: &str,
+    controls: mpsc::Receiver<Value>,
+    events: mpsc::Sender<Value>,
+    selected_text: Option<String>,
+    launch: Option<Value>,
+) -> Result<()> {
+    run_inner(
+        directory,
+        command,
+        Some(controls),
+        Some(events),
+        selected_text,
+        launch,
+        None,
+    )
+}
+
+fn run_inner(
+    directory: &Path,
+    command: &str,
+    controls: Option<mpsc::Receiver<Value>>,
+    events: Option<mpsc::Sender<Value>>,
+    selected_text: Option<String>,
+    launch: Option<Value>,
+    initial: Option<Value>,
+) -> Result<()> {
+    let directory = directory.canonicalize().context("extension directory")?;
+    let bridge = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../extensions/bridge")
+        .canonicalize()
+        .context("extension bridge")?;
+    let node = find_node()?;
+    let data = env::var_os("XCAST_DATA_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env::var_os("HOME").unwrap_or_default())
+                .join("Library/Application Support/XCast")
+        });
+    let id = format!(
+        "{:x}",
+        Sha256::digest(directory.to_string_lossy().as_bytes())
+    );
+    let storage = data.join("extensions").join(id);
+    fs::create_dir_all(&storage).context("create extension storage")?;
+    let storage = storage.canonicalize()?;
+    let preference_values = effective_preferences_for(&directory, &storage, command)?;
+    let host_environment = host_environment_payload();
+    let profile = format!(
+        "(version 1)(deny default)(allow process*)(allow file-read*)(allow file-write* (subpath {}))(allow mach-lookup)(allow sysctl-read)",
+        sandbox_string(&storage)
+    );
+    let mut worker = Command::new("/usr/bin/sandbox-exec");
+    if env::var("XCAST_MEMORY_REPORTING").as_deref() == Ok("1") {
+        worker.env("XCAST_MEMORY_REPORTING", "1");
+    }
+    let mut child = worker
+        .arg("-p")
+        .arg(profile)
+        .arg(node)
+        .arg("--permission")
+        .arg(format!("--allow-fs-read={}", directory.display()))
+        .arg(format!("--allow-fs-read={}", bridge.display()))
+        .arg(format!("--allow-fs-read={}", storage.display()))
+        .arg(format!("--allow-fs-write={}", storage.display()))
+        .arg(bridge.join("worker.mjs"))
+        .arg(&directory)
+        .env_clear()
+        .env(
+            "XCAST_DATA_DIR",
+            data.canonicalize()
+                .context("canonicalize extension data directory")?,
+        )
+        .env(
+            "XCAST_BROWSER_AVAILABLE",
+            if browser_bridge::available() {
+                "1"
+            } else {
+                "0"
+            },
+        )
+        .env(
+            "XCAST_AI_AVAILABLE",
+            match env::var("XCAST_AI_AVAILABLE").as_deref() {
+                // An explicit host override is useful for isolated test
+                // sessions and lets callers avoid a synchronous Keychain
+                // probe during window startup. The actual ai_ask operation
+                // still authenticates through the normal session path.
+                Ok("1") => "1",
+                Ok("0") => "0",
+                _ => {
+                    if ai_available_for_worker() {
+                        "1"
+                    } else {
+                        "0"
+                    }
+                }
+            },
+        )
+        .env(
+            "XCAST_TEAM_ID",
+            env::var("XCAST_TEAM_ID").unwrap_or_default(),
+        )
+        .env(
+            "XCAST_SYNC_URL",
+            env::var("XCAST_SYNC_URL").unwrap_or_default(),
+        )
+        .env(
+            "XCAST_SAAS_KEYCHAIN_SERVICE",
+            env::var("XCAST_SAAS_KEYCHAIN_SERVICE").unwrap_or_default(),
+        )
+        .env(
+            "XCAST_OAUTH_WEB_REDIRECT",
+            env::var("XCAST_OAUTH_WEB_REDIRECT").unwrap_or_default(),
+        )
+        .env(
+            "XCAST_OAUTH_CLIENT_METADATA_URL",
+            env::var("XCAST_OAUTH_CLIENT_METADATA_URL").unwrap_or_default(),
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .context("start sandboxed extension bridge (macOS and Node.js 22.15+ required)")?;
+    let stdout = child.stdout.take().context("extension stdout")?;
+    let (tx, rx) = mpsc::sync_channel(16);
+    let ai_tx = tx.clone();
+    thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        loop {
+            let mut bytes = Vec::new();
+            let read = (&mut reader).take(1_048_577).read_until(b'\n', &mut bytes);
+            let line = match read {
+                Ok(0) => break,
+                Ok(_) if bytes.last() == Some(&b'\n') => String::from_utf8(bytes)
+                    .map(|line| line.trim_end_matches('\n').to_owned())
+                    .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error)),
+                Ok(_) => Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "extension response exceeds 1 MiB",
+                )),
+                Err(error) => Err(error),
+            };
+            let failed = line.is_err();
+            if tx.send(BridgeOutput::Worker(line)).is_err() || failed {
+                break;
+            }
+        }
+    });
+
+    let mut stdin = child.stdin.take().context("extension stdin")?;
+    let oauth_cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut http_requests = crate::extension_http::Requests::default();
+    let processes = std::sync::Arc::new(crate::extension_process::Processes::default());
+    let mut sql_databases = crate::extension_sql::Databases::default();
+    let mut quick_look = QuickLook::default();
+    let result = (|| {
+        let mut deadline = Instant::now() + TIMEOUT;
+        let ready = receive(&rx, deadline)?.0;
+        if ready["type"] != "ready" || ready["protocol"] != 1 {
+            bail!("extension bridge did not announce protocol 1");
+        }
+        let mode = ready["manifest"]["commands"]
+            .as_array()
+            .and_then(|commands| commands.iter().find(|item| item["name"] == command))
+            .and_then(|item| item["mode"].as_str());
+        if initial.is_none() && !matches!(mode, Some("no-view" | "view" | "menu-bar")) {
+            bail!("command is missing or has an unsupported mode");
+        }
+        let mut request = initial
+            .unwrap_or_else(|| json!({"type":"invoke", "request_id":"1", "command":command}));
+        request["preferences"] = preference_values.clone();
+        request["raycastVersion"] = host_environment["raycastVersion"].clone();
+        request["appearance"] = host_environment["appearance"].clone();
+        request["textSize"] = host_environment["textSize"].clone();
+        request["isDevelopment"] = host_environment["isDevelopment"].clone();
+        if let Some(launch) = launch {
+            request["arguments"] = launch["arguments"].clone();
+            request["draftValues"] = launch["draftValues"].clone();
+            request["launchContext"] = launch["context"].clone();
+            request["launchType"] = launch["type"].clone();
+        }
+        writeln!(stdin, "{request}")?;
+        let mut response_bytes = 0usize;
+        let mut request_count = 1usize;
+        let mut started = false;
+        let mut action_deadline = None;
+        let mut deferred_controls = std::collections::VecDeque::new();
+        let mut approved_launches = Vec::new();
+        let mut selected_file_paths = HashSet::new();
+        loop {
+            if controls.is_some()
+                && ((!started && Instant::now() >= deadline)
+                    || action_deadline.is_some_and(|until| Instant::now() >= until))
+            {
+                bail!("extension timed out");
+            }
+            if let Some(controls) = controls.as_ref() {
+                match controls.try_recv() {
+                    Ok(control) => {
+                        if !control["type"].as_str().is_some_and(supported_control) {
+                            bail!("unsupported extension control");
+                        }
+                        // Only the trusted native FilePicker path may create a
+                        // read grant. A worker stdout message is never
+                        // accepted as proof of user selection.
+                        if control["type"] == "field" && control["file_picker"] == true {
+                            grant_file_read_paths(
+                                &json!({"paths": control["value"].clone()}),
+                                &mut selected_file_paths,
+                            )?;
+                        }
+                        if control["type"] == "close" {
+                            return Ok(());
+                        }
+                        deferred_controls.push_back(control);
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => return Ok(()),
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
+                if action_deadline.is_none() {
+                    if let Some(mut control) = deferred_controls.pop_front() {
+                        request_count += 1;
+                        control["request_id"] = json!(request_count.to_string());
+                        writeln!(stdin, "{control}")?;
+                        action_deadline = Some(Instant::now() + TIMEOUT);
+                    }
+                }
+            }
+            let (message, from_host) = if controls.is_some() {
+                match rx.recv_timeout(Duration::from_millis(50)) {
+                    Ok(output) => parse_bridge_output(output)?,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => bail!("extension bridge exited"),
+                }
+            } else {
+                receive(&rx, deadline)?
+            };
+            if from_host {
+                writeln!(stdin, "{message}")?;
+                continue;
+            }
+            response_bytes += message.to_string().len();
+            if response_bytes > 4 * 1_048_576 {
+                bail!("extension output exceeds 4 MiB");
+            }
+            match message["type"].as_str() {
+                Some("tool_confirmation") => {
+                    let confirmation = &message["confirmation"];
+                    let title = confirmation["message"]
+                        .as_str()
+                        .unwrap_or("Allow extension tool?");
+                    // Raycast's Tool.Confirmation image is an ImageLike value;
+                    // the host alert already handles both regular image sources
+                    // and file-icon sources through its normal icon resolver.
+                    let confirmation_icon = confirmation["image"]
+                        .as_str()
+                        .map(str::to_owned)
+                        .or_else(|| {
+                            confirmation["image"]["fileIcon"]
+                                .as_str()
+                                .map(str::to_owned)
+                        });
+                    let details = confirmation["info"]
+                        .as_array()
+                        .map(|items| {
+                            items
+                                .iter()
+                                .filter_map(|item| {
+                                    let name = item["name"].as_str()?;
+                                    let value = item["value"].as_str()?;
+                                    Some(format!("{name}: {value}"))
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        })
+                        .unwrap_or_default();
+                    let answer = confirm_alert(
+                        &json!({
+                            "title": title,
+                            "message": if details.is_empty() { format!("Tool {} requested permission.", message["tool"].as_str().unwrap_or("unknown")) } else { details },
+                            "primaryTitle": "Allow",
+                            "dismissTitle": "Cancel",
+                            "primaryStyle": if confirmation["style"] == "destructive" { "destructive" } else { "default" },
+                            "dismissStyle": "cancel",
+                            "icon": confirmation_icon
+                        }),
+                        &storage,
+                        &directory,
+                    )?;
+                    writeln!(
+                        stdin,
+                        "{}",
+                        json!({"type":"tool_confirmation_result", "request_id":message["request_id"], "approved":answer == true})
+                    )?;
+                    deadline = Instant::now() + TIMEOUT;
+                }
+                Some("launch_command") => {
+                    let approved = approved_launches
+                        .iter()
+                        .position(|launch| launch == &message["launch"])
+                        .context("command launch was not authorized by the host")?;
+                    approved_launches.remove(approved);
+                    launch_command(&message["launch"], &directory, events.as_ref(), true)?;
+                }
+                Some("diagnostic") => {
+                    save_diagnostic(&data, &directory, command, &message)?;
+                }
+                Some("result") if message["request_id"] == "1" => {
+                    started = true;
+                    if message["ok"] == true {
+                        if let Some(events) = &events {
+                            let _ = events.send(message);
+                        }
+                        // Headless callers consume the first result and then
+                        // close the worker. Interactive hosts keep view and
+                        // menu-bar sessions alive for controls/effects.
+                        if controls.is_none() || mode == Some("no-view") {
+                            return Ok(());
+                        }
+                        continue;
+                    }
+                    bail!(
+                        "extension failed: {}",
+                        message["error"].as_str().unwrap_or("unknown error")
+                    );
+                }
+                Some("result") if controls.is_some() => {
+                    action_deadline = None;
+                    if message["ok"] != true {
+                        if let Some(events) = &events {
+                            let _ = events.send(message);
+                        }
+                    }
+                }
+                Some(
+                    "toast"
+                    | "toast_hide"
+                    | "hud"
+                    | "window_closed"
+                    | "view"
+                    | "focus_request"
+                    | "field_reset"
+                    | "search_clear_request"
+                    | "create_entry",
+                ) => {
+                    if let Some(events) = &events {
+                        if events.send(message).is_err() {
+                            return Ok(());
+                        }
+                    } else {
+                        println!("{message}");
+                    }
+                }
+                Some("host_call") => {
+                    if matches!(
+                        message["method"].as_str(),
+                        Some("process_exec" | "apple_script")
+                    ) {
+                        let call_id = message["call_id"].clone();
+                        let method = message["method"].as_str().unwrap().to_owned();
+                        let payload = message["payload"].clone();
+                        let approved = approve_process(&method, &payload, &storage, &directory);
+                        if !matches!(approved, Ok(true)) {
+                            let error = match approved {
+                                Ok(_) => "Process execution was declined".to_owned(),
+                                Err(error) => error.to_string(),
+                            };
+                            writeln!(
+                                stdin,
+                                "{}",
+                                json!({"type":"host_result", "call_id":call_id, "ok":false,"error":error})
+                            )?;
+                            deadline = Instant::now() + TIMEOUT;
+                            continue;
+                        }
+                        let processes = processes.clone();
+                        let tx = ai_tx.clone();
+                        thread::spawn(move || {
+                            let answer = if method == "apple_script" {
+                                processes.start_apple_script(&payload)
+                            } else {
+                                processes.start(&payload)
+                            };
+                            let response = match answer {
+                                Ok(value) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":true,"value":value})
+                                }
+                                Err(error) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":false,"error":error.to_string()})
+                                }
+                            };
+                            let _ = tx.send(BridgeOutput::Host(response));
+                        });
+                        deadline = Instant::now() + Duration::from_secs(125);
+                        if action_deadline.is_some() {
+                            action_deadline = Some(deadline);
+                        }
+                        continue;
+                    }
+                    if message["method"] == "quick_look" {
+                        let result = message["payload"]["path"]
+                            .as_str()
+                            .context("Quick Look path required")
+                            .and_then(|path| quick_look.toggle(Path::new(path)));
+                        let response = match result {
+                            Ok(()) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":true, "value":null})
+                            }
+                            Err(error) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":error.to_string()})
+                            }
+                        };
+                        writeln!(stdin, "{response}")?;
+                        deadline = Instant::now() + TIMEOUT;
+                        continue;
+                    }
+                    if message["method"] == "process_cancel" {
+                        let response = match processes.cancel(&message["payload"]) {
+                            Ok(value) => {
+                                json!({"type":"host_result", "call_id":message["call_id"],"ok":true,"value":value})
+                            }
+                            Err(error) => {
+                                json!({"type":"host_result", "call_id":message["call_id"],"ok":false,"error":error.to_string()})
+                            }
+                        };
+                        writeln!(stdin, "{response}")?;
+                        continue;
+                    }
+                    if message["method"] == "sql_query" {
+                        let result = sql_databases.query(&message["payload"], |path, priming| {
+                            let source: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+                            Ok(confirm_alert(&json!({"title":"Allow database read?",
+                                "message":format!("Extension {} wants to read {}.\n{}\nOnly read-only queries are allowed. Access lasts for this command session.",
+                                    source["name"].as_str().unwrap_or("Unknown"), path.display(), priming),
+                                "primaryTitle":"Allow", "dismissTitle":"Cancel", "primaryStyle":"default", "dismissStyle":"cancel"}),
+                                &storage, &directory)? == true)
+                        });
+                        let response = match result {
+                            Ok(value) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":true, "value":value})
+                            }
+                            Err(error) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":error.to_string()})
+                            }
+                        };
+                        writeln!(stdin, "{response}")?;
+                        deadline = Instant::now() + TIMEOUT;
+                        continue;
+                    }
+                    if message["method"] == "http_fetch" {
+                        let call_id = message["call_id"].clone();
+                        let streaming = message["payload"]["stream"] == true;
+                        let request = match http_requests.start(&message["payload"]) {
+                            Ok(request) => request,
+                            Err(error) => {
+                                writeln!(
+                                    stdin,
+                                    "{}",
+                                    json!({"type":"host_result", "call_id":call_id, "ok":false, "error":error.to_string()})
+                                )?;
+                                continue;
+                            }
+                        };
+                        let tx = ai_tx.clone();
+                        thread::spawn(move || {
+                            let answer = if streaming {
+                                request.run_stream(|chunk| {
+                                    tx.send(BridgeOutput::Host(json!({"type":"host_chunk", "call_id":call_id, "value":chunk})))
+                                        .map_err(|_| anyhow::anyhow!("extension session closed"))
+                                })
+                            } else {
+                                request.run()
+                            };
+                            let result = match answer {
+                                Ok(value) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":true, "value":value})
+                                }
+                                Err(error) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":false, "error":error.to_string()})
+                                }
+                            };
+                            let _ = tx.send(BridgeOutput::Host(result));
+                        });
+                        deadline = Instant::now() + Duration::from_secs(20);
+                        if action_deadline.is_some() {
+                            action_deadline = Some(deadline);
+                        }
+                        continue;
+                    }
+                    if message["method"] == "http_cancel" {
+                        let response = match http_requests.cancel(&message["payload"]) {
+                            Ok(value) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":true, "value":value})
+                            }
+                            Err(error) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":error.to_string()})
+                            }
+                        };
+                        writeln!(stdin, "{response}")?;
+                        continue;
+                    }
+                    if message["method"] == "oauth_authorize" {
+                        let call_id = message["call_id"].clone();
+                        let payload = message["payload"].clone();
+                        let tx = ai_tx.clone();
+                        let cancelled = oauth_cancelled.clone();
+                        thread::spawn(move || {
+                            let answer = crate::oauth::authorize_with_cancel(&payload, &cancelled);
+                            let response = match answer {
+                                Ok(value) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":true, "value":value})
+                                }
+                                Err(error) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":false, "error":error.to_string()})
+                                }
+                            };
+                            let _ = tx.send(BridgeOutput::Host(response));
+                        });
+                        deadline = Instant::now() + Duration::from_secs(125);
+                        if action_deadline.is_some() {
+                            action_deadline = Some(deadline);
+                        }
+                        continue;
+                    }
+
+                    if message["method"] == "ai_ask" {
+                        let call_id = message["call_id"].clone();
+                        let payload = message["payload"].clone();
+                        let tx = ai_tx.clone();
+                        thread::spawn(move || {
+                            let answer = ai_ask(&payload, |chunk| {
+                                tx.send(BridgeOutput::Host(
+                                    json!({"type":"host_chunk", "call_id":call_id, "value":chunk}),
+                                ))
+                                .map_err(|_| anyhow::anyhow!("extension session closed"))?;
+                                Ok(())
+                            });
+                            let result = match answer {
+                                Ok(value) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":true, "value":value})
+                                }
+                                Err(error) => {
+                                    json!({"type":"host_result", "call_id":call_id, "ok":false, "error":error.to_string()})
+                                }
+                            };
+                            let _ = tx.send(BridgeOutput::Host(result));
+                        });
+                        deadline = Instant::now() + Duration::from_secs(65);
+                        if action_deadline.is_some() {
+                            action_deadline = Some(deadline);
+                        }
+                        continue;
+                    }
+                    if message["method"] == "file_read_grant" {
+                        let response = json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":"FilePicker grants are only issued by the native picker"});
+                        writeln!(stdin, "{response}")?;
+                        deadline = Instant::now() + TIMEOUT;
+                        continue;
+                    }
+                    if message["method"] == "file_read" {
+                        let value = read_granted_file(&message["payload"], &selected_file_paths);
+                        let response = match value {
+                            Ok(value) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":true, "value":value})
+                            }
+                            Err(error) => {
+                                json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":error.to_string()})
+                            }
+                        };
+                        writeln!(stdin, "{response}")?;
+                        deadline = Instant::now() + TIMEOUT;
+                        continue;
+                    }
+                    let response = match if message["method"] == "launch_command" {
+                        if approved_launches.len() >= 64 {
+                            Err(anyhow::anyhow!("too many pending command launches"))
+                        } else {
+                            launch_command(&message["payload"], &directory, events.as_ref(), false)
+                                .map(|value| {
+                                    if message["payload"]["type"] == "userInitiated" {
+                                        approved_launches.push(message["payload"].clone());
+                                    }
+                                    value
+                                })
+                        }
+                    } else if message["method"] == "update_command_metadata" {
+                        update_command_metadata(&data, &directory, command, &message["payload"])
+                            .map(|value| {
+                                if let Some(events) = &events {
+                                    let _ = events.send(json!({"type":"command_metadata_updated"}));
+                                }
+                                value
+                            })
+                    } else {
+                        host_call(
+                            &message,
+                            selected_text.as_deref(),
+                            &directory,
+                            command,
+                            &storage,
+                        )
+                    } {
+                        Ok(value) => {
+                            json!({"type":"host_result", "call_id":message["call_id"], "ok":true, "value":value})
+                        }
+                        Err(error) => {
+                            json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":error.to_string()})
+                        }
+                    };
+                    writeln!(stdin, "{response}")?;
+                    // Time spent in a host-owned dialog is user interaction, not extension execution.
+                    deadline = Instant::now() + TIMEOUT;
+                    if action_deadline.is_some() {
+                        action_deadline = Some(deadline);
+                    }
+                }
+                _ => bail!("unexpected extension bridge message: {message}"),
+            }
+        }
+    })();
+    oauth_cancelled.store(true, std::sync::atomic::Ordering::Release);
+    processes.cancel_all();
+    drop(http_requests);
+    drop(quick_look);
+    // Unmount React before terminating the untrusted worker so debounced cache
+    // writes can finish. Never execute new host operations during shutdown.
+    let _ = close_worker(&mut stdin, &rx, Duration::from_secs(1));
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+fn close_worker(
+    stdin: &mut impl Write,
+    output: &mpsc::Receiver<BridgeOutput>,
+    timeout: Duration,
+) -> Result<()> {
+    writeln!(
+        stdin,
+        "{}",
+        json!({"type":"close", "request_id":"shutdown"})
+    )?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let (message, from_host) = receive(output, deadline)?;
+        if from_host {
+            continue;
+        }
+        if message["type"] == "closed" && message["request_id"] == "shutdown" {
+            if message["ok"] != true {
+                bail!("extension cleanup failed");
+            }
+            return Ok(());
+        }
+        if message["type"] == "host_call" {
+            writeln!(
+                stdin,
+                "{}",
+                json!({"type":"host_result", "call_id":message["call_id"],
+                "ok":false, "error":"extension is closing"})
+            )?;
+        }
+    }
+}
+
+fn update_command_metadata(
+    data: &Path,
+    directory: &Path,
+    command: &str,
+    payload: &Value,
+) -> Result<Value> {
+    let subtitle = match payload.get("subtitle") {
+        Some(Value::String(value)) if value.len() <= 4096 => Some(value.as_str()),
+        Some(Value::Null) => None,
+        _ => bail!("command subtitle must be a string or null of at most 4096 bytes"),
+    };
+    let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+    let name = manifest["name"]
+        .as_str()
+        .context("extension name required")?;
+    let registered = manifest["commands"]
+        .as_array()
+        .is_some_and(|commands| commands.iter().any(|item| item["name"] == command));
+    if !registered {
+        bail!("command is not in the extension manifest");
+    }
+    let id = format!(
+        "extension:{:x}:{command}",
+        Sha256::digest(directory.to_string_lossy().as_bytes())
+    );
+    let store = Store::open(&data.join("xcast.sqlite"))?;
+    let entry = store
+        .get(&id)?
+        .context("extension command is not registered")?;
+    let target: ExtensionTarget = serde_json::from_str(&entry.target)?;
+    if entry.kind != EntryKind::Extension
+        || target.directory != directory
+        || target.command != command
+    {
+        bail!("extension command identity mismatch");
+    }
+    store.update_extension_subtitle(&id, subtitle, &format!("{name} · extension"))?;
+    Ok(Value::Null)
+}
+
+pub fn capture_selected_text() -> Option<String> {
+    // Read the foreground application's Accessibility selection before XCast takes focus.
+    // An empty selection, an inaccessible control, or denied Accessibility permission
+    // all leave getSelectedText unavailable to the extension.
+    let script = "on run argv\ntell application \"System Events\"\nset appProcess to first application process whose frontmost is true\nif (unix id of appProcess) is (item 1 of argv as integer) then error \"XCast is frontmost\"\nset uiElement to value of attribute \"AXFocusedUIElement\" of appProcess\nreturn value of attribute \"AXSelectedText\" of uiElement\nend tell\nend run";
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .arg(std::process::id().to_string())
+        .output()
+        .ok()?;
+    if !output.status.success() || output.stdout.len() > 1_048_576 {
+        return None;
+    }
+    let mut value = String::from_utf8(output.stdout).ok()?;
+    if value.ends_with('\n') {
+        value.pop();
+    }
+    (!value.is_empty()).then_some(value)
+}
+
+/// Return the PID of the application that owns the current keyboard focus.
+/// This is captured before XCast activates its launcher and is later used to
+/// route `Clipboard.paste({closeMainWindow:false})` safely.
+pub fn capture_frontmost_pid() -> Option<u32> {
+    let script = "tell application \"System Events\" to unix id of first application process whose frontmost is true";
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(script)
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
+        .ok()?
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|pid| *pid != std::process::id())
+}
+
+fn resolve_launch_target(
+    payload: &Value,
+    directory: &Path,
+    store: Option<&Store>,
+) -> Result<ExtensionTarget> {
+    let name = payload["name"].as_str().context("command name required")?;
+    let directory = match payload.get("extensionName") {
+        None | Some(Value::Null) => directory.to_owned(),
+        Some(Value::String(extension)) if !extension.is_empty() => {
+            let owner = payload["ownerOrAuthorName"]
+                .as_str()
+                .filter(|value| !value.is_empty())
+                .context("cross-extension launch requires ownerOrAuthorName")?;
+            let request = crate::deeplink::Request::Extension {
+                owner: owner.to_owned(),
+                extension: extension.clone(),
+                command: name.to_owned(),
+                launch: payload.clone(),
+            };
+            let entry =
+                crate::deeplink::resolve(store.context("extension registry required")?, &request)?;
+            serde_json::from_str::<ExtensionTarget>(&entry.target)?.directory
+        }
+        _ => bail!("invalid extension name"),
+    };
+    let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+    let target = manifest["commands"]
+        .as_array()
+        .and_then(|commands| commands.iter().find(|item| item["name"] == name))
+        .context("command does not exist")?;
+    if !matches!(
+        target["mode"].as_str(),
+        Some("view" | "no-view" | "menu-bar")
+    ) || !directory.join("dist").join(format!("{name}.js")).is_file()
+    {
+        bail!("command is not enabled or built");
+    }
+    Ok(ExtensionTarget {
+        directory,
+        command: name.to_owned(),
+    })
+}
+
+fn launch_command(
+    payload: &Value,
+    directory: &Path,
+    events: Option<&mpsc::Sender<Value>>,
+    dispatch: bool,
+) -> Result<Value> {
+    let name = payload["name"].as_str().context("command name required")?;
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        bail!("invalid command name");
+    }
+    let mode = payload["type"].as_str().context("launch type required")?;
+    if mode != "background" && mode != "userInitiated" {
+        bail!("invalid launch type");
+    }
+    if !payload["context"].is_object()
+        || !payload["arguments"].is_object()
+        || payload["arguments"]
+            .as_object()
+            .unwrap()
+            .values()
+            .any(|value| !value.is_string())
+        || (!payload["draftValues"].is_null() && !payload["draftValues"].is_object())
+        || (!payload["fallbackText"].is_null() && !payload["fallbackText"].is_string())
+        || payload.to_string().len() > 65_536
+    {
+        bail!("invalid launch properties");
+    }
+    let store = if payload["extensionName"].is_string() {
+        Some(Store::open(&xcast_core::default_db_path())?)
+    } else {
+        None
+    };
+    let target = resolve_launch_target(payload, directory, store.as_ref())?;
+    if !dispatch && target.directory != directory {
+        let source: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+        let data = xcast_core::default_db_path()
+            .parent()
+            .context("data directory required")?
+            .to_owned();
+        let storage = data.join("extensions").join(format!(
+            "{:x}",
+            Sha256::digest(directory.to_string_lossy().as_bytes())
+        ));
+        let approved = confirm_alert(
+            &json!({"title":"Allow command launch?",
+            "message":format!("Extension {} wants to run {} / {} / {}.", source["name"].as_str().unwrap_or("Unknown"),
+                payload["ownerOrAuthorName"].as_str().unwrap_or(""), payload["extensionName"].as_str().unwrap_or(""), name),
+            "primaryTitle":"Allow", "dismissTitle":"Cancel", "primaryStyle":"default", "dismissStyle":"cancel"}),
+            &storage,
+            directory,
+        )?;
+        if approved != true {
+            bail!("command launch was cancelled");
+        }
+    }
+    if mode == "background" && !dispatch {
+        let manifest: Value =
+            serde_json::from_slice(&fs::read(target.directory.join("package.json"))?)?;
+        let menu_bar = manifest["commands"].as_array().is_some_and(|commands| {
+            commands
+                .iter()
+                .any(|command| command["name"] == name && command["mode"] == "menu-bar")
+        });
+        if let Some(events) = events.filter(|_| menu_bar) {
+            events.send(
+                json!({"type":"launch_command", "name":name, "target":target, "launch":payload}),
+            )?;
+            return Ok(Value::Null);
+        }
+        let directory = target.directory;
+        let name = name.to_owned();
+        let launch = payload.clone();
+        thread::spawn(move || {
+            if let Err(error) = run_inner(&directory, &name, None, None, None, Some(launch), None) {
+                eprintln!("background extension command failed: {error:#}");
+            }
+        });
+    } else if mode == "userInitiated" && dispatch {
+        let events = events.context("user-initiated launch needs an interactive host")?;
+        events.send(
+            json!({"type":"launch_command", "name":name, "target":target, "launch":payload}),
+        )?;
+    } else if mode == "userInitiated" && events.is_none() {
+        bail!("user-initiated launch needs an interactive host");
+    }
+    Ok(Value::Null)
+}
+
+fn save_diagnostic(data: &Path, directory: &Path, command: &str, message: &Value) -> Result<()> {
+    let kind = message["kind"]
+        .as_str()
+        .context("diagnostic kind required")?;
+    if kind != "exception" && kind != "memory" {
+        bail!("invalid diagnostic kind");
+    }
+    let detail = message["detail"]
+        .as_str()
+        .context("diagnostic detail required")?;
+    if detail.len() > 16_384 {
+        bail!("diagnostic is too large");
+    }
+    let path = data.join("diagnostics.jsonl");
+    let record = json!({"time": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs(),
+        "extension": directory.display().to_string(), "command": command, "kind": kind, "detail": detail});
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .mode(0o600)
+        .open(&path)?;
+    writeln!(file, "{record}")?;
+    Ok(())
+}
+
+fn preference_record(storage: &Path) -> Result<Value> {
+    let path = storage.join("preferences.json");
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            bail!("invalid preference file")
+        }
+        Ok(metadata) if metadata.len() > 1_048_576 => bail!("preference file exceeds 1 MiB"),
+        Ok(_) => Ok(serde_json::from_slice(&fs::read(path)?)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn effective_preferences(storage: &Path, command: &str) -> Result<Value> {
+    let record = preference_record(storage)?;
+    let mut values = serde_json::Map::new();
+    for scope in [&record["extension"], &record["commands"][command]] {
+        if let Some(object) = scope.as_object() {
+            values.extend(object.clone());
+        }
+    }
+    Ok(Value::Object(values))
+}
+
+fn platform_preference_default(declaration: &Value) -> Option<Value> {
+    let default = declaration.get("default")?;
+    if let Some(platform_defaults) = default.as_object() {
+        platform_defaults.get("macOS").cloned()
+    } else {
+        Some(default.clone())
+    }
+}
+
+fn preference_keychain_service(directory: &Path) -> String {
+    format!(
+        "xcast.preferences.{:x}",
+        Sha256::digest(directory.to_string_lossy().as_bytes())
+    )
+}
+
+fn preference_keychain_account(scope: &str, command: &str, name: &str) -> String {
+    format!(
+        "{}:{:x}",
+        scope,
+        Sha256::digest(format!("{command}\0{name}").as_bytes())
+    )
+}
+
+fn preference_keychain_get(
+    directory: &Path,
+    scope: &str,
+    command: &str,
+    name: &str,
+) -> Result<Option<String>> {
+    let service = preference_keychain_service(directory);
+    let account = preference_keychain_account(scope, command, name);
+    match security_framework::passwords::get_generic_password(&service, &account) {
+        Ok(bytes) => Ok(Some(
+            String::from_utf8(bytes).context("invalid Keychain preference")?,
+        )),
+        Err(error) if error.code() == -25300 => Ok(None),
+        Err(error) => Err(error).context("preference Keychain lookup failed"),
+    }
+}
+
+fn preference_keychain_set(
+    directory: &Path,
+    scope: &str,
+    command: &str,
+    name: &str,
+    value: &str,
+) -> Result<()> {
+    let service = preference_keychain_service(directory);
+    let account = preference_keychain_account(scope, command, name);
+    security_framework::passwords::set_generic_password(&service, &account, value.as_bytes())
+        .context("preference Keychain storage failed")
+}
+
+fn host_environment_payload() -> Value {
+    let appearance = match env::var("XCAST_APPEARANCE").ok().as_deref() {
+        Some("light") => "light",
+        _ => "dark",
+    };
+    let text_size = match env::var("XCAST_TEXT_SIZE").ok().as_deref() {
+        Some("large") => "large",
+        _ => "medium",
+    };
+    let is_development = !matches!(
+        env::var("XCAST_DEVELOPMENT").ok().as_deref(),
+        Some("0" | "false")
+    );
+    json!({
+        "raycastVersion": env::var("XCAST_RAYCAST_VERSION")
+            .unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned()),
+        "appearance": appearance,
+        "textSize": text_size,
+        "isDevelopment": is_development,
+    })
+}
+
+fn effective_preferences_for(directory: &Path, storage: &Path, command: &str) -> Result<Value> {
+    let mut record = preference_record(storage)?;
+    let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+    let saved = effective_preferences(storage, command)?;
+    let mut values = serde_json::Map::new();
+    let mut migrated = false;
+    let mut declarations = Vec::new();
+    if let Some(items) = manifest["preferences"].as_array() {
+        declarations.extend(items.iter().map(|item| ("extension", item)));
+    }
+    if let Some(items) = manifest["commands"]
+        .as_array()
+        .and_then(|items| items.iter().find(|item| item["name"] == command))
+        .and_then(|item| item["preferences"].as_array())
+    {
+        declarations.extend(items.iter().map(|item| ("command", item)));
+    }
+    for (_, declaration) in &declarations {
+        if let (Some(name), Some(default)) = (
+            declaration["name"].as_str(),
+            platform_preference_default(declaration),
+        ) {
+            values.entry(name.to_owned()).or_insert(default);
+        }
+    }
+    if let Some(saved) = saved.as_object() {
+        values.extend(saved.clone());
+    }
+    for (scope, declaration) in declarations {
+        if declaration["type"].as_str() != Some("password") {
+            continue;
+        }
+        let name = declaration["name"]
+            .as_str()
+            .context("password preference name required")?;
+        let object = if scope == "extension" {
+            record["extension"].as_object_mut()
+        } else {
+            record["commands"][command].as_object_mut()
+        };
+        if let Some(object) = object {
+            if let Some(value) = object.get(name).and_then(Value::as_str).map(str::to_owned) {
+                preference_keychain_set(directory, scope, command, name, &value)?;
+                object.remove(name);
+                // Keep the value in this invocation's result. Keychain writes are
+                // successful before the security daemon necessarily makes the item
+                // visible to a subsequent read (notably under parallel test/workload
+                // pressure), and the migrated plaintext is no longer in `record`.
+                // The next invocation will read it from Keychain normally.
+                values.insert(name.to_owned(), Value::String(value));
+                migrated = true;
+            }
+        }
+        if let Some(value) = preference_keychain_get(directory, scope, command, name)? {
+            values.insert(name.to_owned(), Value::String(value));
+        }
+    }
+    if migrated {
+        save_preference_record(storage, &record)?;
+    }
+    Ok(Value::Object(values))
+}
+
+fn save_preference_record(storage: &Path, record: &Value) -> Result<()> {
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+    let bytes = serde_json::to_vec(record)?;
+    if bytes.len() > 1_048_576 {
+        bail!("preference file exceeds 1 MiB");
+    }
+    let temporary = storage.join(format!("preferences-{}.tmp", std::process::id()));
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    let result = (|| {
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, storage.join("preferences.json"))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn edit_preferences(
+    directory: &Path,
+    command: &str,
+    storage: &Path,
+    payload: &Value,
+) -> Result<Value> {
+    let scope = payload["scope"]
+        .as_str()
+        .context("preference scope required")?;
+    if !matches!(scope, "extension" | "command") {
+        bail!("invalid preference scope");
+    }
+    let manifest: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
+    let declarations = if scope == "extension" {
+        &manifest["preferences"]
+    } else {
+        &manifest["commands"]
+            .as_array()
+            .and_then(|items| items.iter().find(|item| item["name"] == command))
+            .context("command is not in manifest")?["preferences"]
+    };
+    let mut record = preference_record(storage)?;
+    if !record.is_object() {
+        bail!("invalid preference record");
+    }
+    if scope == "extension" && !record["extension"].is_object() {
+        record["extension"] = json!({});
+    } else if scope == "command" && !record["commands"][command].is_object() {
+        record["commands"][command] = json!({});
+    }
+    let Some(declarations) = declarations.as_array() else {
+        return Ok(Value::Null);
+    };
+    for declaration in declarations {
+        let name = declaration["name"]
+            .as_str()
+            .context("preference name required")?;
+        if name.is_empty() || name.len() > 128 {
+            bail!("invalid preference name");
+        }
+        let title = declaration["title"].as_str().unwrap_or(name);
+        let target = if scope == "extension" {
+            &record["extension"]
+        } else {
+            &record["commands"][command]
+        };
+        let default = platform_preference_default(declaration).unwrap_or(Value::Null);
+        let current = target.get(name).unwrap_or(&default);
+        let kind = declaration["type"].as_str().unwrap_or("textfield");
+        let output = match kind {
+            "textfield" | "password" => {
+                let script = if kind == "password" {
+                    "on run argv\nreturn text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) with hidden answer buttons {\"Cancel\", \"Save\"} default button \"Save\")\nend run"
+                } else {
+                    "on run argv\nreturn text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) buttons {\"Cancel\", \"Save\"} default button \"Save\")\nend run"
+                };
+                let value = current.as_str().unwrap_or("");
+                Command::new("/usr/bin/osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .args([title, value])
+                    .output()?
+            }
+            "checkbox" => {
+                let script = "on run argv\nreturn button returned of (display dialog (item 1 of argv) buttons {\"Cancel\", \"Off\", \"On\"} default button (item 2 of argv))\nend run";
+                Command::new("/usr/bin/osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .args([
+                        title,
+                        if current.as_bool().unwrap_or(false) {
+                            "On"
+                        } else {
+                            "Off"
+                        },
+                    ])
+                    .output()?
+            }
+            "dropdown" => {
+                let choices = declaration["data"]
+                    .as_array()
+                    .context("dropdown preference requires data")?;
+                let labels: Vec<_> = choices
+                    .iter()
+                    .filter_map(|item| item["title"].as_str())
+                    .collect();
+                if labels.is_empty() {
+                    bail!("dropdown preference has no choices");
+                }
+                let script = "on run argv\nset choices to items 2 thru -1 of argv\nset selected to choose from list choices with title (item 1 of argv) with prompt (item 1 of argv)\nif selected is false then error number -128\nreturn item 1 of selected\nend run";
+                Command::new("/usr/bin/osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .arg(title)
+                    .args(&labels)
+                    .output()?
+            }
+            _ => bail!("unsupported preference type: {kind}"),
+        };
+        if !output.status.success() {
+            if String::from_utf8_lossy(&output.stderr).contains("(-128)") {
+                return Ok(Value::Null);
+            }
+            bail!(
+                "preference editor failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        let answer = String::from_utf8(output.stdout)?
+            .trim_end_matches('\n')
+            .to_owned();
+        let value = match kind {
+            "checkbox" => Value::Bool(answer == "On"),
+            "dropdown" => declaration["data"]
+                .as_array()
+                .and_then(|items| items.iter().find(|item| item["title"] == answer))
+                .map(|item| item["value"].clone())
+                .context("dropdown answer is not a choice")?,
+            _ => Value::String(answer),
+        };
+        if kind == "password" {
+            let value = value.as_str().context("password preference must be text")?;
+            preference_keychain_set(directory, scope, command, name, value)?;
+            if scope == "extension" {
+                record["extension"]
+                    .as_object_mut()
+                    .map(|object| object.remove(name));
+            } else {
+                record["commands"][command]
+                    .as_object_mut()
+                    .map(|object| object.remove(name));
+            }
+        } else if scope == "extension" {
+            record["extension"][name] = value;
+        } else {
+            record["commands"][command][name] = value;
+        }
+        save_preference_record(storage, &record)?;
+    }
+    Ok(Value::Null)
+}
+
+fn alert_choice_path(storage: &Path, fields: &[&str; 6]) -> PathBuf {
+    let mut hasher = Sha256::new();
+    for field in fields {
+        hasher.update((field.len() as u64).to_be_bytes());
+        hasher.update(field.as_bytes());
+    }
+    storage.join(format!("alert-choice-{:x}.json", hasher.finalize()))
+}
+
+fn saved_alert_choice(path: &Path) -> Result<Option<bool>> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
+            bail!("invalid alert choice file")
+        }
+        Ok(metadata) if metadata.len() > 16 => bail!("invalid alert choice file"),
+        Ok(_) => Ok(Some(serde_json::from_slice::<bool>(&fs::read(path)?)?)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn save_alert_choice(path: &Path, choice: bool) -> Result<()> {
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::OpenOptionsExt;
+    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        file.write_all(if choice { b"true" } else { b"false" })?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn approve_process(
+    method: &str,
+    payload: &Value,
+    storage: &Path,
+    directory: &Path,
+) -> Result<bool> {
+    let mut details = serde_json::Map::new();
+    for key in [
+        "file",
+        "arguments",
+        "script",
+        "language",
+        "cwd",
+        "env",
+        "shell",
+        "input",
+        "timeout",
+    ] {
+        if let Some(value) = payload.get(key) {
+            details.insert(key.to_owned(), value.clone());
+        }
+    }
+    let details = serde_json::to_string_pretty(&details)?;
+    let message = format!(
+        "Extension at {} requests {}.\nThis runs as your macOS user, with access beyond the extension sandbox. Approval applies only to this invocation.\n\n{}",
+        directory.display(),
+        if method == "apple_script" {
+            "AppleScript execution"
+        } else {
+            "process execution"
+        },
+        details
+    );
+    if message.len() > 4096 {
+        bail!(
+            "Execution request is too large to display completely in the approval dialog (4 KiB limit)"
+        );
+    }
+    Ok(confirm_alert(
+        &json!({"title":"Allow extension execution?", "message":message,
+        "primaryTitle":"Run", "dismissTitle":"Cancel", "primaryStyle":"default", "dismissStyle":"cancel"}),
+        storage,
+        directory,
+    )? == true)
+}
+
+fn confirm_alert(payload: &Value, storage: &Path, directory: &Path) -> Result<Value> {
+    let title = payload["title"].as_str().context("alert title required")?;
+    let message = payload["message"]
+        .as_str()
+        .context("alert message required")?;
+    let primary = payload["primaryTitle"]
+        .as_str()
+        .context("primary action title required")?;
+    let dismiss = payload["dismissTitle"]
+        .as_str()
+        .context("dismiss action title required")?;
+    let primary_style = payload["primaryStyle"]
+        .as_str()
+        .context("primary action style required")?;
+    let dismiss_style = payload["dismissStyle"]
+        .as_str()
+        .context("dismiss action style required")?;
+    if title.is_empty()
+        || primary.is_empty()
+        || dismiss.is_empty()
+        || primary == dismiss
+        || [title, message, primary, dismiss]
+            .iter()
+            .any(|value| value.len() > 4096)
+        || !matches!(primary_style, "default" | "cancel" | "destructive")
+        || !matches!(dismiss_style, "default" | "cancel" | "destructive")
+    {
+        bail!("invalid alert options");
+    }
+    let remember = payload["rememberUserChoice"] == true;
+    let path = alert_choice_path(
+        storage,
+        &[
+            title,
+            message,
+            primary,
+            dismiss,
+            primary_style,
+            dismiss_style,
+        ],
+    );
+    if remember {
+        if let Some(choice) = saved_alert_choice(&path)? {
+            return Ok(Value::Bool(choice));
+        }
+    }
+    let image_cache =
+        std::env::temp_dir().join(format!("xcast-alert-image-{}", uuid::Uuid::new_v4()));
+    let resolve_icon = |source: &str| {
+        super::resolve_extension_icon(directory, source).or_else(|| {
+            super::remote_image::valid_source(source)
+                .then(|| super::remote_image::load(source, &image_cache).ok())
+                .flatten()
+                .map(|path| path.to_string_lossy().into_owned())
+        })
+    };
+    let icon = payload["icon"]
+        .as_str()
+        .and_then(resolve_icon)
+        .or_else(|| payload["iconFallback"].as_str().and_then(resolve_icon));
+    let icon = match (
+        icon,
+        payload["iconTint"]
+            .as_str()
+            .and_then(super::grid_color_rgba),
+    ) {
+        (Some(path), Some(color)) => Some(
+            super::tinted_image::render_rgba(Path::new(&path), color, &image_cache)
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or(path),
+        ),
+        (icon, _) => icon,
+    };
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-e")
+        .arg(include_str!("alert.applescript"))
+        .args([
+            title,
+            message,
+            primary,
+            dismiss,
+            if remember { "true" } else { "false" },
+            primary_style,
+            dismiss_style,
+            icon.as_deref().unwrap_or(""),
+        ])
+        .output();
+    let _ = fs::remove_dir_all(image_cache);
+    let output = output?;
+    if !output.status.success() {
+        if String::from_utf8_lossy(&output.stderr).contains("(-128)") {
+            return Ok(Value::Bool(false));
+        }
+        bail!(
+            "alert failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let answer = String::from_utf8(output.stdout)?;
+    let answer = answer.trim();
+    let (choice, checked) = answer.split_once(',').context("invalid alert response")?;
+    if !matches!(choice, "true" | "false") || !matches!(checked, "true" | "false") {
+        bail!("invalid alert response");
+    }
+    let choice = choice == "true";
+    if remember && checked == "true" {
+        save_alert_choice(&path, choice)?;
+    }
+    Ok(Value::Bool(choice))
+}
+
+const MAX_SELECTED_FILE_READ: u64 = 16 * 1024 * 1024;
+
+fn grant_file_read_paths(payload: &Value, grants: &mut HashSet<PathBuf>) -> Result<()> {
+    let paths = payload["paths"]
+        .as_array()
+        .context("file read paths required")?;
+    if paths.len() > 64 {
+        bail!("too many selected file paths");
+    }
+    for value in paths {
+        let path = value
+            .as_str()
+            .context("selected file path must be a string")?;
+        if path.len() > 4096 || !Path::new(path).is_absolute() {
+            bail!("selected file path must be an absolute path");
+        }
+        let canonical = Path::new(path)
+            .canonicalize()
+            .context("selected file path")?;
+        if !canonical.is_file() && !canonical.is_dir() {
+            bail!("selected file path does not exist");
+        }
+        grants.insert(canonical);
+    }
+    Ok(())
+}
+
+fn read_granted_file(payload: &Value, grants: &HashSet<PathBuf>) -> Result<Value> {
+    let path = payload["path"]
+        .as_str()
+        .context("file read path required")?;
+    let canonical = Path::new(path).canonicalize().context("file read path")?;
+    if !grants.contains(&canonical) {
+        bail!("file path was not selected in FilePicker");
+    }
+    let metadata = fs::metadata(&canonical)?;
+    if !metadata.is_file() {
+        bail!("selected path is not a regular file");
+    }
+    let mut reader = fs::File::open(&canonical)?.take(MAX_SELECTED_FILE_READ + 1);
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SELECTED_FILE_READ {
+        bail!("selected file exceeds 16 MiB read limit");
+    }
+    Ok(json!({
+        "data": base64::engine::general_purpose::STANDARD.encode(bytes)
+    }))
+}
+
+fn install_mcp_server(storage: &Path, payload: &Value) -> Result<Value> {
+    let server = payload.get("server").context("MCP server is required")?;
+    let object = server.as_object().context("MCP server must be an object")?;
+    let name = object
+        .get("name")
+        .and_then(Value::as_str)
+        .context("MCP server name is required")?;
+    if name.is_empty() || name.len() > 256 {
+        bail!("invalid MCP server name");
+    }
+    let transport = object
+        .get("transport")
+        .and_then(Value::as_str)
+        .context("MCP server transport is required")?;
+    match transport {
+        "stdio" => {
+            let command = object
+                .get("command")
+                .and_then(Value::as_str)
+                .context("stdio MCP server command is required")?;
+            if command.is_empty() || command.len() > 4096 {
+                bail!("invalid MCP server command");
+            }
+            if let Some(args) = object.get("args") {
+                let args = args
+                    .as_array()
+                    .context("MCP server args must be an array")?;
+                if args.len() > 256 || args.iter().any(|value| value.as_str().is_none()) {
+                    bail!("invalid MCP server args");
+                }
+            }
+            if let Some(env) = object.get("env") {
+                let env = env
+                    .as_object()
+                    .context("MCP server env must be an object")?;
+                if env.len() > 256
+                    || env.iter().any(|(key, value)| {
+                        key.is_empty() || key.len() > 256 || value.as_str().is_none()
+                    })
+                {
+                    bail!("invalid MCP server environment");
+                }
+            }
+        }
+        "sse" => {
+            let url = object
+                .get("url")
+                .and_then(Value::as_str)
+                .context("SSE MCP server URL is required")?;
+            let parsed = reqwest::Url::parse(url).context("invalid MCP server URL")?;
+            if !matches!(parsed.scheme(), "http" | "https") || url.len() > 4096 {
+                bail!("MCP server URL must use http or https");
+            }
+            if parsed.scheme() == "http"
+                && !parsed
+                    .host_str()
+                    .is_some_and(|host| matches!(host, "localhost" | "127.0.0.1" | "::1"))
+            {
+                bail!("non-loopback MCP SSE URLs must use https");
+            }
+            if let Some(headers) = object.get("headers") {
+                let headers = headers
+                    .as_object()
+                    .context("MCP server headers must be an object")?;
+                if headers.len() > 256
+                    || headers.iter().any(|(key, value)| {
+                        key.is_empty() || key.len() > 256 || value.as_str().is_none()
+                    })
+                {
+                    bail!("invalid MCP server headers");
+                }
+            }
+        }
+        _ => bail!("unsupported MCP server transport"),
+    }
+    if let Some(description) = object.get("description") {
+        if description.as_str().is_none()
+            || description.as_str().is_some_and(|value| value.len() > 4096)
+        {
+            bail!("invalid MCP server description");
+        }
+    }
+
+    let path = storage.join("mcp-servers.json");
+    let mut servers = if path.is_file() {
+        let value: Value = serde_json::from_slice(&fs::read(&path)?)?;
+        value
+            .as_array()
+            .cloned()
+            .context("invalid MCP server registry")?
+    } else {
+        Vec::new()
+    };
+    servers.retain(|entry| entry["name"] != name);
+    servers.push(server.clone());
+    write_mcp_servers(storage, &servers)?;
+    Ok(Value::Null)
+}
+
+fn read_mcp_servers(storage: &Path) -> Result<Vec<Value>> {
+    let path = storage.join("mcp-servers.json");
+    if !path.is_file() {
+        return Ok(Vec::new());
+    }
+    let value: Value = serde_json::from_slice(&fs::read(path)?)?;
+    Ok(value
+        .as_array()
+        .cloned()
+        .context("invalid MCP server registry")?)
+}
+
+fn write_mcp_servers(storage: &Path, servers: &[Value]) -> Result<()> {
+    let path = storage.join("mcp-servers.json");
+    let temporary = storage.join(format!("mcp-servers.{}.tmp", uuid::Uuid::new_v4()));
+    let bytes = serde_json::to_vec_pretty(servers)?;
+    let result = (|| -> Result<()> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temporary)?;
+        file.write_all(&bytes)?;
+        file.sync_all()?;
+        fs::rename(&temporary, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
+fn manage_mcp_server(method: &str, storage: &Path, payload: &Value) -> Result<Value> {
+    let mut servers = read_mcp_servers(storage)?;
+    match method {
+        "mcp_list_servers" | "mcp_export_servers" => Ok(Value::Array(servers)),
+        "mcp_remove_server" => {
+            let name = payload["name"]
+                .as_str()
+                .context("MCP server name is required")?;
+            if name.is_empty() || name.len() > 256 {
+                bail!("invalid MCP server name");
+            }
+            let before = servers.len();
+            servers.retain(|server| server["name"] != name);
+            if before != servers.len() {
+                write_mcp_servers(storage, &servers)?;
+            }
+            Ok(json!({"removed": before != servers.len(), "name": name}))
+        }
+        _ => bail!("unsupported MCP management method"),
+    }
+}
+
+fn host_call(
+    message: &Value,
+    selected_text: Option<&str>,
+    directory: &Path,
+    command: &str,
+    storage: &Path,
+) -> Result<Value> {
+    let payload = &message["payload"];
+    match message["method"].as_str() {
+        Some("open_preferences") => edit_preferences(directory, command, storage, payload),
+        Some("install_mcp_server") => {
+            let server = payload.get("server").context("MCP server is required")?;
+            let name = server["name"]
+                .as_str()
+                .context("MCP server name is required")?;
+            let transport = server["transport"]
+                .as_str()
+                .context("MCP server transport is required")?;
+            let mut message = format!(
+                "Extension: {}\nServer: {name}\nTransport: {transport}\n",
+                directory.display()
+            );
+            match transport {
+                "stdio" => {
+                    if let Some(command) = server["command"].as_str() {
+                        message.push_str(&format!("Command: {command}\n"));
+                    }
+                    if let Some(args) = server["args"].as_array() {
+                        message.push_str(&format!("Arguments: {}\n", serde_json::to_string(args)?));
+                    }
+                    if let Some(env) = server["env"].as_object() {
+                        message.push_str(&format!("Environment: {} variable(s)\n", env.len()));
+                    }
+                }
+                "sse" => {
+                    if let Some(url) = server["url"].as_str() {
+                        message.push_str(&format!("URL: {url}\n"));
+                    }
+                    if let Some(headers) = server["headers"].as_object() {
+                        message.push_str(&format!("Headers: {} header(s)\n", headers.len()));
+                    }
+                }
+                _ => {}
+            }
+            message.push_str("\nXCast saves this configuration but does not start it. Future tool use may require separate approval.");
+            if confirm_alert(
+                &json!({"title":"Install MCP Server?","message":message,"primaryTitle":"Install","dismissTitle":"Cancel","primaryStyle":"default","dismissStyle":"cancel"}),
+                storage,
+                directory,
+            )? != true
+            {
+                return Ok(json!({"installed": false, "cancelled": true}));
+            }
+            install_mcp_server(storage, payload)
+        }
+        Some("mcp_list_servers" | "mcp_remove_server" | "mcp_export_servers") => {
+            manage_mcp_server(message["method"].as_str().unwrap(), storage, payload)
+        }
+        Some("ai_refresh_models") => Ok(Value::Null),
+        Some("oauth_authorize") => oauth_authorize(payload),
+        Some("oauth_exchange_code") => oauth_exchange_code(payload),
+        Some("oauth_refresh_tokens") => oauth_token_request(payload, true),
+        Some("oauth_get_tokens" | "oauth_set_tokens" | "oauth_remove_tokens") => oauth_tokens(
+            message["method"].as_str().unwrap_or_default(),
+            payload,
+            directory,
+        ),
+        Some("get_selected_text") => Ok(Value::String(
+            selected_text
+                .context("no text was selected in the previous application")?
+                .to_owned(),
+        )),
+        Some("window_get_active") => window_management_request("active", payload),
+        Some("browser_get_tabs") => browser_bridge::request("get_tabs", &Value::Null),
+        Some("browser_get_content") => browser_bridge::request("get_content", payload),
+        Some("window_get_windows") => window_management_request("windows", payload),
+        Some("window_get_desktops") => window_management_request("desktops", payload),
+        Some("window_set_bounds") => window_management_request("set", payload),
+        Some("confirm_alert") => confirm_alert(payload, storage, directory),
+        Some("close_main_window") => {
+            let script = "on run argv\ntell application \"System Events\" to set visible of first application process whose unix id is (item 1 of argv as integer) to false\nend run";
+            let output = Command::new("/usr/bin/osascript")
+                .arg("-e")
+                .arg(script)
+                .arg(std::process::id().to_string())
+                .output()?;
+            if !output.status.success() {
+                bail!(
+                    "close main window failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            Ok(Value::Null)
+        }
+        Some("clipboard_copy" | "clipboard_paste") => {
+            let keep_launcher_open =
+                message["method"] == "clipboard_paste" && payload["closeMainWindow"] == false;
+            let content = if let Some(file) = payload["file"].as_str() {
+                if !Path::new(file).is_absolute() || !Path::new(file).exists() {
+                    bail!("clipboard file must be an existing absolute path");
+                }
+                json!({"method":"write", "file":file})
+            } else if let Some(html) = payload["html"].as_str() {
+                let mut content = json!({"method":"write", "html":html});
+                if let Some(text) = payload["text"].as_str() {
+                    content["text"] = json!(text);
+                }
+                content
+            } else {
+                json!({"method":"write", "text":payload["text"].as_str().context("clipboard text required")?})
+            };
+            let mut content = content;
+            for marker in ["concealed", "transient"] {
+                if payload[marker] == true {
+                    content[marker] = Value::Bool(true);
+                }
+            }
+            clipboard_request(&content)?;
+            if message["method"] == "clipboard_paste" {
+                if keep_launcher_open {
+                    crate::clipboard::paste_keep_open()?;
+                } else {
+                    crate::clipboard::paste()?;
+                }
+            }
+            Ok(Value::Null)
+        }
+        Some("clipboard_read") => {
+            crate::clipboard::read(&Store::open(&xcast_core::default_db_path())?, payload)
+        }
+        Some("clipboard_clear") => clipboard_request(&json!({"method":"clear"})),
+        Some("open") => {
+            let target = payload["target"].as_str().context("open target required")?;
+            if target.is_empty() || target.len() > 4096 {
+                bail!("invalid open target");
+            }
+            let mut command = Command::new("/usr/bin/open");
+            if let Some(application) = payload["application"].as_str() {
+                command.arg("-a").arg(application);
+            }
+            if !command.arg("--").arg(target).status()?.success() {
+                bail!("open failed");
+            }
+            Ok(Value::Null)
+        }
+        Some("show_in_finder") => {
+            let path = payload["path"].as_str().context("path required")?;
+            if path.is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
+                bail!("invalid Finder path");
+            }
+            if !Command::new("/usr/bin/open")
+                .arg("-R")
+                .arg("--")
+                .arg(path)
+                .status()?
+                .success()
+            {
+                bail!("show in Finder failed");
+            }
+            Ok(Value::Null)
+        }
+        Some("get_applications") => {
+            if let Some(path) = payload.get("path") {
+                return workspace_applications(path, false);
+            }
+            installed_applications()
+        }
+        Some("get_default_application") => workspace_applications(&payload["path"], true),
+        Some("get_frontmost_application") => {
+            // NSWorkspace exposes the active application without requiring
+            // Accessibility permission. System Events is still required for
+            // Finder selection below, but it is unnecessarily restrictive for
+            // this read-only application query.
+            let script = r#"ObjC.import('AppKit');
+function run() {
+  var app = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+  if (!app) throw Error('no frontmost application');
+  var path = ObjC.unwrap(app.bundleURL.path);
+  var name = ObjC.unwrap(app.localizedName) || path.split('/').pop().replace(/\\.app$/, '');
+  var bundle = $.NSBundle.bundleWithPath(path);
+  var result = {name: name, path: path};
+  if (bundle && bundle.bundleIdentifier) result.bundleId = ObjC.unwrap(bundle.bundleIdentifier);
+  return JSON.stringify(result);
+}"#;
+            let output = Command::new("/usr/bin/osascript")
+                .arg("-l")
+                .arg("JavaScript")
+                .arg(script)
+                .output()?;
+            if !output.status.success() {
+                bail!(
+                    "frontmost application lookup failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            serde_json::from_slice(&output.stdout).context("invalid frontmost application result")
+        }
+        Some("get_selected_finder_items") => {
+            let script = "tell application \"System Events\" to set frontName to name of first application process whose frontmost is true\nif frontName is not \"Finder\" then error \"Finder is not the frontmost application\"\ntell application \"Finder\"\nset paths to {}\nrepeat with selectedItem in selection\nset end of paths to POSIX path of (selectedItem as alias)\nend repeat\nset AppleScript's text item delimiters to ASCII character 31\nreturn paths as text\nend tell";
+            let output = Command::new("/usr/bin/osascript")
+                .arg("-e")
+                .arg(script)
+                .output()?;
+            if !output.status.success() {
+                bail!(
+                    "Finder selection lookup failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            let text = String::from_utf8(output.stdout)?;
+            let paths = text
+                .trim_end_matches('\n')
+                .split('\u{1f}')
+                .filter(|path| !path.is_empty())
+                .map(|path| serde_json::json!({ "path": path }))
+                .collect();
+            Ok(Value::Array(paths))
+        }
+        Some("trash") => {
+            let paths = payload["paths"]
+                .as_array()
+                .context("trash paths required")?;
+            if paths.len() > 100 {
+                bail!("too many trash paths");
+            }
+            let paths = paths
+                .iter()
+                .map(|value| {
+                    let path = value.as_str().context("trash path must be a string")?;
+                    if path.is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
+                        bail!("invalid trash path");
+                    }
+                    Ok(path)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let script = r#"ObjC.import('Foundation');
+function run(argv) {
+  var manager = $.NSFileManager.defaultManager;
+  for (var i = 0; i < argv.length; i++) {
+    var url = $.NSURL.fileURLWithPath(argv[i]);
+    var moved = Ref();
+    var error = Ref();
+    if (!manager.trashItemAtURLResultingItemURLError(url, moved, error)) {
+      throw Error('cannot move item to Trash: ' + argv[i]);
+    }
+  }
+  return 'ok';
+}"#;
+            let output = Command::new("/usr/bin/osascript")
+                .arg("-l")
+                .arg("JavaScript")
+                .arg("-e")
+                .arg(script)
+                .arg("--")
+                .args(paths)
+                .output()?;
+            if !output.status.success() {
+                bail!(
+                    "trash failed: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            Ok(Value::Null)
+        }
+        _ => bail!("unsupported extension host method"),
+    }
+}
+
+fn oauth_authorize(payload: &Value) -> Result<Value> {
+    crate::oauth::authorize(payload)
+}
+
+fn oauth_tokens(method: &str, payload: &Value, directory: &Path) -> Result<Value> {
+    let provider = payload["providerName"]
+        .as_str()
+        .context("OAuth provider required")?;
+    if provider.is_empty() || provider.len() > 128 {
+        bail!("invalid OAuth provider");
+    }
+    let service = format!(
+        "xcast.oauth.{:x}",
+        Sha256::digest(directory.to_string_lossy().as_bytes())
+    );
+    let account = payload["providerId"].as_str().unwrap_or(provider);
+    if account.is_empty() || account.len() > 128 {
+        bail!("invalid OAuth provider ID");
+    }
+    let previous = match security_framework::passwords::get_generic_password(&service, account) {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)?,
+        Err(error) if error.code() == -25300 => Value::Null,
+        Err(error) => return Err(error).context("OAuth Keychain lookup failed"),
+    };
+    if method == "oauth_get_tokens" {
+        return Ok(previous["tokens"].clone());
+    }
+    if method == "oauth_remove_tokens" {
+        if previous.is_null() {
+            return Ok(Value::Null);
+        }
+        security_framework::passwords::delete_generic_password(&service, account)
+            .context("OAuth token removal failed")?;
+        // Local logout completes before the best-effort provider revocation.
+        let endpoint = previous["revocationEndpoint"].as_str().map(str::to_owned);
+        let token = previous["tokens"]["refreshToken"]
+            .as_str()
+            .or_else(|| previous["tokens"]["accessToken"].as_str())
+            .map(str::to_owned);
+        let client_id = previous["clientId"].as_str().map(str::to_owned);
+        let hint = if previous["tokens"]["refreshToken"].is_string() {
+            "refresh_token"
+        } else {
+            "access_token"
+        };
+        if let (Some(endpoint), Some(token), Some(client_id)) = (endpoint, token, client_id) {
+            thread::spawn(move || {
+                let result = (|| -> Result<()> {
+                    let url = crate::oauth::endpoint(&endpoint)?;
+                    let response = reqwest::blocking::Client::builder()
+                        .timeout(Duration::from_secs(10))
+                        .redirect(reqwest::redirect::Policy::none())
+                        .build()?
+                        .post(url)
+                        .form(&[
+                            ("token", token.as_str()),
+                            ("client_id", client_id.as_str()),
+                            ("token_type_hint", hint),
+                        ])
+                        .send()?;
+                    if !response.status().is_success() {
+                        bail!("provider rejected revocation");
+                    }
+                    Ok(())
+                })();
+                if result.is_err() {
+                    eprintln!("OAuth provider revocation failed after local logout");
+                }
+            });
+        }
+        return Ok(Value::Null);
+    }
+    let tokens = &payload["tokens"];
+    let access = tokens["accessToken"]
+        .as_str()
+        .context("OAuth access token required")?;
+    if access.is_empty() || access.len() > 16384 {
+        bail!("invalid OAuth access token");
+    }
+    let updated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    let mut tokens = tokens.clone();
+    tokens["updatedAt"] = json!(updated_at);
+    let client_id = payload["clientId"]
+        .as_str()
+        .or_else(|| previous["clientId"].as_str());
+    let revocation = payload["revocationEndpoint"]
+        .as_str()
+        .or_else(|| previous["revocationEndpoint"].as_str());
+    if let Some(endpoint) = revocation {
+        crate::oauth::endpoint(endpoint)?;
+    }
+    let record = json!({"tokens":tokens, "clientId":client_id, "revocationEndpoint":revocation});
+    security_framework::passwords::set_generic_password(
+        &service,
+        account,
+        &serde_json::to_vec(&record)?,
+    )
+    .context("OAuth token storage failed")?;
+    Ok(Value::Null)
+}
+
+fn oauth_exchange_code(payload: &Value) -> Result<Value> {
+    oauth_token_request(payload, false)
+}
+
+fn oauth_token_request(payload: &Value, refresh: bool) -> Result<Value> {
+    let endpoint = payload["endpoint"]
+        .as_str()
+        .context("OAuth token endpoint required")?;
+    let url = crate::oauth::endpoint(endpoint)?;
+    let client_id = payload["clientId"]
+        .as_str()
+        .context("OAuth client ID required")?;
+    if client_id.is_empty() || client_id.len() > 2048 {
+        bail!("invalid OAuth client ID");
+    }
+    let mut form = if refresh {
+        let token = payload["refreshToken"]
+            .as_str()
+            .context("OAuth refresh token required")?;
+        if token.is_empty() || token.len() > 16_384 {
+            bail!("invalid OAuth refresh token");
+        }
+        std::collections::HashMap::from([
+            ("grant_type".to_owned(), "refresh_token".to_owned()),
+            ("refresh_token".to_owned(), token.to_owned()),
+            ("client_id".to_owned(), client_id.to_owned()),
+        ])
+    } else {
+        let redirect = crate::oauth::redirect(
+            payload["redirectURI"]
+                .as_str()
+                .context("OAuth redirect URI required")?,
+        )?;
+        let code = payload["authorizationCode"]
+            .as_str()
+            .context("OAuth code required")?;
+        let verifier = payload["codeVerifier"]
+            .as_str()
+            .context("OAuth verifier required")?;
+        if code.is_empty()
+            || code.len() > 8192
+            || client_id.is_empty()
+            || client_id.len() > 2048
+            || verifier.len() < 43
+            || verifier.len() > 128
+            || !verifier
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+        {
+            bail!("invalid OAuth token request");
+        }
+        std::collections::HashMap::from([
+            ("grant_type".to_owned(), "authorization_code".to_owned()),
+            ("code".to_owned(), code.to_owned()),
+            ("client_id".to_owned(), client_id.to_owned()),
+            ("code_verifier".to_owned(), verifier.to_owned()),
+            ("redirect_uri".to_owned(), redirect.to_string()),
+        ])
+    };
+    if let Some(extra) = payload["extraParameters"].as_object() {
+        for (key, value) in extra {
+            if [
+                "grant_type",
+                "code",
+                "client_id",
+                "code_verifier",
+                "redirect_uri",
+                "refresh_token",
+                "client_secret",
+            ]
+            .contains(&key.as_str())
+                || key.len() > 128
+                || !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            {
+                bail!("invalid OAuth token parameter");
+            }
+            form.insert(
+                key.clone(),
+                value
+                    .as_str()
+                    .context("OAuth token parameter must be a string")?
+                    .to_owned(),
+            );
+        }
+    }
+    if serde_json::to_vec(&form)?.len() > 32_768 {
+        bail!("OAuth token request too large");
+    }
+    let request = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?
+        .post(url)
+        .header(reqwest::header::ACCEPT, "application/json");
+    let request = match payload["bodyEncoding"].as_str().unwrap_or("url-encoded") {
+        "url-encoded" => request.form(&form),
+        "json" => request.json(&form),
+        _ => bail!("unsupported OAuth body encoding"),
+    };
+    let mut response = request.send()?;
+    let status = response.status();
+    let mut bytes = Vec::new();
+    (&mut response).take(65_537).read_to_end(&mut bytes)?;
+    if bytes.len() > 65_536 {
+        bail!("OAuth token response too large");
+    }
+    if !status.is_success() {
+        // Return only a bounded OAuth error identifier, never provider error
+        // descriptions or bodies which could contain credentials.
+        let error = serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null);
+        let code = error["error"].as_str().filter(|code| {
+            !code.is_empty()
+                && code.len() <= 64
+                && code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        });
+        bail!(
+            "OAuth token endpoint returned {status}{}",
+            code.map(|code| format!(" ({code})")).unwrap_or_default()
+        );
+    }
+    let tokens: Value = serde_json::from_slice(&bytes)?;
+    if payload["rawResponse"] != true
+        && !tokens["access_token"]
+            .as_str()
+            .is_some_and(|token| !token.is_empty() && token.len() <= 16_384)
+    {
+        bail!("OAuth token response is missing a valid access_token");
+    }
+    Ok(tokens)
+}
+
+fn ai_configuration_available(endpoint: Option<&str>, model: Option<&str>) -> bool {
+    let Some(model) = model else { return false };
+    if model.trim().is_empty() || model.len() > 256 {
+        return false;
+    }
+    let Some(url) = endpoint.and_then(|value| reqwest::Url::parse(value).ok()) else {
+        return false;
+    };
+    url.host_str().is_some()
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && (url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+}
+
+fn ai_available_for_worker() -> bool {
+    if let (Some(team), Ok(sync)) = (
+        env::var("XCAST_TEAM_ID")
+            .ok()
+            .filter(|value| !value.is_empty()),
+        env::var("XCAST_SYNC_URL"),
+    ) {
+        // Capability probing must remain side-effect free. In particular, do
+        // not synchronously read the Keychain here: a locked item or an ACL
+        // prompt must not block launcher/window startup. Authentication is
+        // performed by `ai_ask` when the extension actually requests AI.
+        return saas_ai_endpoint(&sync, &team)
+            .ok()
+            .is_some_and(|endpoint| ai_configuration_available(Some(&endpoint), Some("saas")));
+    }
+    ai_configuration_available(
+        env::var("XCAST_AI_ENDPOINT").ok().as_deref(),
+        env::var("XCAST_AI_MODEL").ok().as_deref(),
+    )
+}
+
+fn read_bounded_sse_line<R: Read>(reader: &mut R, line: &mut String) -> Result<usize> {
+    const MAX_LINE: usize = 262_144;
+    let mut bytes = Vec::with_capacity(256);
+    loop {
+        let mut byte = [0u8; 1];
+        let read = reader.read(&mut byte)?;
+        if read == 0 {
+            break;
+        }
+        if bytes.len() == MAX_LINE {
+            bail!("AI stream line too large");
+        }
+        bytes.push(byte[0]);
+        if byte[0] == b'\n' {
+            break;
+        }
+    }
+    *line = String::from_utf8(bytes).context("AI stream is not UTF-8")?;
+    Ok(line.len())
+}
+
+fn saas_ai_endpoint(sync: &str, team: &str) -> Result<String> {
+    if team.is_empty() || team.len() > 256 {
+        bail!("invalid SaaS team");
+    }
+    let mut base = reqwest::Url::parse(sync).context("invalid SaaS URL")?;
+    if base.query().is_some()
+        || base.fragment().is_some()
+        || !base.username().is_empty()
+        || base.password().is_some()
+    {
+        bail!("invalid SaaS URL");
+    }
+    if base.host_str().is_none()
+        || !(base.scheme() == "https"
+            || (base.scheme() == "http"
+                && matches!(base.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))))
+    {
+        bail!("invalid SaaS URL");
+    }
+    base.path_segments_mut()
+        .map_err(|_| anyhow::anyhow!("invalid SaaS URL"))?
+        .pop_if_empty()
+        .extend(["v1", "teams", team, "ai", "chat"]);
+    Ok(base.to_string())
+}
+
+fn ai_ask(payload: &Value, mut on_chunk: impl FnMut(&str) -> Result<()>) -> Result<Value> {
+    let prompt = payload["prompt"].as_str().context("AI prompt required")?;
+    if prompt.trim().is_empty() || prompt.len() > 50_000 {
+        bail!("invalid AI prompt");
+    }
+    let team = env::var("XCAST_TEAM_ID")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let (endpoint, bearer) = if let (Some(team), Ok(sync)) = (team, env::var("XCAST_SYNC_URL")) {
+        let token = session::load().context("SaaS session unavailable")?;
+        (saas_ai_endpoint(&sync, &team)?, Some(token))
+    } else {
+        (
+            env::var("XCAST_AI_ENDPOINT").context("AI endpoint is not configured")?,
+            None,
+        )
+    };
+    let url = reqwest::Url::parse(&endpoint).context("invalid AI endpoint")?;
+    let model = payload["model"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| env::var("XCAST_AI_MODEL").ok());
+    if bearer.is_none() && model.is_none() {
+        bail!("AI model is not configured");
+    }
+    if !ai_configuration_available(
+        Some(&endpoint),
+        model.as_deref().or(bearer.as_ref().map(|_| "saas")),
+    ) {
+        bail!(
+            "AI requires a model and an HTTPS or local loopback endpoint without credentials or fragment"
+        );
+    }
+    let creativity = payload["creativity"]
+        .as_f64()
+        .map(|value| value.clamp(0.0, 2.0));
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let mut request_body = json!({
+        "messages": [{ "role": "user", "content": prompt }],
+        "stream": true
+    });
+    if let Some(model) = model {
+        request_body["model"] = json!(model);
+    }
+    if let Some(creativity) = creativity {
+        request_body["temperature"] = json!(creativity);
+    }
+    let mut request = client.post(url).json(&request_body);
+    if let Some(token) = bearer {
+        request = request.bearer_auth(token);
+    } else if let Ok(key) = env::var("XCAST_AI_API_KEY") {
+        request = request.bearer_auth(key);
+    }
+    let mut response = request.send().context("AI provider unavailable")?;
+    if !response.status().is_success() {
+        bail!("AI provider returned {}", response.status());
+    }
+    let is_stream = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("text/event-stream"));
+    if is_stream {
+        let mut reader = BufReader::new((&mut response).take(2_097_153));
+        let mut answer = String::new();
+        let mut line = String::new();
+        let mut event_data = String::new();
+        loop {
+            line.clear();
+            if read_bounded_sse_line(&mut reader, &mut line)? == 0 {
+                break;
+            }
+            if line.trim().is_empty() {
+                if event_data == "[DONE]" {
+                    return Ok(Value::String(answer));
+                }
+                if !event_data.is_empty() {
+                    let event: Value =
+                        serde_json::from_str(&event_data).context("invalid AI stream event")?;
+                    if let Some(error) = event.get("error") {
+                        bail!("AI provider error: {error}");
+                    }
+                    if let Some(chunk) = event["choices"][0]["delta"]["content"].as_str() {
+                        if answer.len() + chunk.len() > 2_097_152 {
+                            bail!("AI response exceeds 2 MiB");
+                        }
+                        answer.push_str(chunk);
+                        on_chunk(chunk)?;
+                    }
+                    event_data.clear();
+                }
+            } else if let Some(data) = line.strip_prefix("data:") {
+                if !event_data.is_empty() {
+                    event_data.push('\n');
+                }
+                if event_data.len() + data.trim().len() > 2_097_152 {
+                    bail!("AI stream event exceeds 2 MiB");
+                }
+                event_data.push_str(data.trim());
+            }
+        }
+        if reader.get_ref().limit() == 0 {
+            bail!("AI stream exceeds 2 MiB");
+        }
+        if !event_data.is_empty() && event_data != "[DONE]" {
+            let event: Value =
+                serde_json::from_str(&event_data).context("invalid AI stream event")?;
+            if let Some(chunk) = event["choices"][0]["delta"]["content"].as_str() {
+                if answer.len() + chunk.len() > 2_097_152 {
+                    bail!("AI response exceeds 2 MiB");
+                }
+                answer.push_str(chunk);
+                on_chunk(chunk)?;
+            }
+        }
+        return Ok(Value::String(answer));
+    }
+    let mut bytes = Vec::new();
+    (&mut response).take(2_097_153).read_to_end(&mut bytes)?;
+    if bytes.len() > 2_097_152 {
+        bail!("AI response exceeds 2 MiB");
+    }
+    let body: Value = serde_json::from_slice(&bytes).context("invalid AI response")?;
+    let text = body["choices"][0]["message"]["content"]
+        .as_str()
+        .context("AI response has no text completion")?;
+    on_chunk(text)?;
+    Ok(Value::String(text.to_owned()))
+}
+
+fn workspace_applications(path: &Value, default_only: bool) -> Result<Value> {
+    let path = path.as_str().context("file path required")?;
+    if path.is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
+        bail!("invalid application lookup path");
+    }
+    let script = r#"ObjC.import('AppKit');
+function run(argv) {
+  var workspace = $.NSWorkspace.sharedWorkspace;
+  var url = $.NSURL.fileURLWithPath(argv[0]);
+  var single = argv[1] === 'default';
+  var urls = single ? [workspace.URLForApplicationToOpenURL(url)] : workspace.URLsForApplicationsToOpenURL(url);
+  var results = [];
+  var count = single ? 1 : urls.count;
+  for (var i = 0; i < count; i++) {
+    var app = single ? urls[0] : urls.objectAtIndex(i);
+    if (!app) continue;
+    var path = ObjC.unwrap(app.path);
+    var bundle = $.NSBundle.bundleWithPath(path);
+    var bundleId = bundle ? ObjC.unwrap(bundle.bundleIdentifier) : null;
+    var name = path.split('/').pop().replace(/\.app$/, '');
+    var result = {name: name, path: path};
+    if (bundleId) result.bundleId = bundleId;
+    results.push(result);
+  }
+  return JSON.stringify(single ? (results[0] || null) : results);
+}"#;
+    let output = Command::new("/usr/bin/osascript")
+        .arg("-l")
+        .arg("JavaScript")
+        .arg("-e")
+        .arg(script)
+        .arg("--")
+        .arg(path)
+        .arg(if default_only { "default" } else { "all" })
+        .output()?;
+    if !output.status.success() {
+        bail!(
+            "application lookup failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let value: Value =
+        serde_json::from_slice(&output.stdout).context("invalid application lookup result")?;
+    if default_only && value.is_null() {
+        bail!("no default application found");
+    }
+    Ok(value)
+}
+
+fn scan_applications(directory: &Path, depth: usize, apps: &mut Vec<Value>) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|extension| extension == "app") {
+            let Some(name) = path.file_stem().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            apps.push(serde_json::json!({ "name": name, "path": path }));
+        } else if path.is_dir() && !path.is_symlink() {
+            scan_applications(&path, depth + 1, apps);
+        }
+    }
+}
+
+fn installed_applications() -> Result<Value> {
+    static HELPER: OnceLock<std::result::Result<PathBuf, String>> = OnceLock::new();
+    let helper = HELPER
+        .get_or_init(|| {
+            let result = (|| -> Result<PathBuf> {
+                let directory =
+                    env::temp_dir().join(format!("xcast-app-registry-{}", uuid::Uuid::new_v4()));
+                fs::create_dir(&directory)?;
+                let path = directory.join("helper");
+                fs::write(
+                    &path,
+                    include_bytes!(concat!(env!("OUT_DIR"), "/xcast-app-registry")),
+                )?;
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))?;
+                    fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+                }
+                Ok(path)
+            })();
+            result.map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("application registry helper unavailable: {error}"))?;
+    let output = Command::new(helper).output()?;
+    if !output.status.success() {
+        bail!(
+            "application registry lookup failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        );
+    }
+    let mut apps: Vec<Value> =
+        serde_json::from_slice(&output.stdout).context("invalid application registry result")?;
+    apps.sort_by(|left, right| {
+        left["name"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(right["name"].as_str().unwrap_or_default())
+            .then_with(|| left["path"].as_str().cmp(&right["path"].as_str()))
+    });
+    apps.dedup_by(|left, right| left["path"] == right["path"]);
+    Ok(Value::Array(apps))
+}
+
+fn find_node() -> Result<PathBuf> {
+    for directory in env::split_paths(&env::var_os("PATH").unwrap_or_default()) {
+        let candidate = directory.join("node");
+        if candidate.is_file() {
+            return candidate
+                .canonicalize()
+                .context("resolve Node.js executable");
+        }
+    }
+    bail!("Node.js executable not found in PATH")
+}
+
+fn sandbox_string(path: &Path) -> String {
+    let escaped = path
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+enum BridgeOutput {
+    Worker(std::io::Result<String>),
+    Host(Value),
+}
+
+fn parse_bridge_output(output: BridgeOutput) -> Result<(Value, bool)> {
+    match output {
+        BridgeOutput::Worker(Ok(line)) => Ok((
+            serde_json::from_str(&line).context("invalid extension bridge response")?,
+            false,
+        )),
+        BridgeOutput::Worker(Err(error)) => Err(error).context("read extension bridge"),
+        BridgeOutput::Host(value) => Ok((value, true)),
+    }
+}
+
+fn receive(rx: &mpsc::Receiver<BridgeOutput>, deadline: Instant) -> Result<(Value, bool)> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        bail!("extension timed out");
+    }
+    let output = match rx.recv_timeout(remaining) {
+        Ok(output) => output,
+        Err(mpsc::RecvTimeoutError::Timeout) => bail!("extension timed out"),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            bail!("extension bridge exited without a result")
+        }
+    };
+    parse_bridge_output(output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::io::Cursor;
+    use std::net::TcpListener;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::Mutex;
+
+    static AI_TEST_LOCK: Mutex<()> = Mutex::new(());
+    // Sandboxed Node workers are relatively expensive to start on macOS. Keep
+    // integration tests that launch them serialized; otherwise a parallel
+    // test run can starve each worker past the bridge's ten-second deadline.
+    static EXTENSION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn quick_look_toggles_replaces_reopens_and_cleans_up() -> Result<()> {
+        let directory = env::temp_dir().join(format!("xcast-quick-look-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&directory)?;
+        let first = directory.join("first.txt");
+        let second = directory.join("second.txt");
+        fs::write(&first, "first")?;
+        fs::write(&second, "second")?;
+        let spawn =
+            |_: &Path| -> Result<Child> { Ok(Command::new("/bin/sleep").arg("30").spawn()?) };
+        let running = |pid: u32| {
+            Command::new("/bin/kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        let mut preview = QuickLook::default();
+        preview.toggle_with(&first, spawn)?;
+        let first_pid = preview.preview.as_ref().unwrap().1.id();
+        assert!(preview
+            .toggle_with(Path::new("relative.txt"), spawn)
+            .is_err());
+        assert!(
+            running(first_pid),
+            "invalid paths must preserve the preview"
+        );
+        preview.toggle_with(&first, spawn)?;
+        assert!(preview.preview.is_none());
+        assert!(!running(first_pid), "toggle must reap the old process");
+        preview.toggle_with(&first, spawn)?;
+        let replaced_pid = preview.preview.as_ref().unwrap().1.id();
+        preview.toggle_with(&second, spawn)?;
+        assert!(!running(replaced_pid));
+        assert_eq!(preview.preview.as_ref().unwrap().0, second.canonicalize()?);
+        let child = &mut preview.preview.as_mut().unwrap().1;
+        child.kill()?;
+        child.wait()?;
+        preview.toggle_with(&second, spawn)?;
+        let reopened_pid = preview.preview.as_ref().unwrap().1.id();
+        assert!(running(reopened_pid), "closed previews must reopen");
+        drop(preview);
+        assert!(!running(reopened_pid), "session exit must reap the preview");
+        fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn installs_and_replaces_mcp_server_by_name() -> Result<()> {
+        let storage = env::temp_dir().join(format!("xcast-mcp-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&storage)?;
+        let result = (|| {
+            let first = json!({"server": {"name":"Demo", "transport":"stdio", "command":"npx", "args":["-y", "demo"]}});
+            install_mcp_server(&storage, &first)?;
+            let second = json!({"server": {"name":"Demo", "transport":"sse", "url":"https://example.com/mcp"}});
+            install_mcp_server(&storage, &second)?;
+            let servers: Value =
+                serde_json::from_slice(&fs::read(storage.join("mcp-servers.json"))?)?;
+            assert_eq!(servers.as_array().map(Vec::len), Some(1));
+            assert_eq!(servers[0]["transport"], "sse");
+            #[cfg(unix)]
+            assert_eq!(
+                fs::metadata(storage.join("mcp-servers.json"))?
+                    .permissions()
+                    .mode()
+                    & 0o777,
+                0o600
+            );
+            assert!(install_mcp_server(
+                &storage,
+                &json!({"server":{"name":"bad","transport":"sse","url":"file:///tmp/mcp"}})
+            )
+            .is_err());
+            assert!(install_mcp_server(
+                &storage,
+                &json!({"server":{"name":"insecure","transport":"sse","url":"http://example.com/mcp"}})
+            )
+            .is_err());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(storage);
+        result
+    }
+
+    #[test]
+    fn mcp_registry_can_list_export_and_remove_without_running_servers() -> Result<()> {
+        let storage = env::temp_dir().join(format!("xcast-mcp-manage-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&storage)?;
+        install_mcp_server(
+            &storage,
+            &json!({"server":{"name":"Demo","transport":"stdio","command":"echo"}}),
+        )?;
+        assert_eq!(
+            manage_mcp_server("mcp_list_servers", &storage, &json!({}))?[0]["name"],
+            "Demo"
+        );
+        assert_eq!(
+            manage_mcp_server("mcp_export_servers", &storage, &json!({}))?
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            manage_mcp_server("mcp_remove_server", &storage, &json!({"name":"Demo"}))?["removed"],
+            true
+        );
+        assert!(manage_mcp_server("mcp_list_servers", &storage, &json!({}))?
+            .as_array()
+            .unwrap()
+            .is_empty());
+        let _ = fs::remove_dir_all(storage);
+        Ok(())
+    }
+
+    #[test]
+    fn file_picker_grants_are_canonical_and_bounded() -> Result<()> {
+        let root = env::temp_dir().join(format!("xcast-file-grant-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root)?;
+        let file = root.join("selected.txt");
+        fs::write(&file, b"selected")?;
+        let mut grants = HashSet::new();
+        grant_file_read_paths(&json!({"paths": [file]}), &mut grants)?;
+        let value = read_granted_file(&json!({"path": file}), &grants)?;
+        assert_eq!(
+            value["data"],
+            base64::engine::general_purpose::STANDARD.encode(b"selected")
+        );
+        let other = root.join("other.txt");
+        fs::write(&other, b"other")?;
+        assert!(read_granted_file(&json!({"path": other}), &grants).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn file_picker_rejects_directories_and_oversized_files() -> Result<()> {
+        let root = env::temp_dir().join(format!("xcast-file-limit-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root)?;
+        let mut grants = HashSet::new();
+        grant_file_read_paths(&json!({"paths": [root]}), &mut grants)?;
+        assert!(read_granted_file(&json!({"path": root}), &grants).is_err());
+        let file = root.join("large.bin");
+        let handle = fs::File::create(&file)?;
+        handle.set_len(MAX_SELECTED_FILE_READ + 1)?;
+        grant_file_read_paths(&json!({"paths": [file]}), &mut grants)?;
+        assert!(read_granted_file(&json!({"path": file}), &grants).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    struct PreferenceKeychainCleanup {
+        service: String,
+        account: String,
+        directory: PathBuf,
+    }
+
+    impl Drop for PreferenceKeychainCleanup {
+        fn drop(&mut self) {
+            let _ = security_framework::passwords::delete_generic_password(
+                &self.service,
+                &self.account,
+            );
+            let _ = fs::remove_dir_all(&self.directory);
+        }
+    }
+
+    #[test]
+    fn alert_choices_are_scoped_and_saved_atomically() -> Result<()> {
+        let storage = env::temp_dir().join(format!("xcast-alert-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&storage)?;
+        let result = (|| {
+            let fields = [
+                "Delete?", "One item", "Delete", "Cancel", "default", "cancel",
+            ];
+            let path = alert_choice_path(&storage, &fields);
+            assert_eq!(saved_alert_choice(&path)?, None);
+            assert_ne!(
+                path,
+                alert_choice_path(
+                    &storage,
+                    &[
+                        "Delete?",
+                        "Two items",
+                        "Delete",
+                        "Cancel",
+                        "default",
+                        "cancel"
+                    ]
+                )
+            );
+            assert_ne!(
+                path,
+                alert_choice_path(
+                    &storage,
+                    &[
+                        "Delete?",
+                        "One item",
+                        "Delete",
+                        "Cancel",
+                        "destructive",
+                        "cancel"
+                    ]
+                )
+            );
+            save_alert_choice(&path, false)?;
+            assert_eq!(saved_alert_choice(&path)?, Some(false));
+            save_alert_choice(&path, true)?;
+            assert_eq!(saved_alert_choice(&path)?, Some(true));
+            let metadata = fs::metadata(&path)?;
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
+            fs::rename(&path, storage.join("real.json"))?;
+            std::os::unix::fs::symlink(storage.join("real.json"), &path)?;
+            assert!(saved_alert_choice(&path).is_err());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(storage);
+        result
+    }
+
+    #[test]
+    fn preferences_merge_scopes_and_reject_symlinked_files() -> Result<()> {
+        let storage = env::temp_dir().join(format!("xcast-preferences-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&storage)?;
+        let result = (|| {
+            save_preference_record(
+                &storage,
+                &json!({"extension":{"region":"west"},
+                "commands":{"search":{"region":"east","count":"5"}}}),
+            )?;
+            assert_eq!(
+                effective_preferences(&storage, "search")?,
+                json!({"region":"east","count":"5"})
+            );
+            assert_eq!(
+                effective_preferences(&storage, "other")?,
+                json!({"region":"west"})
+            );
+            fs::rename(storage.join("preferences.json"), storage.join("real.json"))?;
+            std::os::unix::fs::symlink(
+                storage.join("real.json"),
+                storage.join("preferences.json"),
+            )?;
+            assert!(effective_preferences(&storage, "search").is_err());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(storage);
+        result
+    }
+
+    #[test]
+    fn preference_keychain_accounts_are_scoped_without_embedding_names() {
+        let directory = Path::new("/tmp/example-extension");
+        let first = preference_keychain_account("command", "search", "apiPassword");
+        let same = preference_keychain_account("command", "search", "apiPassword");
+        let other = preference_keychain_account("command", "other", "apiPassword");
+        assert_eq!(first, same);
+        assert_ne!(first, other);
+        assert!(!first.contains("apiPassword"));
+        assert_ne!(
+            preference_keychain_service(directory),
+            preference_keychain_service(Path::new("/tmp/other-extension"))
+        );
+    }
+
+    #[test]
+    fn password_preferences_migrate_to_keychain_without_plaintext_storage() -> Result<()> {
+        let directory =
+            env::temp_dir().join(format!("xcast-password-extension-{}", uuid::Uuid::new_v4()));
+        let storage = directory.join("storage");
+        fs::create_dir_all(&storage)?;
+        fs::write(
+            directory.join("package.json"),
+            r#"{"preferences":[{"name":"apiPassword","type":"password"}]}"#,
+        )?;
+        save_preference_record(
+            &storage,
+            &json!({"extension":{"apiPassword":"test-secret-not-printed"},"commands":{}}),
+        )?;
+        let account = preference_keychain_account("extension", "search", "apiPassword");
+        let service = preference_keychain_service(&directory);
+        let _cleanup = PreferenceKeychainCleanup {
+            service,
+            account,
+            directory: directory.clone(),
+        };
+        let result = (|| {
+            let values = effective_preferences_for(&directory, &storage, "search")?;
+            assert_eq!(values["apiPassword"], "test-secret-not-printed");
+            let record = fs::read_to_string(storage.join("preferences.json"))?;
+            assert!(!record.contains("test-secret-not-printed"));
+            assert_eq!(
+                preference_keychain_get(&directory, "extension", "search", "apiPassword")?,
+                Some(String::from("test-secret-not-printed"))
+            );
+            let reloaded = effective_preferences_for(&directory, &storage, "search")?;
+            assert_eq!(reloaded["apiPassword"], "test-secret-not-printed");
+            Ok(())
+        })();
+        result
+    }
+
+    #[test]
+    fn worker_cannot_spoof_internal_host_messages() -> Result<()> {
+        let (message, from_host) = parse_bridge_output(BridgeOutput::Worker(Ok(
+            r#"{"type":"__host_send","message":{"type":"host_result","ok":true}}"#.into(),
+        )))?;
+        assert_eq!(message["type"], "__host_send");
+        assert!(!from_host);
+        let (message, from_host) = parse_bridge_output(BridgeOutput::Host(json!({
+            "type": "host_result", "ok": true
+        })))?;
+        assert_eq!(message["type"], "host_result");
+        assert!(from_host);
+        Ok(())
+    }
+
+    #[test]
+    fn command_metadata_persists_across_registration_and_can_be_cleared() -> Result<()> {
+        let root = env::temp_dir().join(format!("xcast-metadata-{}", uuid::Uuid::new_v4()));
+        let extension = root.join("extension");
+        fs::create_dir_all(extension.join("dist"))?;
+        fs::write(
+            extension.join("dist/check.js"),
+            "export default async () => {}",
+        )?;
+        fs::write(
+            extension.join("package.json"),
+            r#"{"name":"sample","commands":[{"name":"check","title":"Check","mode":"no-view"}]}"#,
+        )?;
+        let store = Store::open(&root.join("xcast.sqlite"))?;
+        register(&store, &extension)?;
+        let id = store.search("Check", 1)?[0].id.clone();
+        assert_eq!(store.get(&id)?.unwrap().subtitle, "sample · extension");
+        update_command_metadata(
+            &root,
+            &extension.canonicalize()?,
+            "check",
+            &json!({"subtitle":"Current status"}),
+        )?;
+        assert_eq!(store.get(&id)?.unwrap().subtitle, "Current status");
+        register(&store, &extension)?;
+        assert_eq!(store.get(&id)?.unwrap().subtitle, "Current status");
+        assert!(update_command_metadata(
+            &root,
+            &extension.canonicalize()?,
+            "other",
+            &json!({"subtitle":"bad"})
+        )
+        .is_err());
+        update_command_metadata(
+            &root,
+            &extension.canonicalize()?,
+            "check",
+            &json!({"subtitle":null}),
+        )?;
+        assert_eq!(store.get(&id)?.unwrap().subtitle, "sample · extension");
+        update_command_metadata(
+            &root,
+            &extension.canonicalize()?,
+            "check",
+            &json!({"subtitle":"temporary"}),
+        )?;
+        store.delete(&id)?;
+        register(&store, &extension)?;
+        assert_eq!(store.get(&id)?.unwrap().subtitle, "sample · extension");
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_token_exchange_caps_provider_response() -> Result<()> {
+        for oversized in [false, true] {
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            let endpoint = format!("http://{}/token", listener.local_addr()?);
+            let provider = thread::spawn(move || -> Result<()> {
+                let (mut stream, _) = listener.accept()?;
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                let mut reader = BufReader::new(&mut stream);
+                let mut line = String::new();
+                let mut length = 0;
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line)? == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse::<usize>()?;
+                    }
+                }
+                let mut request = vec![0; length];
+                reader.read_exact(&mut request)?;
+                let body = if oversized {
+                    " ".repeat(65_537)
+                } else {
+                    r#"{"access_token":"fixture-access"}"#.to_owned()
+                };
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                )?;
+                Ok(())
+            });
+            let result = oauth_exchange_code(&json!({
+                "endpoint": endpoint, "authorizationCode": "fixture-code", "clientId": "fixture-client",
+                "codeVerifier": "a".repeat(43), "redirectURI": "dev.xcast.xcast:/oauth"
+            }));
+            provider.join().expect("OAuth provider thread")?;
+            if oversized {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("response too large"));
+            } else {
+                assert_eq!(result?["access_token"], "fixture-access");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_service_token_transport_encodes_grants_and_raw_responses() -> Result<()> {
+        for encoding in ["json", "url-encoded"] {
+            for refresh in [false, true] {
+                let listener = TcpListener::bind("127.0.0.1:0")?;
+                let endpoint = format!("http://{}/token", listener.local_addr()?);
+                let provider = thread::spawn(move || -> Result<()> {
+                    let (mut stream, _) = listener.accept()?;
+                    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                    let mut reader = BufReader::new(&mut stream);
+                    let mut headers = String::new();
+                    let mut length = 0;
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line)? == 0 || line == "\r\n" {
+                            break;
+                        }
+                        if let Some(value) =
+                            line.to_ascii_lowercase().strip_prefix("content-length:")
+                        {
+                            length = value.trim().parse::<usize>()?;
+                        }
+                        headers.push_str(&line.to_ascii_lowercase());
+                    }
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body)?;
+                    let form: std::collections::HashMap<String, String> = if encoding == "json" {
+                        assert!(headers.contains("content-type: application/json"));
+                        serde_json::from_slice(&body)?
+                    } else {
+                        assert!(headers.contains("content-type: application/x-www-form-urlencoded"));
+                        reqwest::Url::parse(&format!(
+                            "http://localhost/?{}",
+                            String::from_utf8(body)?
+                        ))?
+                        .query_pairs()
+                        .into_owned()
+                        .collect()
+                    };
+                    assert!(headers.contains("accept: application/json"));
+                    assert_eq!(form["client_id"], "fixture-client");
+                    if refresh {
+                        assert_eq!(form["grant_type"], "refresh_token");
+                        assert_eq!(form["refresh_token"], "refresh+token&value");
+                        assert!(!form.contains_key("redirect_uri"));
+                        assert!(!form.contains_key("code_verifier"));
+                    } else {
+                        assert_eq!(form["grant_type"], "authorization_code");
+                        assert_eq!(form["code"], "fixture+code&value");
+                        assert_eq!(form["redirect_uri"], "dev.xcast.xcast:/oauth");
+                        assert_eq!(form["code_verifier"], "a".repeat(43));
+                    }
+                    let body = r#"{"nested":{"token":"fixture-custom"}}"#;
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )?;
+                    Ok(())
+                });
+                let result = oauth_token_request(
+                    &json!({
+                        "endpoint":endpoint, "clientId":"fixture-client", "refreshToken":"refresh+token&value",
+                        "authorizationCode":"fixture+code&value", "codeVerifier":"a".repeat(43),
+                        "redirectURI":"dev.xcast.xcast:/oauth", "bodyEncoding":encoding, "rawResponse":true
+                    }),
+                    refresh,
+                );
+                provider.join().expect("OAuth transport provider")?;
+                assert_eq!(result?["nested"]["token"], "fixture-custom");
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_service_transport_rejects_invalid_inputs_and_redacts_provider_errors() -> Result<()> {
+        let base = json!({"endpoint":"http://127.0.0.1:1/token", "clientId":"fixture", "refreshToken":"refresh"});
+        for (field, value) in [
+            ("endpoint", json!("http://public.example/token")),
+            ("clientId", json!("")),
+            ("refreshToken", json!("")),
+            ("bodyEncoding", json!("xml")),
+            (
+                "extraParameters",
+                json!({"grant_type":"authorization_code"}),
+            ),
+            ("extraParameters", json!({"client_secret":"secret"})),
+        ] {
+            let mut payload = base.clone();
+            payload[field] = value;
+            let error = oauth_token_request(&payload, true).unwrap_err().to_string();
+            assert!(
+                !error.contains("error sending request"),
+                "must reject before network: {error}"
+            );
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("http://{}/token", listener.local_addr()?);
+        let provider = thread::spawn(move || -> Result<()> {
+            let (mut stream, _) = listener.accept()?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let mut reader = BufReader::new(&mut stream);
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line)? == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse::<usize>()?;
+                }
+            }
+            reader.read_exact(&mut vec![0; length])?;
+            let body =
+                r#"{"error":"invalid_grant","error_description":"secret-provider-description"}"#;
+            write!(
+                stream,
+                "HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+            Ok(())
+        });
+        let mut payload = base;
+        payload["endpoint"] = json!(endpoint);
+        let error = oauth_token_request(&payload, true).unwrap_err().to_string();
+        provider.join().expect("OAuth error provider")?;
+        assert!(error.contains("(invalid_grant)"));
+        assert!(!error.contains("secret-provider-description"));
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_callback_checks_state_and_returns_code() -> Result<()> {
+        unsafe {
+            env::set_var("XCAST_OAUTH_TEST_NO_BROWSER", "1");
+        }
+        let state = "0123456789abcdef0123456789abcdef";
+        let url = format!(
+            "http://127.0.0.1/authorize?state={state}&redirect_uri=http%3A%2F%2F127.0.0.1%3A18443%2Fcallback"
+        );
+        let challenge = "a".repeat(43);
+        let url = format!(
+            "{url}&client_id=client&response_type=code&code_challenge={challenge}&code_challenge_method=S256"
+        );
+        let worker = thread::spawn(move || {
+            oauth_authorize(
+                &json!({"url":url,"state":state,"clientId":"client","codeChallenge":challenge,
+            "redirectURI":"http://127.0.0.1:18443/callback"}),
+            )
+        });
+        let mut stream = None;
+        for _ in 0..50 {
+            if let Ok(socket) = std::net::TcpStream::connect("127.0.0.1:18443") {
+                stream = Some(socket);
+                break;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        let mut stream = stream.context("OAuth test listener")?;
+        write!(
+            stream,
+            "GET /callback?state={state}&code=test-code HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        )?;
+        assert_eq!(
+            worker.join().expect("OAuth thread")?["authorizationCode"],
+            "test-code"
+        );
+        unsafe {
+            env::remove_var("XCAST_OAUTH_TEST_NO_BROWSER");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ai_capability_requires_a_usable_host_configuration() {
+        assert!(ai_configuration_available(
+            Some("https://ai.example/v1/chat/completions"),
+            Some("model")
+        ));
+        assert!(ai_configuration_available(
+            Some("http://127.0.0.1:1234"),
+            Some("model")
+        ));
+        assert!(ai_configuration_available(
+            Some("http://[::1]:1234"),
+            Some("model")
+        ));
+        for endpoint in [
+            None,
+            Some("http://remote.example"),
+            Some("https://user:secret@ai.example"),
+            Some("https://ai.example/#fragment"),
+        ] {
+            assert!(!ai_configuration_available(endpoint, Some("model")));
+        }
+        assert!(!ai_configuration_available(
+            Some("https://ai.example"),
+            None
+        ));
+        assert!(!ai_configuration_available(
+            Some("https://ai.example"),
+            Some(" ")
+        ));
+    }
+
+    #[test]
+    fn saas_ai_endpoint_is_scoped_and_rejects_unsafe_bases() -> Result<()> {
+        assert_eq!(
+            saas_ai_endpoint("https://sync.example/base/", "team/one")?,
+            "https://sync.example/base/v1/teams/team%2Fone/ai/chat"
+        );
+        assert_eq!(
+            saas_ai_endpoint("http://127.0.0.1:18443", "team")?,
+            "http://127.0.0.1:18443/v1/teams/team/ai/chat"
+        );
+        for base in [
+            "http://remote.example",
+            "https://user:secret@sync.example",
+            "https://sync.example?token=secret",
+            "https://sync.example/#fragment",
+        ] {
+            assert!(saas_ai_endpoint(base, "team").is_err(), "{base}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bounded_sse_line_rejects_oversized_input() {
+        let mut reader = Cursor::new(vec![b'a'; 262_145]);
+        let mut line = String::new();
+        assert!(read_bounded_sse_line(&mut reader, &mut line).is_err());
+    }
+
+    #[test]
+    fn ai_ask_reaches_a_local_provider() -> Result<()> {
+        let _guard = AI_TEST_LOCK.lock().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("http://{}", listener.local_addr()?);
+        unsafe {
+            env::set_var("XCAST_AI_ENDPOINT", endpoint);
+            env::set_var("XCAST_AI_MODEL", "test-model");
+        }
+        let server = thread::spawn(move || -> Result<()> {
+            let (mut stream, _) = listener.accept()?;
+            stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+            let mut bytes = [0u8; 8192];
+            let count = stream.read(&mut bytes)?;
+            let request = String::from_utf8_lossy(&bytes[..count]);
+            assert!(request.contains("POST / HTTP/1.1"));
+            let body = r#"{"choices":[{"message":{"content":"provider answer"}}]}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+            Ok(())
+        });
+        let mut chunks = Vec::new();
+        let answer = ai_ask(&json!({"prompt":"hello"}), |chunk| {
+            chunks.push(chunk.to_owned());
+            Ok(())
+        })?;
+        server.join().expect("AI server")?;
+        unsafe {
+            env::remove_var("XCAST_AI_ENDPOINT");
+            env::remove_var("XCAST_AI_MODEL");
+        }
+        assert_eq!(answer, "provider answer");
+        assert_eq!(chunks, ["provider answer"]);
+        Ok(())
+    }
+
+    #[test]
+    fn ai_ask_streams_local_sse_chunks() -> Result<()> {
+        let _guard = AI_TEST_LOCK.lock().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        unsafe {
+            env::set_var(
+                "XCAST_AI_ENDPOINT",
+                format!("http://{}", listener.local_addr()?),
+            );
+            env::set_var("XCAST_AI_MODEL", "test-model");
+        }
+        let server = thread::spawn(move || -> Result<()> {
+            let (mut stream, _) = listener.accept()?;
+            let mut request = [0u8; 8192];
+            let _count = stream.read(&mut request)?;
+            let body = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\ndata: [DONE]\n\n";
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )?;
+            Ok(())
+        });
+        let mut chunks = Vec::new();
+        let answer = ai_ask(&json!({"prompt":"hello"}), |chunk| {
+            chunks.push(chunk.to_owned());
+            Ok(())
+        })?;
+        server.join().expect("AI server")?;
+        unsafe {
+            env::remove_var("XCAST_AI_ENDPOINT");
+            env::remove_var("XCAST_AI_MODEL");
+        }
+        assert_eq!(answer, "Hello world");
+        assert_eq!(chunks, ["Hello ", "world"]);
+        Ok(())
+    }
+
+    #[test]
+    fn application_scan_stops_at_bundles_and_limits_depth() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("xcast-app-scan-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("Utilities/Example.app/Contents/Nested.app"))?;
+        fs::create_dir_all(root.join("Utilities/Other.app"))?;
+        let mut apps = Vec::new();
+        scan_applications(&root, 0, &mut apps);
+        assert_eq!(apps.len(), 2);
+        assert!(apps.iter().any(|app| app["name"] == "Example"));
+        assert!(!apps.iter().any(|app| app["name"] == "Nested"));
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn installed_applications_come_from_launch_services_registry() -> Result<()> {
+        let applications = installed_applications()?;
+        let applications = applications.as_array().context("application list")?;
+        assert!(!applications.is_empty());
+        assert!(applications.iter().all(|application| {
+            application["name"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty())
+                && application["path"]
+                    .as_str()
+                    .is_some_and(|path| path.ends_with(".app"))
+        }));
+        assert!(applications
+            .iter()
+            .any(|application| application.get("bundleId").is_some()));
+        Ok(())
+    }
+
+    #[test]
+    fn workspace_returns_default_application_and_candidates() -> Result<()> {
+        let path = Value::String("/etc/hosts".into());
+        let default = workspace_applications(&path, true)?;
+        let candidates = workspace_applications(&path, false)?;
+        assert!(default["path"]
+            .as_str()
+            .is_some_and(|path| path.ends_with(".app")));
+        assert!(candidates.as_array().is_some_and(|apps| !apps.is_empty()));
+        Ok(())
+    }
+
+    #[test]
+    fn trash_moves_a_file_out_of_its_original_location() -> Result<()> {
+        let home = PathBuf::from(env::var_os("HOME").context("HOME is required")?);
+        let name = format!("xcast-trash-{}", uuid::Uuid::new_v4());
+        let path = home.join("Library/Caches").join(&name);
+        let trash_path = home.join(".Trash").join(&name);
+        fs::write(&path, "temporary test file")?;
+        let result = host_call(
+            &serde_json::json!({
+                "method": "trash", "payload": { "paths": [path] }
+            }),
+            None,
+            &home,
+            "test",
+            &home,
+        );
+        if result.is_err() {
+            let _ = fs::remove_file(&path);
+        }
+        result?;
+        assert!(!path.exists());
+        assert!(trash_path.exists());
+        fs::remove_file(trash_path)?;
+        Ok(())
+    }
+
+    #[test]
+    fn link_is_a_supported_interactive_control() {
+        assert!(supported_control("link"));
+        assert!(supported_control("selection"));
+        assert!(supported_control("load_more"));
+        assert!(!supported_control("unknown"));
+    }
+
+    #[test]
+    fn selected_text_is_scoped_to_the_invoking_session() -> Result<()> {
+        let request = json!({"method":"get_selected_text", "payload":{}});
+        assert_eq!(
+            host_call(
+                &request,
+                Some("selected words"),
+                Path::new("/"),
+                "test",
+                Path::new("/")
+            )?,
+            "selected words"
+        );
+        assert!(
+            host_call(&request, None, Path::new("/"), "test", Path::new("/"))
+                .unwrap_err()
+                .to_string()
+                .contains("no text was selected")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn window_management_validates_bounds_before_using_accessibility() {
+        for payload in [
+            json!({"id":"1:0","bounds":"fullscreen"}),
+            json!({"id":"1:0","bounds":{"size":{"width":-1}}}),
+            json!({"id":"1:0","bounds":{"position":{"x":100001}}}),
+            json!({"id":"1:0","bounds":{"position":{"x":1}},"desktopId":"screen:9"}),
+            json!({"id":"bad","bounds":{"position":{"x":1}}}),
+        ] {
+            assert!(window_management_request("set", &payload).is_err());
+        }
+    }
+
+    #[test]
+    fn window_management_reports_visible_desktops() -> Result<()> {
+        let desktops = window_management_request("desktops", &json!({}))?;
+        assert!(desktops.as_array().is_some_and(|items| !items.is_empty()));
+        assert!(desktops[0]["screenId"].is_string());
+        Ok(())
+    }
+
+    #[test]
+    fn launch_command_validates_target_and_emits_interactive_request() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("xcast-launch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        fs::write(
+            root.join("package.json"),
+            r#"{"name":"fixture","commands":[{"name":"next","mode":"view"}]}"#,
+        )?;
+        fs::write(root.join("dist/next.js"), "export default () => null")?;
+        let (tx, rx) = mpsc::channel();
+        let payload = json!({"name":"next","type":"userInitiated","arguments":{"q":"hello"},"context":{"source":"test"}});
+        assert_eq!(
+            launch_command(&payload, &root, Some(&tx), false)?,
+            Value::Null
+        );
+        assert_eq!(
+            launch_command(&payload, &root, Some(&tx), true)?,
+            Value::Null
+        );
+        assert_eq!(rx.recv()?.get("launch").unwrap(), &payload);
+        assert!(launch_command(
+            &json!({"name":"../escape","type":"userInitiated","arguments":{},"context":{}}),
+            &root,
+            Some(&tx),
+            false
+        )
+        .is_err());
+        assert!(launch_command(
+            &json!({"name":"missing","type":"userInitiated","arguments":{},"context":{}}),
+            &root,
+            Some(&tx),
+            false
+        )
+        .is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn cross_extension_launch_requires_exact_registered_identity() -> Result<()> {
+        let root = env::temp_dir().join(format!("xcast-cross-launch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root)?;
+        let result = (|| {
+            let store = Store::open(&root.join("registry.sqlite"))?;
+            let mut directories = Vec::new();
+            for id in ["first", "duplicate"] {
+                let directory = root.join(id);
+                fs::create_dir_all(directory.join("dist"))?;
+                fs::write(
+                    directory.join("package.json"),
+                    r#"{"name":"notes","author":"alice","commands":[{"name":"search","mode":"view"},{"name":"menu","mode":"menu-bar"}]}"#,
+                )?;
+                fs::write(
+                    directory.join("dist/search.js"),
+                    "export default () => null",
+                )?;
+                fs::write(directory.join("dist/menu.js"), "export default () => null")?;
+                directories.push(directory.canonicalize()?);
+            }
+            let payload =
+                json!({"name":"search", "extensionName":"notes", "ownerOrAuthorName":"alice"});
+            assert!(resolve_launch_target(&payload, &root, Some(&store)).is_err());
+            register(&store, &directories[0])?;
+            let target = resolve_launch_target(&payload, &root, Some(&store))?;
+            assert_eq!(target.directory, directories[0]);
+            assert_eq!(target.command, "search");
+            let mut invalid = payload.clone();
+            invalid["ownerOrAuthorName"] = json!("bob");
+            assert!(resolve_launch_target(&invalid, &root, Some(&store)).is_err());
+            invalid["ownerOrAuthorName"] = Value::Null;
+            assert!(resolve_launch_target(&invalid, &root, Some(&store)).is_err());
+            register(&store, &directories[1])?;
+            assert!(resolve_launch_target(&payload, &root, Some(&store)).is_err());
+            let (tx, rx) = mpsc::channel();
+            launch_command(
+                &json!({"name":"menu", "type":"background", "arguments":{}, "context":{}}),
+                &directories[0],
+                Some(&tx),
+                false,
+            )?;
+            let event = rx.recv_timeout(TIMEOUT)?;
+            assert_eq!(
+                event["target"]["directory"],
+                directories[0].to_string_lossy().as_ref()
+            );
+            assert_eq!(event["launch"]["type"], "background");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn worker_cannot_dispatch_a_launch_without_host_acceptance() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = env::temp_dir().join(format!("xcast-forged-launch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"source","mode":"no-view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/source.js"),
+                r#"export default function () {
+                process.stdout.write(JSON.stringify({type:'launch_command', launch:{name:'target',type:'userInitiated',arguments:{},context:{}}})+'\n');
+            }"#,
+            )?;
+            let (tx, rx) = mpsc::channel();
+            let error = run_inner(&root, "source", None, Some(tx), None, None, None).unwrap_err();
+            assert!(error.to_string().contains("not authorized"));
+            assert!(rx.try_recv().is_err());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn launch_command_delivers_props_between_sandboxed_commands() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-launch-e2e-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"source","mode":"no-view"},{"name":"target","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/source.js"),
+                r#"
+                import {launchCommand, LaunchType} from '@raycast/api';
+                export default async function () {
+                  await launchCommand({name:'target', type:LaunchType.UserInitiated,
+                    arguments:{query:'from source'}, draftValues:{answer:'42'}, context:{origin:'test'}});
+                }
+            "#,
+            )?;
+            fs::write(
+                root.join("dist/target.js"),
+                r#"
+                import React from 'react';
+                import {Detail} from '@raycast/api';
+                export default function Target(props) {
+                  return React.createElement(Detail,{markdown:JSON.stringify(props)});
+                }
+            "#,
+            )?;
+            let (tx, rx) = mpsc::channel();
+            run_inner(&root, "source", None, Some(tx.clone()), None, None, None)?;
+            let launch = loop {
+                let event = rx.recv_timeout(TIMEOUT)?;
+                if event["type"] == "launch_command" {
+                    break event["launch"].clone();
+                }
+            };
+            assert_eq!(launch["name"], "target");
+            run_inner(&root, "target", None, Some(tx), None, Some(launch), None)?;
+            let view = next_view(&rx)?;
+            let markdown = view["view"]["markdown"]
+                .as_str()
+                .context("target markdown")?;
+            let props: Value = serde_json::from_str(markdown)?;
+            assert_eq!(props["arguments"]["query"], "from source");
+            assert_eq!(props["draftValues"]["answer"], "42");
+            assert_eq!(props["launchContext"]["origin"], "test");
+            assert_eq!(props["launchType"], "userInitiated");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&root);
+        result
+    }
+
+    #[test]
+    fn host_environment_reaches_sandboxed_command() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root =
+            std::env::temp_dir().join(format!("xcast-environment-e2e-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let expected = host_environment_payload();
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"environment","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/environment.js"),
+                r#"
+                import React from 'react';
+                import {Detail, environment} from '@raycast/api';
+                export default function Environment() {
+                  return React.createElement(Detail, {markdown: JSON.stringify({
+                    raycastVersion: environment.raycastVersion,
+                    appearance: environment.appearance,
+                    theme: environment.theme,
+                    textSize: environment.textSize,
+                    isDevelopment: environment.isDevelopment
+                  })});
+                }
+            "#,
+            )?;
+            let (tx, rx) = mpsc::channel();
+            run_inner(&root, "environment", None, Some(tx), None, None, None)?;
+            let view = next_view(&rx)?;
+            let markdown = view["view"]["markdown"]
+                .as_str()
+                .context("environment markdown")?;
+            let actual: Value = serde_json::from_str(markdown)?;
+            assert_eq!(actual["raycastVersion"], expected["raycastVersion"]);
+            assert_eq!(actual["appearance"], expected["appearance"]);
+            assert_eq!(actual["theme"], expected["appearance"]);
+            assert_eq!(actual["textSize"], expected["textSize"]);
+            assert_eq!(actual["isDevelopment"], expected["isDevelopment"]);
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&root);
+        result
+    }
+
+    #[test]
+    fn shutdown_rejects_host_calls_and_has_a_deadline() -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        tx.send(BridgeOutput::Worker(Ok(
+            json!({"type":"host_call", "method":"open", "call_id":"late"}).to_string(),
+        )))?;
+        tx.send(BridgeOutput::Worker(Ok(
+            json!({"type":"closed", "request_id":"shutdown", "ok":true}).to_string(),
+        )))?;
+        let mut written = Vec::new();
+        close_worker(&mut written, &rx, Duration::from_millis(20))?;
+        let messages = String::from_utf8(written)?
+            .lines()
+            .map(serde_json::from_str::<Value>)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        assert_eq!(messages[0]["type"], "close");
+        assert_eq!(messages[1]["call_id"], "late");
+        assert_eq!(messages[1]["ok"], false);
+        let started = Instant::now();
+        assert!(close_worker(&mut Vec::new(), &rx, Duration::from_millis(20)).is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        Ok(())
+    }
+
+    #[test]
+    fn sandboxed_close_flushes_debounced_cache_before_restart() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = env::temp_dir().join(format!("xcast-cache-close-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let root = root.canonicalize()?;
+        let data = env::var_os("XCAST_DATA_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env::var_os("HOME").unwrap_or_default())
+                    .join("Library/Application Support/XCast")
+            });
+        let storage = data.join("extensions").join(format!(
+            "{:x}",
+            Sha256::digest(root.to_string_lossy().as_bytes())
+        ));
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"screen","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/screen.js"),
+                r#"
+                import React from 'react';
+                import {List,Action,ActionPanel} from '@raycast/api';
+                import {useCachedState} from '@raycast/utils';
+                export default function Screen() {
+                  const [value,setValue]=useCachedState('value',0,{cacheWriteDebounce:60000});
+                  return React.createElement(List,null,React.createElement(List.Item,{
+                    title:String(value),actions:React.createElement(ActionPanel,null,
+                      React.createElement(Action,{title:'Increment',onAction:()=>setValue(n=>n+1)}))}));
+                }
+            "#,
+            )?;
+            // Explicit close and disconnected controls must both flush before
+            // the worker is killed, long before the 60-second debounce timer.
+            for expected in 0..2 {
+                let (controls_tx, controls_rx) = mpsc::channel();
+                let (events_tx, events_rx) = mpsc::channel();
+                let directory = root.clone();
+                let handle = thread::spawn(move || {
+                    run_interactive(&directory, "screen", controls_rx, events_tx)
+                });
+                assert_eq!(
+                    next_view(&events_rx)?["view"]["items"][0]["title"],
+                    expected.to_string()
+                );
+                controls_tx.send(json!({"type":"action", "action_id":"1"}))?;
+                assert_eq!(
+                    next_view(&events_rx)?["view"]["items"][0]["title"],
+                    (expected + 1).to_string()
+                );
+                if expected == 0 {
+                    controls_tx.send(json!({"type":"close"}))?;
+                }
+                drop(controls_tx);
+                handle
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+            }
+            let (tx, rx) = mpsc::channel();
+            run_inner(&root, "screen", None, Some(tx), None, None, None)?;
+            assert_eq!(next_view(&rx)?["view"]["items"][0]["title"], "2");
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(storage);
+        result
+    }
+
+    #[test]
+    fn diagnostics_are_saved_for_local_inspection() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("xcast-diagnostics-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root)?;
+        save_diagnostic(
+            &root,
+            &root,
+            "sample",
+            &json!({"kind":"exception","detail":"sample failure"}),
+        )?;
+        let log = fs::read_to_string(root.join("diagnostics.jsonl"))?;
+        assert_eq!(
+            serde_json::from_str::<Value>(log.trim())?["detail"],
+            "sample failure"
+        );
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn toast_button_round_trips_to_extension_callback() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-toast-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"screen","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/screen.js"),
+                r#"
+                import React from 'react';
+                import {List,Action,ActionPanel,showToast} from '@raycast/api';
+                export default function Screen() {
+                  return React.createElement(List,null,React.createElement(List.Item,{
+                    title:'Result',actions:React.createElement(ActionPanel,null,
+                      React.createElement(Action,{title:'Show toast',onAction:()=>showToast({
+                        title:'Ready',primaryAction:{title:'Confirm',onAction:toast=>{toast.title='Confirmed';}}
+                      })}))}));
+                }
+            "#,
+            )?;
+            let (controls_tx, controls_rx) = mpsc::channel();
+            let (events_tx, events_rx) = mpsc::channel();
+            let directory = root.clone();
+            let handle = thread::spawn(move || {
+                run_interactive(&directory, "screen", controls_rx, events_tx)
+            });
+            next_view(&events_rx)?;
+            controls_tx.send(json!({"type":"action","action_id":"1"}))?;
+            let toast = loop {
+                let event = events_rx.recv_timeout(Duration::from_secs(10))?;
+                if event["type"] == "toast" {
+                    break event;
+                }
+                if event["type"] == "error" || event["ok"] == false {
+                    bail!("extension event failed: {event}");
+                }
+            };
+            assert_eq!(toast["type"], "toast");
+            assert_eq!(toast["primaryAction"]["title"], "Confirm");
+            controls_tx
+                .send(json!({"type":"toast_action","toast_id":toast["id"],"slot":"primary"}))?;
+            let updated = events_rx.recv_timeout(Duration::from_secs(10))?;
+            assert_eq!(updated["type"], "toast");
+            assert_eq!(updated["title"], "Confirmed");
+            controls_tx.send(json!({"type":"close"}))?;
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn interactive_view_keeps_react_state() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-live-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"screen","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/screen.js"),
+                r#"
+                import React from 'react';
+                import {List,Action,ActionPanel,Detail} from '@raycast/api';
+                export default function Screen() {
+                  const [n,setN]=React.useState(0);
+                  return React.createElement(List,null,React.createElement(List.Item,{
+                    title:String(n),actions:React.createElement(ActionPanel,null,
+                      React.createElement(Action,{title:'Increment',onAction:()=>setN(n+1)}),
+                      React.createElement(Action.Push,{title:'Detail',target:React.createElement(Detail,{markdown:'Details'})}))}));
+                }
+            "#,
+            )?;
+            let (controls_tx, controls_rx) = mpsc::channel();
+            let (events_tx, events_rx) = mpsc::channel();
+            let directory = root.clone();
+            let handle = thread::spawn(move || {
+                run_interactive(&directory, "screen", controls_rx, events_tx)
+            });
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["items"][0]["title"], "0");
+            controls_tx.send(json!({"type":"action","action_id":"1"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["items"][0]["title"], "1");
+            controls_tx.send(json!({"type":"action","action_id":"2"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["kind"], "detail");
+            controls_tx.send(json!({"type":"pop"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["items"][0]["title"], "1");
+            controls_tx.send(json!({"type":"close"}))?;
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn interactive_form_submits_current_values() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-form-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"form","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/form.js"),
+                r#"
+                import React from 'react';
+                import {Form,Action,ActionPanel,useNavigation,Detail} from '@raycast/api';
+                export default function Screen() {
+                  const {push}=useNavigation();
+                  const [name,setName]=React.useState('');
+                  return React.createElement(Form,{
+                    actions:React.createElement(ActionPanel,null,
+                      React.createElement(Action.SubmitForm,{title:'Save',onSubmit:values=>
+                        push(React.createElement(Detail,{markdown:values.name+' / '+values.note+' / '+(values.due instanceof Date ? values.due.getFullYear()+' '+values.due.getHours() : 'invalid')}))}))
+                  },
+                    React.createElement(Form.TextField,{id:'name',title:'Name',value:name,onChange:setName}),
+                    React.createElement(Form.TextArea,{id:'note',title:'Note',defaultValue:'draft'}),
+                    React.createElement(Form.DatePicker,{id:'due',title:'Due'}));
+                }
+            "#,
+            )?;
+            let (controls_tx, controls_rx) = mpsc::channel();
+            let (events_tx, events_rx) = mpsc::channel();
+            let directory = root.clone();
+            let handle =
+                thread::spawn(move || run_interactive(&directory, "form", controls_rx, events_tx));
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["kind"], "form");
+            assert_eq!(view["view"]["fields"][1]["value"], "draft");
+            controls_tx.send(json!({"type":"field","field_id":"name","value":"Ada"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["fields"][0]["value"], "Ada");
+            controls_tx
+                .send(json!({"type":"field","field_id":"note","value":"published\nsecond line"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["fields"][1]["value"], "published\nsecond line");
+            controls_tx
+                .send(json!({"type":"field","field_id":"due","value":"2026-11-02 14:30:00"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(view["view"]["fields"][2]["value"], "2026-11-02 14:30:00");
+            controls_tx.send(json!({"type":"action","action_id":"1"}))?;
+            let view = next_view(&events_rx)?;
+            assert_eq!(
+                view["view"]["markdown"],
+                "Ada / published\nsecond line / 2026 14"
+            );
+            controls_tx.send(json!({"type":"close"}))?;
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn oauth_service_refresh_and_retry_through_sandboxed_worker() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = env::temp_dir().join(format!("xcast-oauth-service-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let root = root.canonicalize()?;
+        let provider_id = "service-test";
+        let service = format!(
+            "xcast.oauth.{:x}",
+            Sha256::digest(root.to_string_lossy().as_bytes())
+        );
+        let result = (|| {
+            let listener = TcpListener::bind("127.0.0.1:0")?;
+            listener.set_nonblocking(true)?;
+            let endpoint = format!("http://{}/refresh", listener.local_addr()?);
+            let provider = thread::spawn(move || -> Result<()> {
+                let deadline = Instant::now() + Duration::from_secs(20);
+                for attempt in 0..2 {
+                    let mut stream = loop {
+                        match listener.accept() {
+                            Ok((stream, _)) => break stream,
+                            Err(error)
+                                if error.kind() == std::io::ErrorKind::WouldBlock
+                                    && Instant::now() < deadline =>
+                            {
+                                thread::sleep(Duration::from_millis(10));
+                            }
+                            Err(error) => return Err(error.into()),
+                        }
+                    };
+                    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                    let mut reader = BufReader::new(&mut stream);
+                    let mut line = String::new();
+                    let mut length = 0;
+                    let mut json_encoding = false;
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line)? == 0 || line == "\r\n" {
+                            break;
+                        }
+                        let lower = line.to_ascii_lowercase();
+                        if let Some(value) = lower.strip_prefix("content-length:") {
+                            length = value.trim().parse::<usize>()?;
+                        }
+                        json_encoding |= lower.starts_with("content-type: application/json");
+                    }
+                    assert!(json_encoding);
+                    let mut body = vec![0; length];
+                    reader.read_exact(&mut body)?;
+                    let request = serde_json::from_slice::<Value>(&body)?;
+                    if attempt == 0 {
+                        assert_eq!(
+                            request,
+                            json!({
+                                "grant_type":"refresh_token", "client_id":"owned-fixture", "refresh_token":"fixture-refresh"
+                            })
+                        );
+                    } else {
+                        assert_eq!(request["grant_type"], "authorization_code");
+                        assert_eq!(request["client_id"], "owned-fixture");
+                        assert_eq!(request["code"], "fixture-code");
+                        assert!(request["code_verifier"].as_str().is_some());
+                        assert!(request["redirect_uri"].as_str().is_some());
+                    }
+                    let (status, body) = if attempt == 0 {
+                        (
+                            "503 Service Unavailable",
+                            r#"{"error":"temporarily_unavailable","error_description":"PRIVATE_DESCRIPTION"}"#,
+                        )
+                    } else {
+                        (
+                            "200 OK",
+                            r#"{"credentials":{"access_token":"fixture-fresh","refresh_token":"fixture-refresh","id_token":"fixture-id","scope":"read","expires_in":3600}}"#,
+                        )
+                    };
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )?;
+                }
+                Ok(())
+            });
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"oauth-service-test","type":"module","commands":[{"name":"screen","mode":"view"}]}"#,
+            )?;
+            fs::write(
+                root.join("dist/screen.js"),
+                format!(
+                    r#"
+                import React from 'react';
+                import {{List,OAuth}} from '@raycast/api';
+                import {{OAuthService,withAccessToken,getAccessToken}} from '@raycast/utils';
+                const client = new OAuth.PKCEClient({{providerName:'Fixture',providerId:'service-test',redirectMethod:OAuth.RedirectMethod.App}});
+                let removed = false;
+                const removeTokens = client.removeTokens.bind(client);
+                client.removeTokens = async () => {{ removed = true; return removeTokens(); }};
+                // Keep this sandbox regression deterministic; browser interaction has its own tests.
+                client.authorize = async () => {{ client.authorizationCode = 'fixture-code'; return {{authorizationCode:'fixture-code'}}; }};
+                const service = new OAuthService({{client,clientId:'owned-fixture',scope:['read'],
+                  authorizeUrl:'http://127.0.0.1:1/must-not-authorize',tokenUrl:{endpoint},bodyEncoding:'json',
+                  tokenResponseParser:value=>value.credentials,
+                  tokenRefreshResponseParser:value=>value.credentials,
+                  onAuthorize:params=>{{if(params.idToken!=='fixture-id'||getAccessToken().token!==params.token) throw new Error('callback mismatch');}}}});
+                function Screen() {{ return React.createElement(List,null,React.createElement(List.Item,{{title:'READY '+getAccessToken().type+' '+(removed?'cleared':'not-cleared')}})); }}
+                export default withAccessToken(service)(Screen);
+            "#,
+                    endpoint = serde_json::to_string(&endpoint)?
+                ),
+            )?;
+            oauth_tokens(
+                "oauth_set_tokens",
+                &json!({"providerName":"Fixture","providerId":provider_id,
+                "clientId":"owned-fixture","tokens":{"accessToken":"fixture-old","refreshToken":"fixture-refresh",
+                "idToken":"fixture-id","scope":"read","expiresIn":0}}),
+                &root,
+            )?;
+
+            // Real Seatbelt/Node worker, Rust transport, HTTP provider and Keychain.
+            // No window or GUI input is involved in this regression.
+            for restart in [false, true] {
+                let (controls_tx, controls_rx) = mpsc::channel();
+                let (events_tx, events_rx) = mpsc::channel();
+                let directory = root.clone();
+                let handle = thread::spawn(move || {
+                    run_interactive(&directory, "screen", controls_rx, events_tx)
+                });
+                let outcome = (|| -> Result<()> {
+                    let deadline = Instant::now() + Duration::from_secs(15);
+                    loop {
+                        if Instant::now() >= deadline {
+                            bail!("OAuthService view timed out");
+                        }
+                        let event = next_view(&events_rx)?;
+                        let view = &event["view"];
+                        if view["items"][0]["title"] == "READY oauth cleared" {
+                            assert!(!restart, "only the first run should clear and re-authorize");
+                            break;
+                        }
+                        if restart && view["items"][0]["title"] == "READY oauth not-cleared" {
+                            break;
+                        }
+                    }
+                    Ok(())
+                })();
+                let _ = controls_tx.send(json!({"type":"close"}));
+                handle
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+                outcome?;
+                let stored = oauth_tokens(
+                    "oauth_get_tokens",
+                    &json!({"providerName":"Fixture","providerId":provider_id}),
+                    &root,
+                )?;
+                assert_eq!(stored["accessToken"], "fixture-fresh");
+                assert_eq!(stored["refreshToken"], "fixture-refresh");
+                assert_eq!(stored["idToken"], "fixture-id");
+                assert_eq!(stored["scope"], "read");
+            }
+            provider
+                .join()
+                .map_err(|_| anyhow::anyhow!("provider thread panicked"))??;
+            Ok(())
+        })();
+        let _ = security_framework::passwords::delete_generic_password(&service, provider_id);
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    fn next_view(rx: &mpsc::Receiver<Value>) -> Result<Value> {
+        loop {
+            let event = rx.recv_timeout(Duration::from_secs(10))?;
+            if event["type"] == "view" {
+                return Ok(event);
+            }
+            if event["type"] == "error" || event["ok"] == false {
+                bail!("extension event failed: {event}");
+            }
+        }
+    }
+
+    #[test]
+    fn forwards_form_ref_focus_request() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-focus-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"form","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/form.js"),
+                r#"
+                import React from 'react';
+                import { Form, Action, ActionPanel } from '@raycast/api';
+                export default function Screen() {
+                  const second = React.useRef(null);
+                  return React.createElement(Form, {actions: React.createElement(ActionPanel, null,
+                    React.createElement(Action, {title: 'Focus second', onAction: () => second.current.focus()}))},
+                    React.createElement(Form.TextField, {id: 'first'}),
+                    React.createElement(Form.TextField, {id: 'second', ref: second}));
+                }
+            "#,
+            )?;
+            let (controls_tx, controls_rx) = mpsc::channel();
+            let (events_tx, events_rx) = mpsc::channel();
+            let directory = root.clone();
+            let handle =
+                thread::spawn(move || run_interactive(&directory, "form", controls_rx, events_tx));
+            next_view(&events_rx)?;
+            controls_tx.send(json!({"type":"action","action_id":"1"}))?;
+            let mut focused = false;
+            for _ in 0..3 {
+                let event = events_rx.recv_timeout(Duration::from_secs(10))?;
+                if event["type"] == "focus_request" && event["field_id"] == "second" {
+                    focused = true;
+                    break;
+                }
+                if event["type"] == "error" || event["ok"] == false {
+                    bail!("extension event failed: {event}");
+                }
+            }
+            assert!(focused);
+            controls_tx.send(json!({"type":"close"}))?;
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn forwards_clear_search_bar_request() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-search-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"screen","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/screen.js"),
+                r#"
+                import React from 'react';
+                import { List, Action, ActionPanel, clearSearchBar } from '@raycast/api';
+                export default function Screen() {
+                  return React.createElement(List, null, React.createElement(List.Item, {
+                    title: 'Result', actions: React.createElement(ActionPanel, null,
+                      React.createElement(Action, {title: 'Clear', onAction: clearSearchBar}))
+                  }));
+                }
+            "#,
+            )?;
+            let (controls_tx, controls_rx) = mpsc::channel();
+            let (events_tx, events_rx) = mpsc::channel();
+            let directory = root.clone();
+            let handle = thread::spawn(move || {
+                run_interactive(&directory, "screen", controls_rx, events_tx)
+            });
+            next_view(&events_rx)?;
+            controls_tx.send(json!({"type":"action","action_id":"1"}))?;
+            let mut cleared = false;
+            for _ in 0..3 {
+                let event = events_rx.recv_timeout(Duration::from_secs(10))?;
+                if event["type"] == "search_clear_request" {
+                    cleared = true;
+                    break;
+                }
+                if event["type"] == "error" || event["ok"] == false {
+                    bail!("extension event failed: {event}");
+                }
+            }
+            assert!(cleared);
+            controls_tx.send(json!({"type":"close"}))?;
+            handle
+                .join()
+                .map_err(|_| anyhow::anyhow!("extension thread panicked"))??;
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        result
+    }
+
+    #[test]
+    fn runs_supported_commands_and_sandbox_probe() -> Result<()> {
+        let _guard = EXTENSION_TEST_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("xcast-extension-{}", uuid::Uuid::new_v4()));
+        let secret = std::env::temp_dir().join(format!("xcast-secret-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(root.join("dist"))?;
+        fs::write(&secret, "private")?;
+        let result = (|| {
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"hello","mode":"no-view"},{"name":"broken","mode":"no-view"},{"name":"probe","mode":"no-view"},{"name":"screen","mode":"view"}]}"#,
+            )?;
+            fs::write(root.join("dist/hello.js"), "export default async () => {};")?;
+            fs::write(
+                root.join("dist/broken.js"),
+                "export default async () => { throw new Error('fixture failure') };",
+            )?;
+            let probe = r#"
+                import fs from 'node:fs';
+                import net from 'node:net';
+                import { spawnSync } from 'node:child_process';
+                export default async () => {
+                  const storage = process.env.XCAST_DATA_DIR + '/extensions/__ID__/probe.txt';
+                  fs.writeFileSync(storage, 'allowed');
+                  if (fs.readFileSync(storage, 'utf8') !== 'allowed') throw new Error('storage failed');
+                  try { fs.readFileSync(__SECRET__); throw new Error('file read allowed'); }
+                  catch (error) { if (error.message === 'file read allowed') throw error; }
+                  try { spawnSync('/bin/echo', ['bad']); throw new Error('child process allowed'); }
+                  catch (error) { if (error.message === 'child process allowed') throw error; }
+                  const code = await new Promise(resolve => {
+                    const socket = net.connect(1, '127.0.0.1');
+                    socket.on('error', error => resolve(error.code));
+                    socket.on('connect', () => { socket.destroy(); resolve('ALLOWED'); });
+                  });
+                  if (code !== 'EPERM') throw new Error(`network: ${code}`);
+                };"#;
+            let id = format!(
+                "{:x}",
+                Sha256::digest(root.canonicalize()?.to_string_lossy().as_bytes())
+            );
+            fs::write(
+                root.join("dist/probe.js"),
+                probe
+                    .replace("__SECRET__", &serde_json::to_string(&secret)?)
+                    .replace("__ID__", &id),
+            )?;
+            fs::write(root.join("dist/package.json"), r#"{"type":"module"}"#)?;
+            fs::write(
+                root.join("dist/screen.js"),
+                "import { List } from '@raycast/api'; import React from 'react'; export default function Screen() { return React.createElement(List, null, React.createElement(List.Item, {title: 'Screen item', subtitle: 'Fixture'})); }",
+            )?;
+            run(&root, "hello")?;
+            run(&root, "probe")?;
+            run(&root, "screen")?;
+            assert!(run(&root, "broken")
+                .unwrap_err()
+                .to_string()
+                .contains("fixture failure"));
+            let store = Store::open(&root.join("entries.sqlite"))?;
+            assert_eq!(register(&store, &root)?, 4);
+            assert!(store
+                .search("screen", 8)?
+                .iter()
+                .any(|entry| entry.title == "screen"));
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"hello","mode":"no-view"}]}"#,
+            )?;
+            assert_eq!(register(&store, &root)?, 1);
+            assert!(store.search("screen", 8)?.is_empty());
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"missing","mode":"view"}]}"#,
+            )?;
+            assert!(register(&store, &root).is_err());
+            assert!(store
+                .search("hello", 8)?
+                .iter()
+                .any(|entry| entry.title == "hello"));
+
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"hello","mode":"unsupported"}]}"#,
+            )?;
+            assert!(register(&store, &root).is_err());
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","platforms":"macOS","commands":[{"name":"hello","mode":"no-view"}]}"#,
+            )?;
+            assert!(register(&store, &root).is_err());
+            fs::write(
+                root.join("package.json"),
+                r#"{"name":"fixture","commands":[{"name":"hello","mode":"view","interval":"1m"}]}"#,
+            )?;
+            assert!(register(&store, &root).is_err());
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_file(secret);
+        result
+    }
+}

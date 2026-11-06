@@ -1,0 +1,66 @@
+use std::{env, path::PathBuf, process::Command};
+
+fn main() {
+    println!("cargo:rerun-if-changed=src/text_expander.swift");
+    println!("cargo:rerun-if-changed=src/clipboard_watcher.swift");
+    println!("cargo:rerun-if-changed=src/window_management.swift");
+    println!("cargo:rerun-if-changed=src/app_registry.swift");
+    let target = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
+    let expansion_status = Command::new("/usr/bin/swiftc")
+        .arg("src/text_expander.swift")
+        .arg("-o")
+        .arg(target.join("xcast-text-expander"))
+        .args([
+            "-framework",
+            "AppKit",
+            "-framework",
+            "ApplicationServices",
+            "-framework",
+            "CoreGraphics",
+        ])
+        .status()
+        .expect("Swift compiler");
+    assert!(
+        expansion_status.success(),
+        "text expander failed to compile"
+    );
+    let clipboard_status = Command::new("/usr/bin/swiftc")
+        .arg("src/clipboard_watcher.swift")
+        .arg("-o")
+        .arg(target.join("xcast-clipboard-watcher"))
+        .args(["-framework", "AppKit"])
+        .status()
+        .expect("Swift compiler");
+    assert!(
+        clipboard_status.success(),
+        "clipboard watcher failed to compile"
+    );
+    let status = Command::new("/usr/bin/swiftc")
+        .arg("src/window_management.swift")
+        .arg("-o")
+        .arg(target.join("xcast-window-management"))
+        .args([
+            "-framework",
+            "AppKit",
+            "-framework",
+            "ApplicationServices",
+            "-framework",
+            "CoreGraphics",
+        ])
+        .status()
+        .expect("Swift compiler");
+    assert!(
+        status.success(),
+        "window management helper failed to compile"
+    );
+    let registry_status = Command::new("/usr/bin/swiftc")
+        .arg("src/app_registry.swift")
+        .arg("-o")
+        .arg(target.join("xcast-app-registry"))
+        .status()
+        .expect("Swift compiler");
+    assert!(
+        registry_status.success(),
+        "application registry helper failed to compile"
+    );
+}
