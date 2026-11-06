@@ -2,6 +2,17 @@
 
 ## Current authoritative status (2026-11-06)
 
+Latest ActionPanel evidence is retained in
+[the independent-search archive](evidence/2026-11-06-action-panel-search/README.md).
+A separate compact action input filters titles case-insensitively and keeps raw
+action indices. Empty results do not dispatch; standard text-editing keys take
+precedence over declared actions while searching. Focused native acceptance
+covers preserved List queries and edited Form drafts, focus restoration after
+action/Escape/outside click, global-hotkey focus, filtered submenu entry and
+reopening with a cleared query. Desktop tests pass 156/156. Exact materials,
+typography, all visual combinations and real IME composition remain open.
+
+
 Latest Metadata evidence is retained in
 [the split-detail archive](evidence/2026-11-06-metadata-layout/README.md).
 Selected List details now occupy an independently scrolling right pane instead
@@ -176,8 +187,10 @@ implemented subset.
   Keyboard/Tab wrapping, sections, long-title ellipsis, modifier shortcuts,
   mouse/submenu callbacks and dynamic overrides have committed
   [native evidence](evidence/2026-11-06-action-panel-layout/README.md).
-  Independent action search, full typography/material and combination parity
-  remain open.
+  [Independent search evidence](evidence/2026-11-06-action-panel-search/README.md)
+  additionally covers original-index execution, empty results, shortcuts and
+  List/Form input preservation with focus restoration. Full typography/material,
+  real IME composition and combination parity remain open.
 * DatePicker has a native calendar alongside editable text. Calendar selection,
   inclusive min bounds, DateTime cancel/accept and calendar time preservation,
   plus direct `Action.PickDate` cancel/accept passed in the committed Phase B

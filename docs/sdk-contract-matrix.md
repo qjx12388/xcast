@@ -33,7 +33,7 @@
 | Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children；List 选中详情位于右栏并独立滚动，Metadata 标题/值分列 | [双栏实窗证据](evidence/2026-11-06-metadata-layout/README.md)：显式/自动 ID 长详情切换和滚动、空详情、accessories tooltip、TagList/root/empty 回调通过；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
 | Form | 字段 ref focus/reset、非键盘 focus/blur、draft/storeValue 重启持久化、submit 成功清草稿/失败保留、Markdown textarea；可搜索 Dropdown/TagPicker | bridge/host popup 协议和专项测试已覆盖；Date/DateTime 与直接 `Action.PickDate` cancel/accept 已通过；完整视觉 parity 仍 pending |
 | Dropdown slots | 自定义 React 组件选项、图标/fallback/mask/tint/keywords、throttle；搜索和选中回传 | 可搜索弹窗协议已实现并测试；不宣称与 Raycast 原生弹窗像素级相同 |
-| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | [紧凑弹层归档](evidence/2026-11-06-action-panel-layout/README.md)：右下覆盖、短子菜单、滚轮/键盘、分组/长标题、快捷键、执行关闭和动态 override 实窗通过；独立动作搜索与完整视觉 parity 仍 pending |
+| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | [紧凑弹层归档](evidence/2026-11-06-action-panel-layout/README.md)及[独立搜索归档](evidence/2026-11-06-action-panel-search/README.md)：右下覆盖、子菜单、滚轮/键盘、分组/长标题、快捷键、动态 override，以及过滤后原始动作索引、空结果、List 查询/Form 草稿保留和焦点恢复实窗通过；完整视觉 parity 仍 pending |
 | MenuBarExtra | 原生 status item、template icon、动态 loading/title/tooltip、section/submenu、item callback；各会话独立图标目录与异步刷新、alternate 图标 | `/tmp/xcast-menu-bar-template-native2.log` 实窗通过 primary/alternate tooltip、title/loading、Option 选择及回调；独立观察到实际初始/替换图标 `NSImage.isTemplate=true`；完整视觉 parity 仍 pending |
 | Image / Icon / Color | theme sources、mask/fallback/tint、远程受限加载、FileIcon 系统提取；公开 enum 值 | FileIcon 已有 bridge/host 测试和无效路径 fallback；仍不自动等同于实窗像素验收或跨平台图标完全一致 |
 

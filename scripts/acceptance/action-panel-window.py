@@ -25,7 +25,8 @@ OCR = ARTIFACTS / "ocr-helper"
 
 EXTENSION.joinpath("package.json").write_text(json.dumps({
     "name": "action-panel-acceptance", "type": "module",
-    "commands": [{"name": "panel", "title": "Action Panel Acceptance", "mode": "view"}],
+    "commands": [{"name": "panel", "title": "Action Panel Acceptance", "mode": "view"},
+                 {"name": "form", "title": "Action Search Form Acceptance", "mode": "view"}],
 }))
 EXTENSION.joinpath("dist/panel.js").write_text(r'''
 import React from 'react';
@@ -62,16 +63,18 @@ export default function Command() {
     const actionPanel = React.createElement(ActionPanel, {title: 'Acceptance Panel Overlay'},
     React.createElement(Action, {title: 'Keyboard First', icon: Icon.Star, onAction: run('keyboardFirst')}),
     React.createElement(Action, {title: 'Keyboard Second', shortcut: {modifiers: ['cmd', 'shift'], key: 'return'}, onAction: run('keyboardSecond')}),
-    React.createElement(Action, {title: 'Mouse Action', style: Action.Style.Destructive, onAction: run('mouse')}),
+    React.createElement(Action, {title: 'Mouse Action', shortcut: {modifiers: [], key: 'h'}, style: Action.Style.Destructive, onAction: run('mouse')}),
     React.createElement(ActionPanel.Submenu, {title: 'Open Submenu',
       onOpen: () => setCounts(previous => ({...previous, submenuOpened: previous.submenuOpened + 1}))},
       React.createElement(Action, {title: 'Nested Action', onAction: run('nested')})),
     React.createElement(Action, {title: 'Override Actions', onAction: override}),
     React.createElement(ActionPanel.Section, {title: 'Overflow Actions'},
       many.map(number => React.createElement(Action, {key: number,
+        shortcut: number >= 45 ? {modifiers: ['cmd'], key: ['a', 'c', 'x', 'v'][number - 45]} : undefined,
         title: `Scrollable Action ${String(number).padStart(2, '0')}` + (number === 48 ? ' with a deliberately long title that must stay on one line and preserve the popup width' : ''),
         onAction: run('scroll')}))));
-  return React.createElement(List, {searchBarPlaceholder: 'Search actions'},
+  return React.createElement(List, {searchBarPlaceholder: 'Search extension content', filtering: false,
+    onSearchTextChange: text => { void LocalStorage.setItem('mainQuery', text); }},
     React.createElement(List.Item, {title: 'ACTION PANEL READY', subtitle: overridden ? 'OVERRIDE READY' : 'NATIVE READY',
       actions: actionPanel}),
     React.createElement(List.Item, {title: `STATE keyboard=${counts.keyboardFirst + counts.keyboardSecond} mouse=${counts.mouse} submenu=${counts.nested} override=${counts.override}`}),
@@ -79,11 +82,25 @@ export default function Command() {
 }
 ''')
 
+EXTENSION.joinpath("dist/form.js").write_text(r'''
+import React from 'react';
+import {Action, ActionPanel, Form, LocalStorage} from '@raycast/api';
+export default function Command() {
+  const [draft, setDraft] = React.useState('draft');
+  React.useEffect(() => { void LocalStorage.setItem('formDraft', draft); }, [draft]);
+  return React.createElement(Form, {actions: React.createElement(ActionPanel, null,
+    React.createElement(Action, {title: 'First Form Action', onAction: () => LocalStorage.setItem('formWrongAction', 'yes')}),
+    React.createElement(Action, {title: 'Save Draft', onAction: () => LocalStorage.setItem('formSubmitted', draft)}))},
+    React.createElement(Form.TextField, {id: 'draft', title: 'Draft', value: draft, onChange: setDraft}));
+}
+''')
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--static", action="store_true", help="validate fixture without opening a window")
 args = parser.parse_args()
 if args.static:
-    subprocess.run(["node", "--check", str(EXTENSION / "dist/panel.js")], check=True)
+    for source in ("panel.js", "form.js"):
+        subprocess.run(["node", "--check", str(EXTENSION / "dist" / source)], check=True)
     source = EXTENSION.joinpath("dist/panel.js").read_text()
     for marker in ("useActionPanel", "ActionPanel.Submenu", "onOpen", "Scrollable Action", "LocalStorage"):
         assert marker in source, marker
@@ -139,6 +156,16 @@ def release_modifiers():
         osa(f"tell p to key code {code}")
 
 
+def click_window(x, y):
+    # Raise the owned window before pointer input, as keyboard helpers do.
+    osa('perform action "AXRaise" of window 1 of p')
+    # Move before clicking so AppKit/GPUI receive the same pointer sequence as a user.
+    subprocess.run([str(HELPER), "move-window", str(gui.pid), str(x), str(y)], check=True)
+    time.sleep(.15)
+    osa('perform action "AXRaise" of window 1 of p')
+    subprocess.run([str(HELPER), "click-window", str(gui.pid), str(x), str(y)], check=True)
+
+
 def open_panel():
     osa('perform action "AXRaise" of window 1 of p')
     key(40, command=True)  # Cmd-K
@@ -158,7 +185,7 @@ def screen_text(label):
     if not window:
         return ""
     try:
-        subprocess.run(["screencapture", "-x", "-l", window, str(image)], check=True)
+        subprocess.run(["screencapture", "-x", "-o", "-l", window, str(image)], check=True)
     except subprocess.CalledProcessError:
         return ""
     try:
@@ -171,8 +198,8 @@ def screen_text_content(label):
     """Read only the window content, excluding the persistent action footer.
 
     Vision's region coordinates are normalized from the bottom-left.  The
-    footer is below the popup. Starting at 18% retains its bottom action row
-    while excluding footer echoes of action titles.
+    footer is below the popup. Excluding the bottom 8% retains the popup
+    search and bottom action row without footer echoes of action titles.
     """
     image = ARTIFACTS / f"{label}.png"
     window = None
@@ -186,12 +213,12 @@ def screen_text_content(label):
     if not window:
         return ""
     try:
-        subprocess.run(["screencapture", "-x", "-l", window, str(image)], check=True)
+        subprocess.run(["screencapture", "-x", "-o", "-l", window, str(image)], check=True)
     except subprocess.CalledProcessError:
         return ""
     try:
         return subprocess.check_output(
-            [str(OCR), "--read-region", str(image), "0,0.18,1,0.82"],
+            [str(OCR), "--read-region", str(image), "0,0.08,1,0.92"],
             text=True, timeout=8,
         ).lower()
     except subprocess.TimeoutExpired:
@@ -262,12 +289,12 @@ try:
     # The left side of the main list must remain visible at the same position.
     def list_text(label):
         return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
-                                        "0.08,0.60,0.29,0.16"], text=True).strip()
+                                        "0.02,0.66,0.36,0.13"], text=True).strip()
     initial_list = list_text("initial")
     assert "PANEL READY" in initial_list, initial_list
     assert initial_list == list_text("opened"), "popup moved or covered the left list"
     print("PASS main list remains in place behind popup", flush=True)
-    subprocess.run([str(HELPER), "click-window", str(gui.pid), "80", "310"], check=True)
+    click_window(80, 310)
     capture_absent("outside-closed", ["Keyboard Second"])
     open_panel()
     # The footer keeps echoing the selected ActionPanel title after the
@@ -286,7 +313,8 @@ try:
     capture_absent("shortcut-closed", ["Keyboard Second"])
 
     # Coordinates are relative to the owned window frame; target the row center.
-    open_panel(); subprocess.run([str(HELPER), "click-window", str(gui.pid), "430", "230"], check=True)
+    open_panel(); capture_content("mouse-before", ["Mouse Action"])
+    click_window(430, 246)
     wait_for(lambda: state().get("mouse") == 1, "mouse action callback")
 
     open_panel()
@@ -322,6 +350,63 @@ try:
     wait_for(lambda: state().get("scroll") == 1, "last scroll action callback")
     capture_absent("scrollable-closed", ["Scrollable Action 48", "Keyboard Second"])
 
+    # Action search must preserve the main query and dispatch original indices.
+    def type_text(text):
+        osa('tell p to keystroke ' + json.dumps(text))
+
+    def main_query():
+        return json.loads(STORAGE.read_text()).get("mainQuery", "")
+
+    type_text("preserved")
+    wait_for(lambda: main_query() == "preserved", "main query before action search")
+    open_panel(); type_text("sEcOnD")
+    capture_content("search-second", ["Keyboard Second", "sEcOnD"])
+    capture_absent("search-second-only", ["Keyboard First", "Mouse Action"])
+    assert main_query() == "preserved", "action query leaked into main search"
+    key(36)
+    wait_for(lambda: state().get("keyboardSecond") == 4, "filtered original-index dispatch")
+    type_text(" action")
+    wait_for(lambda: main_query() == "preserved action", "focus restored after action")
+
+    open_panel(); type_text("no-suc")
+    osa('tell p to key code 49 using {option down}')
+    time.sleep(.25)
+    type_text("h-action")
+    capture_content("search-empty", ["No matching actions"])
+    assert "return:" not in screen_text("search-empty"), "empty results advertised a stale Return action"
+    before_empty = state()
+    for code in (36, 125, 126, 48): key(code)
+    assert state() == before_empty, "empty results executed a stale action"
+    assert main_query() == "preserved action", "empty navigation changed main input"
+    osa('tell p to key code 0 using {command down}')
+    key(51)
+    capture_content("search-cleared", ["Keyboard First", "Keyboard Second"])
+    key(53); type_text(" escape")
+    wait_for(lambda: main_query() == "preserved action escape", "focus restored after Escape")
+
+    open_panel(); type_text("mouse")
+    capture_content("search-mouse", ["Mouse Action"])
+    capture_absent("search-mouse-filtered", ["Keyboard First", "Keyboard Second"])
+    click_window(80, 310)
+    capture_absent("search-outside-closed", ["Mouse Action"])
+    type_text(" outside")
+    wait_for(lambda: main_query() == "preserved action escape outside", "focus restored after outside click")
+
+    open_panel(); type_text("Scrollable Action 48")
+    capture_content("search-last", ["Scrollable Action 48"])
+    key(125); key(126); key(36)
+    wait_for(lambda: state().get("scroll") == 2, "filtered last original-index dispatch")
+    assert main_query() == "preserved action escape outside", "main query changed during action search"
+    open_panel(); capture_content("search-reopened-clear", ["Search actions", "Scrollable Action 48"])
+    type_text("Keyboard"); capture_content("search-reopened-filter", ["Keyboard First", "Keyboard Second"])
+    osa('tell p to key code 0 using {command down}')
+    key(51)
+    type_text("Submenu"); key(36)
+    wait_for(lambda: state().get("submenuOpened") == 2, "filtered submenu dispatch")
+    capture_content("search-submenu-reset", ["Nested Action", "Search actions"])
+    key(53); key(53)
+    capture_content("search-main-preserved", ["preserved action escape outside", "NATIVE READY"])
+
     open_panel()
     # Reopening can retain the previous action. The footer identifies the
     # selected action; use it only for selection, then independently prove
@@ -339,8 +424,29 @@ try:
     key(36); wait_for(lambda: state().get("override") == 1, "override callback")
     key(53)
 
-    (ARTIFACTS / "result.json").write_text(json.dumps(state(), indent=2) + "\n")
-    print(f"PASS: ActionPanel Cmd-K/Escape, keyboard, mouse, submenu, override, and overflow; artifacts {ARTIFACTS}")
+    capture("back-to-root", ["Search apps and commands"])
+    type_text("Action Search Form Acceptance")
+    capture("form-root-result", ["Action Search Form Acceptance", "extension"])
+    key(36)
+    def storage_value(key):
+        return json.loads(STORAGE.read_text()).get(key)
+    wait_for(lambda: storage_value("formDraft") == "draft", "form initial draft")
+    type_text(" edited")
+    wait_for(lambda: storage_value("formDraft") == "draft edited", "edited form text")
+    open_panel(); type_text("Save")
+    capture_content("form-search", ["Save Draft", "draft edited"])
+    capture_absent("form-filtered", ["First Form Action"])
+    assert storage_value("formDraft") == "draft edited", "action search edited form draft"
+    key(36)
+    wait_for(lambda: storage_value("formSubmitted") == "draft edited", "filtered form action")
+    assert storage_value("formWrongAction") is None, "filtered form ran first action"
+    type_text(" retained")
+    wait_for(lambda: storage_value("formDraft") == "draft edited retained", "form focus restored")
+    capture_content("form-restored", ["draft edited retained"])
+    result = {**state(), "mainQuery": main_query(), "formSubmitted": storage_value("formSubmitted"),
+              "formDraft": storage_value("formDraft"), "formWrongAction": storage_value("formWrongAction")}
+    (ARTIFACTS / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(f"PASS: ActionPanel search, preserved List/Form input, Cmd-K/Escape, keyboard, mouse, submenu, override, and overflow; artifacts {ARTIFACTS}")
 finally:
     if gui is not None:
         release_modifiers()

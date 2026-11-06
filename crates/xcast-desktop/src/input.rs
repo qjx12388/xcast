@@ -55,6 +55,7 @@ pub struct TextInput {
     masked: bool,
     editable: bool,
     multiline: bool,
+    compact: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -126,6 +127,7 @@ impl TextInput {
             masked: false,
             editable: true,
             multiline: false,
+            compact: false,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -135,6 +137,10 @@ impl TextInput {
             scroll_handle: ScrollHandle::new(),
             is_selecting: false,
         }
+    }
+
+    pub fn set_compact(&mut self) {
+        self.compact = true;
     }
 
     pub fn text(&self) -> &str {
@@ -867,15 +873,15 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .bg(rgb(0x2a2e38))
             .text_color(rgb(0xf2f4f8))
-            .line_height(px(30.))
-            .text_size(px(24.))
+            .line_height(px(if self.compact { 22. } else { 30. }))
+            .text_size(px(if self.compact { 14. } else { 24. }))
             .child(
                 div()
                     .id("text-input-scroll")
                     .h(if self.multiline {
                         px(30. * 5. + 4. * 2.)
                     } else {
-                        px(30. + 4. * 2.)
+                        px(if self.compact { 30. } else { 38. })
                     })
                     .w_full()
                     .p(px(4.))

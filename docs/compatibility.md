@@ -1418,3 +1418,39 @@ Phase B is still open; cross-Space movement remains unsupported, and real
 multi-display and non-UTF-8 file-operation acceptance remain pending. Store,
 SaaS production and release phases have not started. Local commits only;
 GitHub Actions has not run.
+
+
+### 2026-11-06 — ActionPanel independent search and input preservation
+
+The compact ActionPanel now has its own editable search field. Title filtering
+is case-insensitive and retains original action indices, so selecting a filtered
+result executes the correct callback. Empty results ignore Return/navigation
+and replace the stale Return action hint with an empty-state/Escape hint;
+Up/Down and Tab/Shift-Tab wrap matching rows. Opening clears the query and keeps
+the previous action selection; entering a submenu resets the query for its scope.
+The existing IME-aware TextInput is reused at compact size. Plain/Shift typing
+and Cmd-A/C/X/V take precedence over declared actions while searching; other
+modified action shortcuts retain their dispatch behavior.
+
+[Committed evidence](evidence/2026-11-06-action-panel-search/README.md) records the
+final isolated native ActionPanel run, including filtering, empty results,
+global-hotkey focus, reopening, submenu transitions, mouse/keyboard/scroll and
+dynamic override regressions. The List query remains unchanged during action
+search, an edited Form draft submits through the filtered second action, and
+typing after action/Escape/outside dismissal proves main-input focus restoration.
+Desktop tests pass 156/156; the development bundle, formatting, clippy and fixture
+syntax checks pass with existing warnings. Controlled List/Grid regression is
+recorded in the same archive.
+
+Acceptance calibration removed screenshot shadows for stable OCR coordinates
+and re-raises the owned window after pointer movement before clicking. Earlier
+runs failed mouse/outside-click checks; a focused five-click run and the final
+full run pass with that calibration. This is not evidence that all earlier
+failures had the same cause, or proof of an application mouse bug.
+
+The official Raycast app was not rerun; the retained comparison remains the
+reference. Real IME composition, exact typography/material, all icon/visual
+combinations and complete pixel parity remain unaccepted. Phase B remains open,
+including unsupported cross-Space movement, real multi-display acceptance and
+native operations on actual non-UTF-8 filenames. Store, SaaS production and
+release work have not started. Local commits only; GitHub Actions has not run.

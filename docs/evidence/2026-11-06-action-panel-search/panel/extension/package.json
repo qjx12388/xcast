@@ -1,0 +1,1 @@
+{"name": "action-panel-acceptance", "type": "module", "commands": [{"name": "panel", "title": "Action Panel Acceptance", "mode": "view"}, {"name": "form", "title": "Action Search Form Acceptance", "mode": "view"}]}

@@ -806,7 +806,18 @@ fn extension_shortcut_action<'a>(
     view: &'a serde_json::Value,
     selected: usize,
     keystroke: &gpui::Keystroke,
+    searching_actions: bool,
 ) -> Option<&'a str> {
+    // Search text, navigation and standard editing keys take precedence over actions.
+    if searching_actions
+        && !keystroke.modifiers.control
+        && !keystroke.modifiers.alt
+        && (!keystroke.modifiers.platform
+            || (!keystroke.modifiers.shift
+                && matches!(keystroke.key.to_lowercase().as_str(), "a" | "c" | "x" | "v")))
+    {
+        return None;
+    }
     let actions = extension_actions(view, selected).as_array()?;
     actions.iter().find_map(|action| {
         let shortcut = &action["shortcut"];
@@ -1188,17 +1199,40 @@ fn extension_initial_action(view: &serde_json::Value, selected: usize) -> usize 
         .unwrap_or(0)
 }
 
+fn filtered_action_indices(actions: &serde_json::Value, query: &str) -> Vec<usize> {
+    let query = query.trim().to_lowercase();
+    actions
+        .as_array()
+        .map(|actions| {
+            actions
+                .iter()
+                .enumerate()
+                .filter_map(|(index, action)| {
+                    action["title"]
+                        .as_str()
+                        .unwrap_or("Action")
+                        .to_lowercase()
+                        .contains(&query)
+                        .then_some(index)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Return the child index in the action panel's scroll container for an action.
 /// The container has a title row first, then section headings interleaved with
 /// action rows, so the action index is not the scroll child index when sections
 /// are present.
-fn action_panel_scroll_index(actions: &serde_json::Value, selected: usize) -> usize {
+fn action_panel_scroll_index(actions: &serde_json::Value, selected: usize, query: &str) -> usize {
+    let indices = filtered_action_indices(actions, query);
     let Some(actions) = actions.as_array() else {
         return 0;
     };
     let mut child = 1; // panel title
     let mut previous_section: Option<&str> = None;
-    for (index, action) in actions.iter().enumerate() {
+    for index in indices {
+        let action = &actions[index];
         let section = action["section_title"].as_str().unwrap_or_default();
         let section_changed = !section.is_empty() && previous_section != Some(section);
         if section_changed {
@@ -1444,11 +1478,36 @@ mod action_tests {
             {"title":"C", "section_title":"Files"},
             {"title":"D", "section_title":"Other"},
         ]);
-        assert_eq!(super::action_panel_scroll_index(&actions, 0), 1);
-        assert_eq!(super::action_panel_scroll_index(&actions, 1), 3);
-        assert_eq!(super::action_panel_scroll_index(&actions, 2), 4);
-        assert_eq!(super::action_panel_scroll_index(&actions, 3), 6);
-        assert_eq!(super::action_panel_scroll_index(&actions, 99), 6);
+        assert_eq!(super::action_panel_scroll_index(&actions, 0, ""), 1);
+        assert_eq!(super::action_panel_scroll_index(&actions, 1, ""), 3);
+        assert_eq!(super::action_panel_scroll_index(&actions, 2, ""), 4);
+        assert_eq!(super::action_panel_scroll_index(&actions, 3, ""), 6);
+        assert_eq!(super::action_panel_scroll_index(&actions, 99, ""), 6);
+    }
+
+    #[test]
+    fn action_search_preserves_original_indices_and_filtered_section_offsets() {
+        let actions = serde_json::json!([
+            {"title":"First"},
+            {"title":"OPEN Café", "section_title":"Files"},
+            {"title":"Open 中文", "section_title":"Files"},
+            {"title":"Last", "section_title":"Other"},
+        ]);
+        assert_eq!(
+            super::filtered_action_indices(&actions, "  oPeN "),
+            vec![1, 2]
+        );
+        assert_eq!(super::filtered_action_indices(&actions, "CAFÉ"), vec![1]);
+        assert_eq!(super::filtered_action_indices(&actions, "中文"), vec![2]);
+        assert_eq!(
+            super::filtered_action_indices(&actions, ""),
+            vec![0, 1, 2, 3]
+        );
+        assert!(super::filtered_action_indices(&actions, "missing").is_empty());
+        assert!(super::filtered_action_indices(&serde_json::Value::Null, "").is_empty());
+        assert_eq!(super::action_panel_scroll_index(&actions, 1, "open"), 2);
+        assert_eq!(super::action_panel_scroll_index(&actions, 2, "open"), 3);
+        assert_eq!(super::action_panel_scroll_index(&actions, 2, "中文"), 2);
     }
 
     #[test]
@@ -1754,21 +1813,64 @@ mod action_tests {
             {"actions":[{"id":"second","shortcut":{"modifiers":["cmd","shift"],"key":"arrowUp"}}]}
         ]});
         let key = gpui::Keystroke::parse("cmd-n").unwrap();
-        assert_eq!(extension_shortcut_action(&view, 0, &key), Some("first"));
-        assert_eq!(extension_shortcut_action(&view, 1, &key), None);
+        assert_eq!(
+            extension_shortcut_action(&view, 0, &key, false),
+            Some("first")
+        );
+        assert_eq!(extension_shortcut_action(&view, 1, &key, false), None);
         let key = gpui::Keystroke::parse("cmd-shift-up").unwrap();
-        assert_eq!(extension_shortcut_action(&view, 1, &key), Some("second"));
+        assert_eq!(
+            extension_shortcut_action(&view, 1, &key, false),
+            Some("second")
+        );
         let view = json!({"kind":"list","items":[{"actions":[
             {"id":"select-all-action","shortcut":{"modifiers":["cmd"],"key":"a"}},
             {"id":"copy-action","shortcut":{"modifiers":["cmd"],"key":"c"}}
         ]}]});
         assert_eq!(
-            extension_shortcut_action(&view, 0, &gpui::Keystroke::parse("cmd-a").unwrap()),
+            extension_shortcut_action(&view, 0, &gpui::Keystroke::parse("cmd-a").unwrap(), false),
             Some("select-all-action")
         );
         assert_eq!(
-            extension_shortcut_action(&view, 0, &gpui::Keystroke::parse("cmd-c").unwrap()),
+            extension_shortcut_action(&view, 0, &gpui::Keystroke::parse("cmd-c").unwrap(), false),
             Some("copy-action")
+        );
+    }
+
+    #[test]
+    fn action_search_keeps_plain_and_shift_keys_for_input_and_navigation() {
+        for (key, modifiers, shortcut) in [
+            ("h", json!([]), "h"),
+            ("h", json!(["shift"]), "shift-h"),
+            ("return", json!([]), "enter"),
+            ("arrowUp", json!([]), "up"),
+        ] {
+            let view = json!({"kind":"detail", "actions":[{"id":"action", "shortcut":{"key":key,"modifiers":modifiers}}]});
+            let keystroke = gpui::Keystroke::parse(shortcut).unwrap();
+            assert_eq!(
+                extension_shortcut_action(&view, 0, &keystroke, false),
+                Some("action")
+            );
+            assert_eq!(extension_shortcut_action(&view, 0, &keystroke, true), None);
+        }
+        for key in ["a", "c", "x", "v"] {
+            let view = json!({"kind":"detail", "actions":[{"id":"editing", "shortcut":{"key":key,"modifiers":["cmd"]}}]});
+            let keystroke = gpui::Keystroke::parse(&format!("cmd-{key}")).unwrap();
+            assert_eq!(
+                extension_shortcut_action(&view, 0, &keystroke, false),
+                Some("editing")
+            );
+            assert_eq!(extension_shortcut_action(&view, 0, &keystroke, true), None);
+        }
+        let view = json!({"kind":"detail", "actions":[{"id":"modified", "shortcut":{"key":"return","modifiers":["cmd","shift"]}}]});
+        assert_eq!(
+            extension_shortcut_action(
+                &view,
+                0,
+                &gpui::Keystroke::parse("cmd-shift-enter").unwrap(),
+                true
+            ),
+            Some("modified")
         );
     }
 
@@ -2328,6 +2430,9 @@ struct Launcher {
     notification_generation: u64,
     store: Store,
     input: Entity<TextInput>,
+    action_input: Entity<TextInput>,
+    action_query: String,
+    action_panel_was_open: bool,
     results_scroll: ScrollHandle,
     action_panel_scroll: ScrollHandle,
     mode: Mode,
@@ -5308,6 +5413,13 @@ impl Launcher {
                                         // reconciled. A normal action snapshot (or mode change) closes it.
                                         let preserve_action_panel = launcher.action_panel_open
                                             && view["submenuOpen"] == true;
+                                        let same_action_scope = matches!(&launcher.mode,
+                                            Mode::ExtensionView { view: previous, .. } if previous["submenuPath"] == view["submenuPath"]);
+                                        let previous_action = launcher.action_selection;
+                                        if !preserve_action_panel || !same_action_scope {
+                                            launcher.action_query.clear();
+                                            launcher.action_input.update(cx, |input, cx| input.set_text("", cx));
+                                        }
                                         if !preserve_selection {
                                             launcher.tag_option_selection = 0;
                                         }
@@ -5336,8 +5448,12 @@ impl Launcher {
                                         launcher.action_selection = initial_action;
                                         if launcher.action_panel_open {
                                             if let Mode::ExtensionView { view, .. } = &launcher.mode {
+                                                let actions = extension_actions(view, launcher.selected);
+                                                let indices = filtered_action_indices(&actions, &launcher.action_query);
+                                                launcher.action_selection = if same_action_scope && indices.contains(&previous_action) { previous_action }
+                                                    else if indices.contains(&initial_action) { initial_action } else { indices.first().copied().unwrap_or(0) };
                                                 launcher.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
-                                                    &extension_actions(view, launcher.selected), initial_action,
+                                                    &actions, launcher.action_selection, &launcher.action_query,
                                                 ));
                                             }
                                         }
@@ -5437,7 +5553,16 @@ impl Launcher {
 }
 
 impl Render for Launcher {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.action_panel_open != self.action_panel_was_open {
+            let input = if self.action_panel_open {
+                &self.action_input
+            } else {
+                &self.input
+            };
+            window.focus(&input.read(cx).focus_handle(cx));
+            self.action_panel_was_open = self.action_panel_open;
+        }
         let mode_label = match &self.mode {
             Mode::Search => "Search".to_owned(),
             Mode::FileSearch => "Search Files · Spotlight".to_owned(),
@@ -6442,7 +6567,12 @@ impl Render for Launcher {
                     .child("Loading…"),
             );
         }
-        let action_hint = if let Mode::ExtensionView { view, .. } = &self.mode {
+        let action_search_empty = self.action_panel_open
+            && matches!(&self.mode, Mode::ExtensionView { view, .. }
+                if filtered_action_indices(&extension_actions(view, self.selected), &self.action_query).is_empty());
+        let action_hint = if action_search_empty {
+            "No matching actions · Esc: close actions".to_owned()
+        } else if let Mode::ExtensionView { view, .. } = &self.mode {
             let actions = extension_actions(view, self.selected);
             let action = actions
                 .as_array()
@@ -6458,12 +6588,20 @@ impl Render for Launcher {
                 .filter(|title| !title.is_empty());
             let action_label =
                 panel_title.map_or_else(|| title.to_owned(), |panel| format!("{panel}: {title}"));
-            if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea" {
+            if !self.action_panel_open
+                && view["kind"] == "form"
+                && view["fields"][self.selected]["kind"] == "textarea"
+            {
                 format!(
                     "Return: new line · ⌘ Return: {action_label} · Tab: next action · Esc: back"
                 )
             } else {
-                format!("Return: {action_label} · Tab: next action · Esc: back")
+                let escape = if self.action_panel_open {
+                    "close actions"
+                } else {
+                    "back"
+                };
+                format!("Return: {action_label} · Tab: next action · Esc: {escape}")
             }
         } else if matches!(self.mode, Mode::Arguments { .. }) {
             "Tab / Shift Tab switch · Return next/run · ⌘ Return run · Esc cancel".to_owned()
@@ -6483,7 +6621,9 @@ impl Render for Launcher {
                     .to_owned()
             }
         };
-        let action_icon = if let Mode::ExtensionView { view, .. } = &self.mode {
+        let action_icon = if action_search_empty {
+            None
+        } else if let Mode::ExtensionView { view, .. } = &self.mode {
             extension_actions(view, self.selected)
                 .as_array()
                 .and_then(|actions| actions.get(self.action_selection))
@@ -6498,7 +6638,9 @@ impl Render for Launcher {
         } else {
             None
         };
-        let action_is_destructive = if let Mode::ExtensionView { view, .. } = &self.mode {
+        let action_is_destructive = if action_search_empty {
+            false
+        } else if let Mode::ExtensionView { view, .. } = &self.mode {
             extension_actions(view, self.selected)
                 .as_array()
                 .and_then(|actions| actions.get(self.action_selection))
@@ -6647,10 +6789,7 @@ impl Render for Launcher {
         };
         let action_panel = if self.action_panel_open {
             if let Mode::ExtensionView { view, .. } = &self.mode {
-                let actions = extension_actions(view, self.selected)
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default();
+                let actions = extension_actions(view, self.selected);
                 let title = view["submenuPath"]
                     .as_array()
                     .and_then(|path| path.last())
@@ -6664,84 +6803,91 @@ impl Render for Launcher {
                     .or_else(|| view["actionPanelTitle"].as_str())
                     .unwrap_or("Actions")
                     .to_owned();
-                let (rows, _) = actions.into_iter().enumerate().fold(
-                    (Vec::new(), None::<String>),
-                    |(mut rows, previous_section), (index, action)| {
-                        let section = action["section_title"].as_str().unwrap_or_default();
-                        let section_changed =
-                            !section.is_empty() && previous_section.as_deref() != Some(section);
-                        if section_changed {
+                let indices = filtered_action_indices(&actions, &self.action_query);
+                let empty = indices.is_empty();
+                let (rows, _) = indices
+                    .into_iter()
+                    .map(|index| (index, actions[index].clone()))
+                    .fold(
+                        (Vec::new(), None::<String>),
+                        |(mut rows, previous_section), (index, action)| {
+                            let section = action["section_title"].as_str().unwrap_or_default();
+                            let section_changed =
+                                !section.is_empty() && previous_section.as_deref() != Some(section);
+                            if section_changed {
+                                rows.push(
+                                    div()
+                                        .pt_2()
+                                        .pb_1()
+                                        .text_sm()
+                                        .text_color(rgb(0x9da5b5))
+                                        .child(section.to_owned()),
+                                );
+                            }
+                            let selected = index == self.action_selection;
+                            let item_title =
+                                action["title"].as_str().unwrap_or("Action").to_owned();
+                            let destructive = action["style"] == "destructive";
+                            let shortcut = action_shortcut_label(&action["shortcut"])
+                                .or_else(|| selected.then(|| "↵".to_owned()));
+                            let submenu = action["submenu"] == true;
+                            let icon = action["icon_path"].as_str().map(PathBuf::from);
                             rows.push(
                                 div()
-                                    .pt_2()
-                                    .pb_1()
-                                    .text_sm()
-                                    .text_color(rgb(0x9da5b5))
-                                    .child(section.to_owned()),
-                            );
-                        }
-                        let selected = index == self.action_selection;
-                        let item_title = action["title"].as_str().unwrap_or("Action").to_owned();
-                        let destructive = action["style"] == "destructive";
-                        let shortcut = action_shortcut_label(&action["shortcut"])
-                            .or_else(|| selected.then(|| "↵".to_owned()));
-                        let submenu = action["submenu"] == true;
-                        let icon = action["icon_path"].as_str().map(PathBuf::from);
-                        rows.push(
-                            div()
-                                .px_3()
-                                .h(px(36.))
-                                .rounded_md()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .bg(rgb(if selected { 0x3a4050 } else { 0x282c36 }))
-                                .hover(|row| row.bg(rgb(0x3a4050)))
-                                .text_color(rgb(if destructive { 0xff7777 } else { 0xf2f4f8 }))
-                                .when_some(icon, |row, path| row.child(img(path).size(px(16.))))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .text_ellipsis()
-                                        .child(item_title),
-                                )
-                                .when_some(shortcut, |row, shortcut| {
-                                    row.child(
+                                    .px_3()
+                                    .h(px(36.))
+                                    .rounded_md()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .bg(rgb(if selected { 0x3a4050 } else { 0x282c36 }))
+                                    .hover(|row| row.bg(rgb(0x3a4050)))
+                                    .text_color(rgb(if destructive { 0xff7777 } else { 0xf2f4f8 }))
+                                    .when_some(icon, |row, path| row.child(img(path).size(px(16.))))
+                                    .child(
                                         div()
-                                            .flex_shrink_0()
-                                            .text_sm()
-                                            .text_color(rgb(0xc7cbd3))
-                                            .child(shortcut),
+                                            .flex_1()
+                                            .min_w_0()
+                                            .overflow_hidden()
+                                            .text_ellipsis()
+                                            .child(item_title),
                                     )
-                                })
-                                .when(submenu, |row| row.child("›"))
-                                .on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    cx.listener(move |this, _, _, cx| {
-                                        this.action_selection = index;
-                                        this.status = None;
-                                        if let Err(error) = this.submit(cx) {
-                                            this.status = Some(format!("Action failed: {error}"));
-                                        }
-                                        cx.notify();
-                                    }),
-                                ),
-                        );
-                        (
-                            rows,
-                            if section.is_empty() {
-                                previous_section
-                            } else {
-                                Some(section.to_owned())
-                            },
-                        )
-                    },
-                );
+                                    .when_some(shortcut, |row, shortcut| {
+                                        row.child(
+                                            div()
+                                                .flex_shrink_0()
+                                                .text_sm()
+                                                .text_color(rgb(0xc7cbd3))
+                                                .child(shortcut),
+                                        )
+                                    })
+                                    .when(submenu, |row| row.child("›"))
+                                    .on_mouse_down(
+                                        gpui::MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.action_selection = index;
+                                            this.status = None;
+                                            if let Err(error) = this.submit(cx) {
+                                                this.status =
+                                                    Some(format!("Action failed: {error}"));
+                                            }
+                                            cx.notify();
+                                        }),
+                                    ),
+                            );
+                            (
+                                rows,
+                                if section.is_empty() {
+                                    previous_section
+                                } else {
+                                    Some(section.to_owned())
+                                },
+                            )
+                        },
+                    );
                 Some(
                     div()
-                        .id("action-panel-scroll")
+                        .id("action-panel")
                         .absolute()
                         .right_2()
                         .bottom(px(40.))
@@ -6755,25 +6901,48 @@ impl Render for Launcher {
                         .border_1()
                         .border_color(rgb(0x454a57))
                         .shadow_lg()
-                        .overflow_y_scroll()
+                        .flex()
+                        .flex_col()
                         .occlude()
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.action_panel_open = false;
                             cx.notify();
                         }))
-                        .track_scroll(&self.action_panel_scroll)
                         .bg(rgb(0x282c36))
                         .child(
                             div()
-                                .px_2()
-                                .pb_1()
-                                .text_sm()
-                                .text_color(rgb(0x9da5b5))
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(title),
+                                .id("action-panel-scroll")
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.action_panel_scroll)
+                                .child(
+                                    div()
+                                        .px_2()
+                                        .pb_1()
+                                        .text_sm()
+                                        .text_color(rgb(0x9da5b5))
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .child(title),
+                                )
+                                .children(rows)
+                                .when(empty, |panel| {
+                                    panel.child(
+                                        div()
+                                            .p_3()
+                                            .text_color(rgb(0x9da5b5))
+                                            .child("No matching actions"),
+                                    )
+                                }),
                         )
-                        .children(rows),
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .mt_1()
+                                .border_t_1()
+                                .border_color(rgb(0x454a57))
+                                .child(self.action_input.clone()),
+                        ),
                 )
             } else {
                 None
@@ -6807,7 +6976,8 @@ impl Render for Launcher {
         div()
             .id("launcher")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.input.read(cx).is_composing() {
+                if this.input.read(cx).is_composing()
+                    || (this.action_panel_open && this.action_input.read(cx).is_composing()) {
                     return;
                 }
                 if let Some(popup) = this.dropdown_popup {
@@ -6855,10 +7025,12 @@ impl Render for Launcher {
                 {
                     this.action_panel_open = !this.action_panel_open;
                     if this.action_panel_open {
+                        this.action_query.clear();
+                        this.action_input.update(cx, |input, cx| input.set_text("", cx));
                         if let Mode::ExtensionView { view, .. } = &this.mode {
                             this.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
                                 &extension_actions(view, this.selected),
-                                this.action_selection,
+                                this.action_selection, &this.action_query,
                             ));
                         }
                     }
@@ -6866,7 +7038,7 @@ impl Render for Launcher {
                     return;
                 }
                 if let Mode::ExtensionView { view, .. } = &this.mode {
-                    if let Some(id) = extension_shortcut_action(view, this.selected, &event.keystroke) {
+                    if let Some(id) = extension_shortcut_action(view, this.selected, &event.keystroke, this.action_panel_open) {
                         if let Some(control) = this.extension_control.as_ref() {
                             let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
                         }
@@ -6876,52 +7048,31 @@ impl Render for Launcher {
                 }
                 if this.action_panel_open {
                     if let Mode::ExtensionView { view, .. } = &this.mode {
-                        let count = extension_actions(view, this.selected)
-                            .as_array()
-                            .map_or(0, Vec::len);
+                        let actions = extension_actions(view, this.selected);
+                        let indices = filtered_action_indices(&actions, &this.action_query);
                         match event.keystroke.key.as_str() {
-                            "escape" => {
-                                this.action_panel_open = false;
-                                cx.notify();
-                                return;
+                            "escape" => this.action_panel_open = false,
+                            "up" | "down" | "tab" if !indices.is_empty() => {
+                                let position = indices.iter().position(|index| *index == this.action_selection).unwrap_or(0);
+                                let backwards = event.keystroke.key == "up"
+                                    || (event.keystroke.key == "tab" && event.keystroke.modifiers.shift);
+                                let next = if backwards { (position + indices.len() - 1) % indices.len() }
+                                    else { (position + 1) % indices.len() };
+                                this.action_selection = indices[next];
+                                this.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
+                                    &actions, this.action_selection, &this.action_query));
                             }
-                            "up" | "tab" if count > 0 && (event.keystroke.key == "up" || event.keystroke.modifiers.shift) => {
-                                this.action_selection = if this.action_selection == 0 {
-                                    count - 1
-                                } else {
-                                    this.action_selection - 1
-                                };
-                                if let Mode::ExtensionView { view, .. } = &this.mode {
-                                    this.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
-                                        &extension_actions(view, this.selected),
-                                        this.action_selection,
-                                    ));
-                                }
-                                cx.notify();
-                                return;
-                            }
-                            "down" | "tab" if count > 0 => {
-                                this.action_selection = (this.action_selection + 1) % count;
-                                if let Mode::ExtensionView { view, .. } = &this.mode {
-                                    this.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
-                                        &extension_actions(view, this.selected),
-                                        this.action_selection,
-                                    ));
-                                }
-                                cx.notify();
-                                return;
-                            }
-                            "enter" if count > 0 => {
+                            "enter" if indices.contains(&this.action_selection) => {
                                 this.status = None;
                                 if let Err(error) = this.submit(cx) {
                                     this.status = Some(format!("Action failed: {error}"));
                                 }
-                                cx.notify();
-                                return;
                             }
                             _ => {}
                         }
                     }
+                    cx.notify();
+                    return;
                 }
                 if matches!(this.mode, Mode::ClipboardHistory) && event.keystroke.modifiers.platform {
                     let action = match event.keystroke.key.as_str() {
@@ -7832,6 +7983,12 @@ fn main() -> Result<()> {
                 },
                 |_, cx| {
                     let input = cx.new(TextInput::new);
+                    let action_input = cx.new(|cx| {
+                        let mut input = TextInput::new(cx);
+                        input.set_compact();
+                        input.set_placeholder("Search actions", cx);
+                        input
+                    });
                     cx.new(|_cx| {
                         let mut launcher = Launcher {
                             query: String::new(),
@@ -7843,6 +8000,9 @@ fn main() -> Result<()> {
                             notification_generation: 0,
                             store,
                             input,
+                            action_input,
+                            action_query: String::new(),
+                            action_panel_was_open: false,
                             results_scroll: ScrollHandle::new(),
                             action_panel_scroll: ScrollHandle::new(),
                             mode: Mode::Search,
@@ -7899,14 +8059,14 @@ fn main() -> Result<()> {
             }
             let composing = shortcut_input.read(cx).is_composing();
             let handled = shortcut_view
-                .update(cx, |launcher, _| {
-                    if composing {
+                .update(cx, |launcher, cx| {
+                    if composing || (launcher.action_panel_open && launcher.action_input.read(cx).is_composing()) {
                         return false;
                     }
                     let Mode::ExtensionView { view, .. } = &launcher.mode else {
                         return false;
                     };
-                    let Some(id) = extension_shortcut_action(view, launcher.selected, &event.keystroke)
+                    let Some(id) = extension_shortcut_action(view, launcher.selected, &event.keystroke, launcher.action_panel_open)
                     else {
                         return false;
                     };
@@ -7918,6 +8078,22 @@ fn main() -> Result<()> {
             if handled {
                 cx.stop_propagation();
             }
+        }).detach();
+        let action_input_entity = view.read(cx).expect("read launcher").action_input.clone();
+        let action_observer_view = view;
+        cx.observe(&action_input_entity, move |input, cx| {
+            let query = input.read(cx).text().to_owned();
+            let _ = action_observer_view.update(cx, |launcher, _, cx| {
+                if launcher.action_query == query { return; }
+                launcher.action_query = query;
+                if let Mode::ExtensionView { view, .. } = &launcher.mode {
+                    let actions = extension_actions(view, launcher.selected);
+                    launcher.action_selection = filtered_action_indices(&actions, &launcher.action_query).first().copied().unwrap_or(0);
+                    launcher.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
+                        &actions, launcher.action_selection, &launcher.action_query));
+                }
+                cx.notify();
+            });
         }).detach();
         cx.observe(&input_entity, move |input, cx| {
             let query = input.read(cx).text().to_owned();
@@ -8100,7 +8276,6 @@ fn main() -> Result<()> {
             window.focus(&launcher.input.read(cx).focus_handle(cx));
             match hotkey_manager {
                 Ok(manager) => {
-                    let focus = launcher.input.read(cx).focus_handle(cx);
                     window
                         .spawn(cx, async move |cx| {
                             let _manager = manager;
@@ -8114,12 +8289,14 @@ fn main() -> Result<()> {
                                         clipboard::set_paste_target_pid(target_pid);
                                         let selected_text = extension::capture_selected_text();
                                         let _ = cx.update(|window, cx| {
-                                            let _ = hotkey_view.update(cx, |launcher, _, _| {
+                                            let focus = hotkey_view.update(cx, |launcher, _, cx| {
                                                 launcher.selected_text = selected_text;
+                                                let input = if launcher.action_panel_open { &launcher.action_input } else { &launcher.input };
+                                                input.read(cx).focus_handle(cx)
                                             });
                                             cx.activate(true);
                                             window.activate_window();
-                                            window.focus(&focus);
+                                            if let Ok(focus) = focus { window.focus(&focus); }
                                         });
                                     }
                                 }
