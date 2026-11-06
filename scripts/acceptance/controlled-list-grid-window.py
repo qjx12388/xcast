@@ -39,13 +39,14 @@ export default function Command() {
   const [searchText, setSearchText] = React.useState('alpha');
   const [selectedItemId, setSelectedItemId] = React.useState('alpha');
   const [lastEvent, setLastEvent] = React.useState('initial');
-  React.useEffect(() => { void LocalStorage.setItem('state', JSON.stringify({kind, searchText, selectedItemId, lastEvent})); },
-    [kind, searchText, selectedItemId, lastEvent]);
+  const [gridActions, setGridActions] = React.useState(0);
+  React.useEffect(() => { void LocalStorage.setItem('state', JSON.stringify({kind, searchText, selectedItemId, lastEvent, gridActions})); },
+    [kind, searchText, selectedItemId, lastEvent, gridActions]);
   const actions = React.createElement(ActionPanel, null,
     React.createElement(Action, {title: 'Change Controlled Props', shortcut: {modifiers: ['cmd'], key: 'c'},
       onAction: () => { setSearchText('beta'); setSelectedItemId('beta'); setLastEvent('controlled-props'); }}),
     React.createElement(Action, {title: 'Open Grid', shortcut: {modifiers: ['cmd'], key: 'g'},
-      onAction: () => { setKind('grid'); setLastEvent('grid'); }}));
+      onAction: () => { setKind('grid'); setGridActions(value => value + 1); setLastEvent('grid'); }}));
   const onSearchTextChange = value => { setSearchText(value); setLastEvent('search-callback'); };
   const onSelectionChange = value => { setSelectedItemId(value || null); setLastEvent('selection-callback'); };
   if (kind === 'grid') return React.createElement(Grid, {
@@ -139,15 +140,21 @@ try:
     wait_for(lambda: state().get("searchText") == "beta" and state().get("selectedItemId") == "beta",
              "controlled props after user interaction")
     capture("controlled-props-applied", ["beta"])
-    # Exercise Open Grid through the action panel; Cmd-G remains unaccepted.
-    shortcut("k")
-    capture("action-panel", ["Change Controlled Props", "Open Grid"])
-    osa('tell targetProcess to key code 125\ntell targetProcess to key code 36')
-    wait_for(lambda: state().get("kind") == "grid", "Grid transition")
+    shortcut("g")
+    wait_for(lambda: state().get("kind") == "grid" and state().get("gridActions") == 1,
+             "Cmd-G selected List item action exactly once")
     # Vision often skips isolated letters. Preserve the eight-card screenshot for
     # visual layout inspection; callback/state assertions above remain strict.
     capture("grid-item-size-small", ["Controlled List Grid Acceptance", "beta", "G"])
-    print(f"PASS: controlled List/Grid search, selection, callbacks, Action prop changes, and Grid itemSize; artifacts {ARTIFACTS}", flush=True)
+    assert state().get("gridActions") == 1, state()
+    shortcut("g")
+    wait_for(lambda: state().get("gridActions") == 2, "Cmd-G Grid root action exactly once")
+    shortcut("k")
+    capture("action-panel", ["Change Controlled Props", "Open Grid"])
+    assert state().get("gridActions") == 2, state()
+    osa('tell targetProcess to key code 53')
+    (ARTIFACTS / "result.json").write_text(json.dumps(state(), indent=2) + "\n")
+    print(f"PASS: controlled List/Grid search, selection, callbacks, Action prop changes, Cmd-G item/root dispatch exactly once, and Grid itemSize; artifacts {ARTIFACTS}", flush=True)
 finally:
     if gui is not None:
         gui.terminate()

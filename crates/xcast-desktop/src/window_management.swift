@@ -8,7 +8,6 @@ import Foundation
 // this connection or the private identifiers; they only see opaque IDs.
 private typealias MainConnection = @convention(c) () -> UInt32
 private typealias CopySpaces = @convention(c) (UInt32) -> Unmanaged<CFArray>?
-private typealias MoveWindow = @convention(c) (UInt32, UInt32, UInt64) -> Int32
 // CGSGetWindowWorkspace has an unstable ABI (on current systems it is an
 // out-parameter API, not the two-argument UInt64 function).  Use the
 // SkyLight/CGS copy API instead.  Its published reverse-engineered ABI is
@@ -19,7 +18,6 @@ private typealias CopySpacesForWindows = @convention(c) (UInt32, UInt32, CFArray
 private struct SpacesAPI {
     let connection: UInt32
     let spaces: [[String: Any]]
-    let moveWindow: MoveWindow?
     let spacesForWindow: CopySpacesForWindows?
 }
 
@@ -44,10 +42,9 @@ private func spacesAPI() -> SpacesAPI? {
             result.append(["id": id, "display": displayID, "active": current?.uint64Value == id, "type": type])
         }
     }
-    let move = dlsym(handle, "CGSMoveWindowToManagedSpace").map { unsafeBitCast($0, to: MoveWindow.self) }
     let windowSymbol = dlsym(handle, "SLSCopySpacesForWindows") ?? dlsym(handle, "CGSCopySpacesForWindows")
     let window = windowSymbol.map { unsafeBitCast($0, to: CopySpacesForWindows.self) }
-    return SpacesAPI(connection: connection, spaces: result, moveWindow: move, spacesForWindow: window)
+    return SpacesAPI(connection: connection, spaces: result, spacesForWindow: window)
 }
 
 private func spaceIDs(for window: UInt32, api: SpacesAPI) -> [UInt64] {
@@ -177,6 +174,21 @@ func setBounds(_ request: [String: Any]) throws {
     }), let element = matchingElement(window, in: process) else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window no longer exists"])
     }
+    if let desktopID = request["desktopId"] as? String {
+        if desktopID.hasPrefix("space:") {
+            guard let id = UInt64(desktopID.dropFirst("space:".count)),
+                  let api = spacesAPI(), api.spacesForWindow != nil,
+                  api.spaces.contains(where: { ($0["id"] as? UInt64) == id }) else {
+                throw NSError(domain: "XCast", code: 12, userInfo: [NSLocalizedDescriptionKey: "desktop is unavailable"])
+            }
+            if !spaceIDs(for: number, api: api).contains(id) {
+                // No verified cross-Space move API is available; never report a no-op as success.
+                throw NSError(domain: "XCast", code: 13, userInfo: [NSLocalizedDescriptionKey: "cross-Space window movement is not supported"])
+            }
+        } else if !desktopID.hasPrefix("screen:") {
+            throw NSError(domain: "XCast", code: 12, userInfo: [NSLocalizedDescriptionKey: "desktop is unavailable"])
+        }
+    }
     if request["bounds"] is [String: Any], attribute(element, "AXFullScreen") as? Bool == true {
         guard settable(element, "AXFullScreen"),
               AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, kCFBooleanFalse) == .success else {
@@ -201,23 +213,6 @@ func setBounds(_ request: [String: Any]) throws {
         }
         guard completed else {
             throw NSError(domain: "XCast", code: 18, userInfo: [NSLocalizedDescriptionKey: "window did not exit fullscreen in time"])
-        }
-    }
-    if let desktopID = request["desktopId"] as? String {
-        if desktopID.hasPrefix("space:") {
-            guard let id = UInt64(desktopID.dropFirst("space:".count)),
-                  let api = spacesAPI() else {
-                throw NSError(domain: "XCast", code: 12, userInfo: [NSLocalizedDescriptionKey: "desktop is unavailable"])
-            }
-            if !spaceIDs(for: number, api: api).contains(id) {
-                guard let move = api.moveWindow,
-                      api.spaces.contains(where: { ($0["id"] as? UInt64) == id }),
-                      move(api.connection, number, id) == 0 else {
-                    throw NSError(domain: "XCast", code: 13, userInfo: [NSLocalizedDescriptionKey: "window desktop change failed"])
-                }
-            }
-        } else if !desktopID.hasPrefix("screen:") {
-            throw NSError(domain: "XCast", code: 12, userInfo: [NSLocalizedDescriptionKey: "desktop is unavailable"])
         }
     }
     if request["bounds"] == nil {

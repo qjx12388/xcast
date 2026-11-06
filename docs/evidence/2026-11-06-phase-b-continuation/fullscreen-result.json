@@ -1,0 +1,53 @@
+{
+  "id": "19559:26158",
+  "before": {
+    "position": {
+      "y": 932,
+      "x": 240
+    },
+    "size": {
+      "height": 288,
+      "width": 520
+    }
+  },
+  "fullscreen": {
+    "resizable": true,
+    "positionable": false,
+    "bounds": "fullscreen",
+    "desktopId": "space:4728",
+    "fullScreenSettable": true,
+    "active": true,
+    "title": "XCast Window Management Owned Fixture",
+    "id": "19559:26158",
+    "application": {
+      "name": "owned-fixture",
+      "path": "/private/tmp/xcast-window-management-5tq_1jmd/owned-fixture",
+      "bundleId": ""
+    }
+  },
+  "restored": {
+    "bounds": {
+      "position": {
+        "y": 932,
+        "x": 240
+      },
+      "size": {
+        "width": 520,
+        "height": 288
+      }
+    },
+    "positionable": true,
+    "id": "19559:26158",
+    "fullScreenSettable": true,
+    "title": "XCast Window Management Owned Fixture",
+    "active": true,
+    "desktopId": "space:3",
+    "resizable": true,
+    "application": {
+      "path": "/private/tmp/xcast-window-management-5tq_1jmd/owned-fixture",
+      "bundleId": "",
+      "name": "owned-fixture"
+    }
+  },
+  "invalidDesktopRejected": true
+}

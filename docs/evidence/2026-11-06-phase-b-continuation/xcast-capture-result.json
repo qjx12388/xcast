@@ -1,0 +1,22 @@
+[
+  {
+    "image": "xcast-dates.png",
+    "ocr": "Compare Date Picker\n2026-11-02\nDate\n2026-11-02\nDate Time\n2026-11-02 14:30:00\nDATE PICKER READY\nReturn: Pick Action Date \u2022 Tab: next action \u2022 Esc: back\n"
+  },
+  {
+    "image": "xcast-metadata.png",
+    "ocr": "Compare Metadata\nSearch extension\nMetadata Acceptance\nAccessory Acceptance\nv READY\nBETA\n1d\nMetadata Acceptance\n\u2022 Status: Ready\nActions PLAIN\n\u2022 CLICK TAG\nDocumentation: https://example.invalid/docs\nReturn: Auto Focus Root \u2022 Tab: next action \u2022 Esc: back\n"
+  },
+  {
+    "image": "xcast-panel.png",
+    "ocr": "Compare Action Panel\nSearch actions\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu\nOverride Actions\nScrollable Action 01\nScrollable Action 02\nReturn: Acceptance Panel Overlay: Keyboard First \u2022 Tab: next action \u2022 Esc: back\n"
+  },
+  {
+    "image": "xcast-list.png",
+    "ocr": "Compare List and Grid\nalpha\nalpha\nbeta\ngamma\nReturn: Change Controlled Props \u2022 Tab: next action \u2022 Esc: back\n"
+  },
+  {
+    "image": "xcast-grid.png",
+    "ocr": "Compare List and Grid\nalpha\nG\nReturn: Change Controlled Props \u2022 Tab: next action \u2022 Esc: back\n"
+  }
+]

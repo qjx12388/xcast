@@ -1,0 +1,43 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "xcast-visual-compare-fixture",
+  "title": "XCast Visual Compare Fixture",
+  "description": "Local synthetic visual comparison fixtures",
+  "icon": "icon.png",
+  "author": "local-fixture",
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "dates",
+      "title": "Compare Date Picker",
+      "description": "Compare Date Picker",
+      "mode": "view"
+    },
+    {
+      "name": "metadata",
+      "title": "Compare Metadata",
+      "description": "Compare Metadata",
+      "mode": "view"
+    },
+    {
+      "name": "panel",
+      "title": "Compare Action Panel",
+      "description": "Compare Action Panel",
+      "mode": "view"
+    },
+    {
+      "name": "controlled",
+      "title": "Compare List and Grid",
+      "description": "Compare List and Grid",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "2.11.1",
+    "react": "19.2.0"
+  },
+  "scripts": {
+    "dev": "ray develop",
+    "build": "ray build"
+  }
+}

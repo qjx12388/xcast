@@ -2,13 +2,19 @@
 
 ## Current authoritative status (2026-11-06)
 
-New execution evidence is retained in
-[the Phase B archive](evidence/2026-11-06-phase-b/README.md). Native calendar
+Latest execution evidence is retained in
+[the continuation archive](evidence/2026-11-06-phase-b-continuation/README.md),
+alongside [the preceding Phase B archive](evidence/2026-11-06-phase-b/README.md). Native calendar
 selection (with text editing retained), Quick Look host-SIGKILL cleanup,
 Accessibility fullscreen restoration, live Chromium native messaging,
 controlled List/Grid, small Grid labels and component loading have focused
-native acceptance. One usable Space and one display were observed: cross-Space
-was explicitly skipped and multi-display remains open. Phase B is still open;
+native acceptance. A real two-Space experiment failed; unverified movement calls
+were removed and the final helper explicitly rejects cross-Space movement before
+changing fullscreen or bounds. The later final-code one-Space skip verifies
+cleanup only. Same-Space/fullscreen regressions and real List/Grid Cmd+G dispatch
+passed. Installed Raycast 2.11.1.0 comparison exposed Metadata, ActionPanel, date,
+List and Grid layout differences; complete visual parity and multi-display remain
+open. Phase B is still open;
 the strict plan has not advanced to Store, SaaS production or release work.
 Git commits are local only; GitHub Actions has not been observed.
 
@@ -30,7 +36,9 @@ credentials, and macOS/browser/Accessibility/Keychain permission flows remain
 environment-specific acceptance boundaries. Extension workers remain
 untrusted and retain only the documented host-mediated capability boundary.
 
-The latest complete terminating snapshot is bridge 250/250 plus parser 4/4;
+This continuation passed desktop build, bundle, 152 desktop tests, formatting,
+clippy with existing warnings, and focused native regressions. The preceding
+archive's complete terminating snapshot is bridge 250/250 plus parser 4/4;
 the latest completed workspace snapshot is 180/180 tests
 (core 24 + desktop 152 + server 4). Formatting, clippy (with existing warnings),
 export/member name checks and the ad-hoc debug bundle pass. Logs and focused
@@ -180,10 +188,12 @@ implemented subset.
   on their configured host availability flags. It is not a general Accessibility
   entitlement oracle and must not be documented as one. The actual operation can
   still fail when macOS permission is absent.
-* Window Spaces now use opaque `space:<id>` values and support desktop-only
-  movement when the private macOS Space symbols are available. The fallback is
-  screen-based, and cross-Space visual movement has not been accepted in a
-  multi-Space session.
+* Window Spaces use opaque `space:<id>` values and private read APIs for
+  enumeration/membership, with a screen-based fallback. Same-Space bounds and
+  fullscreen operations pass focused acceptance. Cross-Space movement is
+  explicitly unsupported: a real two-Space experiment failed and neither
+  unverified private movement call ships. Symbol presence alone does not prove
+  a working ABI or behavior; no SIP cause is established.
 * Metadata accessories, TagList callbacks, root/empty callbacks and the
   ActionPanel screenshot have passed the focused native Metadata run, but all
   native typography, hit targets and visual combinations have not been
@@ -196,8 +206,11 @@ implemented subset.
   focused all-surfaces run. It uses isolated test data/Keychain and a loopback
   stub; production OAuth/Stripe/AI credentials and complete production E2E remain
   outside the acceptance boundary.
-* Cross-Space movement remains pending real multi-Space visual acceptance;
-  desktop-only fallback behavior is not equivalent to that acceptance.
+* Cross-Space movement requires a working, verified implementation and independent
+  destination visual acceptance. Final-code validation rejects unavailable or
+  different Spaces before changing fullscreen/bounds; the invalid-desktop native
+  regression confirms fullscreen is preserved. A later one-Space skip does not
+  replace the earlier two-Space failure evidence.
 
 Small Grid title/subtitle widths now account for all 32 px of horizontal
 padding. Native mount OCR passed (`/tmp/xcast-grid-small-native5.log`); manual

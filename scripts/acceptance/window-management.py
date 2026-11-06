@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unexecuted macOS acceptance for WindowManagement bounds and same-Space moves.
+"""Serial macOS acceptance for WindowManagement bounds, fullscreen and Spaces.
 
 This deliberately uses an XCast-owned AppKit fixture and the built native helper;
 it never targets an unrelated user's window. Run manually only with Accessibility
@@ -109,7 +109,11 @@ def run_sdk_fixture():
         gui.terminate(); gui.wait(timeout=10)
 
 def run_cross_space_sdk_fixture():
-    """Move only the owned fixture through the SDK, prove the destination, restore it."""
+    """Check owned-window Space membership through the SDK and restore it.
+
+    Membership uses the production native readback; it does not independently
+    prove that the window is visible on the destination Space.
+    """
     source = wait_for_owned_window()
     capture_owned("cross-space-before")
     extension = ARTIFACTS / "cross-space-sdk-extension"
@@ -128,7 +132,9 @@ def run_cross_space_sdk_fixture():
     subprocess.run([str(binary), "extension-add", str(extension)], env=env, check=True)
     gui = subprocess.Popen([str(binary)], env=env)
     pending = None
+    report = {"source": source, "status": "running"}
     try:
+        report["desktops"] = call("desktops")
         deadline = time.time() + 20
         while time.time() < deadline:
             for storage in (ARTIFACTS / "cross-space-data").rglob("storage.json"):
@@ -139,6 +145,7 @@ def run_cross_space_sdk_fixture():
                     if stored.get("window-management-cross-space"):
                         result = json.loads(stored["window-management-cross-space"])
                         if result.get("skipped"):
+                            report.update(status="skipped", reason=result["skipped"])
                             print(f"SKIP SDK cross-Space acceptance: {result['skipped']}", ARTIFACTS)
                             return
                     value = stored.get("window-management-cross-space-pending")
@@ -153,6 +160,7 @@ def run_cross_space_sdk_fixture():
         if not pending:
             raise AssertionError("cross-Space SDK fixture did not report a pending move")
         membership = call("membership", {"id": pending["id"]})
+        report.update(pending=pending, destinationMembership=membership)
         assert pending["targetDesktop"] in membership["desktopIds"], (pending, membership)
         # The SDK fixture restores by the known window ID; then require active-API
         # visibility and a visual capture of the same owned fixture.
@@ -175,15 +183,29 @@ def run_cross_space_sdk_fixture():
         assert restored["restored"]["id"] == pending["id"]
         assert restored["restored"]["desktopId"] == pending["sourceDesktop"]
         capture_owned("cross-space-after")
-        print("PASS SDK bridge owned fixture cross-Space move/membership/restore", ARTIFACTS)
+        report.update(status="passed-membership-and-restore", restored=restored)
+    except Exception as error:
+        report.update(status="failed", error=str(error))
+        print("FAIL SDK cross-Space acceptance; artifacts", ARTIFACTS, flush=True)
+        raise
     finally:
-        # Safety net if the SDK host dies during its wait window.
-        if pending:
+        # A timed-out native move may still take effect, even without a pending SDK result.
+        try:
+            gui.terminate()
             try:
-                call("set", {"id": pending["id"], "desktopId": pending["sourceDesktop"], "bounds": pending["before"]})
-            except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
-                pass
-        gui.terminate(); gui.wait(timeout=10)
+                gui.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                gui.kill(); gui.wait(timeout=10)
+            call("set", {"id": source["id"], "desktopId": source["desktopId"], "bounds": source["bounds"]})
+            report["cleanupMembership"] = call("membership", {"id": source["id"]})
+            assert source["desktopId"] in report["cleanupMembership"]["desktopIds"], report["cleanupMembership"]
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, AssertionError) as error:
+            report.update(status="failed-cleanup", cleanupError=str(error))
+            raise
+        finally:
+            (ARTIFACTS / "cross-space-result.json").write_text(json.dumps(report, indent=2) + "\n")
+        if report["status"] == "passed-membership-and-restore":
+            print("PASS SDK bridge owned fixture cross-Space membership/restore (destination visibility unverified)", ARTIFACTS)
 
 def run_fullscreen_sdk_fixture():
     """Check SDK fullscreen transitions against System Events and owned captures."""
@@ -225,6 +247,7 @@ def run_fullscreen_sdk_fixture():
 
         pending = read_storage("window-management-fullscreen-pending", 30)
         assert pending["fullscreen"]["bounds"] == "fullscreen", pending
+        assert pending["invalidDesktopRejected"] is True, pending
         assert ax_fullscreen() == "true", "System Events did not observe fullscreen"
         capture_owned("fullscreen-entered")
         result = read_storage("window-management-fullscreen", 40)

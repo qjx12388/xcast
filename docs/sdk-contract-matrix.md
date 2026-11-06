@@ -4,7 +4,7 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-最新执行证据见 [持久验收归档](evidence/2026-11-06-phase-b/README.md)。本轮增加原生日历并保留文本输入；Quick Look 宿主强杀清理、AX 全屏恢复、Chromium 第二浏览器会话、受控 List/Grid、Grid 小卡片和组件 loading 的专项实窗验收通过。跨 Space 验收明确跳过，单显示器不证明多显示器行为；完整视觉组合仍未完成。严格阶段顺序停留在 B。
+最新执行证据见 [续轮归档](evidence/2026-11-06-phase-b-continuation/README.md)，此前专项证据保留于 [前轮归档](evidence/2026-11-06-phase-b/README.md)。前轮原生日历、Quick Look 强杀清理、AX 全屏恢复、Chromium、受控 List/Grid 等专项通过。本轮真实双 Space 实验移动失败，最终代码移除未验证的移动调用并明确拒绝跨 Space；之后单 Space 跳过仅证明清理。真实 Cmd+G 和同 Space/全屏回归通过。与已安装 Raycast 2.11.1.0 的截图比较发现明显布局差异，完整视觉组合、多显示器仍未完成。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
 
 ## 核心公共 API 与宿主
 
@@ -18,7 +18,7 @@
 | Window / Search / navigation | closeMainWindow、clearSearchBar、popToRoot、持久化默认窗口行为、React push/pop callbacks；受控 `searchText`、`selectedItemId`、用户输入协调及组件替换 selection 已进入实时协议 | 协议/桥接测试已覆盖；没有把每种组件替换和跨窗口原生视觉行为宣称为完整 GUI 验收 |
 | Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 路径以 base64 无损传输，原生 URL 保留字节；本机无法创建对应真实文件，原生操作验收仍开放，系统权限由当前设备决定 |
 | BrowserExtension | browser/native messaging 内容及标签页读取 | 已有浏览器验收；需用户安装并连接浏览器扩展 |
-| WindowManagement | 当前窗口/bounds、opaque Space ID、desktop-only move | 同 Space 窗口验收通过；跨 Space 仍待真实多桌面验证 |
+| WindowManagement | 当前窗口/bounds、opaque Space ID、Space 枚举/归属读取、同 Space 操作；跨 Space 明确拒绝 | 同 Space 和全屏实窗通过；无效 desktop 在变更窗口前拒绝并保持全屏。真实双 Space 实验失败；最终代码无跨 Space 移动实现，仍需实现及独立目标桌面视觉验收 |
 | launchCommand / metadata / deeplink | host 路由、launch props、generation、metadata、命令和工具入口 | 不复用 Raycast 私有 Store 身份或 URL 所有权 |
 | preferences / environment / diagnostics | manifest defaults、命令覆盖、Keychain 密码、capability flags、诊断持久化及 Developer Tools | canAccess 是宿主能力标识，不能代替 macOS 授权结果；诊断/工具窗口已验收 |
 
@@ -89,9 +89,12 @@
 | Quick Look | `/tmp/xcast-quick-look-native2.log`；`/private/tmp/xcast-quick-look-window-605a1uj8`；历史运行；本轮持久归档 `quick-look-native.log` 补充宿主 SIGKILL 清理及独立预览不受影响的实窗证据 |
 | ImageLike tooltips | `/tmp/xcast-image-tooltip-final4.log`；`/private/tmp/xcast-image-tooltip-ws7v8g82`；List icon、Grid content/accessory icon 原生 hover/OCR 通过 |
 | MCP install / management | `/tmp/xcast-mcp-final3.log`；`/private/tmp/xcast-mcp-servers-window-m_czfht3`；取消、确认、安装、CLI export/remove、重装及启动器 list/export/remove 通过；仅保存配置，不执行服务或工具 |
-| Window bounds | `/tmp/xcast-window-management5.log` |
+| Window bounds / fullscreen | [同 Space](evidence/2026-11-06-phase-b-continuation/window-same-space.log)、[全屏](evidence/2026-11-06-phase-b-continuation/window-fullscreen.log)；无效 desktop 拒绝后 AXFullScreen 仍为 true |
+| Cross-Space | [双 Space 实验失败](evidence/2026-11-06-phase-b-continuation/cross-space-experiment-result.json)；最终代码明确不支持。后续单 Space skip 与清理结果单列，不算通过 |
+| List item / Grid root Cmd+G | [真实快捷键验收](evidence/2026-11-06-phase-b-continuation/cmd-g.log)、[计数](evidence/2026-11-06-phase-b-continuation/cmd-g-result.json)；观察区间内依次为 1、2，无重复 |
+| Official visual comparison | [样例及截图](evidence/2026-11-06-phase-b-continuation/README.md#official-raycast-comparison)；Metadata 双栏/堆叠、ActionPanel 大小位置、日期输入、List 间距、Grid 标签布局存在差异；未宣称 parity。Date 官方样例为表达式下拉，原生日历为用户选择的产品差异 |
 
-本轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过。证据在 [持久归档](evidence/2026-11-06-phase-b/README.md)，clippy 保留既有警告；这不等于发行签名或完整兼容。独立审查发现的回归已修复并测试。
+前轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过，见 [前轮归档](evidence/2026-11-06-phase-b/README.md)。本续轮重新通过 desktop build、152 项 desktop 测试、fmt、clippy（既有警告）、ad-hoc bundle、Python/Node 语法检查和上述实窗回归；五项清理/结果自检通过。未重跑 bridge/parser/workspace 全套；不等于发行签名或完整兼容。
 
 明确保持 pending 的边界：Metadata 的完整原生 typography/hit-target/组合视觉、MenuBarExtra
 完整视觉 parity、SaaS 生产 OAuth/Stripe/AI 服务与完整生产 E2E、DatePicker

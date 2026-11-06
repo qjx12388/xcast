@@ -1,0 +1,56 @@
+{
+  "source": {
+    "positionable": true,
+    "bounds": {
+      "size": {
+        "height": 288,
+        "width": 520
+      },
+      "position": {
+        "y": 932,
+        "x": 240
+      }
+    },
+    "resizable": true,
+    "fullScreenSettable": true,
+    "title": "XCast Window Management Owned Fixture",
+    "desktopId": "space:3",
+    "active": true,
+    "application": {
+      "name": "owned-fixture",
+      "path": "/private/tmp/xcast-window-management-ac7gj2jf/owned-fixture",
+      "bundleId": ""
+    },
+    "id": "18174:25952"
+  },
+  "status": "failed",
+  "desktops": [
+    {
+      "size": {
+        "height": 1440,
+        "width": 2560
+      },
+      "type": "user",
+      "id": "space:3",
+      "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+      "active": true
+    },
+    {
+      "type": "user",
+      "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+      "active": false,
+      "id": "space:4693",
+      "size": {
+        "width": 2560,
+        "height": 1440
+      }
+    }
+  ],
+  "error": "Error: window management failed: window did not reach the requested desktop",
+  "cleanupMembership": {
+    "id": "18174:25952",
+    "desktopIds": [
+      "space:3"
+    ]
+  }
+}

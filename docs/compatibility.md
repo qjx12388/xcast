@@ -6,16 +6,24 @@ This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-The current execution evidence is committed under
-[`docs/evidence/2026-11-06-phase-b/`](evidence/2026-11-06-phase-b/README.md).
+The latest execution evidence is retained in
+[the Phase B continuation archive](evidence/2026-11-06-phase-b-continuation/README.md),
+alongside [the preceding archive](evidence/2026-11-06-phase-b/README.md).
 Native calendar selection with retained text input, Quick Look host-SIGKILL
 cleanup, Accessibility fullscreen restoration, a live Chromium native-messaging
 session, controlled List/Grid and small Grid labels have focused acceptance.
 Binary paths use lossless JSON/base64 and raw filesystem URLs; the local
 filesystem rejects non-UTF-8 filename creation, so actual native operations on
-such filenames remain unaccepted. Cross-Space acceptance was skipped because
-only one usable Space was available; multi-display and complete comparative
-visual combinations remain open. The strict plan remains in Phase B; Store,
+such filenames remain unaccepted. A real two-Space experiment failed to move
+the owned window; the unverified private movement calls were removed. The final
+helper explicitly rejects cross-Space movement before changing fullscreen or
+bounds. Its later one-Space acceptance run skipped and verified cleanup; it
+does not supersede the failed experiment. Same-Space and fullscreen regression
+runs passed, including rejection of an invalid desktop without leaving fullscreen.
+Real Cmd+G dispatch passed for List item and Grid root actions. Comparison with
+installed Raycast 2.11.1.0 exposed layout differences in Metadata, ActionPanel,
+dates, List and Grid; multi-display and complete comparative visual combinations
+remain open. The strict plan remains in Phase B; Store,
 SaaS production hardening and release work have not started. Git delivery is
 local only, with no observed GitHub Actions run.
 
@@ -104,6 +112,39 @@ team creation, password reset replacement/replay, old-token revocation,
 unknown-email responses, mail-failure rollback, concurrent single-use
 consumption, and expiry checks. The container and server are removed in the
 script cleanup path; this does not claim production email-provider delivery.
+
+## 2026-11-06 — Window safety, shortcut acceptance and official comparison
+
+[The continuation archive](evidence/2026-11-06-phase-b-continuation/README.md)
+records the failed two-Space experiment separately from final-code verification.
+The singular private movement symbol was absent on macOS 27.2 (26B123), and an
+experimental plural call did not move the owned window. Its ABI was not verified;
+neither movement call ships. Space enumeration and membership retain private read
+APIs. Cross-Space movement is explicitly unsupported; this result does not establish
+SIP as the cause. Same-Space bounds and fullscreen operations remain implemented.
+Desktop validation precedes window mutation, and a native regression independently
+confirms that invalid desktop rejection preserves fullscreen.
+
+The acceptance harness now stops the SDK host before restoring the known owned
+window even when no pending result arrives, records cleanup failure, and prints
+PASS only after successful cleanup. Five isolated cleanup/outcome self-checks pass.
+Real Cmd+G invokes each exercised List/Grid action once during the observed interval;
+no production shortcut defect was reproduced.
+
+The same synthetic sources were displayed in installed Raycast 2.11.1.0 and XCast.
+Archived screenshots show side-by-side versus stacked Metadata, a compact versus
+broad ActionPanel, and different date fields, List spacing and Grid label placement.
+The official Date sample opened an expression dropdown, not a calendar; the native
+XCast calendar remains the user-selected product behavior. The sample's past date
+bounds and Node version below the official package minimum limit this comparison.
+Temporary developer registration and added Spaces were removed. Complete visual
+parity is not claimed.
+
+Final desktop build, ad-hoc bundle, 152 desktop tests, formatting, clippy with
+existing warnings, same-Space and fullscreen native regressions passed. Python and
+Node syntax checks passed. Bridge 250/250, parser 4/4 and workspace 180/180 are the
+preceding archive's results, not reruns in this continuation. Delivery is local
+only; Phase B remains open and GitHub Actions has not run.
 
 ## 2026-11-06 — MCP install action and accessory semantics
 

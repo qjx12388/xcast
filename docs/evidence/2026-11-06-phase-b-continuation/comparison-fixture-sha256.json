@@ -1,0 +1,10 @@
+{
+  "assets/icon.png": "1f2d8a2a86db7d47352ace4d822b027bfb2265c30bbe6d0ae562e3c63f303cea",
+  "assets/square.svg": "dcabfb5a4cba3092cb49aadc8e52fa03bd4cbd789c369ecc31f14e21dd1492bd",
+  "package-lock.json": "b986a7e52b261a5d5fed71ed460fbba40a6193a5d15261701cc16152b161c134",
+  "package.json": "2a40ddce129b87d306e6bf6f15385a5486bdd432e30efdf7ac4c6ac161e68737",
+  "src/controlled.js": "eb50c4e6d7a23e6cc4f77ca729eca5b934f78fce900a0a25258858ca6cce2dcb",
+  "src/dates.js": "7eb56786dca9b29787a4f751f12d93c95ce779f9357f7dc924eec990edfa84a8",
+  "src/metadata.js": "55d7851fc8b38c998d6d6d9df59f5876f575ee3b96fff1cb57f8fda041f41a65",
+  "src/panel.js": "b557c87d58baab121e29f79e62f0735fdb17ffbb52ccb1fd48748e23bf4d0ea5"
+}

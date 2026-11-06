@@ -1,0 +1,15 @@
+{
+  "temporarySpacesRemoved": true,
+  "desktops": [
+    {
+      "id": "space:3",
+      "size": {
+        "width": 2560,
+        "height": 1440
+      },
+      "type": "user",
+      "active": true,
+      "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0"
+    }
+  ]
+}
