@@ -3,8 +3,8 @@
 
 The fixture uses only public Raycast SDK props: a List.Item with an absolute
 ``quickLook.path`` and the built-in ToggleQuickLook action.  The acceptance
-proves same-file toggling, replacement, and normal extension-session cleanup
-using owned qlmanage processes; it does not compare Quick Look UI pixels.
+proves same-file toggling, replacement, session cleanup, and cleanup after a
+forced host termination; it does not compare Quick Look UI pixels.
 """
 import argparse
 import hashlib
@@ -65,6 +65,7 @@ ENV = {**os.environ, "XCAST_DATA_DIR": str(ARTIFACTS / "data"),
        "XCAST_DEV_LAUNCH": "Quick Look Acceptance", "XCAST_DEV_LAUNCH_DEBUG": "1"}
 STORAGE = ARTIFACTS / "data/extensions" / hashlib.sha256(str(EXTENSION).encode()).hexdigest() / "storage.json"
 gui = None
+unrelated = None
 log = (ARTIFACTS / "launcher.log").open("w")
 
 def wait_for(predicate, label, seconds=25):
@@ -166,10 +167,35 @@ try:
     wait_for(lambda: not ql_window(replacement_pid) and replacement_pid not in ql_pids(),
              "session close Quick Look cleanup")
     assert gui.poll() is None, "extension close must leave the launcher running"
-    print(f"PASS native Quick Look toggle, replacement, and session cleanup; artifacts {ARTIFACTS}", flush=True)
+    gui.terminate(); gui.wait(timeout=10)
+
+    # Keep a separate preview open to prove forced cleanup is scoped to this host.
+    unrelated = subprocess.Popen(["/usr/bin/qlmanage", "-p", "--", str(fixture_b)],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wait_for(lambda: bool(ql_window(unrelated.pid)), "unrelated Quick Look preview")
+    baseline = ql_pids()
+    STORAGE.unlink(missing_ok=True)
+    gui = subprocess.Popen([str(BINARY)], env=ENV, stdout=log, stderr=subprocess.STDOUT)
+    wait_for(lambda: subprocess.run([str(HELPER), "window", str(gui.pid)], capture_output=True).returncode == 0,
+             "launcher window after restart")
+    wait_for(lambda: snapshot().get("mounted") is True, "Quick Look fixture remount")
+    osa('perform action "AXRaise" of window 1 of p')
+    key(40, command=True); key(36)
+    wait_for(lambda: bool(ql_pids() - baseline), "Quick Look before forced termination")
+    forced_pid = next(iter(ql_pids() - baseline))
+    wait_for(lambda: "quick look acceptance a" in capture_quicklook(forced_pid, "quick-look-before-forced-exit"),
+             "Quick Look preview before forced termination")
+    gui.kill(); gui.wait(timeout=10)
+    wait_for(lambda: not ql_window(forced_pid) and forced_pid not in ql_pids(),
+             "forced host termination Quick Look cleanup")
+    assert unrelated.poll() is None and ql_window(unrelated.pid), "unrelated preview must remain open"
+    print(f"PASS native Quick Look toggle, replacement, session and forced-exit cleanup; artifacts {ARTIFACTS}", flush=True)
 finally:
     release_modifiers()
     if gui is not None and gui.poll() is None:
         gui.terminate()
         gui.wait(timeout=10)
+    if unrelated is not None and unrelated.poll() is None:
+        unrelated.terminate()
+        unrelated.wait(timeout=10)
     log.close()

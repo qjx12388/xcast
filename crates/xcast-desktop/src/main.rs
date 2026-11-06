@@ -5767,7 +5767,8 @@ impl Render for Launcher {
                                         .map(|paths| {
                                             paths
                                                 .iter()
-                                                .filter_map(|path| path.as_str())
+                                                .filter_map(|path| extension::decode_path(path).ok())
+                                                .map(|path| path.to_string_lossy().into_owned())
                                                 .collect::<Vec<_>>()
                                                 .join(", ")
                                         })
@@ -6911,7 +6912,7 @@ impl Render for Launcher {
                                 cx.spawn(async move |this, cx| {
                                     match receiver.await {
                                         Ok(Ok(Some(paths))) => {
-                                            let values = paths.iter().map(|path| path.to_string_lossy().into_owned()).collect::<Vec<_>>();
+                                            let values = paths.iter().map(|path| extension::encode_path(path)).collect::<Vec<_>>();
                                             let _ = control.send(serde_json::json!({"type":"field", "field_id":id, "value":values, "file_picker":true}));
                                         }
                                         Ok(Ok(None)) => {}
@@ -7344,6 +7345,14 @@ fn start_extension_scheduler(data_directory: &Path) -> Result<Arc<AtomicBool>> {
 }
 
 fn main() -> Result<()> {
+    let mut os_args = std::env::args_os().skip(1);
+    if os_args.next().as_deref() == Some(std::ffi::OsStr::new("__quick-look-monitor")) {
+        let path = os_args.next().context("Quick Look path required")?;
+        if os_args.next().is_some() {
+            bail!("invalid Quick Look monitor arguments");
+        }
+        return extension::quick_look_monitor(&path);
+    }
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     if args.first().is_some_and(|arg| arg == "oauth-callback") {
         if args.len() != 2 {

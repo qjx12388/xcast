@@ -1,0 +1,3 @@
+Registered 1 commands
+action AXRaise of window 1 of application process xcast-desktop
+PASS Chromium BrowserExtension live session: canAccess, tabs, HTML, text, Markdown; artifacts /private/tmp/xcast-chromium-acceptance-exp9nud7

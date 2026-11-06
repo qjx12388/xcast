@@ -4,6 +4,8 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
+最新执行证据见 [持久验收归档](evidence/2026-11-06-phase-b/README.md)。本轮增加原生日历并保留文本输入；Quick Look 宿主强杀清理、AX 全屏恢复、Chromium 第二浏览器会话、受控 List/Grid、Grid 小卡片和组件 loading 的专项实窗验收通过。跨 Space 验收明确跳过，单显示器不证明多显示器行为；完整视觉组合仍未完成。严格阶段顺序停留在 B。
+
 ## 核心公共 API 与宿主
 
 | 范围 | 已实现行为 | 验收与边界 |
@@ -14,7 +16,7 @@
 | Toast / HUD / Alert | 可更新原生浮层、操作按钮、确认与取消、记住选择、破坏性操作、图标 | 有桥接和原生窗口证据；多显示器布局/同时多通知不宣称与 Raycast 像素相同 |
 | Storage / Cache | extension-scoped storage、namespace、LRU、TTL、订阅、持久化与损坏缓存回退 | bridge/host 测试；不复用 Raycast 数据库格式 |
 | Window / Search / navigation | closeMainWindow、clearSearchBar、popToRoot、持久化默认窗口行为、React push/pop callbacks；受控 `searchText`、`selectedItemId`、用户输入协调及组件替换 selection 已进入实时协议 | 协议/桥接测试已覆盖；没有把每种组件替换和跨窗口原生视觉行为宣称为完整 GUI 验收 |
-| Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 字节路径不支持，系统权限由当前设备决定 |
+| Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 路径以 base64 无损传输，原生 URL 保留字节；本机无法创建对应真实文件，原生操作验收仍开放，系统权限由当前设备决定 |
 | BrowserExtension | browser/native messaging 内容及标签页读取 | 已有浏览器验收；需用户安装并连接浏览器扩展 |
 | WindowManagement | 当前窗口/bounds、opaque Space ID、desktop-only move | 同 Space 窗口验收通过；跨 Space 仍待真实多桌面验证 |
 | launchCommand / metadata / deeplink | host 路由、launch props、generation、metadata、命令和工具入口 | 不复用 Raycast 私有 Store 身份或 URL 所有权 |
@@ -78,22 +80,20 @@
 | SaaS Teams native resume | `/tmp/xcast-saas-teams-resume.log`；`/private/tmp/xcast-saas-ui-sm5ug4vm`；创建团队、添加成员、修改 admin、删除成员通过；更完整 Account/Teams/Billing/AI all-surfaces 证据见下行 |
 | SaaS AI native resume | `/tmp/xcast-saas-ai-resume4.log`；`/private/tmp/xcast-saas-ui-xg2owbmd`；textarea 输入、Cmd+Return、team AI SSE 请求及 native reply 通过；仅 loopback stub，生产 credentials/provider parity 仍 pending |
 | SaaS all-surfaces native resume | `/tmp/xcast-saas-all-resume2.log`；`/private/tmp/xcast-saas-ui-i7rlbi9u`；Account 登录/注册/忘密/验证/重置、Teams CRUD、Billing checkout/portal、AI prompt 流式回复通过；隔离 test data/Keychain + loopback stub，生产服务仍 pending |
-| Date / DateTime / PickDate | `/tmp/xcast-date-picker-final1.log`；`/tmp/xcast-date-picker-i0kfy9md`；min bound、DateTime cancel/accept、直接 Action.PickDate cancel/accept 通过；完整 DatePicker 视觉 parity 仍 pending |
-| FilePicker | `/tmp/xcast-file-picker-read-window4.log` |
+| Date / DateTime / PickDate | [日历持久证据](evidence/2026-11-06-phase-b/date-picker-native.log)；min bound、原生日历选择并保留文本输入、DateTime cancel/accept 与日历保留时间、直接 Action.PickDate cancel/accept 通过；完整 DatePicker 视觉 parity 仍 pending |
+| FilePicker | [选定路径读取证据](evidence/2026-11-06-phase-b/file-picker-native.log)；空格、百分号和井号路径、Promise/callback、隐藏文件通过；未选相邻文件和伪造授权被拒绝 |
+| Clipboard file paths | [剪贴板原生证据](evidence/2026-11-06-phase-b/clipboard-file-native.log)；string、Buffer、file URL 输入，Unicode/空格/百分号/井号路径往返通过；测试恢复全部原剪贴板类型 |
 | Clipboard paste | `/tmp/xcast-clipboard-paste-window7.log` |
 | Stream JSON | `/tmp/xcast-stream-json-window2.log` |
 | Quicklink metadata | `/tmp/xcast-quicklink-metadata3.log` |
-| Quick Look | `/tmp/xcast-quick-look-native2.log`；`/private/tmp/xcast-quick-look-window-605a1uj8`；同项切换关闭、重新打开、A→B 替换与 Esc 退出扩展后清理通过；不证明强制终止宿主后的清理 |
+| Quick Look | `/tmp/xcast-quick-look-native2.log`；`/private/tmp/xcast-quick-look-window-605a1uj8`；历史运行；本轮持久归档 `quick-look-native.log` 补充宿主 SIGKILL 清理及独立预览不受影响的实窗证据 |
 | ImageLike tooltips | `/tmp/xcast-image-tooltip-final4.log`；`/private/tmp/xcast-image-tooltip-ws7v8g82`；List icon、Grid content/accessory icon 原生 hover/OCR 通过 |
 | MCP install / management | `/tmp/xcast-mcp-final3.log`；`/private/tmp/xcast-mcp-servers-window-m_czfht3`；取消、确认、安装、CLI export/remove、重装及启动器 list/export/remove 通过；仅保存配置，不执行服务或工具 |
 | Window bounds | `/tmp/xcast-window-management5.log` |
 
-最终完整回归已通过：bridge 246/246（`/tmp/xcast-sdk-2.11-bridge-final.log`）、parser 4/4、Rust workspace 175/175
-（core 24 + desktop 147 + server 4；`/tmp/xcast-sdk-menu-session-workspace2.log`）；签名 bundle 构建通过
-（`/tmp/xcast-sdk-menu-session-bundle.log`）。useFetch 的禁用分页工厂与启用切换、CIMD 自有身份配置有回归测试。上述环境和视觉边界仍未全部验收，
-因此不作完整兼容结论。
+本轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过。证据在 [持久归档](evidence/2026-11-06-phase-b/README.md)，clippy 保留既有警告；这不等于发行签名或完整兼容。独立审查发现的回归已修复并测试。
 
 明确保持 pending 的边界：Metadata 的完整原生 typography/hit-target/组合视觉、MenuBarExtra
 完整视觉 parity、SaaS 生产 OAuth/Stripe/AI 服务与完整生产 E2E、DatePicker
-的完整视觉 parity，以及跨 Space 的真实多桌面移动验证。协议或专项测试通过不等于这些
+及 ActionPanel、List/Grid 的完整视觉 parity，以及跨 Space 的真实多桌面移动、多显示器和真实非 UTF-8 文件操作验证。协议或专项测试通过不等于这些
 原生验收已完成。

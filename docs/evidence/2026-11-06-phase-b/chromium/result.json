@@ -1,0 +1,7 @@
+{
+  "access": true,
+  "tabFound": true,
+  "html": "<html><head><title>XCast Browser Fixture</title></head><body><main><h1>Chromium Bridge Fixture</h1><p>Native messaging acceptance marker</p></main></body></html>",
+  "text": "Chromium Bridge Fixture\n\nNative messaging acceptance marker",
+  "markdown": "# Chromium Bridge Fixture\n\n\nNative messaging acceptance marker"
+}

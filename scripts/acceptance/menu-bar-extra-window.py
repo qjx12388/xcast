@@ -379,10 +379,11 @@ end tell'''
 
 
 def click_status_menu(title, option=False):
-    rows = menu_rows(option)
     expected = "Toggle quietly" if option else title
-    if not any(name == expected for name, _ in rows):
-        raise AssertionError(f"native menu item {expected!r} not visible (option={option}): {rows}")
+    # The preceding tooltip hover can leave AppKit closing its tracking session.
+    # Wait for a fresh menu before clicking instead of trusting one AX snapshot.
+    wait_for(lambda: any(name == expected for name, _ in menu_rows(option)),
+             f"native menu item {expected!r} visible before click")
     option_down = "key down option" if option else ""
     option_up = "key up option" if option else ""
     script = f'''tell application "System Events"

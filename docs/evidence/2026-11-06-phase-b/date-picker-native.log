@@ -1,0 +1,5 @@
+Registered 1 commands
+PASS: native date picker changed and accepted date at min bound
+PASS: native calendar changed the selected date
+PASS: native date-time picker cancel and accept
+PASS: native Form.DatePicker and Action.PickDate acceptance; artifacts: /tmp/xcast-date-picker-jrcc0mvx

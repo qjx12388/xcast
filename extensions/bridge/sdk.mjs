@@ -129,10 +129,30 @@ function hostCall(method, payload, onChunk) {
 
 function pathLike(value) {
   if (typeof value === 'string') return value;
-  if (Buffer.isBuffer(value)) return new TextDecoder('utf-8', { fatal: true }).decode(value);
-  if (value instanceof URL) return fileURLToPath(value);
+  if (value instanceof URL) {
+    try { return fileURLToPath(value); } catch (error) {
+      if (value.protocol !== 'file:' || (value.hostname && value.hostname !== 'localhost') || /%2f/i.test(value.pathname) || /%(?![0-9a-f]{2})/i.test(value.pathname)) throw error;
+      const parts = value.pathname.match(/%[0-9a-f]{2}|[^%]+|%/gi) ?? [];
+      value = Buffer.concat(parts.map(part => /^%[0-9a-f]{2}$/i.test(part)
+        ? Buffer.from([parseInt(part.slice(1), 16)]) : Buffer.from(part)));
+    }
+  }
+  if (Buffer.isBuffer(value)) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(value); }
+    catch { return { base64: value.toString('base64') }; }
+  }
   throw new TypeError('path must be a string, Buffer, or file URL');
 }
+
+function pathFromWire(value) {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 1 || typeof value.base64 !== 'string' || value.base64.length > 5464) throw new TypeError('invalid encoded path');
+  const bytes = Buffer.from(value.base64, 'base64');
+  if (!bytes.length || bytes.length > 4096 || bytes.includes(0) || bytes.toString('base64') !== value.base64) throw new TypeError('invalid encoded path');
+  return bytes;
+}
+
+function pathKey(value) { return JSON.stringify(pathLike(value)); }
 
 // Raycast Quicklink.application accepts either an application name/path or an
 // Application object returned by getApplications(). The host creation protocol
@@ -180,7 +200,9 @@ export const Clipboard = Object.freeze({
   async read(options = {}) {
     const offset = options.offset === undefined ? 0 : options.offset;
     if (!Number.isInteger(offset) || offset < 0 || offset > 5) throw new RangeError('clipboard offset must be an integer from 0 to 5');
-    return await hostCall('clipboard_read', { offset });
+    const content = await hostCall('clipboard_read', { offset });
+    if (content.file !== undefined) content.file = pathFromWire(content.file);
+    return content;
   },
   async clear() { await hostCall('clipboard_clear', {}); },
 });
@@ -736,7 +758,7 @@ export async function confirmAlert(options) {
 
 export async function open(target, application) {
   const app = typeof application === 'string' ? application : application?.path ?? application?.name;
-  await hostCall('open', { target: String(target), ...(app ? { application: app } : {}) });
+  await hostCall('open', { target: Buffer.isBuffer(target) || (target instanceof URL && target.protocol === 'file:') ? pathLike(target) : String(target), ...(app ? { application: app } : {}) });
 }
 
 export async function showInFinder(path) {
@@ -784,7 +806,7 @@ export const BrowserExtension = Object.freeze({
 });
 
 export async function getSelectedFinderItems() {
-  return await hostCall('get_selected_finder_items', {});
+  return (await hostCall('get_selected_finder_items', {})).map(item => ({ ...item, path: pathFromWire(item.path) }));
 }
 
 export async function getSelectedText() {
@@ -1205,7 +1227,7 @@ List.Item = function Item(props) {
     if (detail) item.detail = detail;
     if (props.quickLook?.path != null) {
       const quickLookPath = pathLike(props.quickLook.path);
-      if (quickLookPath.length > 0) {
+      if (typeof quickLookPath !== 'string' || quickLookPath.length > 0) {
         item.quick_look = { path: quickLookPath, ...(props.quickLook.name ? { name: String(props.quickLook.name) } : {}) };
       }
     }
@@ -1594,12 +1616,12 @@ function visitActions(node, register, actions = [], onSubmenu, context = {}, sec
       actions.push(registerAction(String(props.title ?? 'Copy to Clipboard'), async () => { await Clipboard.copy(props.content, { concealed: props.concealed, transient: props.transient }); await props.onCopy?.(props.content); }));
     } else if (kind === 'paste' && props.content != null) {
       actions.push(registerAction(String(props.title ?? 'Paste in Active App'), async () => { await Clipboard.paste(props.content); await props.onPaste?.(props.content); }));
-    } else if (kind === 'open-target' && typeof props.target === 'string') {
+    } else if (kind === 'open-target' && (typeof props.target === 'string' || Buffer.isBuffer(props.target) || props.target instanceof URL)) {
       actions.push(registerAction(String(props.title ?? 'Open'), async () => { await open(props.target, props.application); await props.onOpen?.(props.target); }));
     } else if (kind === 'open-with' && props.path != null) {
       const action = registerAction(String(props.title ?? 'Open With'), async () => {
         const applications = await getApplications(props.path);
-        currentSession.openWithApps.set(pathLike(props.path), applications);
+        currentSession.openWithApps.set(pathKey(props.path), applications);
         onSubmenu?.(String(props.title ?? 'Open With'));
       });
       action.submenu = true;
@@ -1679,8 +1701,8 @@ function findSubmenu(node, title) {
     const kind = child.type?.xcastAction ?? (child.type === 'xcast-action-marker' ? child.props.xcastAction : undefined);
     if (kind === 'submenu' && String(child.props.title ?? '') === title) found = child;
     else if (kind === 'open-with' && String(child.props.title ?? 'Open With') === title) {
-      const path = pathLike(child.props.path);
-      const applications = currentSession.openWithApps.get(path) ?? [];
+      const path = child.props.path;
+      const applications = currentSession.openWithApps.get(pathKey(path)) ?? [];
       found = { props: { children: applications.map(application => React.createElement(Action.Open, {
         key: application.path, title: application.name, target: path, application,
         onOpen: child.props.onOpen,
@@ -1726,6 +1748,7 @@ async function hydrateStoredValues() {
   } catch { /* forms remain usable if storage is unavailable */ }
 }
 async function persistStoredValue(id, kind, value) {
+  if (kind === 'filepicker' && Array.isArray(value)) value = value.map(item => Buffer.isBuffer(item) ? pathLike(item) : item);
   saveStoredValue(id, kind, value);
   try { await LocalStorage.setItem(`${storedStoragePrefix()}${kind}/${id}`, JSON.stringify(value)); }
   catch { /* persistence is best-effort and must not block submission */ }
@@ -2006,11 +2029,11 @@ export class ViewSession {
             : this.formValues.get(`${this.depth}:${id}`) ?? stored ?? draft ?? formatDate(node.props.defaultValue, dateType))
           : node.props.value ?? this.formValues.get(`${this.depth}:${id}`) ?? stored
             ?? draft ?? node.props.defaultValue ?? (node.props.kind === 'dropdown' ? options[0]?.value : arrayField ? [] : '') ?? '';
-        if (arrayField && (!Array.isArray(value) || value.some(item => typeof item !== 'string'))) {
+        if (arrayField && (!Array.isArray(value) || value.some(item => typeof item !== 'string' && !(node.props.kind === 'filepicker' && (Buffer.isBuffer(item) || (item && typeof item.base64 === 'string')))))) {
           throw new TypeError(`Form.${node.props.kind === 'tagpicker' ? 'TagPicker' : 'FilePicker'} ${id} value must be a string array`);
         }
         const field = { id, kind: node.props.kind, title: node.props.title,
-          value: node.props.kind === 'checkbox' ? Boolean(value) : arrayField ? [...value] : String(value),
+          value: node.props.kind === 'checkbox' ? Boolean(value) : arrayField ? value.map(item => Buffer.isBuffer(item) ? pathLike(item) : item) : String(value),
           placeholder: String(node.props.placeholder ?? (node.props.kind === 'date'
             ? dateType === 'date' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss' : '')) };
         if (node.props.kind === 'dropdown' && node.props.throttle === true) field.throttle = true;
@@ -2042,7 +2065,7 @@ export class ViewSession {
       if (node.type === 'xcast-item') {
         const item = { id: node.props.id ?? `auto:${result.items.length}`, title: node.props.title, subtitle: node.props.subtitle };
         const quickLookPath = node.props.quickLook?.path == null ? undefined : pathLike(node.props.quickLook.path);
-        if (quickLookPath && quickLookPath.length > 0) {
+        if (quickLookPath && (typeof quickLookPath !== 'string' || quickLookPath.length > 0)) {
           item.quick_look = { path: quickLookPath };
           if (typeof node.props.quickLook.name === 'string') item.quick_look.name = node.props.quickLook.name;
           this.quickLookItems.set(`item:${result.items.length}`, quickLookPath);
@@ -2344,6 +2367,7 @@ export class ViewSession {
     const form = this.snapshot();
     if (form.kind !== 'form') throw new Error('no active form');
     return Object.fromEntries(form.fields.filter(field => field.kind !== 'description' && field.kind !== 'separator').map(field => {
+      if (field.kind === 'filepicker') return [field.id, field.value.map(pathFromWire)];
       if (field.kind !== 'date') return [field.id, field.value];
       const date = parseDate(field.value, field.dateType);
       if (field.value && !date) throw new Error(`invalid date for field ${field.id}`);
@@ -2383,7 +2407,7 @@ export class ViewSession {
     if (!field) throw new Error('unknown form field');
     let rawValue;
     if (field.props.kind === 'tagpicker' || field.props.kind === 'filepicker') {
-      if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
+      if (!Array.isArray(value) || value.some(item => typeof item !== 'string' && !(field.props.kind === 'filepicker' && (Buffer.isBuffer(item) || (item && typeof item.base64 === 'string'))))) {
         throw new TypeError(`Form.${field.props.kind === 'tagpicker' ? 'TagPicker' : 'FilePicker'} value must be a string array`);
       }
       if (field.props.kind === 'tagpicker') {
@@ -2392,14 +2416,14 @@ export class ViewSession {
       } else if (field.props.allowMultipleSelection === false && value.length > 1) {
         throw new Error('Form.FilePicker allows only one selection');
       }
-      rawValue = [...new Set(value)];
+      rawValue = field.props.kind === 'filepicker' ? [...new Map(value.map(item => { const path = Buffer.isBuffer(item) ? pathLike(item) : item; pathFromWire(path); return [JSON.stringify(path), path]; })).values()] : [...new Set(value)];
     } else {
       rawValue = field.props.kind === 'checkbox' ? value === true : String(value);
     }
     this.formValues.set(`${this.depth}:${id}`, rawValue);
     if (typeof field.props.onChange === 'function') {
       const callbackValue = field.props.kind === 'date'
-        ? parseDate(rawValue, field.props.type) : rawValue;
+        ? parseDate(rawValue, field.props.type) : field.props.kind === 'filepicker' ? rawValue.map(pathFromWire) : rawValue;
       await act(async () => { await field.props.onChange(callbackValue); });
     }
     const form = pages.at(-1)?.findAllByType('xcast-form')[0];
@@ -2420,7 +2444,9 @@ export class ViewSession {
     const values = this.snapshot().fields;
     const eventValue = field => {
       const value = values.find(item => item.id === field.props.id)?.value;
-      return field.props.kind === 'date' ? parseDate(value, field.props.type) : value;
+      if (field.props.kind === 'date') return parseDate(value, field.props.type);
+      if (field.props.kind === 'filepicker') return value.map(pathFromWire);
+      return value;
     };
     this.focusedField = key;
     await act(async () => {

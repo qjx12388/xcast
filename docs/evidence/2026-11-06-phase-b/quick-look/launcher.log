@@ -1,0 +1,35 @@
+[dev-launch] startup hook command=Quick Look Acceptance mode=Search entries=19
+[dev-launch] startup refresh entries=1 selected=0
+[dev-launch] startup launching index=0 title=Quick Look Acceptance
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=Search launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+[dev-launch] rx event=result generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+2026-11-06 00:28:40.639 xcast-desktop[6007:12032496] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+[dev-launch] set_mode completed mode=Search cx.notify
+[dev-launch] startup hook command=Quick Look Acceptance mode=Search entries=19
+[dev-launch] startup refresh entries=1 selected=0
+[dev-launch] startup launching index=0 title=Quick Look Acceptance
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=Search launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+[dev-launch] rx event=result generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+2026-11-06 00:28:48.846 xcast-desktop[6106:12034056] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit

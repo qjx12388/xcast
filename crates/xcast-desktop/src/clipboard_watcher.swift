@@ -27,7 +27,7 @@ func snapshot() -> [String: Any]? {
         guard byteCount <= 1_048_576 else { return nil }
         if let string = String(data: data, encoding: .utf8) {
             if key == "file_path" {
-                if let url = URL(string: string), url.isFileURL { record[key] = url.path }
+                if let url = URL(string: string), url.isFileURL { record[key] = url.absoluteString }
             } else if !string.isEmpty { record[key] = string }
         }
     }

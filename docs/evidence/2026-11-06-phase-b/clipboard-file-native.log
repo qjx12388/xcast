@@ -1,0 +1,2 @@
+PASS captured bytes of all original pasteboard types restored
+PASS native SDK file clipboard: string, Buffer and file URL; Unicode/space/%/# preserved

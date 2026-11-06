@@ -139,7 +139,10 @@ try:
     wait_for(lambda: state().get("searchText") == "beta" and state().get("selectedItemId") == "beta",
              "controlled props after user interaction")
     capture("controlled-props-applied", ["beta"])
-    shortcut("g")
+    # Exercise Open Grid through the action panel; Cmd-G remains unaccepted.
+    shortcut("k")
+    capture("action-panel", ["Change Controlled Props", "Open Grid"])
+    osa('tell targetProcess to key code 125\ntell targetProcess to key code 36')
     wait_for(lambda: state().get("kind") == "grid", "Grid transition")
     # Vision often skips isolated letters. Preserve the eight-card screenshot for
     # visual layout inspection; callback/state assertions above remain strict.

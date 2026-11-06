@@ -117,15 +117,46 @@ pub fn paste_keep_open() -> Result<()> {
     Ok(())
 }
 
-pub fn write_item(item: &ClipboardItem) -> Result<()> {
+fn history_path(value: &str) -> Result<PathBuf> {
+    if value.starts_with("file://") {
+        crate::extension::path_from_file_url(value)
+    } else {
+        Ok(PathBuf::from(value))
+    }
+}
+
+fn history_path_string(path: &Path) -> String {
+    path.to_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| crate::extension::path_file_url(path))
+}
+
+fn history_content(item: &ClipboardItem) -> Value {
     let mut content = item.content();
     if let Some(file) = &item.file_path {
-        if !Path::new(file).is_absolute() || !Path::new(file).exists() {
-            bail!("clipboard file no longer exists");
+        if let Ok(path) = history_path(file) {
+            content["file"] = crate::extension::encode_path(&path);
         }
     }
+    content
+}
+
+fn write_item_content(item: &ClipboardItem) -> Result<Value> {
+    let mut content = item.content();
+    if let Some(file) = &item.file_path {
+        let path = history_path(file)?;
+        if !path.is_absolute() || !path.exists() {
+            bail!("clipboard file no longer exists");
+        }
+        content.as_object_mut().unwrap().remove("file");
+        content["fileUrl"] = crate::extension::path_file_url(&path).into();
+    }
     content["method"] = "write".into();
-    request(&content)?;
+    Ok(content)
+}
+
+pub fn write_item(item: &ClipboardItem) -> Result<()> {
+    request(&write_item_content(item)?)?;
     Ok(())
 }
 
@@ -137,7 +168,12 @@ pub fn read(store: &Store, payload: &Value) -> Result<Value> {
             .filter(|n| *n <= 5)
             .context("clipboard offset must be an integer from 0 to 5")?,
     };
-    let current = request(&json!({"method":"read"}))?;
+    let mut current = request(&json!({"method":"read"}))?;
+    if let Some(file_url) = current["fileUrl"].as_str() {
+        let path = crate::extension::path_from_file_url(file_url)?;
+        current["file"] = crate::extension::encode_path(&path);
+        current.as_object_mut().unwrap().remove("fileUrl");
+    }
     if offset == 0 {
         return Ok(current);
     }
@@ -147,12 +183,16 @@ pub fn read(store: &Store, payload: &Value) -> Result<Value> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         html: current["html"].as_str().map(str::to_owned),
-        file_path: current["file"].as_str().map(str::to_owned),
+        file_path: current
+            .get("file")
+            .map(crate::extension::decode_path)
+            .transpose()?
+            .map(|path| history_path_string(&path)),
         ..Default::default()
     };
     Ok(store
         .clipboard_previous(offset as usize, &item)?
-        .map_or_else(|| json!({}), |item| item.content()))
+        .map_or_else(|| json!({}), |item| history_content(&item)))
 }
 
 pub fn helper_path(data: &Path) -> Result<PathBuf> {
@@ -273,7 +313,10 @@ fn watch_child(
                             "Clipboard capture active · local only".into(),
                         ));
                     } else {
-                        let item: ClipboardItem = serde_json::from_value(value)?;
+                        let mut item: ClipboardItem = serde_json::from_value(value)?;
+                        if let Some(file) = &item.file_path {
+                            item.file_path = Some(history_path_string(&history_path(file)?));
+                        }
                         let now = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)?
                             .as_secs() as i64;
@@ -297,4 +340,39 @@ fn watch_child(
     drop(incoming);
     let _ = reader.join();
     result
+}
+
+#[cfg(test)]
+mod binary_path_tests {
+    use super::*;
+    use std::os::unix::ffi::OsStringExt;
+
+    #[test]
+    fn history_restore_writes_file_url() -> Result<()> {
+        let path = std::env::temp_dir();
+        let item = ClipboardItem {
+            file_path: Some(path.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let content = write_item_content(&item)?;
+        assert_eq!(content["fileUrl"], crate::extension::path_file_url(&path));
+        assert!(content.get("file").is_none());
+        assert_eq!(content["method"], "write");
+        Ok(())
+    }
+
+    #[test]
+    fn binary_file_history_round_trips_without_schema_change() -> Result<()> {
+        let path = PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/\xff".to_vec()));
+        let stored = history_path_string(&path);
+        assert_eq!(stored, "file:///tmp/%FF");
+        assert_eq!(history_path(&stored)?, path);
+        let item = ClipboardItem {
+            file_path: Some(stored),
+            ..Default::default()
+        };
+        assert_eq!(history_content(&item)["file"], json!({"base64":"L3RtcC//"}));
+        assert_eq!(history_path_string(Path::new("/tmp/normal")), "/tmp/normal");
+        Ok(())
+    }
 }

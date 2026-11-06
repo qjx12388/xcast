@@ -17,7 +17,7 @@ EXTENSION = ARTIFACTS / "extension"
 FIXTURE = ARTIFACTS / "window-helper"
 subprocess.run(["swiftc", str(Path(__file__).with_name("text-expansion-fixture.swift")), "-o", str(FIXTURE)], check=True)
 
-VISIBLE = ARTIFACTS / "selected.txt"; VISIBLE.write_text("XCAST_FILE_PICKER_SELECTED")
+VISIBLE = ARTIFACTS / "selected % #.txt"; VISIBLE.write_text("XCAST_FILE_PICKER_SELECTED")
 NEIGHBOR = ARTIFACTS / "not-selected.txt"; NEIGHBOR.write_text("XCAST_NEIGHBOR_MUST_REJECT")
 HIDDEN = ARTIFACTS / ".hidden-selected.txt"; HIDDEN.write_text("XCAST_HIDDEN_SELECTED")
 
@@ -78,7 +78,7 @@ def search(title, reset=True):
 def pick(path):
     # Native NSOpenPanel: Command-Shift-G opens the path sheet, then Return
     # selects the exact file. This does not bypass the native picker.
-    osa('keystroke space\ndelay 1\nkeystroke "g" using {command down, shift down}\ndelay 0.5\nkeystroke ' + json.dumps(str(path)) + '\ndelay 0.3\nkeystroke return\ndelay 0.5\nkeystroke return')
+    osa('keystroke space\ndelay 1\nkeystroke "g" using {command down, shift down}\ndelay 0.5\nkeystroke "a" using {command down}\nkeystroke ' + json.dumps(str(path)) + '\ndelay 0.3\nkeystroke return\ndelay 0.5\nkeystroke return')
 
 def screenshot(name):
     wid = subprocess.check_output([str(FIXTURE), "window", str(gui.pid)], text=True).strip()

@@ -2,6 +2,16 @@
 
 ## Current authoritative status (2026-11-06)
 
+New execution evidence is retained in
+[the Phase B archive](evidence/2026-11-06-phase-b/README.md). Native calendar
+selection (with text editing retained), Quick Look host-SIGKILL cleanup,
+Accessibility fullscreen restoration, live Chromium native messaging,
+controlled List/Grid, small Grid labels and component loading have focused
+native acceptance. One usable Space and one display were observed: cross-Space
+was explicitly skipped and multi-display remains open. Phase B is still open;
+the strict plan has not advanced to Store, SaaS production or release work.
+Git commits are local only; GitHub Actions has not been observed.
+
 This audit is a current-source gap record, not a completion certificate. The
 implementation currently includes the focused local paths for Keychain-backed
 sessions, registration/verification/reset, Stripe billing idempotency and
@@ -20,14 +30,13 @@ credentials, and macOS/browser/Accessibility/Keychain permission flows remain
 environment-specific acceptance boundaries. Extension workers remain
 untrusted and retain only the documented host-mediated capability boundary.
 
-The latest complete terminating snapshot is bridge 246/246 plus parser 4/4;
-the latest completed workspace snapshot is 175/175 tests
-(core 24 + desktop 147 + server 4). The final debug bundle evidence is
-`/tmp/xcast-sdk-menu-session-bundle.log`, with the bundle at
-`/Users/corrin/codexProjects/xcast/target/debug/bundle/XCast.app`.
-These are the current complete run results, but they are not a claim of full
-Raycast compatibility: native visual parity, external-provider acceptance and
-the explicit open boundaries below remain separate gates.
+The latest complete terminating snapshot is bridge 250/250 plus parser 4/4;
+the latest completed workspace snapshot is 180/180 tests
+(core 24 + desktop 152 + server 4). Formatting, clippy (with existing warnings),
+export/member name checks and the ad-hoc debug bundle pass. Logs and focused
+native screenshots are in the committed Phase B evidence archive. These results
+do not certify full Raycast compatibility: comparative visual parity,
+external-provider acceptance and the explicit open boundaries remain gates.
 
 This is a current-source audit, not a claim of complete Raycast compatibility.
 It separates declaration coverage, implemented host behavior, and acceptance
@@ -44,7 +53,7 @@ evidence. The pinned comparison target is Raycast 2.11.1 (`/tmp/raycast-api-2.11
 The check covers names only. It does not prove signatures, lifecycle behavior,
 rendering, platform permissions, or side effects. The additional runtime names
 are XCast helpers and transports. The final terminating snapshot is bridge
-246/246 plus parser 4/4; a worker-only count must not be confused with the
+250/250 plus parser 4/4; a worker-only count must not be confused with the
 full bridge suite. `AI.experimental_decide` is covered by the worker contract
 test.
 
@@ -142,16 +151,22 @@ implemented subset.
   focused native run (`/tmp/xcast-action-panel-final2.log`; artifacts
   `/private/tmp/xcast-action-panel-window-vfndm43j`). Complete visual parity
   remains open.
-* Date and DateTime display plus direct `Action.PickDate` cancel/accept have
-  passed in `/tmp/xcast-date-picker-final1.log` (including min-bound changes
-  without an intermediate Form). Complete DatePicker visual parity remains
-  pending.
-* Quick Look now normalizes string/UTF-8 Buffer/file-URL paths and owns preview
-  processes per command session. Native toggle, replacement and Escape/session
-  cleanup passed (`/tmp/xcast-quick-look-native2.log`; artifacts
-  `/private/tmp/xcast-quick-look-window-605a1uj8`). Forced host termination and
-  pixel-identical previews are outside this evidence. Non-UTF-8 byte paths
-  remain unsupported by the JSON bridge.
+* DatePicker has a native calendar alongside editable text. Calendar selection,
+  inclusive min bounds, DateTime cancel/accept and calendar time preservation,
+  plus direct `Action.PickDate` cancel/accept passed in the committed Phase B
+  archive. Complete DatePicker visual parity remains pending.
+* Quick Look now preserves string/Buffer/file-URL path bytes and owns preview
+  processes through a per-session monitor. Toggle, replacement, Escape,
+  host-SIGKILL cleanup and unrelated-preview isolation passed in the committed
+  Phase B archive. Pixel-identical previews remain outside this evidence.
+  Binary paths use strict JSON/base64 encoding end to end, including selected
+  file callbacks, submission, history and read grants. Native CFURL byte
+  roundtrip is tested; actual non-UTF-8 filenames could not be created on this
+  filesystem (EILSEQ), so real native operations on them remain unaccepted.
+  Native FilePicker selected/callback/hidden reads and unselected/forged
+  rejection passed with spaces, percent and hash. SDK clipboard file roundtrips
+  also passed string, Buffer and file URL inputs with Unicode and reserved
+  characters; all original pasteboard types were restored.
 * The Tool/Developer Tools UI is a native XCast surface, not a pixel-identical
   Raycast Developer Hub. Its protocol and launcher entry are covered by the
   isolated acceptance script. Undefined confirmation info values now omit the

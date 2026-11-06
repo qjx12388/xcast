@@ -118,10 +118,21 @@ return "no"'''
     return subprocess.check_output(["osascript", "-e", script], text=True).strip() == "yes"
 
 
+def select_calendar_day(day):
+    """Click a day in the first week of the fixed November 2026 fixture."""
+    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid),
+                    str(108 + (day - 1) * 19), "306", "--any-layer"], check=True)
+
+
 def boundary(label):
     """Persist screenshot, OCR, and accessibility evidence for a transition."""
     image = ARTIFACTS / f"{label}.png"
-    subprocess.run(["screencapture", "-x", "-o", str(image)], check=False)
+    try:
+        window = subprocess.check_output([str(WINDOW_HELPER), "window", str(gui.pid), "--any-layer"], text=True).strip()
+        subprocess.run(["screencapture", "-x", "-o", "-l", window, str(image)], check=True)
+    except subprocess.CalledProcessError as error:
+        (ARTIFACTS / f"{label}.ocr.txt").write_text(f"Window capture failed: {error}\n")
+        return
     try:
         ocr = subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=8)
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -185,6 +196,20 @@ try:
     assert state().get("date") == "2026-11-01", state()
     print("PASS: native date picker changed and accepted date at min bound")
 
+    # The calendar is a second interactive control bound to the same value.
+    # Select the next day with the calendar and verify the React
+    # callback receives the calendar selection, not the previous text value.
+    key(49)
+    wait_for(lambda: modal_visible("Choose Date"), "native calendar modal")
+    boundary("03-calendar-before-selection")
+    select_calendar_day(2)
+    boundary("03-calendar-selected")
+    key(36)
+    wait_for(lambda: state().get("dateChanges") == 2, "calendar callback")
+    assert state().get("date") == "2026-11-02", state()
+    boundary("03-calendar-after-selection")
+    print("PASS: native calendar changed the selected date")
+
     # Date-time: Escape must dismiss the native dialog without invoking the
     # React callback, then Return accepts the same initial date-time.
     key(125)  # Down to Date Time
@@ -200,6 +225,16 @@ try:
     boundary("05-date-time-after-accept")
     assert state().get("dateTime") == "2026-11-02 14:30:00", state()
     print("PASS: native date-time picker cancel and accept")
+
+    key(49)
+    wait_for(lambda: modal_visible("Choose Date and Time"), "date-time calendar modal")
+    boundary("05-date-time-calendar-before-selection")
+    select_calendar_day(3)
+    boundary("05-date-time-calendar-selected")
+    key(36)
+    wait_for(lambda: state().get("dateTimeChanges") == 2, "date-time calendar callback")
+    boundary("05-date-time-calendar-after-selection")
+    assert state().get("dateTime") == "2026-11-03 14:30:00", state()
 
     # Action.PickDate opens the native picker directly. Cmd-K opens the action
     # panel; Return invokes the action and immediately presents NSDatePicker.

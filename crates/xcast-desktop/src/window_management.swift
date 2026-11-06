@@ -177,6 +177,32 @@ func setBounds(_ request: [String: Any]) throws {
     }), let element = matchingElement(window, in: process) else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window no longer exists"])
     }
+    if request["bounds"] is [String: Any], attribute(element, "AXFullScreen") as? Bool == true {
+        guard settable(element, "AXFullScreen"),
+              AXUIElementSetAttributeValue(element, "AXFullScreen" as CFString, kCFBooleanFalse) == .success else {
+            throw NSError(domain: "XCast", code: 17, userInfo: [NSLocalizedDescriptionKey: "window cannot exit fullscreen"])
+        }
+        // The AX flag changes before the fullscreen animation finishes; wait for stable geometry.
+        let start = Date()
+        var previous: CGRect?
+        var stable = 0
+        var completed = false
+        while Date().timeIntervalSince(start) < 10 {
+            Thread.sleep(forTimeInterval: 0.1)
+            guard attribute(element, "AXFullScreen") as? Bool == false,
+                  let origin = point(element), let dimensions = size(element) else { stable = 0; continue }
+            let frame = CGRect(origin: origin, size: dimensions)
+            if let last = previous, abs(frame.minX - last.minX) < 1, abs(frame.minY - last.minY) < 1,
+               abs(frame.width - last.width) < 1, abs(frame.height - last.height) < 1 {
+                stable += 1
+            } else { stable = 0 }
+            previous = frame
+            if Date().timeIntervalSince(start) >= 1 && stable >= 3 { completed = true; break }
+        }
+        guard completed else {
+            throw NSError(domain: "XCast", code: 18, userInfo: [NSLocalizedDescriptionKey: "window did not exit fullscreen in time"])
+        }
+    }
     if let desktopID = request["desktopId"] as? String {
         if desktopID.hasPrefix("space:") {
             guard let id = UInt64(desktopID.dropFirst("space:".count)),

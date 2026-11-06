@@ -1,0 +1,9 @@
+{
+  "declarationPath": "/tmp/raycast-api-2.11.1.d.ts",
+  "sourcePaths": [
+    "extensions/bridge/sdk.mjs",
+    "extensions/bridge/utils.mjs"
+  ],
+  "expectedMemberCount": 100,
+  "missing": []
+}

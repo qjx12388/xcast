@@ -26,9 +26,10 @@ struct QuickLook {
 impl QuickLook {
     fn toggle(&mut self, path: &Path) -> Result<()> {
         self.toggle_with(path, |path| {
-            Command::new("/usr/bin/qlmanage")
-                .args(["-p", "--"])
+            Command::new(env::current_exe()?)
+                .arg("__quick-look-monitor")
                 .arg(path)
+                .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -59,11 +60,50 @@ impl QuickLook {
     fn close(&mut self) -> Result<()> {
         if let Some((_, mut child)) = self.preview.take() {
             if child.try_wait()?.is_none() {
-                child.kill().context("close Quick Look")?;
+                if let Some(stdin) = child.stdin.take() {
+                    drop(stdin);
+                } else {
+                    child.kill().context("close Quick Look")?;
+                }
             }
             child.wait().context("reap Quick Look")?;
         }
         Ok(())
+    }
+}
+
+pub fn quick_look_monitor(path: &std::ffi::OsStr) -> Result<()> {
+    let child = Command::new("/usr/bin/qlmanage")
+        .args(["-p", "--"])
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("start Quick Look")?;
+    monitor_preview(child, std::io::stdin())
+}
+
+fn monitor_preview(mut child: Child, mut input: impl Read + Send + 'static) -> Result<()> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut byte = [0];
+        let _ = input.read(&mut byte);
+        let _ = tx.send(());
+    });
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
+                // The child remains unreaped until this process kills or waits for it.
+                let _ = child.kill();
+                child.wait().context("reap Quick Look")?;
+                return Ok(());
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
     }
 }
 
@@ -810,10 +850,8 @@ fn run_inner(
                         continue;
                     }
                     if message["method"] == "quick_look" {
-                        let result = message["payload"]["path"]
-                            .as_str()
-                            .context("Quick Look path required")
-                            .and_then(|path| quick_look.toggle(Path::new(path)));
+                        let result = decode_path(&message["payload"]["path"])
+                            .and_then(|path| quick_look.toggle(&path));
                         let response = match result {
                             Ok(()) => {
                                 json!({"type":"host_result", "call_id":message["call_id"], "ok":true, "value":null})
@@ -1848,6 +1886,142 @@ fn confirm_alert(payload: &Value, storage: &Path, directory: &Path) -> Result<Va
     Ok(Value::Bool(choice))
 }
 
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+
+pub(crate) fn encode_path(path: &Path) -> Value {
+    match path.to_str() {
+        Some(text) => json!(text),
+        None => {
+            json!({"base64": base64::engine::general_purpose::STANDARD.encode(path.as_os_str().as_bytes())})
+        }
+    }
+}
+
+pub(crate) fn decode_path(value: &Value) -> Result<PathBuf> {
+    let bytes = if let Some(path) = value.as_str() {
+        path.as_bytes().to_vec()
+    } else {
+        let object = value
+            .as_object()
+            .context("path must be a string or encoded bytes")?;
+        if object.len() != 1 {
+            bail!("invalid encoded path");
+        }
+        let encoded = object
+            .get("base64")
+            .and_then(Value::as_str)
+            .context("invalid encoded path")?;
+        if encoded.len() > 5464 {
+            bail!("path too long");
+        }
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .context("invalid encoded path")?
+    };
+    if bytes.is_empty() || bytes.len() > 4096 || bytes.contains(&0) {
+        bail!("invalid path");
+    }
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+}
+
+fn absolute_path(value: &Value) -> Result<PathBuf> {
+    let path = decode_path(value)?;
+    if !path.is_absolute() {
+        bail!("path must be absolute");
+    }
+    Ok(path)
+}
+
+pub(crate) fn path_from_file_url(value: &str) -> Result<PathBuf> {
+    let url = reqwest::Url::parse(value).context("invalid file URL")?;
+    if url.scheme() != "file" || url.host_str().is_some_and(|host| host != "localhost") {
+        bail!("invalid file URL");
+    }
+    let bytes = percent_encoding::percent_decode_str(url.path()).collect::<Vec<_>>();
+    if bytes.contains(&0) || bytes.len() > 4096 {
+        bail!("invalid file URL path");
+    }
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(bytes)))
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFURLCreateFromFileSystemRepresentation(
+        allocator: *const std::ffi::c_void,
+        bytes: *const u8,
+        length: isize,
+        is_directory: bool,
+    ) -> *const std::ffi::c_void;
+    fn CFURLGetFileSystemRepresentation(
+        url: *const std::ffi::c_void,
+        resolve: bool,
+        buffer: *mut u8,
+        length: isize,
+    ) -> bool;
+    fn CFRelease(object: *const std::ffi::c_void);
+}
+
+struct FileSystemUrl(*const std::ffi::c_void);
+impl FileSystemUrl {
+    fn new(path: &Path) -> Result<Self> {
+        let bytes = path.as_os_str().as_bytes();
+        let url = unsafe {
+            CFURLCreateFromFileSystemRepresentation(
+                std::ptr::null(),
+                bytes.as_ptr(),
+                bytes.len() as isize,
+                false,
+            )
+        };
+        if url.is_null() {
+            bail!("cannot create file URL");
+        }
+        let result = Self(url);
+        if file_url_path(url)? != path {
+            bail!("file URL did not preserve path bytes");
+        }
+        Ok(result)
+    }
+}
+impl Drop for FileSystemUrl {
+    fn drop(&mut self) {
+        unsafe {
+            CFRelease(self.0);
+        }
+    }
+}
+
+fn file_url_path(url: *const std::ffi::c_void) -> Result<PathBuf> {
+    let mut bytes = [0u8; 8192];
+    if url.is_null()
+        || !unsafe {
+            CFURLGetFileSystemRepresentation(url, true, bytes.as_mut_ptr(), bytes.len() as isize)
+        }
+    {
+        bail!("cannot recover file URL path");
+    }
+    let end = bytes
+        .iter()
+        .position(|b| *b == 0)
+        .context("invalid file URL path")?;
+    Ok(PathBuf::from(std::ffi::OsString::from_vec(
+        bytes[..end].to_vec(),
+    )))
+}
+
+pub(crate) fn path_file_url(path: &Path) -> String {
+    let mut url = String::from("file://");
+    for byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || b"/-._~".contains(byte) {
+            url.push(*byte as char);
+        } else {
+            use std::fmt::Write;
+            write!(&mut url, "%{byte:02X}").unwrap();
+        }
+    }
+    url
+}
+
 const MAX_SELECTED_FILE_READ: u64 = 16 * 1024 * 1024;
 
 fn grant_file_read_paths(payload: &Value, grants: &mut HashSet<PathBuf>) -> Result<()> {
@@ -1858,13 +2032,7 @@ fn grant_file_read_paths(payload: &Value, grants: &mut HashSet<PathBuf>) -> Resu
         bail!("too many selected file paths");
     }
     for value in paths {
-        let path = value
-            .as_str()
-            .context("selected file path must be a string")?;
-        if path.len() > 4096 || !Path::new(path).is_absolute() {
-            bail!("selected file path must be an absolute path");
-        }
-        let canonical = Path::new(path)
+        let canonical = absolute_path(value)?
             .canonicalize()
             .context("selected file path")?;
         if !canonical.is_file() && !canonical.is_dir() {
@@ -1876,10 +2044,9 @@ fn grant_file_read_paths(payload: &Value, grants: &mut HashSet<PathBuf>) -> Resu
 }
 
 fn read_granted_file(payload: &Value, grants: &HashSet<PathBuf>) -> Result<Value> {
-    let path = payload["path"]
-        .as_str()
-        .context("file read path required")?;
-    let canonical = Path::new(path).canonicalize().context("file read path")?;
+    let canonical = absolute_path(&payload["path"])?
+        .canonicalize()
+        .context("file read path")?;
     if !grants.contains(&canonical) {
         bail!("file path was not selected in FilePicker");
     }
@@ -2152,11 +2319,12 @@ fn host_call(
         Some("clipboard_copy" | "clipboard_paste") => {
             let keep_launcher_open =
                 message["method"] == "clipboard_paste" && payload["closeMainWindow"] == false;
-            let content = if let Some(file) = payload["file"].as_str() {
-                if !Path::new(file).is_absolute() || !Path::new(file).exists() {
+            let content = if let Some(file) = payload.get("file") {
+                let path = absolute_path(file)?;
+                if !path.exists() {
                     bail!("clipboard file must be an existing absolute path");
                 }
-                json!({"method":"write", "file":file})
+                json!({"method":"write", "fileUrl":path_file_url(&path)})
             } else if let Some(html) = payload["html"].as_str() {
                 let mut content = json!({"method":"write", "html":html});
                 if let Some(text) = payload["text"].as_str() {
@@ -2187,10 +2355,7 @@ fn host_call(
         }
         Some("clipboard_clear") => clipboard_request(&json!({"method":"clear"})),
         Some("open") => {
-            let target = payload["target"].as_str().context("open target required")?;
-            if target.is_empty() || target.len() > 4096 {
-                bail!("invalid open target");
-            }
+            let target = decode_path(&payload["target"])?;
             let mut command = Command::new("/usr/bin/open");
             if let Some(application) = payload["application"].as_str() {
                 command.arg("-a").arg(application);
@@ -2201,10 +2366,7 @@ fn host_call(
             Ok(Value::Null)
         }
         Some("show_in_finder") => {
-            let path = payload["path"].as_str().context("path required")?;
-            if path.is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
-                bail!("invalid Finder path");
-            }
+            let path = absolute_path(&payload["path"])?;
             if !Command::new("/usr/bin/open")
                 .arg("-R")
                 .arg("--")
@@ -2253,10 +2415,13 @@ function run() {
             serde_json::from_slice(&output.stdout).context("invalid frontmost application result")
         }
         Some("get_selected_finder_items") => {
-            let script = "tell application \"System Events\" to set frontName to name of first application process whose frontmost is true\nif frontName is not \"Finder\" then error \"Finder is not the frontmost application\"\ntell application \"Finder\"\nset paths to {}\nrepeat with selectedItem in selection\nset end of paths to POSIX path of (selectedItem as alias)\nend repeat\nset AppleScript's text item delimiters to ASCII character 31\nreturn paths as text\nend tell";
+            let script = r#"function run() {
+  var processes = Application('System Events').applicationProcesses.whose({frontmost: true})();
+  if (!processes.length || processes[0].name() !== 'Finder') throw Error('Finder is not the frontmost application');
+  return JSON.stringify(Application('Finder').selection().map(function(item) { return item.url(); }));
+}"#;
             let output = Command::new("/usr/bin/osascript")
-                .arg("-e")
-                .arg(script)
+                .args(["-l", "JavaScript", "-e", script])
                 .output()?;
             if !output.status.success() {
                 bail!(
@@ -2264,15 +2429,15 @@ function run() {
                     String::from_utf8_lossy(&output.stderr).trim()
                 );
             }
-            let text = String::from_utf8(output.stdout)?;
-            let paths = text
-                .trim_end_matches('\n')
-                .split('\u{1f}')
-                .filter(|path| !path.is_empty())
-                .map(|path| serde_json::json!({ "path": path }))
-                .collect();
+            let urls: Vec<String> =
+                serde_json::from_slice(&output.stdout).context("invalid Finder selection")?;
+            let paths = urls
+                .iter()
+                .map(|url| path_from_file_url(url).map(|path| json!({"path": encode_path(&path)})))
+                .collect::<Result<Vec<_>>>()?;
             Ok(Value::Array(paths))
         }
+
         Some("trash") => {
             let paths = payload["paths"]
                 .as_array()
@@ -2282,40 +2447,26 @@ function run() {
             }
             let paths = paths
                 .iter()
-                .map(|value| {
-                    let path = value.as_str().context("trash path must be a string")?;
-                    if path.is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
-                        bail!("invalid trash path");
-                    }
-                    Ok(path)
-                })
+                .map(absolute_path)
                 .collect::<Result<Vec<_>>>()?;
-            let script = r#"ObjC.import('Foundation');
-function run(argv) {
-  var manager = $.NSFileManager.defaultManager;
-  for (var i = 0; i < argv.length; i++) {
-    var url = $.NSURL.fileURLWithPath(argv[i]);
-    var moved = Ref();
-    var error = Ref();
-    if (!manager.trashItemAtURLResultingItemURLError(url, moved, error)) {
-      throw Error('cannot move item to Trash: ' + argv[i]);
-    }
-  }
-  return 'ok';
-}"#;
-            let output = Command::new("/usr/bin/osascript")
-                .arg("-l")
-                .arg("JavaScript")
-                .arg("-e")
-                .arg(script)
-                .arg("--")
-                .args(paths)
-                .output()?;
-            if !output.status.success() {
-                bail!(
-                    "trash failed: {}",
-                    String::from_utf8_lossy(&output.stderr).trim()
-                );
+            use objc::{class, msg_send, sel, sel_impl};
+            unsafe {
+                let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+                let result = (|| -> Result<()> {
+                    let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
+                    for path in &paths {
+                        let url = FileSystemUrl::new(path)?;
+                        let mut moved: cocoa::base::id = std::ptr::null_mut();
+                        let mut error: cocoa::base::id = std::ptr::null_mut();
+                        let success: cocoa::base::BOOL = msg_send![manager, trashItemAtURL:url.0 resultingItemURL:&mut moved error:&mut error];
+                        if success == cocoa::base::NO {
+                            bail!("cannot move item to Trash");
+                        }
+                    }
+                    Ok(())
+                })();
+                let _: () = msg_send![pool, drain];
+                result?;
             }
             Ok(Value::Null)
         }
@@ -2776,52 +2927,67 @@ fn ai_ask(payload: &Value, mut on_chunk: impl FnMut(&str) -> Result<()>) -> Resu
 }
 
 fn workspace_applications(path: &Value, default_only: bool) -> Result<Value> {
-    let path = path.as_str().context("file path required")?;
-    if path.is_empty() || path.len() > 4096 || !Path::new(path).is_absolute() {
-        bail!("invalid application lookup path");
+    use objc::{class, msg_send, sel, sel_impl};
+    let path = absolute_path(path)?;
+    let url = FileSystemUrl::new(&path)?;
+    unsafe {
+        let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+        let result = (|| -> Result<Value> {
+            let workspace: cocoa::base::id = msg_send![class!(NSWorkspace), sharedWorkspace];
+            let urls: Vec<cocoa::base::id> = if default_only {
+                let app: cocoa::base::id = msg_send![workspace, URLForApplicationToOpenURL:url.0];
+                if app.is_null() {
+                    bail!("no default application found");
+                }
+                vec![app]
+            } else {
+                let array: cocoa::base::id =
+                    msg_send![workspace, URLsForApplicationsToOpenURL:url.0];
+                if array.is_null() {
+                    Vec::new()
+                } else {
+                    let count: usize = msg_send![array, count];
+                    (0..count)
+                        .map(|i| {
+                            let app: cocoa::base::id = msg_send![array, objectAtIndex:i];
+                            app
+                        })
+                        .collect()
+                }
+            };
+            let mut applications = Vec::new();
+            for app in urls {
+                let path = file_url_path(app.cast())?;
+                let path_string = path.to_str().context("application path is not UTF-8")?;
+                let name = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(path_string);
+                let mut result = json!({"name":name, "path":path_string});
+                let bundle: cocoa::base::id = msg_send![class!(NSBundle), bundleWithURL:app];
+                if !bundle.is_null() {
+                    let identifier: cocoa::base::id = msg_send![bundle, bundleIdentifier];
+                    if !identifier.is_null() {
+                        let raw: *const std::os::raw::c_char = msg_send![identifier, UTF8String];
+                        if !raw.is_null() {
+                            result["bundleId"] = std::ffi::CStr::from_ptr(raw)
+                                .to_string_lossy()
+                                .into_owned()
+                                .into();
+                        }
+                    }
+                }
+                applications.push(result);
+            }
+            Ok(if default_only {
+                applications.into_iter().next().unwrap()
+            } else {
+                Value::Array(applications)
+            })
+        })();
+        let _: () = msg_send![pool, drain];
+        result
     }
-    let script = r#"ObjC.import('AppKit');
-function run(argv) {
-  var workspace = $.NSWorkspace.sharedWorkspace;
-  var url = $.NSURL.fileURLWithPath(argv[0]);
-  var single = argv[1] === 'default';
-  var urls = single ? [workspace.URLForApplicationToOpenURL(url)] : workspace.URLsForApplicationsToOpenURL(url);
-  var results = [];
-  var count = single ? 1 : urls.count;
-  for (var i = 0; i < count; i++) {
-    var app = single ? urls[0] : urls.objectAtIndex(i);
-    if (!app) continue;
-    var path = ObjC.unwrap(app.path);
-    var bundle = $.NSBundle.bundleWithPath(path);
-    var bundleId = bundle ? ObjC.unwrap(bundle.bundleIdentifier) : null;
-    var name = path.split('/').pop().replace(/\.app$/, '');
-    var result = {name: name, path: path};
-    if (bundleId) result.bundleId = bundleId;
-    results.push(result);
-  }
-  return JSON.stringify(single ? (results[0] || null) : results);
-}"#;
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-l")
-        .arg("JavaScript")
-        .arg("-e")
-        .arg(script)
-        .arg("--")
-        .arg(path)
-        .arg(if default_only { "default" } else { "all" })
-        .output()?;
-    if !output.status.success() {
-        bail!(
-            "application lookup failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    let value: Value =
-        serde_json::from_slice(&output.stdout).context("invalid application lookup result")?;
-    if default_only && value.is_null() {
-        bail!("no default application found");
-    }
-    Ok(value)
 }
 
 fn scan_applications(directory: &Path, depth: usize, apps: &mut Vec<Value>) {
@@ -2955,6 +3121,43 @@ mod tests {
     // integration tests that launch them serialized; otherwise a parallel
     // test run can starve each worker past the bridge's ten-second deadline.
     static EXTENSION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn quick_look_monitor_reaps_only_its_child_on_pipe_eof() -> Result<()> {
+        use std::os::unix::net::UnixStream;
+        let (reader, writer) = UnixStream::pair()?;
+        let child = Command::new("/bin/sleep").arg("30").spawn()?;
+        let pid = child.id();
+        let mut unrelated = Command::new("/bin/sleep").arg("30").spawn()?;
+        let monitor = thread::spawn(move || monitor_preview(child, reader));
+        drop(writer);
+        monitor.join().unwrap()?;
+        let result = (|| -> Result<()> {
+            assert!(!Command::new("/bin/kill")
+                .args(["-0", &pid.to_string()])
+                .stderr(Stdio::null())
+                .status()?
+                .success());
+            assert!(unrelated.try_wait()?.is_none());
+            Ok(())
+        })();
+        let _ = unrelated.kill();
+        let _ = unrelated.wait();
+        result
+    }
+
+    #[test]
+    fn quick_look_monitor_exits_when_preview_exits_first() -> Result<()> {
+        use std::os::unix::net::UnixStream;
+        let (reader, _writer) = UnixStream::pair()?;
+        let child = Command::new("/usr/bin/true").spawn()?;
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(monitor_preview(child, reader));
+        });
+        rx.recv_timeout(Duration::from_secs(5))??;
+        Ok(())
+    }
 
     #[test]
     fn quick_look_toggles_replaces_reopens_and_cleans_up() -> Result<()> {
@@ -3733,6 +3936,25 @@ mod tests {
             .as_str()
             .is_some_and(|path| path.ends_with(".app")));
         assert!(candidates.as_array().is_some_and(|apps| !apps.is_empty()));
+        Ok(())
+    }
+
+    #[test]
+    fn binary_path_wire_encoding_preserves_bytes_and_rejects_invalid_values() -> Result<()> {
+        let path = decode_path(&json!({"base64":"L3RtcC//"}))?;
+        assert_eq!(path.as_os_str().as_bytes(), b"/tmp/\xff");
+        assert_eq!(encode_path(&path), json!({"base64":"L3RtcC//"}));
+        assert_eq!(path_file_url(&path), "file:///tmp/%FF");
+        let native_url = FileSystemUrl::new(&path)?;
+        assert_eq!(file_url_path(native_url.0)?, path);
+        for directory in ["/", "/tmp/", "/tmp//"] {
+            let url = FileSystemUrl::new(Path::new(directory))?;
+            assert_eq!(file_url_path(url.0)?, Path::new(directory));
+        }
+        assert!(decode_path(&json!({"base64":"AA=="})).is_err());
+        assert!(decode_path(&json!({"base64":"!!!"})).is_err());
+        assert!(decode_path(&json!({"base64":"Lw==", "extra":true})).is_err());
+        assert!(absolute_path(&json!({"base64":"eA=="})).is_err());
         Ok(())
     }
 

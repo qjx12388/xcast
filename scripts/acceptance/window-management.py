@@ -185,10 +185,71 @@ def run_cross_space_sdk_fixture():
                 pass
         gui.terminate(); gui.wait(timeout=10)
 
+def run_fullscreen_sdk_fixture():
+    """Check SDK fullscreen transitions against System Events and owned captures."""
+    wait_for_owned_window()
+    capture_owned("fullscreen-before")
+    extension = ARTIFACTS / "fullscreen-sdk-extension"
+    (extension / "dist").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/acceptance/window-management-fullscreen-sdk-fixture.mjs",
+                extension / "dist/window-management-fullscreen.js")
+    (extension / "package.json").write_text(json.dumps({
+        "name": "window-management-fullscreen-sdk-fixture", "type": "module",
+        "commands": [{"name": "window-management-fullscreen", "title": "Window Management Fullscreen SDK Fixture", "mode": "view"}],
+    }))
+    binary = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+    if not binary.exists(): raise SystemExit("build the XCast bundle before --fullscreen")
+    env = {**os.environ, "XCAST_DATA_DIR": str(ARTIFACTS / "fullscreen-data"),
+           "XCAST_DEV_LAUNCH": "Window Management Fullscreen SDK Fixture"}
+    subprocess.run([str(binary), "extension-add", str(extension)], env=env, check=True)
+    gui = subprocess.Popen([str(binary)], env=env)
+    pending = None
+    try:
+        def read_storage(key, timeout):
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                for storage in (ARTIFACTS / "fullscreen-data").rglob("storage.json"):
+                    try:
+                        stored = json.loads(storage.read_text())
+                        if stored.get("window-management-fullscreen-error"):
+                            raise AssertionError(stored["window-management-fullscreen-error"])
+                        if stored.get(key): return json.loads(stored[key])
+                    except (OSError, json.JSONDecodeError):
+                        pass
+                time.sleep(.2)
+            raise AssertionError(f"SDK fixture did not report {key}")
+
+        def ax_fullscreen():
+            script = f'''tell application "System Events" to tell (first application process whose unix id is {fixture.pid}) to get value of attribute "AXFullScreen" of first window'''
+            return subprocess.check_output(["osascript", "-e", script], text=True).strip()
+
+        pending = read_storage("window-management-fullscreen-pending", 30)
+        assert pending["fullscreen"]["bounds"] == "fullscreen", pending
+        assert ax_fullscreen() == "true", "System Events did not observe fullscreen"
+        capture_owned("fullscreen-entered")
+        result = read_storage("window-management-fullscreen", 40)
+        assert ax_fullscreen() == "false", "System Events did not observe fullscreen exit"
+        assert result["restored"]["id"] == pending["id"]
+        for group, fields in (("position", ("x", "y")), ("size", ("width", "height"))):
+            for field in fields:
+                assert abs(result["restored"]["bounds"][group][field] - result["before"][group][field]) <= 2, result
+        capture_owned("fullscreen-restored")
+        print("PASS SDK bridge owned fixture fullscreen enter/restore", ARTIFACTS)
+    finally:
+        if pending:
+            try:
+                call("set", {"id": pending["id"], "bounds": pending["before"]})
+            except (OSError, subprocess.CalledProcessError, json.JSONDecodeError):
+                pass
+        gui.terminate(); gui.wait(timeout=10)
+
 def call(operation, payload={}):
     return json.loads(subprocess.check_output([str(helper), operation, "0", json.dumps(payload)], text=True))
 
 try:
+    if "--fullscreen" in sys.argv:
+        run_fullscreen_sdk_fixture()
+        raise SystemExit(0)
     if "--cross-space" in sys.argv:
         run_cross_space_sdk_fixture()
         raise SystemExit(0)

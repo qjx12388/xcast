@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import React from './node_modules/react/index.js';
 import { FormValidation, useCachedPromise, useCachedState, useForm, useLocalStorage, usePromise } from './utils.mjs';
 import { LocalStorage } from './sdk.mjs';
-import { Action, ActionPanel, ActionPanelItem, ActionPanelSection, ActionPanelSubmenu, AI, Alert, AlertActionStyle, BrowserExtension, Cache, Clipboard, Color, CopyToClipboardAction, Detail, Form, FormCheckbox, FormDatePicker, FormDropdown, FormDropdownItem, FormDropdownSection, FormSeparator, FormTagPicker, FormTagPickerItem, FormTextArea, FormTextField, Grid, Icon, Image, ImageMask, Keyboard, LaunchType, List, ListItem, ListSection, MenuBarExtra, OAuth, OpenAction, OpenInBrowserAction, OpenWithAction, PasteAction, PopToRootType, PushAction, ShowInFinderAction, SubmitFormAction, Toast, ToastStyle, TrashAction, WindowManagement, captureException, captureMemorySnapshot, clearSearchBar, closeMainWindow, configureRuntime, confirmAlert, environment, getApplications, getDefaultApplication, getFrontmostApplication, getSelectedFinderItems, getSelectedText, getPreferenceValues, handleHostResult, handleToastAction, launchCommand, openCommandPreferences, openExtensionPreferences, popToRoot, preferences, randomId, render, renderView, showHUD, showInFinder, showToast, specialKeys, trash, unstable_AI, updateCommandMetadata, useActionPanel, useId, useUnstableAI, ViewSession } from './sdk.mjs';
+import { Action, ActionPanel, ActionPanelItem, ActionPanelSection, ActionPanelSubmenu, AI, Alert, AlertActionStyle, BrowserExtension, Cache, Clipboard, Color, CopyToClipboardAction, Detail, Form, FormCheckbox, FormDatePicker, FormDropdown, FormDropdownItem, FormDropdownSection, FormSeparator, FormTagPicker, FormTagPickerItem, FormTextArea, FormTextField, Grid, Icon, Image, ImageMask, Keyboard, LaunchType, List, ListItem, ListSection, MenuBarExtra, OAuth, OpenAction, OpenInBrowserAction, OpenWithAction, PasteAction, PopToRootType, PushAction, ShowInFinderAction, SubmitFormAction, Toast, ToastStyle, TrashAction, WindowManagement, captureException, captureMemorySnapshot, clearSearchBar, closeMainWindow, configureRuntime, confirmAlert, environment, getApplications, getDefaultApplication, getFrontmostApplication, getSelectedFinderItems, getSelectedText, getPreferenceValues, handleHostResult, handleToastAction, launchCommand, open, openCommandPreferences, openExtensionPreferences, popToRoot, preferences, randomId, render, renderView, showHUD, showInFinder, showToast, specialKeys, trash, unstable_AI, updateCommandMetadata, useActionPanel, useId, useUnstableAI, ViewSession } from './sdk.mjs';
 
 test('BrowserExtension validates options and uses host calls', async () => {
   const calls = [];
@@ -1831,7 +1831,29 @@ test('clipboard accepts every Node PathLike file form', async () => {
   ]);
   await assert.rejects(Clipboard.copy({ file: new URL('https://example.com/a') }), /scheme file/);
   await assert.rejects(Clipboard.copy({ file: 42 }), /path must be a string, Buffer, or file URL/);
-  await assert.rejects(Clipboard.copy({ file: Buffer.from([0xff]) }), /encoded data/);
+  await Clipboard.copy({ file: Buffer.from([0x2f, 0xff]) });
+  await Clipboard.copy({ file: new URL('file:///tmp/%FF') });
+  assert.deepEqual(calls.slice(-2).map(call => call.payload.file), [
+    { base64: 'L/8=' }, { base64: 'L3RtcC//' },
+  ]);
+});
+
+test('open accepts an HTTPS URL object', async () => {
+  const calls = [];
+  configureRuntime({ send: message => {
+    calls.push(message);
+    queueMicrotask(() => handleHostResult({ call_id: message.call_id, ok: true, value: null }));
+  } });
+  await open(new URL('https://example.com/path'));
+  assert.deepEqual(calls[0].payload, { target: 'https://example.com/path' });
+});
+
+test('clipboard decodes binary file paths from the host', async () => {
+  configureRuntime({ send: message => queueMicrotask(() => handleHostResult({
+    call_id: message.call_id, ok: true, value: { file: { base64: 'L3RtcC//' } },
+  })) });
+  const result = await Clipboard.read();
+  assert.deepEqual(result.file, Buffer.from([0x2f, 0x74, 0x6d, 0x70, 0x2f, 0xff]));
 });
 
 test('copy action accepts a number and calls onCopy after the host responds', async () => {
@@ -2483,6 +2505,14 @@ test('Form FilePicker preserves path arrays and single-selection rules', async (
     assert.deepEqual(changed, ['/tmp/second.txt']);
     await session.action('1');
     assert.deepEqual(submitted, { files: ['/tmp/second.txt'] });
+    const wire = { base64: 'L3RtcC//' };
+    const binary = Buffer.from([0x2f, 0x74, 0x6d, 0x70, 0x2f, 0xff]);
+    await session.field('files', [wire]);
+    await assert.rejects(session.field('files', [{ base64: '!!!' }]), /invalid encoded path/);
+    assert.deepEqual(changed, [binary]);
+    assert.deepEqual(views.at(-1).fields[0].value, [wire]);
+    await session.action('1');
+    assert.deepEqual(submitted, { files: [binary] });
     await assert.rejects(session.field('files', ['/tmp/a', '/tmp/b']), /only one selection/);
     await assert.rejects(session.field('files', '/tmp/a'), /string array/);
   } finally { session.stop(); }
@@ -2567,6 +2597,26 @@ test('Form focus callbacks receive current values in blur then focus order', asy
     assert.deepEqual(events.slice(1), [
       { type: 'blur', target: { id: 'second', value: 'Grace' } },
       { type: 'focus', target: { id: 'first', value: 'Ada' } },
+    ]);
+  } finally { session.stop(); }
+});
+
+test('FilePicker focus and blur expose binary paths as Buffer', async () => {
+  const events = [];
+  const session = new ViewSession(() => React.createElement(Form, null,
+    React.createElement(Form.FilePicker, { id: 'files', onFocus: event => events.push(event), onBlur: event => events.push(event) }),
+    React.createElement(Form.TextField, { id: 'other' })), {}, () => {});
+  try {
+    await session.start();
+    await session.field('files', [{ base64: 'L3RtcC//' }]);
+    await session.focus('other');
+    events.length = 0;
+    await session.focus('files');
+    await session.focus('other');
+    const path = Buffer.from([0x2f, 0x74, 0x6d, 0x70, 0x2f, 0xff]);
+    assert.deepEqual(events, [
+      { type: 'focus', target: { id: 'files', value: [path] } },
+      { type: 'blur', target: { id: 'files', value: [path] } },
     ]);
   } finally { session.stop(); }
 });
@@ -2817,6 +2867,41 @@ test('sandboxed command completes a host-mediated clipboard request', async () =
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('worker round trips binary clipboard paths across JSON', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xcast-binary-path-'));
+  try {
+    await mkdir(join(root, 'dist'));
+    await writeFile(join(root, 'package.json'), JSON.stringify({ name: 'fixture', commands: [{ name: 'binary', mode: 'no-view' }] }));
+    await writeFile(join(root, 'dist/package.json'), '{"type":"module"}');
+    await writeFile(join(root, 'dist/binary.js'), `
+      import { Clipboard } from '@raycast/api';
+      export default async () => { const content = await Clipboard.read(); await Clipboard.copy({ file: content.file }); };
+    `);
+    const child = spawn(process.execPath, [new URL('./worker.mjs', import.meta.url).pathname, root]);
+    let buffer = '';
+    const calls = [];
+    child.stdout.setEncoding('utf8').on('data', chunk => {
+      buffer += chunk;
+      while (buffer.includes('\n')) {
+        const index = buffer.indexOf('\n');
+        const message = JSON.parse(buffer.slice(0, index));
+        buffer = buffer.slice(index + 1);
+        if (message.type === 'ready') child.stdin.write(JSON.stringify({ type: 'invoke', request_id: '1', command: 'binary' }) + '\n');
+        if (message.type === 'host_call') {
+          calls.push(message);
+          child.stdin.write(JSON.stringify({ type: 'host_result', call_id: message.call_id, ok: true,
+            value: message.method === 'clipboard_read' ? { file: { base64: 'L3RtcC//' } } : null }) + '\n');
+        }
+        if (message.type === 'result') child.stdin.end();
+      }
+    });
+    const exit = await new Promise((resolve, reject) => { child.on('close', resolve); child.on('error', reject); });
+    assert.equal(exit, 0);
+    assert.deepEqual(calls.map(call => call.method), ['clipboard_read', 'clipboard_copy']);
+    assert.deepEqual(calls[1].payload.file, { base64: 'L3RtcC//' });
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('getSelectedText resolves a host selection and rejects a missing selection', async () => {

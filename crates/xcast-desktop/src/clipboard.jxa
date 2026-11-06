@@ -11,9 +11,9 @@ function run(argv) {
     // Publish content and privacy markers together, so a watcher cannot observe
     // the content before its Concealed/Transient marker has been attached.
     const item = $.NSPasteboardItem.alloc.init;
-    if (request.file !== undefined) {
-      const url = $.NSURL.fileURLWithPath(string(request.file));
-      if (!item.setStringForType(url.absoluteString, string('public.file-url'))) throw new Error('file clipboard write failed');
+    if (request.fileUrl !== undefined || request.file !== undefined) {
+      const fileURL = request.fileUrl !== undefined ? string(request.fileUrl) : $.NSURL.fileURLWithPath(string(request.file)).absoluteString;
+      if (!item.setStringForType(fileURL, string('public.file-url'))) throw new Error('file clipboard write failed');
     } else if (request.html !== undefined) {
       if (!item.setStringForType(string(request.html), string('public.html'))) throw new Error('HTML clipboard write failed');
       if (request.text !== undefined && !item.setStringForType(string(request.text), $.NSPasteboardTypeString)) throw new Error('text clipboard write failed');
@@ -32,7 +32,7 @@ function run(argv) {
   }
   const result = { text: unwrap(board.stringForType($.NSPasteboardTypeString)) || '' };
   const fileURL = unwrap(board.stringForType(string('public.file-url')));
-  if (fileURL) result.file = unwrap($.NSURL.URLWithString(string(fileURL)).path);
+  if (fileURL) result.fileUrl = fileURL;
   const html = unwrap(board.stringForType(string('public.html')));
   if (html) result.html = html;
   return JSON.stringify(result);
