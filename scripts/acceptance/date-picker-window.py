@@ -196,11 +196,11 @@ try:
 
     # Form.DatePicker date-only: native dialog opens on the initial value and
     # accepts it; min/max are the surrounding selectable range.
-    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "514", "88"], check=True)
+    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "514", "70"], check=True)
     time.sleep(.4)
     if not modal_visible("Choose Date"):
         # AppKit may consume the first click while activating the owned window.
-        subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "514", "88"], check=True)
+        subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "514", "70"], check=True)
     wait_for(lambda: modal_visible("Choose Date"), "native date modal")
     boundary("02-date-picker-before-accept")
     key(125)  # Move the selected day down to the min bound (Nov 1).
@@ -251,7 +251,7 @@ try:
     assert state().get("dateTime") == "2026-11-03 14:30:00", state()
 
     # The inline field remains editable alongside the native Calendar button.
-    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "300", "140"], check=True)
+    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "300", "120"], check=True)
     osa('tell targetProcess to keystroke "a" using command down')
     subprocess.run([str(WINDOW_HELPER), "type", "2026-11-02 14:30:00"], check=True)
     wait_for(lambda: state().get("dateTime") == "2026-11-02 14:30:00", "inline date-time text edit")

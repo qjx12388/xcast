@@ -6,11 +6,15 @@ This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-Latest evidence is retained in [the native-polish archive](evidence/2026-11-06-phase-b-native-polish/README.md).
+Latest evidence is retained in [the visual-alignment archive](evidence/2026-11-06-phase-b-visual-alignment/README.md)
+and [the bounds/byte-path archive](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md).
 The final bundle passed 157 desktop tests and eight retained-reference visual
-samples (dates, Metadata, ActionPanel root/submenu/scroll, List and Grid).
-Extension typography, neutral backgrounds, split detail, accessory fitting,
-compact actions and footer sizing were adjusted. Real system Pinyin, entered
+states (dates, Metadata, ActionPanel root/submenu/scroll, List and Grid).
+Shortcut badges, Form geometry, action surfaces, submenu labels and footer
+command icons were adjusted. Valid PNG pixel checks verify command-icon override,
+extension-icon fallback and clearing on host views; screenshots are converted
+from their display ICC profile to sRGB before color assertions. ActionPanel,
+calendar/text DatePicker and Form reset pass native regression. Real system Pinyin, entered
 with physical keycodes, passed composition/commit/cancel/backspace checks in
 main search, action search and Form input without accidental action dispatch.
 The marked-selection fix interprets UTF-16 offsets relative to replacement text.
@@ -22,7 +26,9 @@ restoration. This supersedes the earlier failed experiment and explicit rejectio
 Physical two-display acceptance passed negative origins, different scale factors,
 external positions below the built-in display and near its edge, returning to
 the built-in screen and original geometry. Arbitrary straddling geometry remains
-unaccepted: AppKit ignored the tested cross-display straddle request.
+unaccepted: AppKit asynchronously relocated the tested cross-display request.
+Requested bounds now require stable readback; failure explicitly rejects and
+verifies restoration of the original geometry, rather than reporting success.
 
 Private Space ABI support is verified only on macOS 27.2 (26B123). Missing APIs
 fail explicitly; moves require Accessibility permission and validated regular-app
@@ -32,10 +38,15 @@ succeed before AX failure. No stronger cross-version guarantee is implied.
 
 Native calendar with editable text, Quick Look host-SIGKILL cleanup,
 Accessibility fullscreen restoration, live Chromium messaging and binary-path
-transport retain their preceding focused evidence. Actual native operations on
-non-UTF-8 filenames remain unaccepted because this filesystem rejects creating
-them. Full visual parity remains open (materials, exact fonts/keycaps, metadata
-and icon spacing, MenuBarExtra combinations); normalized side-by-side images
+transport retain their preceding focused evidence. APFS rejected creating an
+actual non-UTF-8 filename. An owned temporary OrbStack mount exposed one created
+by Linux: macOS listing/stat and SDK Buffer clipboard passed, but native
+read/create/rename returned EINVAL, unlink reported success without deletion
+according to the independent Linux oracle, and Trash rejected. Native operations
+remain unaccepted. The private pasteboard fallback preserves SDK URL bytes and
+does not guarantee native opening. Full visual parity remains open (materials,
+exact font metrics, Metadata/accessory spacing, footer and MenuBarExtra
+combinations); normalized side-by-side images
 record the current differences. The strict plan remains in Phase B. Store,
 SaaS production and release work have not started; commits are local only and
 GitHub Actions has not run.
@@ -1572,3 +1583,46 @@ static review found no definite new blocker after the date range/draft/IME fixes
 Bridge/parser/full-workspace suites were not rerun. Phase B remains open for full
 visuals, arbitrary straddling rectangles and true native non-UTF-8 operations.
 Delivery is local only; Store/C/D and GitHub Actions have not started.
+
+## 2026-11-06 — Visual alignment and calibrated native regression
+
+[Durable evidence](evidence/2026-11-06-phase-b-visual-alignment/README.md) retains
+eight final-bundle visual states and seven normalized pairs with the unchanged
+official reference. Compact shortcut badges, semibold List/Grid/action labels,
+neutral Grid/action surfaces, Form header/control geometry, submenu ellipsis and
+nested Return-badge treatment now follow the reference more closely. Footer
+command pills resolve the command manifest icon before the extension icon and
+clear cached icons when leaving the extension or entering host views. Extension
+root canonicalization handles `/tmp` aliases while retaining path confinement.
+
+The retained comparison icon has an invalid PNG IDAT checksum; its blank image
+is not evidence against the icon renderer. A separate valid synthetic PNG fixture
+verifies command override and extension fallback (1296 sRGB pixels each) and
+clearing on host Diagnostics (zero). Screenshot pixel assertions convert the
+embedded display ICC profile to sRGB. Image validation was not weakened.
+
+A minimized native mouse loop reproduced an intermittently dropped synthetic
+zero-duration click on attempt 4. Changing only the down/up interval to 80ms
+passed 12 consecutive callbacks. The shared acceptance helper now includes that
+press interval; no production handler or callback assertion was weakened. The
+full ActionPanel regression then passed with three independent single-click
+callbacks, keyboard, search, List/Form input preservation, submenu/scroll,
+override, choice-only/empty Form focus and footer checks. Final-bundle date
+text/calendar/draft guards, Form reset and physical system Pinyin main/action/Form
+regressions also pass, run serially.
+
+Desktop tests **157/157**, development bundle, fmt, clippy (existing warnings),
+Python syntax and available ActionPanel/Form static fixtures pass. Only selected
+synthetic owned-window captures, result JSON and logs are archived. Complete
+visual parity remains open for materials/font metrics, Metadata/accessory spacing,
+footer and MenuBarExtra combinations; the user-selected numeric date input plus
+native calendar differs from the reference's expression entry.
+
+The preceding bounds/byte-path evidence still applies: AppKit relocates the
+tested straddling rectangle, which XCast explicitly rejects and restores;
+actual byte filenames exposed through OrbStack permit macOS list/stat and SDK
+clipboard roundtrip, but native read/write/rename/delete/Trash remain unaccepted.
+The temporary volume was removed; no Linux proxy or new filesystem permission
+was added. Cross-Space and ordinary multi-display evidence remains valid within
+its recorded scope. Phase B remains open. Store/C/D and GitHub Actions were not
+started; delivery is local only.

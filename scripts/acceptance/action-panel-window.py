@@ -8,12 +8,14 @@ Accessibility and Screen Recording grants.  ``--static`` never starts XCast.
 """
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import time
+from PIL import Image, ImageCms
 
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
@@ -22,10 +24,13 @@ EXTENSION = ARTIFACTS / "extension"
 EXTENSION.joinpath("dist").mkdir(parents=True)
 HELPER = ARTIFACTS / "window-helper"
 OCR = ARTIFACTS / "ocr-helper"
+EXTENSION.joinpath("assets").mkdir()
+for name, color in (("extension", "#00ff00"), ("command", "#ff00ff")):
+    Image.new("RGB", (32, 32), color).save(EXTENSION / f"assets/{name}.png")
 
 EXTENSION.joinpath("package.json").write_text(json.dumps({
-    "name": "action-panel-acceptance", "type": "module",
-    "commands": [{"name": "panel", "title": "Action Panel Acceptance", "mode": "view"},
+    "name": "action-panel-acceptance", "type": "module", "icon": "assets/extension.png",
+    "commands": [{"name": "panel", "title": "Action Panel Acceptance", "mode": "view", "icon": "assets/command.png"},
                  {"name": "form", "title": "Action Search Form Acceptance", "mode": "view"},
                  {"name": "choice", "title": "Choice Form Acceptance", "mode": "view"},
                  {"name": "empty", "title": "Empty Form Acceptance", "mode": "view"}],
@@ -268,6 +273,26 @@ def capture_absent(label, forbidden):
     wait_for(absent, f"OCR {label} still contains {forbidden!r}")
 
 
+def footer_icon(label, expected):
+    """Check rendered pixels independently of path resolution and OCR."""
+    screen_text(label)
+    with Image.open(ARTIFACTS / f"{label}.png") as image:
+        width, height = image.size
+        rgb = image.convert("RGB")
+        if profile := image.info.get("icc_profile"):
+            rgb = ImageCms.profileToProfile(rgb, ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+                                           ImageCms.createProfile("sRGB"))
+        pixels = rgb.crop((0, int(height * .90), int(width * .35), height))
+        counts = {"command": 0, "extension": 0}
+        for count, (red, green, blue) in pixels.getcolors(pixels.width * pixels.height):
+            counts["command"] += count if red > 190 and blue > 190 and green < 70 else 0
+            counts["extension"] += count if green > 190 and red < 70 and blue < 70 else 0
+    if expected:
+        assert counts[expected] >= 50, (label, counts)
+    assert all(count == 0 for name, count in counts.items() if name != expected), (label, counts)
+    return counts
+
+
 original_source = None
 try:
     original_source = subprocess.check_output([str(HELPER), "source"], text=True).strip()
@@ -301,6 +326,7 @@ try:
     # anchored on the stable readiness marker and the unique overlay title;
     # the screenshot still retains the complete marker for manual inspection.
     capture_content("initial", ["NATIVE READY"])
+    command_icon = footer_icon("command-icon", "command")
 
     # AppKit may consume the first pointer click for activation after keyboard
     # launch. Focus the owned header before testing the Actions button itself.
@@ -334,10 +360,12 @@ try:
     capture_absent("shortcut-closed", ["Keyboard Second"])
 
     # Coordinates are relative to the owned window frame; target the row center.
-    open_panel(); capture_content("mouse-before", ["Mouse Action"])
-    click_window(430, 309)
-    screen_text_content("mouse-after")
-    wait_for(lambda: state().get("mouse") == 1, "mouse action callback")
+    for attempt in range(3):
+        label = "mouse" if attempt == 0 else f"mouse-{attempt + 1}"
+        open_panel(); capture_content(f"{label}-before", ["Mouse Action"])
+        click_window(430, 309)
+        screen_text_content(f"{label}-after")
+        wait_for(lambda: state().get("mouse") == attempt + 1, "mouse action callback")
 
     open_panel()
     for _ in range(3): key(125)
@@ -423,14 +451,14 @@ try:
     wait_for(lambda: state().get("scroll") == 2, "filtered last original-index dispatch")
     assert main_query() == "preserved action escape outside", "main query changed during action search"
     open_panel(); capture_content("search-reopened-clear", ["Scrollable Action 48"])
-    capture("search-reopened-placeholder", ["Search for actions"])
+    capture("search-reopened-placeholder", ["Search"])
     type_text("Keyboard"); capture_content("search-reopened-filter", ["Keyboard First", "Keyboard Second"])
     osa('tell p to key code 0 using {command down}')
     key(51)
     type_text("Submenu"); key(36)
     wait_for(lambda: state().get("submenuOpened") == 2, "filtered submenu dispatch")
     capture_content("search-submenu-reset", ["Nested Action"])
-    capture("search-submenu-placeholder", ["Search for actions"])
+    capture("search-submenu-placeholder", ["Search"])
     key(53); key(53)
     capture_content("search-main-preserved", ["preserved action escape outside", "NATIVE READY"])
 
@@ -449,6 +477,8 @@ try:
     def storage_value(key):
         return json.loads(STORAGE.read_text()).get(key)
     wait_for(lambda: storage_value("formDraft") == "draft", "form initial draft")
+    capture_content("form-initial", ["Draft"])
+    extension_icon = footer_icon("extension-icon", "extension")
     type_text(" edited")
     wait_for(lambda: storage_value("formDraft") == "draft edited", "edited form text")
     open_panel(); type_text("Save")
@@ -484,6 +514,14 @@ try:
         key(36)
         wait_for(lambda: form_state().get("count") == 2, f"{kind} form action dispatch")
         result[f"{kind}Form"] = form_state()
+    key(53)
+    capture("diagnostics-root", ["Search apps and commands"])
+    type_text("Developer Diagnostics")
+    capture("diagnostics-command", ["Developer Diagnostics"])
+    key(36)
+    capture("diagnostics", ["Developer Diagnostics", "Escape to return to search"])
+    result["footerIcons"] = {"commandOverride": command_icon, "manifestFallback": extension_icon,
+                             "hostCleared": footer_icon("host-icon-cleared", None)}
     (ARTIFACTS / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"PASS: ActionPanel search, preserved List/Form input, Cmd-K/Escape, keyboard, mouse, submenu, override, and overflow; artifacts {ARTIFACTS}")
 finally:

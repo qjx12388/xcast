@@ -156,13 +156,13 @@ try:
     wait_for(lambda: subprocess.run([str(FIXTURE), "window", str(gui.pid)], capture_output=True).returncode == 0,
              "window creation")
     osa('perform action "AXRaise" of window 1 of p')
-    click(330, 90)
+    click(330, 70)
     wait_for(lambda: stored_item("values") == {"first": "Alpha", "second": "Beta"}, "initial values")
     # The first action-installed error verifies reset clears errors, not only
     # the text values.  Wait for it before changing either native field.
     wait_for(lambda: stored_item("errors") == {"first": "Required acceptance error"}, "initial validation error")
     screenshot_text("initial-form")
-    replace_field(90, "Changed First")
+    replace_field(70, "Changed First")
     # The validation message disappears after editing; navigate by field order.
     osa('tell p to key code 125')
     osa('tell p to key code 0 using command down')
@@ -173,7 +173,7 @@ try:
     wait_for(lambda: stored_item("errors") == {"first": "Required acceptance error"}, "error before reset")
     screenshot_text("edited-form")
     # Cmd+R invokes the public Action shortcut in the native action panel.
-    click(330, 90)
+    click(330, 70)
     osa('tell p to keystroke "r" using command down')
     wait_for(lambda: stored_item("values") == {"first": "Alpha", "second": "Beta"}, "form.reset values")
     wait_for(lambda: stored_item("errors") == {}, "form.reset errors")

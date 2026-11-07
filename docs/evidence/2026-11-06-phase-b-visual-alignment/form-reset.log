@@ -1,0 +1,3 @@
+Registered 1 commands
+PASS: native Form displays Alpha/Beta and no validation error
+PASS: useForm keyboard edits, reset(), LocalStorage and native OCR; artifacts /private/tmp/xcast-form-reset-window-bz7hb_pr

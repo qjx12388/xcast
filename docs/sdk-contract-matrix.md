@@ -4,7 +4,7 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-最新证据见 [原生打磨归档](evidence/2026-11-06-phase-b-native-polish/README.md)：最终 bundle 的 157 项 desktop 测试通过；日期、Metadata、ActionPanel 根/子菜单/滚动、List/Grid 共八个参考样例完成实窗截图。真实系统拼音通过主搜索、动作搜索和 Form 输入的组合、提交、取消、退格及无误触检查；修正 marked selection 相对替换文本的 UTF-16 偏移。跨 Space 已实现：SDK 驱动到另一显示器的活动 Space、同屏非活动 Space，独立目标截图/OCR、成员归属与恢复均通过；修正此前“不支持”的结论。真实双显示器负原点、不同缩放、外屏低于内屏底边和靠边位置及往返恢复通过。跨屏横跨边界的任意矩形仍未验收，AppKit 会忽略已测请求。完整视觉 parity 和真实非 UTF-8 文件操作仍开放。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
+最新证据见 [视觉对齐归档](evidence/2026-11-06-phase-b-visual-alignment/README.md)及 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)：最终 bundle 的 157 项 desktop 测试通过；八个视觉状态和七组留存官方参考并排图完成，调整 keycap、Form 几何、动作面板和页脚图标。动作面板（含三次独立单击）、图标 override/fallback/清理、日期文本/日历、Form reset 和真实系统拼音回归通过；截图颜色断言先转 sRGB。跨 Space 活动外屏/同屏非活动目标及普通双显示器矩形保留前轮通过证据。已测横跨矩形被 AppKit 重定位，现明确拒绝并验证恢复，不能算支持横跨。真实 `ff` 文件名已由 Linux 创建并经 OrbStack 挂载探测：macOS list/stat、SDK 字节剪贴板通过，读/创建/改名 EINVAL，unlink 无实际删除，Trash 拒绝。完整视觉 parity、任意横跨矩形和真实字节路径原生操作仍开放。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
 
 前轮 Metadata 布局证据见 [双栏详情归档](evidence/2026-11-06-metadata-layout/README.md)：`List.isShowingDetail` 的选中详情移到右栏并独立滚动；标题与值分列，值/标签右对齐。显式和自动 ID 的四个长详情切换、空详情、tooltip/标签/根与空视图回调、受控 List/Grid 和独立 Detail 导航实窗通过；desktop 153 项通过。此结果修正此前的上下堆叠布局，不构成完整视觉 parity。
 
@@ -18,9 +18,9 @@
 | Toast / HUD / Alert | 可更新原生浮层、操作按钮、确认与取消、记住选择、破坏性操作、图标 | 有桥接和原生窗口证据；多显示器布局/同时多通知不宣称与 Raycast 像素相同 |
 | Storage / Cache | extension-scoped storage、namespace、LRU、TTL、订阅、持久化与损坏缓存回退 | bridge/host 测试；不复用 Raycast 数据库格式 |
 | Window / Search / navigation | closeMainWindow、clearSearchBar、popToRoot、持久化默认窗口行为、React push/pop callbacks；受控 `searchText`、`selectedItemId`、用户输入协调及组件替换 selection 已进入实时协议 | 协议/桥接测试已覆盖；没有把每种组件替换和跨窗口原生视觉行为宣称为完整 GUI 验收 |
-| Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 路径以 base64 无损传输，原生 URL 保留字节；本机无法创建对应真实文件，原生操作验收仍开放，系统权限由当前设备决定 |
+| Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 路径以 base64 无损传输，原生 URL 保留字节；[真实字节文件探测](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)仅 list/stat、SDK 剪贴板通过，原生读/写/改名/删除/Trash 未通过；私有 pasteboard flavor 不保证原生打开，系统权限由当前设备决定 |
 | BrowserExtension | browser/native messaging 内容及标签页读取 | 已有浏览器验收；需用户安装并连接浏览器扩展 |
-| WindowManagement | 当前窗口/bounds、opaque Space ID、枚举/归属、同 Space/跨 Space 移动、全屏 | [原生证据](evidence/2026-11-06-phase-b-native-polish/README.md)：活动/非活动目标、独立目标视觉和恢复、真实双显示器通过；AX 授权及目标校验保留。私有移动 ABI 仅在 macOS 27.2 验证；超时可晚到，桌面+尺寸并非原子操作；跨屏横跨矩形仍开放 |
+| WindowManagement | 当前窗口/bounds、opaque Space ID、枚举/归属、同 Space/跨 Space 移动、全屏 | [原生证据](evidence/2026-11-06-phase-b-native-polish/README.md)：活动/非活动目标、独立目标视觉和恢复、真实双显示器通过；[bounds 验证](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)要求请求字段稳定回读，失败验证恢复；横跨矩形明确拒绝并恢复，支持仍开放。AX 授权及目标校验保留；私有移动 ABI 仅在 macOS 27.2 验证，超时可晚到，桌面+尺寸并非原子操作 |
 | launchCommand / metadata / deeplink | host 路由、launch props、generation、metadata、命令和工具入口 | 不复用 Raycast 私有 Store 身份或 URL 所有权 |
 | preferences / environment / diagnostics | manifest defaults、命令覆盖、Keychain 密码、capability flags、诊断持久化及 Developer Tools | canAccess 是宿主能力标识，不能代替 macOS 授权结果；诊断/工具窗口已验收 |
 

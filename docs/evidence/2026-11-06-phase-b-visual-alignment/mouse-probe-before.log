@@ -1,0 +1,27 @@
+Registered 4 commands
+[MOUSE-PROBE] type=5 flags=0 down=false
+[MOUSE-PROBE] type=1 flags=0 down=false
+[MOUSE-PROBE] type=2 flags=0 down=false
+PROBE 0: {'keyboardFirst': 0, 'keyboardSecond': 0, 'mouse': 1, 'submenuOpened': 0, 'nested': 0, 'override': 0, 'scroll': 0, 'overridden': False}
+[MOUSE-PROBE] type=5 flags=0 down=false
+[MOUSE-PROBE] type=1 flags=536870912 down=false
+[MOUSE-PROBE] type=2 flags=536870912 down=false
+PROBE 1: {'keyboardFirst': 0, 'keyboardSecond': 0, 'mouse': 2, 'submenuOpened': 0, 'nested': 0, 'override': 0, 'scroll': 0, 'overridden': False}
+[MOUSE-PROBE] type=5 flags=0 down=false
+[MOUSE-PROBE] type=1 flags=536870912 down=false
+[MOUSE-PROBE] type=2 flags=536870912 down=false
+PROBE 2: {'keyboardFirst': 0, 'keyboardSecond': 0, 'mouse': 3, 'submenuOpened': 0, 'nested': 0, 'override': 0, 'scroll': 0, 'overridden': False}
+[MOUSE-PROBE] type=5 flags=0 down=false
+[MOUSE-PROBE] type=1 flags=536870912 down=false
+[MOUSE-PROBE] type=2 flags=536870912 down=false
+PROBE 3: {'keyboardFirst': 0, 'keyboardSecond': 0, 'mouse': 3, 'submenuOpened': 0, 'nested': 0, 'override': 0, 'scroll': 0, 'overridden': False}
+Traceback (most recent call last):
+  File "/tmp/xcast-mouse-probe.py", line 25, in <module>
+    exec(compile(source,str(path),'exec'),{'__file__':str(path),'__name__':'__main__'})
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 337, in <module>
+    def list_text(label):
+        ^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 149, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: mouse action callback; inspect /private/tmp/xcast-action-panel-window-vhpasr81

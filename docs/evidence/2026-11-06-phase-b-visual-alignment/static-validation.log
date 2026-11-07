@@ -1,0 +1,6 @@
+PASS Python AST action-panel-window.py
+PASS Python AST date-picker-window.py
+PASS Python AST form-reset-window.py
+PASS Python AST visual-comparison-window.py
+PASS static ActionPanel fixture; artifacts /private/tmp/xcast-action-panel-window-0aw5q4h1
+PASS static Form reset fixture; artifacts /private/tmp/xcast-form-reset-window-sq2k2m7q

@@ -1,0 +1,9 @@
+Registered 4 commands
+PASS main list remains in place behind popup
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 366, in <module>
+    wait_for(lambda: state().get("mouse") == 1, "mouse action callback")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 149, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: mouse action callback; inspect /private/tmp/xcast-action-panel-window-lq84_00k

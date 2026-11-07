@@ -841,9 +841,9 @@ fn shortcut_badges(label: &str) -> gpui::Div {
         .items_center()
         .children(shortcut_keycaps(label).into_iter().map(|key| {
             div()
-                .min_w(px(20.))
-                .h(px(22.))
-                .px_1()
+                .min_w(px(16.))
+                .h(px(18.))
+                .px(px(3.))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -922,7 +922,8 @@ fn resolve_extension_icon(root: &Path, source: &str) -> Option<String> {
         return None;
     };
     let path = candidate.canonicalize().ok()?;
-    let allowed = path.starts_with(root) || path.starts_with(builtin.canonicalize().ok()?);
+    let allowed = path.starts_with(root.canonicalize().ok()?)
+        || path.starts_with(builtin.canonicalize().ok()?);
     let image = path.extension()?.to_str()?.to_ascii_lowercase();
     (allowed && ["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"].contains(&image.as_str()))
         .then(|| path.to_string_lossy().into_owned())
@@ -2006,6 +2007,7 @@ mod action_tests {
         let root = std::env::temp_dir().join(format!("xcast-icon-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(root.join("assets")).unwrap();
         std::fs::write(root.join("assets/custom.png"), b"png").unwrap();
+        assert!(resolve_extension_icon(&root, "assets/custom.png").is_some());
         let root = root.canonicalize().unwrap();
         assert!(resolve_extension_icon(&root, "assets/custom.png").is_some());
         assert!(resolve_extension_icon(&root, "custom.png").is_some());
@@ -2541,6 +2543,7 @@ struct Launcher {
     mode: Mode,
     extension_control: Option<std::sync::mpsc::Sender<serde_json::Value>>,
     extension_root: Option<std::path::PathBuf>,
+    extension_icon: Option<PathBuf>,
     extension_generation: u64,
     extension_depth: usize,
     extension_query: String,
@@ -3497,6 +3500,9 @@ impl Launcher {
     }
 
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
+        if !matches!(&mode, Mode::ExtensionView { .. }) || self.extension_control.is_none() {
+            self.extension_icon = None;
+        }
         if matches!(self.mode, Mode::FileSearch) {
             self.file_generation
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -5391,6 +5397,17 @@ impl Launcher {
                 let (control_tx, control_rx) = std::sync::mpsc::channel();
                 self.extension_control = Some(control_tx);
                 self.extension_root = Some(target.directory.clone());
+                self.extension_icon = manifest["commands"]
+                    .as_array()
+                    .and_then(|commands| {
+                        commands
+                            .iter()
+                            .find(|command| command["name"] == target.command)
+                    })
+                    .and_then(|command| command["icon"].as_str())
+                    .or_else(|| manifest["icon"].as_str())
+                    .and_then(|source| resolve_extension_icon(&target.directory, source))
+                    .map(PathBuf::from);
                 let (tx, rx) = std::sync::mpsc::channel();
                 let selected_text = self.selected_text.clone();
                 let mut fallback_text = launch
@@ -6106,7 +6123,7 @@ impl Render for Launcher {
                             .overflow_y_scroll()
                             .overflow_x_hidden()
                             .border_l_1()
-                            .border_color(rgb(0x3b4150))
+                            .border_color(rgb(0x353535))
                             .flex()
                             .flex_col()
                             .children(extension_detail_rows(
@@ -6237,6 +6254,7 @@ impl Render for Launcher {
                                     .mx_4()
                                     .px_3()
                                     .py_2()
+                                    .min_h(px(56.))
                                     .rounded_md()
                                     .text_size(px(13.))
                                     .on_mouse_down(
@@ -6258,6 +6276,7 @@ impl Render for Launcher {
                                             .min_w_0()
                                             .px_2()
                                             .py_1()
+                                            .when(field["kind"] != "textarea", |control| control.h(px(34.)).py_0())
                                             .rounded(px(6.))
                                             .border_1()
                                             .border_color(rgb(if index == self.selected { 0x777777 } else { 0x454545 }))
@@ -6367,7 +6386,7 @@ impl Render for Launcher {
                                 .flex()
                                 .flex_col()
                                 .when(is_grid, |card| {
-                                    card.w(px(card_width)).flex_shrink_0().gap_1().m_1()
+                                    card.w(px(card_width)).flex_shrink_0().gap_1().mx_1().mb_1()
                                 })
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
@@ -6416,7 +6435,8 @@ impl Render for Launcher {
                                         .when(is_grid, |row| {
                                             row.flex_col()
                                                 .gap_1()
-                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                                .text_size(px(13.))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                         })
                                         .when(!is_grid, |row| {
                                             row.items_center()
@@ -6426,6 +6446,7 @@ impl Render for Launcher {
                                                 .h(px(38.))
                                                 .rounded_md()
                                                 .text_size(px(13.))
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .bg(rgb(if index == self.selected {
                                                     0x343434
                                                 } else {
@@ -6448,7 +6469,7 @@ impl Render for Launcher {
                                                     } else {
                                                         0x292929
                                                     }))
-                                                    .bg(rgb(0x292929))
+                                                    .bg(rgb(0x242424))
                                                     .justify_center()
                                                     .items_center()
                                                     .when_some(
@@ -7117,23 +7138,30 @@ impl Render for Launcher {
                                 );
                             }
                             let selected = index == self.action_selection;
-                            let item_title =
+                            let mut item_title =
                                 action["title"].as_str().unwrap_or("Action").to_owned();
                             let destructive = action["style"] == "destructive";
-                            let shortcut = action_shortcut_label(&action["shortcut"])
-                                .or_else(|| (selected || index == 0).then(|| "↵".to_owned()));
+                            let shortcut =
+                                action_shortcut_label(&action["shortcut"]).or_else(|| {
+                                    (view["submenuOpen"] != true && (selected || index == 0))
+                                        .then(|| "↵".to_owned())
+                                });
                             let submenu = action["submenu"] == true;
+                            if submenu && !item_title.ends_with("...") && !item_title.ends_with('…')
+                            {
+                                item_title.push_str("...");
+                            }
                             let icon = action["icon_path"].as_str().map(PathBuf::from);
                             rows.push(
                                 div()
                                     .px_3()
                                     .h(px(36.))
                                     .rounded(px(7.))
-                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .bg(rgb(if selected { 0x494949 } else { 0x292929 }))
+                                    .bg(rgb(if selected { 0x494949 } else { 0x383838 }))
                                     .hover(|row| row.bg(rgb(0x494949)))
                                     .text_color(rgb(if destructive { 0xff7777 } else { 0xf2f4f8 }))
                                     .when_some(icon, |row, path| row.child(img(path).size(px(16.))))
@@ -7195,7 +7223,7 @@ impl Render for Launcher {
                             this.action_panel_open = false;
                             cx.notify();
                         }))
-                        .bg(rgb(0x292929))
+                        .bg(rgb(0x383838))
                         .child(
                             div()
                                 .id("action-panel-scroll")
@@ -7210,7 +7238,16 @@ impl Render for Launcher {
                                         .text_color(rgb(0x9da5b5))
                                         .overflow_hidden()
                                         .text_ellipsis()
-                                        .child(title),
+                                        .child(
+                                            if view["submenuOpen"] == true
+                                                && !title.ends_with("...")
+                                                && !title.ends_with('…')
+                                            {
+                                                format!("{title}...")
+                                            } else {
+                                                title
+                                            },
+                                        ),
                                 )
                                 .children(rows)
                                 .when(empty, |panel| {
@@ -7227,7 +7264,7 @@ impl Render for Launcher {
                                 .flex_shrink_0()
                                 .mt_1()
                                 .border_t_1()
-                                .border_color(rgb(0x454a57))
+                                .border_color(rgb(0x454545))
                                 .child(self.action_input.clone()),
                         ),
                 )
@@ -7698,7 +7735,7 @@ impl Render for Launcher {
             ))
             .child(div().flex().items_center().px_4()
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid" || view["kind"] == "form"), |header| header.py_4().child(
-                    div().w(px(24.)).h(px(30.)).cursor_pointer().text_size(px(28.)).text_color(rgb(0xaaaaaa)).child("‹")
+                    div().w(px(30.)).h(px(30.)).pl(px(6.)).cursor_pointer().text_size(px(28.)).text_color(rgb(0xaaaaaa)).child("‹")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             if this.extension_depth > 1 || matches!(&this.mode, Mode::ExtensionView { view, .. } if view["submenuOpen"] == true) {
                                 if let Some(control) = this.extension_control.as_ref() {
@@ -7716,7 +7753,8 @@ impl Render for Launcher {
                         }))
                 ))
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.py_4())
-                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.child(div().text_size(px(16.)).text_color(rgb(0xb0b0b0)).child(mode_label.clone())))
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.h(px(45.)).py_0())
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.child(div().flex_1().child(self.input.clone()))))
             .when_some(clipboard_toolbar, |view, row| view.child(row))
             .when_some(expansion_panel, |view, panel| view.child(panel))
@@ -7764,22 +7802,30 @@ impl Render for Launcher {
                     .py_2()
                     .text_color(rgb(0x9da5b5))
                     .text_sm()
-                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.text_size(px(12.)))
+                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.px_2().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM))
                     .flex()
                     .items_center()
                     .gap_2()
                     .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
                         div().flex_1().min_w_0().flex().child(
-                            div().max_w(px(300.)).overflow_hidden().text_ellipsis().px_3().py_1().rounded_full().bg(rgb(0x303030)).text_color(rgb(0xd0d0d0)).child(mode_label.clone())
+                            div().max_w(px(300.)).h(px(36.)).flex().items_center().gap_2().px_2().rounded_full()
+                                .border_1().border_color(rgb(0x4a4a4a)).bg(rgb(0x383838)).text_color(rgb(0xc7c7c7))
+                                .when_some(self.extension_icon.clone(), |pill, path| pill.child(img(path).size(px(18.)).flex_shrink_0()))
+                                .child(div().min_w_0().overflow_hidden().text_ellipsis().child(match &self.mode {
+                                    Mode::ExtensionView { title, .. } => title.clone(),
+                                    _ => mode_label.clone(),
+                                }))
                         )
                     ))
-                    .when_some(action_icon, |row, (path, mask)| {
-                        row.child(img(path).size(px(16.))
-                            .when(mask == "circle", |image| image.rounded_full())
-                            .when(mask == "roundedRectangle", |image| image.rounded_md()))
-                    })
                     .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(div().child(action_hint.clone())))
-                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row
+                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
+                        div().flex().items_center().gap_2().h(px(36.)).px_3().rounded_full()
+                        .border_1().border_color(rgb(0x4a4a4a)).bg(rgb(0x383838))
+                        .when_some(action_icon, |row, (path, mask)| {
+                            row.child(img(path).size(px(16.))
+                                .when(mask == "circle", |image| image.rounded_full())
+                                .when(mask == "roundedRectangle", |image| image.rounded_md()))
+                        })
                         .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
                         .child(shortcut_badges(action_hint.rsplit_once(" · ").map(|(_, keys)| keys).unwrap_or("")))
                         .child(div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(0x454545)))
@@ -7795,7 +7841,7 @@ impl Render for Launcher {
                                     }
                                 }
                                 cx.notify();
-                            })))),
+                            }))))),
             )
             .when_some(action_panel, |view, panel| view.child(panel))
     }
@@ -8302,7 +8348,7 @@ fn main() -> Result<()> {
                     let action_input = cx.new(|cx| {
                         let mut input = TextInput::new(cx);
                         input.set_compact(true);
-                        input.set_placeholder("Search for actions...", cx);
+                        input.set_placeholder("Search...", cx);
                         input
                     });
                     cx.new(|_cx| {
@@ -8324,6 +8370,7 @@ fn main() -> Result<()> {
                             mode: Mode::Search,
                             extension_control: None,
                             extension_root: None,
+                            extension_icon: None,
                             extension_generation: 0,
                             extension_depth: 0,
                             extension_query: String::new(),

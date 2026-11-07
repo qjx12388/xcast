@@ -2,6 +2,18 @@
 
 ## Current authoritative status (2026-11-06)
 
+The [visual-alignment increment](evidence/2026-11-06-phase-b-visual-alignment/README.md)
+adds compact keycaps, Form header/control geometry, neutral action surfaces,
+submenu labels and command/extension footer icons. Eight visual states and seven
+normalized retained-reference pairs pass state/OCR checks, not parity. The final
+bundle passes 157 desktop tests, full ActionPanel (three independent mouse clicks,
+search/submenus/scroll, icon override/fallback/host clearing), DatePicker,
+Form reset and physical Pinyin regressions. Pixel assertions convert embedded
+display ICC profiles to sRGB. Synthetic mouse events now include an 80ms press
+interval after a minimized reproduction failed with zero-duration clicks and
+passed 12 consecutive callbacks with that sole timing change. Full visual
+parity, arbitrary spanning and native byte-file operations remain open.
+
 The [latest bounds/byte-path archive](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)
 supersedes the prior archive for this increment. Final-bundle DatePicker text and
 calendar, invalid/out-of-range draft retention and zero callbacks, action guards,
@@ -210,8 +222,12 @@ implemented subset.
   Phase B archive. Pixel-identical previews remain outside this evidence.
   Binary paths use strict JSON/base64 encoding end to end, including selected
   file callbacks, submission, history and read grants. Native CFURL byte
-  roundtrip is tested; actual non-UTF-8 filenames could not be created on this
-  filesystem (EILSEQ), so real native operations on them remain unaccepted.
+  roundtrip is tested. APFS fixture creation failed with EILSEQ; an actual byte
+  filename created by Linux in a temporary OrbStack volume was then listed/stat'd
+  by macOS. Native read/create/rename returned EINVAL, unlink reported success
+  without deletion according to the Linux oracle, and SDK Trash rejected.
+  SDK Buffer clipboard passed. Actual native file operations remain unaccepted;
+  the private pasteboard fallback only guarantees SDK byte-URL preservation.
   Native FilePicker selected/callback/hidden reads and unselected/forged
   rejection passed with spaces, percent and hash. SDK clipboard file roundtrips
   also passed string, Buffer and file URL inputs with Unicode and reserved

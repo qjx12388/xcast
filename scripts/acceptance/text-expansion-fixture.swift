@@ -101,6 +101,8 @@ if args[1] == "sources" {
     let types: [CGEventType] = args[1].hasPrefix("move-window") ? [.mouseMoved] : [.leftMouseDown, .leftMouseUp]
     for type in types {
         CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+        // CGEvent posting is asynchronous; zero-duration clicks can be dropped by AppKit.
+        if type == .leftMouseDown { usleep(80_000) }
     }
 } else if args[1] == "window" {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
