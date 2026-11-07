@@ -16,6 +16,8 @@ OCR = ARTIFACTS / "ocr-helper"
 subprocess.run(["swiftc", str(ROOT / "scripts/acceptance/oauth-callback.swift"), "-o", str(OCR)], check=True)
 WINDOW_HELPER = ARTIFACTS / "window-helper"
 subprocess.run(["swiftc", str(ROOT / "scripts/acceptance/text-expansion-fixture.swift"), "-o", str(WINDOW_HELPER)], check=True)
+SEPARATE_SPACES = json.loads(subprocess.check_output([str(WINDOW_HELPER), "separate-spaces"], text=True))
+assert isinstance(SEPARATE_SPACES, bool)
 helpers = list((ROOT / "target/debug/build").glob("xcast-desktop-*/out/xcast-window-management"))
 if not helpers:
     raise SystemExit("build xcast-desktop first")
@@ -263,7 +265,7 @@ export default async function() {
   await LocalStorage.setItem('straddling-result', JSON.stringify({before, after, error}));
 }''' % (json.dumps(source["id"]), json.dumps(target)))
     binary = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
-    report = {"screens": screens, "target": target, "source": source}
+    report = {"screensHaveSeparateSpaces": SEPARATE_SPACES, "screens": screens, "target": target, "source": source}
     try:
         capture_owned("straddling-before")
         subprocess.run([str(binary), "extension-run", str(extension), "check"],
@@ -279,6 +281,7 @@ export default async function() {
         wanted = [expected["position"]["x"], expected["position"]["y"], expected["size"]["width"], expected["size"]["height"]]
         assert len(values) == 4 and all(abs(a - b) <= 2 for a, b in zip(values, wanted)), (values, wanted)
         assert result["after"] and result["after"]["id"] == source["id"], result
+        assert result["after"]["bounds"] == expected, (result, expected)
         report["independentAX"] = values
         if result["error"]:
             assert "did not apply requested bounds" in result["error"] and "original geometry restored" in result["error"], result
@@ -290,6 +293,12 @@ export default async function() {
     finally:
         try:
             call("set", {"id": source["id"], "bounds": source["bounds"]})
+            restored = next(item for item in call("windows") if item["id"] == source["id"])
+            assert restored["bounds"] == source["bounds"], (restored, source)
+            report["restored"] = restored["bounds"]
+        except Exception as error:
+            report.update(status="failed-cleanup", cleanupError=str(error))
+            raise
         finally:
             (ARTIFACTS / "straddling-result.json").write_text(json.dumps(report, indent=2) + "\n")
 
@@ -313,7 +322,7 @@ def run_multi_display_sdk_fixture():
         {"position": {"x": main["x"] + 100, "y": main["y"] + 100},
          "size": {"width": 600, "height": 300}},
     ]
-    report = {"status": "running", "screens": screens, "source": source, "stages": []}
+    report = {"status": "running", "screensHaveSeparateSpaces": SEPARATE_SPACES, "screens": screens, "source": source, "stages": []}
     extension = ARTIFACTS / "multi-display-sdk-extension"
     (extension / "dist").mkdir(parents=True)
     template = (ROOT / "scripts/acceptance/window-management-multi-display-sdk-fixture.mjs").read_text()
@@ -369,7 +378,12 @@ def run_multi_display_sdk_fixture():
             close_bounds(ax, expected)
             expected_screen = external if index < 2 else main
             desktop = next((desktop for desktop in stage["desktops"] if desktop["id"] == stage["after"]["desktopId"]), None)
-            assert desktop and desktop["screenId"].lower() in (expected_screen["uuid"].lower(), str(expected_screen["id"]).lower()), (desktop, expected_screen)
+            assert desktop and desktop["active"] and desktop["type"] == "user", desktop
+            if SEPARATE_SPACES:
+                assert desktop["screenId"].lower() in (expected_screen["uuid"].lower(), str(expected_screen["id"]).lower()), (desktop, expected_screen)
+            else:
+                # One Space spans both displays; moving screens must preserve its identity.
+                assert desktop["id"] == source["desktopId"], (desktop, source)
             capture_owned(f"multi-display-{index}")
             report["stages"].append({"sdk": stage, "ax": ax, "screen": expected_screen})
             script = f'''tell application "System Events"
@@ -382,7 +396,7 @@ end tell'''
             subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "300", "30"], check=True)
             subprocess.run([str(WINDOW_HELPER), "key-code", "36"], check=True)
         report["status"] = "passed"
-        print("PASS SDK multi-display bounds, AX and dominant-screen readback", ARTIFACTS)
+        print("PASS SDK multi-display bounds, AX, Space membership and restoration", ARTIFACTS)
     except Exception as error:
         report.update(status="failed", error=str(error))
         raise

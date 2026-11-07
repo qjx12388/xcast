@@ -9,6 +9,8 @@ if args[1] == "sources" {
         let id = unsafeBitCast(TISGetInputSourceProperty(source, kTISPropertyInputSourceID), to: CFString.self) as String
         print(id)
     }
+} else if args[1] == "separate-spaces" {
+    print(NSScreen.screensHaveSeparateSpaces ? "true" : "false")
 } else if args[1] == "screens" {
     let screens = NSScreen.screens.map { screen -> [String: Any] in
         let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber

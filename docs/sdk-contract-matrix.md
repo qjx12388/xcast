@@ -1,8 +1,10 @@
 # XCast / Raycast SDK contract matrix
 
-审计日期：2026-11-06。固定比较输入为 Raycast `@raycast/api` 2.11.1
+审计日期：2026-11-07。固定比较输入为 Raycast `@raycast/api` 2.11.1
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
+
+最新 [共享 Space 验收](evidence/2026-11-07-phase-b-shared-spaces/README.md)：用户关闭独立 Space 后，AppKit 实际设置为 false；`(-400,100) 600×300` 横跨矩形的 SDK/独立 AX 几何及恢复通过，普通双屏移动保持共享 desktopId 通过。本轮只改验收脚本，重编译 Swift 并通过 Python 语法和两项原生验收，未重跑 desktop/bridge/workspace。下面旧横跨失败记录仅适用于独立 Space 开启时；任意矩形、完整视觉和真实非 UTF-8 原生文件操作仍待验收。
 
 最新证据见 [Metadata/动作对齐归档](evidence/2026-11-06-phase-b-action-metadata/README.md)及 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)：desktop **158/158**。Metadata 行/标签/链接及窄列表附件裁剪、动作默认 keycap/搜索/子菜单进一步对齐；快捷键走共享提交路径且不污染动作选择。ActionPanel 独立递增计数、Metadata、日期文本/日历与 PickDate 自定义/默认快捷键、真实拼音和宿主 Account 请求正文回归通过。八个视觉状态/七组并排图只证明已渲染状态，不等于像素 parity。跨 Space 与普通双显示器矩形保留前轮通过证据；已测横跨矩形受 AppKit 重定位限制，明确拒绝并恢复。真实 `ff` 文件名仅 macOS list/stat、SDK 字节剪贴板通过，原生读/创建/改名 EINVAL、unlink 无实际删除、Trash 拒绝。完整视觉 parity、任意横跨矩形和真实字节路径原生操作仍开放；仅本地提交，Store/C/D、Actions 未启动。
 
@@ -20,7 +22,7 @@
 | Window / Search / navigation | closeMainWindow、clearSearchBar、popToRoot、持久化默认窗口行为、React push/pop callbacks；受控 `searchText`、`selectedItemId`、用户输入协调及组件替换 selection 已进入实时协议 | 协议/桥接测试已覆盖；没有把每种组件替换和跨窗口原生视觉行为宣称为完整 GUI 验收 |
 | Files / Apps / Quick Look | PathLike 统一、open、trash、Finder、默认/前台应用、Quick Look 会话内切换/替换/清理、受控 FilePicker 读取授权 | FilePicker 和 Quick Look 已实窗通过；非 UTF-8 路径以 base64 无损传输，原生 URL 保留字节；[真实字节文件探测](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)仅 list/stat、SDK 剪贴板通过，原生读/写/改名/删除/Trash 未通过；私有 pasteboard flavor 不保证原生打开，系统权限由当前设备决定 |
 | BrowserExtension | browser/native messaging 内容及标签页读取 | 已有浏览器验收；需用户安装并连接浏览器扩展 |
-| WindowManagement | 当前窗口/bounds、opaque Space ID、枚举/归属、同 Space/跨 Space 移动、全屏 | [原生证据](evidence/2026-11-06-phase-b-native-polish/README.md)：活动/非活动目标、独立目标视觉和恢复、真实双显示器通过；[bounds 验证](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)要求请求字段稳定回读，失败验证恢复；横跨矩形明确拒绝并恢复，支持仍开放。AX 授权及目标校验保留；私有移动 ABI 仅在 macOS 27.2 验证，超时可晚到，桌面+尺寸并非原子操作 |
+| WindowManagement | 当前窗口/bounds、opaque Space ID、枚举/归属、同 Space/跨 Space 移动、全屏 | [原生证据](evidence/2026-11-06-phase-b-native-polish/README.md)：活动/非活动目标、独立目标视觉和恢复、真实双显示器通过；[bounds 验证](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)要求请求字段稳定回读，失败验证恢复；横跨在独立 Space 开启时明确拒绝并恢复；[关闭时的指定矩形通过](evidence/2026-11-07-phase-b-shared-spaces/README.md)。AX 授权及目标校验保留；私有移动 ABI 仅在 macOS 27.2 验证，超时可晚到，桌面+尺寸并非原子操作 |
 | launchCommand / metadata / deeplink | host 路由、launch props、generation、metadata、命令和工具入口 | 不复用 Raycast 私有 Store 身份或 URL 所有权 |
 | preferences / environment / diagnostics | manifest defaults、命令覆盖、Keychain 密码、capability flags、诊断持久化及 Developer Tools | canAccess 是宿主能力标识，不能代替 macOS 授权结果；诊断/工具窗口已验收 |
 

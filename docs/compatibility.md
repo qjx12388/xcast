@@ -1,6 +1,6 @@
 # Compatibility status
 
-## Current authoritative status (2026-11-06)
+## Current authoritative status (2026-11-07)
 
 This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
@@ -26,8 +26,15 @@ display passed independent destination screenshots/OCR, membership checks and
 restoration. This supersedes the earlier failed experiment and explicit rejection.
 Physical two-display acceptance passed negative origins, different scale factors,
 external positions below the built-in display and near its edge, returning to
-the built-in screen and original geometry. Arbitrary straddling geometry remains
-unaccepted: AppKit asynchronously relocated the tested cross-display request.
+the built-in screen and original geometry. With separate Spaces disabled by the
+user, [shared-Space acceptance](evidence/2026-11-07-phase-b-shared-spaces/README.md)
+now passes the tested `(-400,100) 600×300` straddling rectangle, matching SDK and
+independent AX geometry, owned-window capture and original-geometry restoration.
+AppKit's runtime `screensHaveSeparateSpaces` returns false. Ordinary two-display
+moves also pass while preserving the shared Space identity. This acceptance is
+configuration- and rectangle-specific: with separate Spaces enabled, AppKit
+relocated the same request in the preceding run. Arbitrary rectangles remain
+unverified.
 Requested bounds now require stable readback; failure explicitly rejects and
 verifies restoration of the original geometry, rather than reporting success.
 
@@ -1660,3 +1667,21 @@ combinations are incomplete. Earlier AppKit spanning rejection/restoration and
 actual OrbStack byte-filename operation failures remain authoritative; no global
 Spaces change, filesystem proxy or permission expansion was introduced.
 Store/C/D and GitHub Actions remain unstarted. Delivery is local only.
+
+## 2026-11-07 — Shared-Space spanning acceptance
+
+The user disabled Displays have separate Spaces; the agent changed no global
+setting. The existing bundle passed serial `--straddling` and `--multi-display`
+acceptance on the 2x built-in/1x left external displays. The harness now reads
+the effective AppKit configuration and checks a shared Space identity when
+separate Spaces are off; per-screen Space membership remains required when on.
+Both modes retain bounds checks. Straddling now also asserts SDK result geometry
+and cleanup restoration. The prior harness's per-screen membership assertion
+failed under shared Spaces; that failed attempt and its confirmed cleanup are
+retained in the [archive](evidence/2026-11-07-phase-b-shared-spaces/README.md).
+
+Only acceptance scripts changed: their Swift helpers were rebuilt and Python
+syntax/native acceptance passed. Desktop/bridge/workspace suites were not rerun.
+Complete visual parity and native operations on real non-UTF-8 files remain open;
+no supporting new filesystem was supplied, installed or mounted. Phase B remains
+open, and Store/C/D and GitHub Actions were not started.

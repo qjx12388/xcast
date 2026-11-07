@@ -1,6 +1,19 @@
 # Raycast SDK contract audit (2026-11-05)
 
-## Current authoritative status (2026-11-06)
+## Current authoritative status (2026-11-07)
+
+[Shared-Space acceptance](evidence/2026-11-07-phase-b-shared-spaces/README.md)
+supersedes earlier straddling limitations only for the tested configuration:
+AppKit confirms separate Spaces disabled, and `(-400,100) 600×300` spans the
+2x/1x displays with matching SDK/AX geometry and confirmed restoration. Ordinary
+dual-display moves pass with shared Space membership. The harness now checks
+the effective AppKit setting instead of assuming per-display Spaces. Separate-
+Spaces-on rejection/restoration remains documented; arbitrary rectangles, full
+visual parity and native non-UTF-8 file operations remain open. Only acceptance
+scripts changed; Swift compilation, Python syntax and the two native suites pass.
+Desktop/bridge/workspace tests were not rerun; no new filesystem was installed.
+
+The following dated increments retain their original configuration-specific scope.
 
 The [action/Metadata increment](evidence/2026-11-06-phase-b-action-metadata/README.md) supersedes the
 visual-alignment run for this scope: Metadata rows/tags/link typography and narrow

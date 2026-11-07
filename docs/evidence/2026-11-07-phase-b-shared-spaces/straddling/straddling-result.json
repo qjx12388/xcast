@@ -1,0 +1,125 @@
+{
+  "screensHaveSeparateSpaces": false,
+  "screens": [
+    {
+      "uuid": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+      "scale": 2,
+      "x": 0,
+      "width": 1800,
+      "id": 1,
+      "y": 0,
+      "height": 1169
+    },
+    {
+      "height": 1440,
+      "id": 5,
+      "scale": 1,
+      "uuid": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+      "y": 0,
+      "x": -2560,
+      "width": 2560
+    }
+  ],
+  "target": {
+    "position": {
+      "x": -400,
+      "y": 100
+    },
+    "size": {
+      "width": 600,
+      "height": 300
+    }
+  },
+  "source": {
+    "fullScreenSettable": true,
+    "id": "28184:32238",
+    "desktopId": "space:6",
+    "bounds": {
+      "position": {
+        "x": 240,
+        "y": 661
+      },
+      "size": {
+        "height": 288,
+        "width": 520
+      }
+    },
+    "application": {
+      "name": "owned-fixture",
+      "bundleId": "",
+      "path": "/private/tmp/xcast-window-management-4doiqqik/owned-fixture"
+    },
+    "title": "XCast Window Management Owned Fixture",
+    "positionable": true,
+    "active": true,
+    "resizable": true
+  },
+  "sdk": {
+    "before": {
+      "active": true,
+      "bounds": {
+        "size": {
+          "height": 288,
+          "width": 520
+        },
+        "position": {
+          "x": 240,
+          "y": 661
+        }
+      },
+      "fullScreenSettable": true,
+      "title": "XCast Window Management Owned Fixture",
+      "application": {
+        "bundleId": "",
+        "name": "owned-fixture",
+        "path": "/private/tmp/xcast-window-management-4doiqqik/owned-fixture"
+      },
+      "desktopId": "space:6",
+      "resizable": true,
+      "id": "28184:32238",
+      "positionable": true
+    },
+    "after": {
+      "desktopId": "space:6",
+      "application": {
+        "path": "/private/tmp/xcast-window-management-4doiqqik/owned-fixture",
+        "name": "owned-fixture",
+        "bundleId": ""
+      },
+      "active": true,
+      "fullScreenSettable": true,
+      "title": "XCast Window Management Owned Fixture",
+      "id": "28184:32238",
+      "bounds": {
+        "position": {
+          "y": 100,
+          "x": -400
+        },
+        "size": {
+          "height": 300,
+          "width": 600
+        }
+      },
+      "positionable": true,
+      "resizable": true
+    },
+    "error": null
+  },
+  "independentAX": [
+    -400.0,
+    100.0,
+    600.0,
+    300.0
+  ],
+  "status": "spanning-applied",
+  "restored": {
+    "position": {
+      "y": 661,
+      "x": 240
+    },
+    "size": {
+      "height": 288,
+      "width": 520
+    }
+  }
+}
