@@ -127,7 +127,8 @@ Final production build and ad-hoc bundle passed; desktop tests **157/157**, clip
 passed four geometry and six bounds assertions. Independent final read-only review
 found no new definite blocker after the empty-bounds/AX permission fixes; private
 ABI stability and asynchronous partial success remain documented limitations.
-Logs in this directory retain the exact outputs. This is not release signing.
+Logs retain the outputs with trailing whitespace and empty trailing lines
+normalized for Git. This is not release signing.
 
 Real operations on non-UTF-8 filenames remain unaccepted on this filesystem
 (EILSEQ when creating the fixture), despite prior binary-safe transport and native

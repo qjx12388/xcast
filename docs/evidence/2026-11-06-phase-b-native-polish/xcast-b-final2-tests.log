@@ -1006,8 +1006,8 @@ test extension::tests::file_picker_rejects_directories_and_oversized_files ... o
 test extension::tests::forwards_clear_search_bar_request ... react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
 ok
 test extension::tests::forwards_form_ref_focus_request ... react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
-You seem to have overlapping act() calls, this is not supported. Be sure to await previous act() calls before making a new one. 
-You seem to have overlapping act() calls, this is not supported. Be sure to await previous act() calls before making a new one. 
+You seem to have overlapping act() calls, this is not supported. Be sure to await previous act() calls before making a new one.
+You seem to have overlapping act() calls, this is not supported. Be sure to await previous act() calls before making a new one.
 ok
 test extension::tests::host_environment_reaches_sandboxed_command ... react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
 ok
@@ -1150,4 +1150,3 @@ test tinted_image::tests::tints_png_using_original_alpha ... ok
 test tinted_image::tests::tints_svg_alpha_without_changing_transparent_pixels ... ok
 
 test result: ok. 157 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.12s
-

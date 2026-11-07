@@ -1072,7 +1072,7 @@ warning: returning the result of a `let` binding from a block
      = note: `#[warn(clippy::let_and_return)]` on by default
 help: return the expression directly
      |
-3450 ~         
+3450 ~
 3451 ~         (|| {
 3452 +             let values = effective_preferences_for(&directory, &storage, "search")?;
 3453 +             assert_eq!(values["apiPassword"], "test-secret-not-printed");

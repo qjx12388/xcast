@@ -1,3 +1,5 @@
 PASS Python AST: 9 scripts; Node syntax: 2 fixtures
 PASS local Markdown links: 75 across four documents (code examples excluded)
-PASS git diff --check
+PASS git diff --check (tracked files before staging)
+PASS staged archive diff --check after generated text whitespace normalization
+PASS combined native-polish change diff --check against its parent
