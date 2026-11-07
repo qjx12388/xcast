@@ -54,6 +54,7 @@ export default function Command() {
   }, [date, dateTime, picked, dateChanges, dateTimeChanges, pickedChanges]);
   const actions = React.createElement(ActionPanel, null,
     React.createElement(Action.PickDate, {title: 'Pick Action Date', type: Form.DatePicker.Type.Date,
+      shortcut: {modifiers: ['cmd', 'opt'], key: 'p'},
       min: new Date('2026-11-02T00:00:00'), max: new Date('2026-11-02T00:00:00'),
       onChange: value => { setPicked(localDate(value)); setPickedChanges(n => n + 1); }}));
   return React.createElement(Form, {actions},
@@ -275,6 +276,12 @@ try:
         time.sleep(.3)
         assert not modal_visible("Choose Date"), "invalid draft invoked an action"
         assert state() == before_invalid, state()
+        for shortcut in ('command down', 'command down, option down'):
+            code = 36 if shortcut == 'command down' else 35
+            osa(f'tell targetProcess to key code {code} using {{{shortcut}}}')
+            time.sleep(.3)
+            assert not modal_visible("Choose Date"), "invalid draft invoked a shortcut action"
+            assert state() == before_invalid, state()
         key(53)  # Dismiss action panel, retain the draft.
     osa('tell targetProcess to keystroke "a" using command down')
     subprocess.run([str(WINDOW_HELPER), "type", "2026-11-02 14:30:00"], check=True)
@@ -306,6 +313,19 @@ try:
     wait_for(lambda: state().get("pickedChanges") == 1, "Action.PickDate callback")
     boundary("09-pick-date-after-accept")
     assert state().get("picked") == "2026-11-02", state()
+    # Both the custom alternative and Form's default use the native action path.
+    osa('tell targetProcess to key code 35 using {command down, option down}')
+    wait_for(lambda: modal_visible("Choose Date"), "custom PickDate shortcut modal")
+    boundary("10-custom-shortcut-picker")
+    key(53)
+    assert state().get("pickedChanges") == 1, state()
+    osa('tell targetProcess to key code 36 using command down')
+    wait_for(lambda: modal_visible("Choose Date"), "default PickDate shortcut modal")
+    boundary("11-default-shortcut-picker")
+    key(36)
+    wait_for(lambda: state().get("pickedChanges") == 2, "default PickDate callback")
+    assert state().get("picked") == "2026-11-02", state()
+    (ARTIFACTS / "result.json").write_text(json.dumps(state(), indent=2) + "\n")
     print(f"PASS: native Form.DatePicker and Action.PickDate acceptance; artifacts: {ARTIFACTS}")
 finally:
     if gui is not None:

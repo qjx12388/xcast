@@ -6,18 +6,19 @@ This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-Latest evidence is retained in [the visual-alignment archive](evidence/2026-11-06-phase-b-visual-alignment/README.md)
+Latest evidence is retained in [the action/Metadata archive](evidence/2026-11-06-phase-b-action-metadata/README.md)
 and [the bounds/byte-path archive](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md).
-The final bundle passed 157 desktop tests and eight retained-reference visual
-states (dates, Metadata, ActionPanel root/submenu/scroll, List and Grid).
-Shortcut badges, Form geometry, action surfaces, submenu labels and footer
-command icons were adjusted. Valid PNG pixel checks verify command-icon override,
-extension-icon fallback and clearing on host views; screenshots are converted
-from their display ICC profile to sRGB before color assertions. ActionPanel,
-calendar/text DatePicker and Form reset pass native regression. Real system Pinyin, entered
-with physical keycodes, passed composition/commit/cancel/backspace checks in
-main search, action search and Form input without accidental action dispatch.
-The marked-selection fix interprets UTF-16 offsets relative to replacement text.
+Desktop tests pass **158/158**. Metadata rows/tags/link and narrow-list accessory
+clipping, action search/submenu labels and view-specific first/second default
+shortcuts were refined. Shortcuts use shared native/host submission without
+changing persistent action selection, including snapshot-free callbacks.
+ActionPanel independent counters, Metadata, editable date/calendar plus PickDate
+custom/default shortcuts, physical system Pinyin and isolated Account exact
+request bodies pass native regression. Eight visual states and seven retained
+reference pairs document the current UI, not complete visual parity. Valid PNG
+footer-icon evidence and ICC-to-sRGB pixel assertions remain in the preceding
+visual-alignment archive. Full materials/font/footer/MenuBarExtra combinations
+remain open; numeric editable dates plus native calendar are user-selected.
 
 Cross-Space movement now uses a guarded private SkyLight operation. SDK-driven
 moves to an active Space on the other display and an inactive Space on the same
@@ -1626,3 +1627,36 @@ The temporary volume was removed; no Linux proxy or new filesystem permission
 was added. Cross-Space and ordinary multi-display evidence remains valid within
 its recorded scope. Phase B remains open. Store/C/D and GitHub Actions were not
 started; delivery is local only.
+
+## 2026-11-06 — Metadata alignment and shared action shortcut submission
+
+[Evidence](evidence/2026-11-06-phase-b-action-metadata/README.md) retains the
+Metadata alternating rows, compact labels/tags, semibold link and narrow List
+accessory clipping alongside the unchanged retained reference. Root action
+search uses “Search for actions...”; submenus use “Search...” and an ellipsis.
+Separate default keycaps reflect List/Grid/Detail Return + Cmd+Return and Form
+Cmd+Return + Cmd+Shift+Return; explicit alternative shortcuts remain available.
+
+Shortcut dispatch now passes a temporary index to the same submit path as
+click/Return. This reaches native PickDate and SaaS/MCP host handlers, retains
+date/IME guards and avoids stale selection when a secondary callback emits no
+React snapshot. ActionPanel native counters independently verify secondary,
+ordinary primary Return and subsequent primary Cmd+Return. PickDate custom and
+default shortcuts cancel/accept correctly; invalid date drafts cannot dispatch.
+Account login/register shortcuts produce exact loopback HTTP bodies. The SaaS
+harness now targets inline field rows rather than overwriting its first field;
+request assertions were preserved.
+
+Desktop **158/158**, development bundle, fmt, clippy (existing warnings), syntax
+and available static fixtures pass. Metadata, dates, physical Pinyin and visual
+samples pass serial native regression on the final bundle. The full ActionPanel
+run preceded only the final keycap string normalization; final visual capture
+covers those keycaps. Independent read-only review found no remaining definite
+issue in this increment. Full workspace/bridge/parser and all SaaS surfaces were
+not rerun; this increment covers isolated Account host actions.
+
+Phase B remains open: exact materials/fonts and all footer/MenuBarExtra visual
+combinations are incomplete. Earlier AppKit spanning rejection/restoration and
+actual OrbStack byte-filename operation failures remain authoritative; no global
+Spaces change, filesystem proxy or permission expansion was introduced.
+Store/C/D and GitHub Actions remain unstarted. Delivery is local only.

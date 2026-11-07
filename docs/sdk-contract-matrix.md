@@ -4,7 +4,7 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-最新证据见 [视觉对齐归档](evidence/2026-11-06-phase-b-visual-alignment/README.md)及 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)：最终 bundle 的 157 项 desktop 测试通过；八个视觉状态和七组留存官方参考并排图完成，调整 keycap、Form 几何、动作面板和页脚图标。动作面板（含三次独立单击）、图标 override/fallback/清理、日期文本/日历、Form reset 和真实系统拼音回归通过；截图颜色断言先转 sRGB。跨 Space 活动外屏/同屏非活动目标及普通双显示器矩形保留前轮通过证据。已测横跨矩形被 AppKit 重定位，现明确拒绝并验证恢复，不能算支持横跨。真实 `ff` 文件名已由 Linux 创建并经 OrbStack 挂载探测：macOS list/stat、SDK 字节剪贴板通过，读/创建/改名 EINVAL，unlink 无实际删除，Trash 拒绝。完整视觉 parity、任意横跨矩形和真实字节路径原生操作仍开放。严格阶段顺序停留在 B；仅本地提交，Actions 未运行。
+最新证据见 [Metadata/动作对齐归档](evidence/2026-11-06-phase-b-action-metadata/README.md)及 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)：desktop **158/158**。Metadata 行/标签/链接及窄列表附件裁剪、动作默认 keycap/搜索/子菜单进一步对齐；快捷键走共享提交路径且不污染动作选择。ActionPanel 独立递增计数、Metadata、日期文本/日历与 PickDate 自定义/默认快捷键、真实拼音和宿主 Account 请求正文回归通过。八个视觉状态/七组并排图只证明已渲染状态，不等于像素 parity。跨 Space 与普通双显示器矩形保留前轮通过证据；已测横跨矩形受 AppKit 重定位限制，明确拒绝并恢复。真实 `ff` 文件名仅 macOS list/stat、SDK 字节剪贴板通过，原生读/创建/改名 EINVAL、unlink 无实际删除、Trash 拒绝。完整视觉 parity、任意横跨矩形和真实字节路径原生操作仍开放；仅本地提交，Store/C/D、Actions 未启动。
 
 前轮 Metadata 布局证据见 [双栏详情归档](evidence/2026-11-06-metadata-layout/README.md)：`List.isShowingDetail` 的选中详情移到右栏并独立滚动；标题与值分列，值/标签右对齐。显式和自动 ID 的四个长详情切换、空详情、tooltip/标签/根与空视图回调、受控 List/Grid 和独立 Detail 导航实窗通过；desktop 153 项通过。此结果修正此前的上下堆叠布局，不构成完整视觉 parity。
 
@@ -29,11 +29,11 @@
 | 范围 | 当前实现 | 待确认行为 |
 | --- | --- | --- |
 | List / Grid | hooks/context 自定义 slot、root/empty/item actions、过滤/分页、selection/search callbacks、受控 props、itemSize、section layout；受控搜索/选中项实时更新与安全 clamp | 桥接/宿主协议已覆盖；[最新实窗](evidence/2026-11-06-grid-layout/README.md) 验证八列、root/section 宽高比、标签/附件在内容下方、可见省略号和跨组键盘滚动；全部原生视觉组合仍不宣称完全等价 |
-| Item / EmptyView | title/subtitle tooltips、图标/fallback/mask/tint、accessories icon/text/tag/date/tooltip/color、empty icon、detail、quickLook | title/subtitle、EmptyView 图标及 Metadata accessories 已实窗通过；完整 typography、hit-target 和视觉组合仍不宣称像素 parity |
-| Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children；List 选中详情位于右栏并独立滚动，Metadata 标题/值分列 | [双栏实窗证据](evidence/2026-11-06-metadata-layout/README.md)：显式/自动 ID 长详情切换和滚动、空详情、accessories tooltip、TagList/root/empty 回调通过；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
+| Item / EmptyView | title/subtitle tooltips、图标/fallback/mask/tint、accessories icon/text/tag/date/tooltip/color、empty icon、detail、quickLook | title/subtitle、EmptyView 图标及 Metadata accessories 已实窗通过；本轮窄详情列表保留前导附件并裁剪尾部，tooltip 回归通过；完整 typography、hit-target 和视觉组合仍不宣称像素 parity |
+| Detail / Metadata | Markdown、图片、Label icon/colored text、Link target、Tag icon/color/onAction、separator；支持自定义 React children；List 选中详情位于右栏并独立滚动，Metadata 标题/值分列 | [最新实窗证据](evidence/2026-11-06-phase-b-action-metadata/README.md)及[双栏实窗证据](evidence/2026-11-06-metadata-layout/README.md)：显式/自动 ID 长详情切换和滚动、空详情、accessories tooltip、TagList/root/empty 回调通过；完整 typography、hit-target 和组合视觉仍不宣称像素 parity |
 | Form | 字段 ref focus/reset、非键盘 focus/blur、draft/storeValue 重启持久化、submit 成功清草稿/失败保留、Markdown textarea；可搜索 Dropdown/TagPicker | bridge/host popup 协议和专项测试已覆盖；Date/DateTime 与直接 `Action.PickDate` cancel/accept 已通过；完整视觉 parity 仍 pending |
 | Dropdown slots | 自定义 React 组件选项、图标/fallback/mask/tint/keywords、throttle；搜索和选中回传 | 可搜索弹窗协议已实现并测试；不宣称与 Raycast 原生弹窗像素级相同 |
-| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | [最终 bundle 回归](evidence/2026-11-06-phase-b-native-polish/action-panel/result.json)，历史见[紧凑弹层归档](evidence/2026-11-06-action-panel-layout/README.md)及[独立搜索归档](evidence/2026-11-06-action-panel-search/README.md)：右下覆盖、子菜单、滚轮/键盘、分组/长标题、快捷键、动态 override，以及过滤后原始动作索引、空结果、List 查询/Form 草稿保留和焦点恢复实窗通过；完整视觉 parity 仍 pending |
+| Action / ActionPanel | 子菜单、autoFocus、破坏性颜色、copy/paste/open/push/submit/quicklook/date 等宿主动作；onOpen/onCopy/onPaste/onPush/onPop | [最新动作回归](evidence/2026-11-06-phase-b-action-metadata/action-panel/result.json)，历史见[紧凑弹层归档](evidence/2026-11-06-action-panel-layout/README.md)及[独立搜索归档](evidence/2026-11-06-action-panel-search/README.md)：默认快捷键规则有 List/Grid/Detail/Form 四类单元测试；List/Form 前两项默认快捷键、无快照次动作之后的主动作计数、共享原生/宿主提交路径、右下覆盖、子菜单、滚轮/键盘、分组/长标题、快捷键、动态 override，以及过滤后原始动作索引、空结果、List 查询/Form 草稿保留和焦点恢复实窗通过；完整视觉 parity 仍 pending |
 | MenuBarExtra | 原生 status item、template icon、动态 loading/title/tooltip、section/submenu、item callback；各会话独立图标目录与异步刷新、alternate 图标 | [最新持久证据](evidence/2026-11-06-phase-b-native-polish/menu-bar/result.json)：primary/alternate tooltip OCR、原生属性、title/loading、Option 选择及回调通过；初始/替换图标 `NSImage.isTemplate=true`；完整视觉 parity 仍 pending |
 | Image / Icon / Color | theme sources、mask/fallback/tint、远程受限加载、FileIcon 系统提取；公开 enum 值 | FileIcon 已有 bridge/host 测试和无效路径 fallback；仍不自动等同于实窗像素验收或跨平台图标完全一致 |
 
@@ -97,7 +97,7 @@
 | List item / Grid root Cmd+G | [真实快捷键验收](evidence/2026-11-06-phase-b-continuation/cmd-g.log)、[计数](evidence/2026-11-06-phase-b-continuation/cmd-g-result.json)；观察区间内依次为 1、2，无重复 |
 | Official visual comparison | [样例及截图](evidence/2026-11-06-phase-b-continuation/README.md#official-raycast-comparison)；当时 Metadata 为上下堆叠，现已改为双栏；Grid 布局亦已修正，本轮复用相同 fixture 和留存官方参考，新增最终 bundle 的八个状态及并排比较；材质、字体、keycap 和部分图标间距仍有差异，未宣称 parity。Date 官方样例为表达式下拉，原生日历为用户选择的产品差异 |
 
-前轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过，见 [前轮归档](evidence/2026-11-06-phase-b/README.md)。本轮原生打磨重新通过 desktop build、157 项 desktop 测试、fmt、clippy（既有警告）、ad-hoc bundle、Python/Node 语法检查和上述实窗回归；原生几何四项及 bounds 六项自检通过。未重跑 bridge/parser/workspace 全套；不等于发行签名或完整兼容。
+前轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过，见 [前轮归档](evidence/2026-11-06-phase-b/README.md)。最新本轮通过 desktop build、158 项 desktop 测试、fmt、clippy（既有警告）、ad-hoc bundle、Python/Node 语法检查和上述实窗回归；原生几何四项及 bounds 六项自检通过。未重跑 bridge/parser/workspace 全套；不等于发行签名或完整兼容。
 
 最新 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)
 补充最终 bundle 的日期文本/日历、无效与超范围草稿保留及零回调、动作保护、Form reset、

@@ -92,27 +92,23 @@ def action(gui, tabs=0):
 def route(method, path):
     return lambda: (method, path) in {(m, p) for m, p, _ in Stub.seen}
 def wait_route(method, path): wait_for(route(method, path), f"{method} {path}")
-def form(gui, values, tabs=0):
-    # The title/placeholder row is above the editable TextInput. Re-focus the
-    # actual input band before each value so a native window activation race
-    # cannot send the first characters to the window chrome.
-    run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
-    time.sleep(.35)
+def form(gui, values, tabs=0, default_shortcut=False):
     for i, value in enumerate(values):
+        # Forms use inline 56-point rows beneath the 45-point header.
+        run([str(INPUT), "click-window", str(gui.pid), "320", str(70 + 56 * i)], stdout=subprocess.DEVNULL)
+        time.sleep(.35)
         # Save a frame at each field boundary; the OCR wait above proves the
         # form is present, while these frames expose any focus hand-off race.
         read_screen(gui, f"form-field-{i}")
         osa("tell p to key code 0 using command down", gui)
         type_ascii(value, gui)
-        if i + 1 < len(values):
-            key(125, gui)
-            time.sleep(.2)
-            run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
-            time.sleep(.25)
     # Let the field updates reach the desktop bridge before submitting. This
     # matters for password fields, whose masked input is observed asynchronously.
     time.sleep(.25)
-    action(gui, tabs)
+    if default_shortcut:
+        osa('tell p to key code 36 using command down', gui)
+    else:
+        action(gui, tabs)
     # Keep a post-submit frame for diagnosing native focus regressions.
     read_screen(gui, "form-after-submit")
 
@@ -231,9 +227,15 @@ def main():
                 gui, log = launch(env, "SaaS Account")
                 try:
                     if label == "login":
-                        visible(gui, "Email", "account-login"); form(gui, values); wait_route("POST", "/v1/login"); visible(gui, "Signed in successfully", "account-login-result")
+                        visible(gui, "Email", "account-login"); form(gui, values, default_shortcut=True); wait_route("POST", "/v1/login"); visible(gui, "Signed in successfully", "account-login-result")
                     else:
-                        visible(gui, "Email", "account-" + label); action(gui, tabs); form(gui, values); wait_route("POST", "/v1/auth/" + ("forgot-password" if label == "forgot" else "reset-password" if label == "reset" else label))
+                        visible(gui, "Email", "account-" + label)
+                        if label == "register":
+                            osa('tell p to key code 36 using {command down, shift down}', gui)
+                        else:
+                            action(gui, tabs)
+                        form(gui, values, default_shortcut=label == "register")
+                        wait_route("POST", "/v1/auth/" + ("forgot-password" if label == "forgot" else "reset-password" if label == "reset" else label))
                 finally: gui.terminate(); gui.wait(timeout=10); log.close()
         if args.case in ("all", "teams", "billing", "ai"):
             # Every non-account case gets its own authenticated session in the

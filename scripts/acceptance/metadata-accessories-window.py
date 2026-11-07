@@ -179,16 +179,22 @@ perform action "AXRaise" of window 1 of p
 end tell'''], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([str(HELPER), "click-window", str(gui.pid), "300", "40"], check=True)
     wait_for(lambda: state().get("tagClicks") == 0, "metadata mount")
-    capture("metadata-visible", ["Metadata Acceptance", "READY", "BETA", "PLAIN", "CLICK TAG", "Documentation"])
+    capture("metadata-visible", ["Metadata Acceptance", "READY", "PLAIN", "CLICK TAG", "Documentation"])
+    left_text = subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / "metadata-visible.png"),
+                                        "0,0,0.38,1"], text=True, timeout=8)
+    assert "BETA" not in left_text, "narrow detail list must clip trailing accessories"
     subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "480", "300"], check=True)
     time.sleep(.2)
-    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "134", "81"], check=True)
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "203", "82"], check=True)
+    # Let GPUI's delayed tooltip settle before capturing it.
+    time.sleep(1.3)
     capture("accessory-tooltip", ["ICON ACCESSORY TOOLTIP"])
-    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "612", "336"], check=True)
-    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "612", "336"], check=True)
+    # Centers measured in the content frame of the 2x owned-window capture.
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "604", "338"], check=True)
+    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "604", "338"], check=True)
     time.sleep(.3)
     assert state().get("tagClicks") == 0, "plain tag must not inherit adjacent callback"
-    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "683", "336"], check=True)
+    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "680", "338"], check=True)
     wait_for(lambda: state().get("tagClicks") == 1, "TagList.Item.onAction callback")
     assert "PLAIN" in detail_text("metadata-visible"), "metadata must be in the right pane"
     for name, selected in [("first", "first"), ("second", "second"),

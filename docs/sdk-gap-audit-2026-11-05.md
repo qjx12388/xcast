@@ -2,6 +2,17 @@
 
 ## Current authoritative status (2026-11-06)
 
+The [action/Metadata increment](evidence/2026-11-06-phase-b-action-metadata/README.md) supersedes the
+visual-alignment run for this scope: Metadata rows/tags/link typography and narrow
+List accessory clipping follow the reference more closely. Root/submenu search,
+ellipsis and first/second default shortcuts now match the view kind. Shortcuts
+share native/host submission without mutating persistent action selection;
+PickDate custom/default, host Account exact request bodies, snapshot-free action
+counters, Metadata, physical Pinyin and eight visual-state regressions pass.
+Desktop tests are **158/158**. Seven retained-reference pairs show progress,
+not complete visual parity. Materials, exact fonts, footer/MenuBarExtra
+combinations, arbitrary straddling and native byte-file operations remain open.
+
 The [visual-alignment increment](evidence/2026-11-06-phase-b-visual-alignment/README.md)
 adds compact keycaps, Form header/control geometry, neutral action surfaces,
 submenu labels and command/extension footer icons. Eight visual states and seven

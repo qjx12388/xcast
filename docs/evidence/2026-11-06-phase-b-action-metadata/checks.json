@@ -1,0 +1,19 @@
+{
+  "desktop_tests": 158,
+  "bundle": "pass",
+  "fmt": "pass",
+  "clippy": "pass with existing warnings",
+  "syntax": [
+    "action-panel-window.py",
+    "date-picker-window.py",
+    "metadata-accessories-window.py",
+    "saas-ui-window.py"
+  ],
+  "static_fixtures": [
+    "action-panel-window.py",
+    "metadata-accessories-window.py",
+    "saas-ui-window.py"
+  ],
+  "independent_review": "read-only; no GUI",
+  "scope": "incremental Phase B; full visual parity, arbitrary spanning and native byte-file operations remain open"
+}

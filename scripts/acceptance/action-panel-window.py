@@ -94,9 +94,10 @@ import React from 'react';
 import {Action, ActionPanel, Form, LocalStorage} from '@raycast/api';
 export default function Command() {
   const [draft, setDraft] = React.useState('draft');
+  const primaryCount = React.useRef(0);
   React.useEffect(() => { void LocalStorage.setItem('formDraft', draft); }, [draft]);
   return React.createElement(Form, {actions: React.createElement(ActionPanel, null,
-    React.createElement(Action, {title: 'First Form Action', onAction: () => LocalStorage.setItem('formWrongAction', 'yes')}),
+    React.createElement(Action, {title: 'First Form Action', onAction: () => LocalStorage.setItem('formWrongAction', ++primaryCount.current)}),
     React.createElement(Action, {title: 'Save Draft', onAction: () => LocalStorage.setItem('formSubmitted', draft)}))},
     React.createElement(Form.TextField, {id: 'draft', title: 'Draft', value: draft, onChange: setDraft}));
 }
@@ -461,6 +462,14 @@ try:
     capture("search-submenu-placeholder", ["Search"])
     key(53); key(53)
     capture_content("search-main-preserved", ["preserved action escape outside", "NATIVE READY"])
+    # The SDK's secondary default coexists with this action's custom Cmd-Shift-Return.
+    key(36, command=True)
+    wait_for(lambda: state().get("keyboardSecond") == 5, "List default Cmd-Return")
+    open_panel()
+    capture("default-shortcuts", ["Search for actions", "Keyboard Second"])
+    key(36, command=True)
+    wait_for(lambda: state().get("keyboardSecond") == 6, "List default Cmd-Return with panel open")
+    assert state().get("keyboardFirst") == 1, "secondary default ran the primary action"
 
     open_panel()
     type_text("Override Actions")
@@ -491,6 +500,18 @@ try:
     type_text(" retained")
     wait_for(lambda: storage_value("formDraft") == "draft edited retained", "form focus restored")
     capture_content("form-restored", ["draft edited retained"])
+    osa('tell p to key code 36 using {command down, shift down}')
+    wait_for(lambda: storage_value("formSubmitted") == "draft edited retained", "Form default Cmd-Shift-Return")
+    assert storage_value("formWrongAction") is None, "Form secondary default ran the primary action"
+    # Save Draft only writes LocalStorage: no React snapshot can repair stale selection.
+    capture("form-after-secondary", ["First Form Action"])
+    key(36)
+    wait_for(lambda: storage_value("formWrongAction") == 1, "Return primary after snapshot-free secondary")
+    open_panel()
+    capture("form-default-shortcuts", ["First Form Action", "Save Draft"])
+    key(36, command=True)
+    wait_for(lambda: storage_value("formWrongAction") == 2, "Form default Cmd-Return primary")
+    assert storage_value("formDraft") == "draft edited retained", "Form default edited the draft"
     result = {**state(), "mainQuery": main_query(), "formSubmitted": storage_value("formSubmitted"),
               "formDraft": storage_value("formDraft"), "formWrongAction": storage_value("formWrongAction")}
     for kind in ("choice", "empty"):

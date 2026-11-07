@@ -856,6 +856,21 @@ fn shortcut_badges(label: &str) -> gpui::Div {
         }))
 }
 
+fn extension_default_action_modifiers(
+    view: &serde_json::Value,
+    index: usize,
+) -> Option<gpui::Modifiers> {
+    if index > 1 || view["submenuOpen"] == true {
+        return None;
+    }
+    let form = view["kind"] == "form";
+    Some(gpui::Modifiers {
+        platform: form || index == 1,
+        shift: form && index == 1,
+        ..Default::default()
+    })
+}
+
 fn extension_shortcut_action<'a>(
     view: &'a serde_json::Value,
     selected: usize,
@@ -873,6 +888,21 @@ fn extension_shortcut_action<'a>(
         return None;
     }
     let actions = extension_actions(view, selected).as_array()?;
+    // Plain Return executes the focused row through submit(), including in submenus.
+    if keystroke.key == "enter" && keystroke.modifiers.platform {
+        if let Some(id) = actions
+            .iter()
+            .take(2)
+            .enumerate()
+            .find_map(|(index, action)| {
+                (extension_default_action_modifiers(view, index) == Some(keystroke.modifiers))
+                    .then(|| action["id"].as_str())
+                    .flatten()
+            })
+        {
+            return Some(id);
+        }
+    }
     actions.iter().find_map(|action| {
         let shortcut = &action["shortcut"];
         let modifiers = shortcut["modifiers"].as_array()?;
@@ -1922,6 +1952,48 @@ mod action_tests {
     }
 
     #[test]
+    fn default_action_shortcuts_follow_view_kind_and_preserve_alternates() {
+        for kind in ["list", "grid", "detail", "form"] {
+            let mut view = json!({"kind":kind,"actions":[
+                {"id":"first"},
+                {"id":"second","shortcut":{"modifiers":["cmd","opt"],"key":"s"}}
+            ]});
+            let invoke = |view: &serde_json::Value, key: &str| {
+                extension_shortcut_action(view, 0, &gpui::Keystroke::parse(key).unwrap(), true)
+                    .map(str::to_owned)
+            };
+            assert_eq!(
+                invoke(&view, "cmd-enter").as_deref(),
+                Some(if kind == "form" { "first" } else { "second" })
+            );
+            assert_eq!(
+                invoke(&view, "cmd-shift-enter").as_deref(),
+                (kind == "form").then_some("second")
+            );
+            assert_eq!(invoke(&view, "cmd-alt-s").as_deref(), Some("second"));
+            assert_eq!(invoke(&view, "cmd-alt-enter"), None);
+            assert_eq!(invoke(&view, "cmd-ctrl-enter"), None);
+            assert_eq!(invoke(&view, "enter"), None); // focused-row submission owns plain Return
+            assert!(super::extension_default_action_modifiers(&view, 2).is_none());
+            view["submenuOpen"] = json!(true);
+            assert_eq!(invoke(&view, "cmd-enter"), None);
+            assert_eq!(invoke(&view, "cmd-shift-enter"), None);
+            assert_eq!(invoke(&view, "cmd-alt-s").as_deref(), Some("second"));
+        }
+        let view = json!({"kind":"list","actions":[{"id":"root"}],"items":[
+            {"actions":[{"id":"item-first"},{"id":"item-second"}]},
+            {"actions":[{"id":"only"}]}
+        ]});
+        let key = gpui::Keystroke::parse("cmd-enter").unwrap();
+        assert_eq!(
+            extension_shortcut_action(&view, 0, &key, false),
+            Some("item-second")
+        );
+        assert_eq!(extension_shortcut_action(&view, 1, &key, false), None);
+        assert_eq!(extension_shortcut_action(&view, 2, &key, false), None);
+    }
+
+    #[test]
     fn action_search_keeps_plain_and_shift_keys_for_input_and_navigation() {
         for (key, modifiers, shortcut) in [
             ("h", json!([]), "h"),
@@ -2160,7 +2232,7 @@ fn extension_detail_rows(
         lines.extend(markdown::blocks(markdown));
     }
     if let Some(metadata) = detail["metadata"].as_array() {
-        for row in metadata {
+        for (row_index, row) in metadata.iter().enumerate() {
             if row["kind"] == "separator" {
                 metadata_rows.push(div().mx_4().my_2().h(px(1.)).bg(rgb(0x596170)));
             } else if row["kind"] == "tags" {
@@ -2181,7 +2253,7 @@ fn extension_detail_rows(
                         let color = item
                             .and_then(|item| item["color"].as_str())
                             .and_then(grid_color_rgba)
-                            .unwrap_or([0x9d, 0xa5, 0xb5, 0xff]);
+                            .unwrap_or([0xb0, 0xb0, 0xb0, 0xff]);
                         let action = item
                             .and_then(|item| item["action"].as_str())
                             .map(str::to_owned);
@@ -2190,8 +2262,9 @@ fn extension_detail_rows(
                             .flex()
                             .items_center()
                             .gap_1()
-                            .px_1()
-                            .rounded_sm()
+                            .px_2()
+                            .h(px(20.))
+                            .rounded(px(5.))
                             .text_color(extension_rgba(color))
                             .bg(extension_rgba([color[0], color[1], color[2], 0x33]))
                             .when_some(
@@ -2199,7 +2272,7 @@ fn extension_detail_rows(
                                 |chip, path| {
                                     chip.child(
                                         img(std::path::PathBuf::from(path))
-                                            .size(px(14.))
+                                            .size(px(16.))
                                             .when(
                                                 item.is_some_and(|item| {
                                                     item["icon_mask"] == "circle"
@@ -2238,14 +2311,15 @@ fn extension_detail_rows(
                         .mx_4()
                         .px_2()
                         .py_1()
+                        .min_h(px(28.))
                         .rounded_md()
-                        .bg(rgb(0x202020))
-                        .text_size(px(12.))
+                        .when(row_index % 2 == 0, |row| row.bg(rgb(0x202020)))
+                        .text_size(px(11.))
                         .child(
                             div()
                                 .w(gpui::relative(0.3))
                                 .flex_shrink_0()
-                                .text_color(rgb(0x9da5b5))
+                                .text_color(rgb(0xa0a0a0))
                                 .child(title),
                         )
                         .child(
@@ -2290,6 +2364,7 @@ fn extension_detail_rows(
                 if let (Some(target), Some(control)) = (target, control.cloned()) {
                     value = value
                         .child("↗")
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(0xe1e1e1))
                         .cursor_pointer()
                         .on_mouse_down(
@@ -2309,14 +2384,15 @@ fn extension_detail_rows(
                         .mx_4()
                         .px_2()
                         .py_1()
+                        .min_h(px(28.))
                         .rounded_md()
-                        .bg(rgb(0x202020))
-                        .text_size(px(12.))
+                        .when(row_index % 2 == 0, |row| row.bg(rgb(0x202020)))
+                        .text_size(px(11.))
                         .child(
                             div()
                                 .w(gpui::relative(0.3))
                                 .flex_shrink_0()
-                                .text_color(rgb(0x9da5b5))
+                                .text_color(rgb(0xa0a0a0))
                                 .child(title.to_owned()),
                         )
                         .child(value),
@@ -2519,7 +2595,7 @@ fn extension_detail_rows(
     rendered.extend(metadata_rows.into_iter().enumerate().map(|(index, row)| {
         row.when(has_markdown && index == 0, |row| row.mt_auto())
             .when(has_markdown && index + 1 == metadata_count, |row| {
-                row.mb_8()
+                row.mb_5()
             })
     }));
     rendered
@@ -3896,7 +3972,30 @@ impl Launcher {
         self.status = None;
     }
 
+    fn submit_extension_shortcut(&mut self, id: &str, cx: &mut Context<Self>) -> Result<()> {
+        let Mode::ExtensionView { view, .. } = &self.mode else {
+            return Ok(());
+        };
+        let actions = extension_actions(view, self.selected);
+        let Some(index) = actions
+            .as_array()
+            .and_then(|actions| actions.iter().position(|action| action["id"] == id))
+        else {
+            return Ok(());
+        };
+        // Use the same date dialog, host actions and dismissal as click/Return.
+        self.submit_with_action(index, cx)
+    }
+
     fn submit(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        self.submit_with_action(self.action_selection, cx)
+    }
+
+    fn submit_with_action(
+        &mut self,
+        action_selection: usize,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
         if self.form_date_action_blocked(cx) {
             return Ok(());
         }
@@ -3939,7 +4038,7 @@ impl Launcher {
             Mode::ExtensionView { view, .. } => {
                 if view["xcastMcp"] == true {
                     let action = extension_actions(view, self.selected)
-                        .get(self.action_selection)
+                        .get(action_selection)
                         .and_then(|v| v["id"].as_str())
                         .unwrap_or("")
                         .to_owned();
@@ -3998,7 +4097,7 @@ impl Launcher {
                 }
                 if view["xcastSaas"].is_string() {
                     let action = extension_actions(view, self.selected)
-                        .get(self.action_selection)
+                        .get(action_selection)
                         .and_then(|v| v["id"].as_str())
                         .unwrap_or("")
                         .to_owned();
@@ -4557,7 +4656,7 @@ impl Launcher {
                     }).detach();
                     return Ok(());
                 }
-                let action = &extension_actions(view, self.selected)[self.action_selection];
+                let action = &extension_actions(view, self.selected)[action_selection];
                 let Some(id) = action["id"].as_str() else {
                     return Ok(());
                 };
@@ -5629,6 +5728,13 @@ impl Launcher {
                                             launcher.action_query.clear();
                                             launcher.action_input.update(cx, |input, cx| input.set_text("", cx));
                                         }
+                                        launcher.action_input.update(cx, |input, cx| {
+                                            input.set_placeholder(if view["submenuOpen"] == true {
+                                                "Search..."
+                                            } else {
+                                                "Search for actions..."
+                                            }, cx);
+                                        });
                                         if !preserve_selection {
                                             launcher.tag_option_selection = 0;
                                         }
@@ -6707,6 +6813,14 @@ impl Render for Launcher {
                                                 div()
                                                     .flex()
                                                     .flex_shrink_0()
+                                                    .when(
+                                                        view["isShowingDetail"] == true,
+                                                        |group| {
+                                                            group
+                                                                .max_w(gpui::relative(0.3))
+                                                                .overflow_hidden()
+                                                        },
+                                                    )
                                                     .items_center()
                                                     .gap_2()
                                                     .children(
@@ -6748,6 +6862,7 @@ impl Render for Launcher {
                                                                                 as u64,
                                                                     ))
                                                                     .flex()
+                                                                    .flex_shrink_0()
                                                                     .items_center()
                                                                     .gap_1()
                                                                     .when_some(
@@ -6911,7 +7026,7 @@ impl Render for Launcher {
             let title = action
                 .and_then(|item| item["title"].as_str())
                 .unwrap_or("No action");
-            if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea" {
+            if view["kind"] == "form" && !self.action_panel_open {
                 format!("{title} · ⌘↵")
             } else {
                 format!("{title} · ↵")
@@ -7141,11 +7256,13 @@ impl Render for Launcher {
                             let mut item_title =
                                 action["title"].as_str().unwrap_or("Action").to_owned();
                             let destructive = action["style"] == "destructive";
-                            let shortcut =
-                                action_shortcut_label(&action["shortcut"]).or_else(|| {
-                                    (view["submenuOpen"] != true && (selected || index == 0))
-                                        .then(|| "↵".to_owned())
-                                });
+                            let shortcut = extension_default_action_modifiers(view, index)
+                                .map(|modifiers| match (modifiers.platform, modifiers.shift) {
+                                    (true, true) => "⌘⇧↵".to_owned(),
+                                    (true, false) => "⌘↵".to_owned(),
+                                    _ => "↵".to_owned(),
+                                })
+                                .or_else(|| action_shortcut_label(&action["shortcut"]));
                             let submenu = action["submenu"] == true;
                             if submenu && !item_title.ends_with("...") && !item_title.ends_with('…')
                             {
@@ -7176,7 +7293,6 @@ impl Render for Launcher {
                                     .when_some(shortcut, |row, shortcut| {
                                         row.child(shortcut_badges(&shortcut).flex_shrink_0())
                                     })
-                                    .when(submenu, |row| row.child("›"))
                                     .on_mouse_down(
                                         gpui::MouseButton::Left,
                                         cx.listener(move |this, _, _, cx| {
@@ -7364,9 +7480,8 @@ impl Render for Launcher {
                 if let Mode::ExtensionView { view, .. } = &this.mode {
                     if let Some(id) = extension_shortcut_action(view, this.selected, &event.keystroke, this.action_panel_open) {
                         let id = id.to_owned();
-                        if this.form_date_action_blocked(cx) { return; }
-                        if let Some(control) = this.extension_control.as_ref() {
-                            let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
+                        if let Err(error) = this.submit_extension_shortcut(&id, cx) {
+                            this.status = Some(format!("Action failed: {error}"));
                         }
                         cx.notify();
                         return;
@@ -8348,7 +8463,7 @@ fn main() -> Result<()> {
                     let action_input = cx.new(|cx| {
                         let mut input = TextInput::new(cx);
                         input.set_compact(true);
-                        input.set_placeholder("Search...", cx);
+                        input.set_placeholder("Search for actions...", cx);
                         input
                     });
                     cx.new(|_cx| {
@@ -8435,10 +8550,10 @@ fn main() -> Result<()> {
                         return false;
                     };
                     let id = id.to_owned();
-                    if launcher.form_date_action_blocked(cx) { return true; }
-                    if let Some(control) = launcher.extension_control.as_ref() {
-                        let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
+                    if let Err(error) = launcher.submit_extension_shortcut(&id, cx) {
+                        launcher.status = Some(format!("Action failed: {error}"));
                     }
+                    cx.notify();
                     true
                 });
             if handled {

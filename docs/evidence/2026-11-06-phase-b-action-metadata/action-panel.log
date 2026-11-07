@@ -1,0 +1,3 @@
+Registered 4 commands
+PASS main list remains in place behind popup
+PASS: ActionPanel search, preserved List/Form input, Cmd-K/Escape, keyboard, mouse, submenu, override, and overflow; artifacts /private/tmp/xcast-action-panel-window-9fvrl3or

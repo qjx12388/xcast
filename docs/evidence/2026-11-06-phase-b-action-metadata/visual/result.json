@@ -1,0 +1,61 @@
+{
+  "dates": {
+    "expected": [
+      "DATE PICKER READY",
+      "2026-11-02"
+    ],
+    "ocr": "<\nDate\n2026-11-02\nCalendar\nDate Time\n2026-11-02 14:30:00\nCalendar\nDATE PICKER READY\nCompare Date Picker\nPick Action Date\nActions\nK\n"
+  },
+  "metadata": {
+    "expected": [
+      "Metadata"
+    ],
+    "ocr": "Search...\nMetadata ... Accessor...\nv READY\nMetadata Acceptance\nStatus\nActions\nDocumentation\nPLAIN\nReady\nCLICK TAG\nhttps://example.invalid/docs 7\nCompare Metadata\nAuto Focus Root\nActions\n"
+  },
+  "panel": {
+    "expected": [
+      "ACTION PANEL READY"
+    ],
+    "ocr": "Search actions\n<\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nKeyboard First\nActions\nK\n"
+  },
+  "panel-root": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "Search actions\n<\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n+\n"
+  },
+  "panel-submenu": {
+    "expected": [
+      "Nested Action"
+    ],
+    "ocr": "Search actions\n<\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nOpen Submenu\u2026.\nNested Action\nSearch\u2026.\n"
+  },
+  "panel-scroll": {
+    "expected": [
+      "Scrollable Action 48"
+    ],
+    "ocr": "Search actions\n<\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nScrollable Action 43\nScrollable Action 44\nScrollable Action 45\nScrollable Action 46\nScrollable Action 47\nScrollable Action 48\nCompare Action Panel\nSearch for actions...\n"
+  },
+  "list": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "<\nalpha\nbeta\ngamma\nalpha\nCompare List and Grid\nChange Controlled Props\nActions\n"
+  },
+  "grid-state": {
+    "kind": "grid",
+    "searchText": "alpha",
+    "selectedItemId": "alpha",
+    "lastEvent": "selection-callback"
+  },
+  "grid": {
+    "expected": [
+      "alpha",
+      "G"
+    ],
+    "ocr": "eydie\nB\nE\nZ\nCompare List and Grid\nChange Controlled Props\nActions\n\nalpha\n\nG\nD\nZ\n"
+  }
+}
