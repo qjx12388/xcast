@@ -1,0 +1,3 @@
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+2026-11-06 09:48:03.218 xcast-desktop[62544:12725145] error messaging the mach port for IMKCFRunLoopWakeUpReliable
+2026-11-06 09:48:04.130 xcast-desktop[62544:12725145] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit

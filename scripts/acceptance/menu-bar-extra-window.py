@@ -143,6 +143,7 @@ def native_menu_images():
             continue
         items = {item['title']: item for item in state.get('items', [])}
         if all(items.get(title, {}).get('hasImage') is True
+               and items[title].get('tooltip') == title + ' tooltip'
                for title in ['Toggle loading', 'Toggle quietly']):
             return True
     return False
@@ -257,7 +258,7 @@ end tell'''
         valid = len(geometry) == 4
         if valid:
             try:
-                valid = all(float(value) > 0 for value in geometry)
+                valid = all(float(value) > 0 for value in geometry[2:])
             except ValueError:
                 valid = False
         if valid:
@@ -335,7 +336,7 @@ end tell'''
                     subprocess.run(["osascript", "-e", 'tell application "System Events" to key up option'], check=True)
                 time.sleep(0.2)
                 reopened = subprocess.check_output(["osascript", "-e", script], text=True).strip().split()
-                if len(reopened) != 4 or any(float(value) <= 0 for value in reopened):
+                if len(reopened) != 4 or any(float(value) <= 0 for value in reopened[2:]):
                     raise AssertionError(f"invalid retry geometry for {title!r}: {reopened}")
                 x, y, width, height = [float(value) for value in reopened]
             hover_x = x + width / 2
@@ -350,16 +351,22 @@ end tell'''
             subprocess.run(return_args, check=True)
             time.sleep(3.0)
             subprocess.run(["screencapture", "-x", "-m", str(image)], check=True)
-            # Keep the full-resolution screenshot as evidence, but scope OCR
-            # to the menu/tooltip neighborhood.
+            # AX uses points; screencapture -m uses primary-display pixels.
+            # Full-desktop images are diagnostic only and must not be archived.
             ocr_image = ARTIFACTS / ("alternate-tooltip-ocr.png" if option else "primary-tooltip-ocr.png")
+            screens = json.loads(subprocess.check_output([str(WINDOW_HELPER), "screens"], text=True))
+            primary = next(screen for screen in screens if screen['x'] == 0 and screen['y'] == 0)
+            assert 0 <= x < primary['width'] and 0 <= y < primary['height'], "menu is not on captured primary display"
             with Image.open(image) as screenshot:
+                scale_x = screenshot.width / primary['width']
+                scale_y = screenshot.height / primary['height']
+                assert abs(scale_x - scale_y) < 0.01, "unexpected screenshot aspect ratio"
                 margin_x, margin_y = 360, 220
                 crop_box = (
-                    max(0, int(x - margin_x)),
-                    max(0, int(y - margin_y)),
-                    min(screenshot.width, int(x + width + margin_x)),
-                    min(screenshot.height, int(y + height + margin_y)),
+                    max(0, int((x - margin_x) * scale_x)),
+                    max(0, int((y - margin_y) * scale_y)),
+                    min(screenshot.width, int((x + width + margin_x) * scale_x)),
+                    min(screenshot.height, int((y + height + margin_y) * scale_y)),
                 )
                 screenshot.crop(crop_box).save(ocr_image)
             text = subprocess.check_output([str(OCR), "--read", str(ocr_image)], text=True, timeout=8)
@@ -369,7 +376,6 @@ end tell'''
             tooltip_failures.append({
                 "title": title,
                 "option": option,
-                "ocr": text,
                 "artifact": str(image),
             })
     finally:
@@ -425,7 +431,7 @@ try:
              "native loading title/tooltip")
     wait_for(lambda: native_template_image("⟳ Menu Loading", 18),
              "native initial NSImage.isTemplate and dimensions")
-    wait_for(native_menu_images, "native primary and alternate NSMenuItem images")
+    wait_for(native_menu_images, "native primary and alternate NSMenuItem images/toolTip properties")
     wait_for(lambda: any(name == "Toggle loading" for name, _ in menu_rows()),
              "native primary item")
     hover_tooltip("Toggle loading")
@@ -453,10 +459,15 @@ try:
     screenshot = ARTIFACTS / "status-item-template-observation.png"
     subprocess.run(["screencapture", "-x", "-m", str(screenshot)], check=True)
     print(f"PASS native NSImage.isTemplate on initial/replacement icons; observations {STATUS_IMAGES}; screenshot {screenshot}", flush=True)
+    (ARTIFACTS / "result.json").write_text(json.dumps({
+        "statusTitleAndHelp": True, "primaryAndAlternateCallbacks": True,
+        "initialAndReplacementTemplateImages": True, "nativeItemImagesAndTooltipProperties": True,
+        "itemTooltipOCR": not tooltip_failures, "tooltipFailures": tooltip_failures,
+    }, indent=2))
     if tooltip_failures:
         details = "\n".join(
             f"{failure['title']!r} option={failure['option']}: "
-            f"OCR artifact {failure['artifact']}\n{failure['ocr']}"
+            f"OCR artifact {failure['artifact']}"
             for failure in tooltip_failures
         )
         raise AssertionError(f"native tooltip OCR missing after callback checks:\n{details}")

@@ -56,6 +56,7 @@ pub struct TextInput {
     editable: bool,
     multiline: bool,
     compact: bool,
+    extension_search: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -93,6 +94,23 @@ fn valid_text_range(content: &str, range: Range<usize>) -> Range<usize> {
     start..boundary(range.end).max(start)
 }
 
+fn utf16_offset(content: &str, offset: usize) -> usize {
+    let mut utf8_offset = 0;
+    let mut utf16_count = 0;
+    for ch in content.chars() {
+        if utf16_count >= offset {
+            break;
+        }
+        utf16_count += ch.len_utf16();
+        utf8_offset += ch.len_utf8();
+    }
+    utf8_offset
+}
+
+fn marked_selection(text: &str, start: usize, selected: &Range<usize>) -> Range<usize> {
+    start + utf16_offset(text, selected.start)..start + utf16_offset(text, selected.end)
+}
+
 fn line_ranges(content: &str) -> Vec<Range<usize>> {
     let mut start = 0;
     let mut lines = Vec::new();
@@ -128,6 +146,7 @@ impl TextInput {
             editable: true,
             multiline: false,
             compact: false,
+            extension_search: false,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -141,6 +160,13 @@ impl TextInput {
 
     pub fn set_compact(&mut self) {
         self.compact = true;
+    }
+
+    pub fn set_extension_search(&mut self, value: bool, cx: &mut Context<Self>) {
+        if self.extension_search != value {
+            self.extension_search = value;
+            cx.notify();
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -395,18 +421,7 @@ impl TextInput {
     }
 
     fn offset_from_utf16(&self, offset: usize) -> usize {
-        let mut utf8_offset = 0;
-        let mut utf16_count = 0;
-
-        for ch in self.content.chars() {
-            if utf16_count >= offset {
-                break;
-            }
-            utf16_count += ch.len_utf16();
-            utf8_offset += ch.len_utf8();
-        }
-
-        utf8_offset
+        utf16_offset(&self.content, offset)
     }
 
     fn offset_to_utf16(&self, offset: usize) -> usize {
@@ -541,8 +556,7 @@ impl EntityInputHandler for TextInput {
         }
         self.selected_range = new_selected_range_utf16
             .as_ref()
-            .map(|range_utf16| self.range_from_utf16(range_utf16))
-            .map(|new_range| new_range.start + range.start..new_range.end + range.end)
+            .map(|selected| marked_selection(new_text, range.start, selected))
             .unwrap_or_else(|| range.start + new_text.len()..range.start + new_text.len());
 
         self.reveal_cursor();
@@ -871,23 +885,49 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .bg(rgb(0x2a2e38))
+            .bg(rgb(if self.compact {
+                0x292929
+            } else if self.extension_search {
+                0x151515
+            } else {
+                0x2a2e38
+            }))
             .text_color(rgb(0xf2f4f8))
-            .line_height(px(if self.compact { 22. } else { 30. }))
-            .text_size(px(if self.compact { 14. } else { 24. }))
+            .line_height(px(if self.compact || self.extension_search {
+                22.
+            } else {
+                30.
+            }))
+            .text_size(px(if self.compact {
+                13.
+            } else if self.extension_search {
+                18.
+            } else {
+                24.
+            }))
             .child(
                 div()
                     .id("text-input-scroll")
                     .h(if self.multiline {
                         px(30. * 5. + 4. * 2.)
                     } else {
-                        px(if self.compact { 30. } else { 38. })
+                        px(if self.compact || self.extension_search {
+                            30.
+                        } else {
+                            38.
+                        })
                     })
                     .w_full()
                     .p(px(4.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll_handle)
-                    .bg(rgb(0x2a2e38))
+                    .bg(rgb(if self.compact {
+                        0x292929
+                    } else if self.extension_search {
+                        0x151515
+                    } else {
+                        0x2a2e38
+                    }))
                     .child(TextElement { input: cx.entity() }),
             )
     }
@@ -895,7 +935,19 @@ impl Render for TextInput {
 
 #[cfg(test)]
 mod tests {
-    use super::{content_index, line_ranges, masked_index, valid_text_range};
+    use super::{
+        content_index, line_ranges, marked_selection, masked_index, utf16_offset, valid_text_range,
+    };
+
+    #[test]
+    fn marked_selection_is_relative_to_replacement_text() {
+        let prefix = "前缀-";
+        let marked = "👩你好";
+        let selected = 2..3;
+        let range = marked_selection(marked, prefix.len(), &selected);
+        assert_eq!(&format!("{prefix}{marked}suffix")[range], "你");
+        assert_eq!(utf16_offset(marked, 99), marked.len());
+    }
 
     #[test]
     fn stale_ime_range_is_clamped_to_current_text() {

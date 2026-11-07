@@ -1,0 +1,3 @@
+PASS Python AST: 9 scripts; Node syntax: 2 fixtures
+PASS local Markdown links: 75 across four documents (code examples excluded)
+PASS git diff --check

@@ -2150,9 +2150,12 @@ fn extension_detail_rows(
                         .flex()
                         .items_center()
                         .gap_2()
-                        .px_4()
-                        .py_2()
-                        .text_sm()
+                        .mx_4()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(0x202020))
+                        .text_size(px(12.))
                         .child(
                             div()
                                 .w(gpui::relative(0.3))
@@ -2214,9 +2217,12 @@ fn extension_detail_rows(
                         .flex()
                         .items_center()
                         .gap_2()
-                        .px_4()
-                        .py_2()
-                        .text_sm()
+                        .mx_4()
+                        .px_2()
+                        .py_1()
+                        .rounded_md()
+                        .bg(rgb(0x202020))
+                        .text_size(px(12.))
                         .child(
                             div()
                                 .w(gpui::relative(0.3))
@@ -2394,6 +2400,9 @@ fn extension_detail_rows(
                 .when(matches!(block.kind, BlockKind::Heading(_)), |row| {
                     row.font_weight(gpui::FontWeight::BOLD).text_lg()
                 })
+                .when(matches!(block.kind, BlockKind::Heading(1)), |row| {
+                    row.text_size(px(26.))
+                })
                 .text_color(rgb(if target.is_some() {
                     0x91b9ff
                 } else if matches!(block.kind, BlockKind::Quote | BlockKind::Rule) {
@@ -2416,7 +2425,14 @@ fn extension_detail_rows(
             }
         })
         .collect::<Vec<_>>();
-    rendered.extend(metadata_rows);
+    let has_markdown = !rendered.is_empty();
+    let metadata_count = metadata_rows.len();
+    rendered.extend(metadata_rows.into_iter().enumerate().map(|(index, row)| {
+        row.when(has_markdown && index == 0, |row| row.mt_auto())
+            .when(has_markdown && index + 1 == metadata_count, |row| {
+                row.mb_8()
+            })
+    }));
     rendered
 }
 
@@ -3368,6 +3384,8 @@ impl Launcher {
         ) || matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea");
         self.input.update(cx, |input, cx| {
+            input.set_extension_search(matches!(&self.mode, Mode::ExtensionView { view, .. }
+                if view["kind"] == "list" || view["kind"] == "grid"), cx);
             input.set_masked(masked, cx);
             input.set_multiline(multiline, cx);
             input.set_editable(!choice, cx);
@@ -5314,7 +5332,8 @@ impl Launcher {
                                             view["items"].as_array().map_or(0, Vec::len)
                                         };
                                         let preserve_selection =
-                                            matches!(launcher.mode, Mode::ExtensionView { .. })
+                                            matches!(&launcher.mode, Mode::ExtensionView { view: previous, .. }
+                                                if previous["kind"] == view["kind"])
                                                 && launcher.extension_depth
                                                     == event["depth"].as_u64().unwrap_or(1)
                                                         as usize;
@@ -6041,8 +6060,11 @@ impl Render for Launcher {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .px_4()
+                                    .mx_4()
+                                    .px_3()
                                     .py_2()
+                                    .rounded_md()
+                                    .text_size(px(13.))
                                     .on_mouse_down(
                                         gpui::MouseButton::Left,
                                         cx.listener(move |this, _, _, cx| {
@@ -6053,14 +6075,15 @@ impl Render for Launcher {
                                         }),
                                     )
                                     .bg(rgb(if index == self.selected {
-                                        0x313644
+                                        0x303030
                                     } else {
-                                        0x20232c
+                                        0x151515
                                     }))
-                                    .child(field["title"].as_str().unwrap_or_default().to_owned())
+                                    .child(div().flex().items_center().child(div().w(px(180.)).flex_shrink_0().text_color(rgb(0xb0b0b0)).child(field["title"].as_str().unwrap_or_default().to_owned()))
                                     .child(
                                         div()
                                             .flex()
+                                            .flex_1()
                                             .items_center()
                                             .gap_2()
                                             .text_color(rgb(0x9da5b5))
@@ -6069,7 +6092,7 @@ impl Render for Launcher {
                                                 row.child(img(PathBuf::from(path)).size(px(16.)))
                                             })
                                             .child(value),
-                                    )
+                                    ))
                                     .when_some(markdown_preview, |row, preview| {
                                         row.children(preview)
                                     })
@@ -6129,7 +6152,7 @@ impl Render for Launcher {
                         .enumerate()
                         .map(|(index, item)| {
                             let columns = grid_item_columns(view, item);
-                            let card_width = (596. / columns as f32 - 8.).max(60.);
+                            let card_width = (726. / columns as f32 - 8.).max(60.);
                             let (content_width, content_height, content_fit) =
                                 grid_content_layout(view, item, card_width);
                             let accessory_data = item["accessory_data"]
@@ -6156,13 +6179,6 @@ impl Render for Launcher {
                             div()
                                 .flex()
                                 .flex_col()
-                                .when(!is_grid, |row| {
-                                    row.px_4().py_2().bg(rgb(if index == self.selected {
-                                        0x313644
-                                    } else {
-                                        0x20232c
-                                    }))
-                                })
                                 .when(is_grid, |card| {
                                     card.w(px(card_width)).flex_shrink_0().gap_1().m_1()
                                 })
@@ -6187,6 +6203,8 @@ impl Render for Launcher {
                                             div()
                                                 .flex()
                                                 .gap_2()
+                                                .px_4()
+                                                .pt_2()
                                                 .pb_2()
                                                 .text_color(rgb(0x9da5b5))
                                                 .text_sm()
@@ -6205,143 +6223,239 @@ impl Render for Launcher {
                                         )
                                     },
                                 )
-                                .when(is_grid, |card| {
-                                    card.child(
-                                        div()
-                                            .flex()
-                                            .w_full()
-                                            .h(px(card_width / grid_aspect_ratio(view, item)))
-                                            .flex_shrink_0()
-                                            .rounded_lg()
-                                            .border_1()
-                                            .border_color(rgb(if index == self.selected {
-                                                0xc9ccd4
-                                            } else {
-                                                0x2b2e37
-                                            }))
-                                            .bg(rgb(if index == self.selected {
-                                                0x313644
-                                            } else {
-                                                0x2b2e37
-                                            }))
-                                            .justify_center()
-                                            .items_center()
-                                            .when_some(
-                                                item["content_path"].as_str(),
-                                                |row, path| {
-                                                    row.child(
-                                                        img(std::path::PathBuf::from(path))
-                                                            .id(("extension-content", index))
-                                                            .w(px(content_width))
-                                                            .h(px(content_height))
-                                                            .object_fit(content_fit)
-                                                            .when(
-                                                                item["content_mask"] == "circle",
-                                                                |image| image.rounded_full(),
-                                                            )
-                                                            .when(
-                                                                item["content_mask"]
-                                                                    == "roundedRectangle",
-                                                                |image| image.rounded_md(),
-                                                            )
-                                                            .when_some(
-                                                                item["content_tooltip"].as_str(),
-                                                                |image, text| {
-                                                                    let text = text.to_owned();
-                                                                    image.tooltip(move |_, cx| {
-                                                                        cx.new(|_| {
-                                                                            ExtensionTooltip(
-                                                                                text.clone(),
-                                                                            )
-                                                                        })
-                                                                        .into()
-                                                                    })
-                                                                },
-                                                            ),
-                                                    )
-                                                },
-                                            )
-                                            .when_some(
-                                                item["content_color"]
-                                                    .as_str()
-                                                    .and_then(grid_color_rgba)
-                                                    .filter(|_| is_grid),
-                                                |row, color| {
-                                                    row.child(
-                                                        div()
-                                                            .id(("extension-content-color", index))
-                                                            .w(px(content_width))
-                                                            .h(px(content_height))
-                                                            .rounded_md()
-                                                            .bg(extension_rgba(color))
-                                                            .when_some(
-                                                                item["content_tooltip"].as_str(),
-                                                                |image, text| {
-                                                                    let text = text.to_owned();
-                                                                    image.tooltip(move |_, cx| {
-                                                                        cx.new(|_| {
-                                                                            ExtensionTooltip(
-                                                                                text.clone(),
-                                                                            )
-                                                                        })
-                                                                        .into()
-                                                                    })
-                                                                },
-                                                            ),
-                                                    )
-                                                },
-                                            ),
-                                    )
-                                })
                                 .child(
                                     div()
                                         .flex()
-                                        .items_center()
-                                        .when(is_grid, |row| row.w_full().gap_1())
-                                        .when(!is_grid, |row| row.gap_3())
-                                        .when_some(item["icon_path"].as_str(), |row, path| {
-                                            row.child(
-                                                img(std::path::PathBuf::from(path))
-                                                    .id(("extension-icon", index))
-                                                    .size(px(20.))
-                                                    .when(item["icon_mask"] == "circle", |image| {
-                                                        image.rounded_full()
-                                                    })
-                                                    .when(
-                                                        item["icon_mask"] == "roundedRectangle",
-                                                        |image| image.rounded_md(),
+                                        .when(is_grid, |row| row.flex_col().gap_1())
+                                        .when(!is_grid, |row| {
+                                            row.items_center()
+                                                .gap_2()
+                                                .mx_2()
+                                                .px_3()
+                                                .h(px(38.))
+                                                .rounded_md()
+                                                .text_size(px(13.))
+                                                .bg(rgb(if index == self.selected {
+                                                    0x343434
+                                                } else {
+                                                    0x151515
+                                                }))
+                                        })
+                                        .when(is_grid, |card| {
+                                            card.child(
+                                                div()
+                                                    .flex()
+                                                    .w_full()
+                                                    .h(px(
+                                                        card_width / grid_aspect_ratio(view, item)
+                                                    ))
+                                                    .flex_shrink_0()
+                                                    .rounded_lg()
+                                                    .border_1()
+                                                    .border_color(rgb(if index == self.selected {
+                                                        0xc9ccd4
+                                                    } else {
+                                                        0x292929
+                                                    }))
+                                                    .bg(rgb(if index == self.selected {
+                                                        0x303030
+                                                    } else {
+                                                        0x292929
+                                                    }))
+                                                    .justify_center()
+                                                    .items_center()
+                                                    .when_some(
+                                                        item["content_path"].as_str(),
+                                                        |row, path| {
+                                                            row.child(
+                                                                img(std::path::PathBuf::from(path))
+                                                                    .id((
+                                                                        "extension-content",
+                                                                        index,
+                                                                    ))
+                                                                    .w(px(content_width))
+                                                                    .h(px(content_height))
+                                                                    .object_fit(content_fit)
+                                                                    .when(
+                                                                        item["content_mask"]
+                                                                            == "circle",
+                                                                        |image| {
+                                                                            image.rounded_full()
+                                                                        },
+                                                                    )
+                                                                    .when(
+                                                                        item["content_mask"]
+                                                                            == "roundedRectangle",
+                                                                        |image| image.rounded_md(),
+                                                                    )
+                                                                    .when_some(
+                                                                        item["content_tooltip"]
+                                                                            .as_str(),
+                                                                        |image, text| {
+                                                                            let text =
+                                                                                text.to_owned();
+                                                                            image.tooltip(
+                                                                                move |_, cx| {
+                                                                                    cx.new(|_| {
+                                                                            ExtensionTooltip(
+                                                                                text.clone(),
+                                                                            )
+                                                                        })
+                                                                        .into()
+                                                                                },
+                                                                            )
+                                                                        },
+                                                                    ),
+                                                            )
+                                                        },
                                                     )
                                                     .when_some(
-                                                        item["icon_tooltip"].as_str(),
-                                                        |image, text| {
-                                                            let text = text.to_owned();
-                                                            image.tooltip(move |_, cx| {
-                                                                cx.new(|_| {
-                                                                    ExtensionTooltip(text.clone())
-                                                                })
-                                                                .into()
-                                                            })
+                                                        item["content_color"]
+                                                            .as_str()
+                                                            .and_then(grid_color_rgba)
+                                                            .filter(|_| is_grid),
+                                                        |row, color| {
+                                                            row.child(
+                                                                div()
+                                                                    .id((
+                                                                        "extension-content-color",
+                                                                        index,
+                                                                    ))
+                                                                    .w(px(content_width))
+                                                                    .h(px(content_height))
+                                                                    .rounded_md()
+                                                                    .bg(extension_rgba(color))
+                                                                    .when_some(
+                                                                        item["content_tooltip"]
+                                                                            .as_str(),
+                                                                        |image, text| {
+                                                                            let text =
+                                                                                text.to_owned();
+                                                                            image.tooltip(
+                                                                                move |_, cx| {
+                                                                                    cx.new(|_| {
+                                                                            ExtensionTooltip(
+                                                                                text.clone(),
+                                                                            )
+                                                                        })
+                                                                        .into()
+                                                                                },
+                                                                            )
+                                                                        },
+                                                                    ),
+                                                            )
                                                         },
                                                     ),
                                             )
                                         })
                                         .child(
                                             div()
-                                                .id(("extension-title", index))
+                                                .flex()
+                                                .items_center()
+                                                .when(is_grid, |row| row.w_full().gap_1())
+                                                .when(!is_grid, |row| row.gap_2().min_w_0())
                                                 .when(
-                                                    is_grid || view["isShowingDetail"] == true,
-                                                    |label| {
-                                                        label
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .text_sm()
-                                                            .line_clamp(1)
-                                                            .whitespace_normal()
-                                                            .text_ellipsis()
-                                                    },
+                                                    !is_grid && view["isShowingDetail"] == true,
+                                                    |row| row.flex_1(),
                                                 )
                                                 .when_some(
-                                                    item["titleTooltip"].as_str(),
+                                                    item["icon_path"].as_str(),
+                                                    |row, path| {
+                                                        row.child(
+                                                            img(std::path::PathBuf::from(path))
+                                                                .id(("extension-icon", index))
+                                                                .size(px(20.))
+                                                                .flex_shrink_0()
+                                                                .when(
+                                                                    item["icon_mask"] == "circle",
+                                                                    |image| image.rounded_full(),
+                                                                )
+                                                                .when(
+                                                                    item["icon_mask"]
+                                                                        == "roundedRectangle",
+                                                                    |image| image.rounded_md(),
+                                                                )
+                                                                .when_some(
+                                                                    item["icon_tooltip"].as_str(),
+                                                                    |image, text| {
+                                                                        let text = text.to_owned();
+                                                                        image.tooltip(
+                                                                            move |_, cx| {
+                                                                                cx.new(|_| {
+                                                                    ExtensionTooltip(text.clone())
+                                                                })
+                                                                .into()
+                                                                            },
+                                                                        )
+                                                                    },
+                                                                ),
+                                                        )
+                                                    },
+                                                )
+                                                .child(
+                                                    div()
+                                                        .id(("extension-title", index))
+                                                        .when(
+                                                            is_grid
+                                                                || view["isShowingDetail"] == true,
+                                                            |label| {
+                                                                label
+                                                                    .flex_1()
+                                                                    .min_w_0()
+                                                                    .line_clamp(1)
+                                                                    .whitespace_normal()
+                                                                    .text_ellipsis()
+                                                            },
+                                                        )
+                                                        .when_some(
+                                                            item["titleTooltip"].as_str(),
+                                                            |label, text| {
+                                                                let text = text.to_owned();
+                                                                label.tooltip(move |_, cx| {
+                                                                    cx.new(|_| {
+                                                                        ExtensionTooltip(
+                                                                            text.clone(),
+                                                                        )
+                                                                    })
+                                                                    .into()
+                                                                })
+                                                            },
+                                                        )
+                                                        .child(
+                                                            item["title"]
+                                                                .as_str()
+                                                                .unwrap_or_default()
+                                                                .to_owned(),
+                                                        ),
+                                                )
+                                                .children(if is_grid {
+                                                    accessory_icon.take()
+                                                } else {
+                                                    None
+                                                }),
+                                        )
+                                        .children(accessory_icon)
+                                        .child(
+                                            div()
+                                                .id(("extension-subtitle", index))
+                                                .text_color(rgb(0x9da5b5))
+                                                .text_size(px(13.))
+                                                .when(!is_grid, |label| {
+                                                    label
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .overflow_hidden()
+                                                        .text_ellipsis()
+                                                })
+                                                .when(is_grid, |label| {
+                                                    label
+                                                        .w_full()
+                                                        .line_clamp(1)
+                                                        .whitespace_normal()
+                                                        .text_ellipsis()
+                                                })
+                                                .when_some(
+                                                    item["subtitleTooltip"].as_str(),
                                                     |label, text| {
                                                         let text = text.to_owned();
                                                         label.tooltip(move |_, cx| {
@@ -6353,135 +6467,144 @@ impl Render for Launcher {
                                                     },
                                                 )
                                                 .child(
-                                                    item["title"]
+                                                    item["subtitle"]
                                                         .as_str()
                                                         .unwrap_or_default()
                                                         .to_owned(),
                                                 ),
                                         )
-                                        .children(if is_grid {
-                                            accessory_icon.take()
-                                        } else {
-                                            None
-                                        }),
-                                )
-                                .children(accessory_icon)
-                                .child(
-                                    div()
-                                        .id(("extension-subtitle", index))
-                                        .text_color(rgb(0x9da5b5))
-                                        .text_sm()
-                                        .when(is_grid || view["isShowingDetail"] == true, |label| {
-                                            label
-                                                .w_full()
-                                                .line_clamp(1)
-                                                .whitespace_normal()
-                                                .text_ellipsis()
-                                        })
                                         .when_some(
-                                            item["subtitleTooltip"].as_str(),
-                                            |label, text| {
-                                                let text = text.to_owned();
-                                                label.tooltip(move |_, cx| {
-                                                    cx.new(|_| ExtensionTooltip(text.clone()))
-                                                        .into()
-                                                })
+                                            item["accessories"]
+                                                .as_array()
+                                                .filter(|_| accessory_data.is_empty()),
+                                            |row, accessories| {
+                                                row.child(
+                                                    div()
+                                                        .text_color(rgb(0x9da5b5))
+                                                        .text_sm()
+                                                        .child(
+                                                            accessories
+                                                                .iter()
+                                                                .filter_map(|accessory| {
+                                                                    accessory.as_str()
+                                                                })
+                                                                .collect::<Vec<_>>()
+                                                                .join(" · "),
+                                                        ),
+                                                )
                                             },
                                         )
-                                        .child(
-                                            item["subtitle"]
-                                                .as_str()
-                                                .unwrap_or_default()
-                                                .to_owned(),
-                                        ),
-                                )
-                                .when_some(
-                                    item["accessories"]
-                                        .as_array()
-                                        .filter(|_| accessory_data.is_empty()),
-                                    |row, accessories| {
-                                        row.child(
-                                            div().text_color(rgb(0x9da5b5)).text_sm().child(
-                                                accessories
-                                                    .iter()
-                                                    .filter_map(|accessory| accessory.as_str())
-                                                    .collect::<Vec<_>>()
-                                                    .join(" · "),
-                                            ),
-                                        )
-                                    },
-                                )
-                                .when(!is_grid && !accessory_data.is_empty(), |row| {
-                                    row.child(div().flex().items_center().gap_2().children(
-                                        accessory_data.iter().enumerate().map(
-                                            |(accessory_index, accessory)| {
-                                                let tooltip = accessory["tooltip"]
-                                                    .as_str()
-                                                    .map(str::to_owned);
-                                                let tag = accessory["tag"].as_object();
-                                                let text = accessory["text"]
-                                                    .as_str()
-                                                    .or_else(|| accessory["date"].as_str());
-                                                let color = accessory["color"]
-                                                    .as_str()
-                                                    .and_then(grid_color_rgba)
-                                                    .or_else(|| {
-                                                        tag.and_then(|tag| tag["color"].as_str())
-                                                            .and_then(grid_color_rgba)
-                                                    });
-                                                let text_color =
-                                                    color.unwrap_or([0x9d, 0xa5, 0xb5, 0xff]);
-                                                let tag_color =
-                                                    color.unwrap_or([0x3b, 0x41, 0x50, 0xff]);
+                                        .when(!is_grid && !accessory_data.is_empty(), |row| {
+                                            row.child(
                                                 div()
-                                                    // GPUI supports nested ElementId pairs, but not a
-                                                    // three-item tuple. Keep the row and accessory indices
-                                                    // distinct without relying on a lossy string id.
-                                                    .id((
-                                                        "extension-accessory",
-                                                        (index as u64) * 1_000_000
-                                                            + accessory_index as u64,
-                                                    ))
                                                     .flex()
+                                                    .flex_shrink_0()
                                                     .items_center()
-                                                    .gap_1()
-                                                    .when_some(tooltip, |label, text| {
-                                                        let text = text.clone();
-                                                        label.tooltip(move |_, cx| {
-                                                            cx.new(|_| {
-                                                                ExtensionTooltip(text.clone())
-                                                            })
-                                                            .into()
-                                                        })
-                                                    })
-                                                    .when_some(
-                                                        accessory["icon_path"].as_str(),
-                                                        |label, path| {
-                                                            label.child(
+                                                    .gap_2()
+                                                    .children(
+                                                        accessory_data.iter().enumerate().map(
+                                                            |(accessory_index, accessory)| {
+                                                                let tooltip = accessory["tooltip"]
+                                                                    .as_str()
+                                                                    .map(str::to_owned);
+                                                                let tag =
+                                                                    accessory["tag"].as_object();
+                                                                let text = accessory["text"]
+                                                                    .as_str()
+                                                                    .or_else(|| {
+                                                                        accessory["date"].as_str()
+                                                                    });
+                                                                let color = accessory["color"]
+                                                                    .as_str()
+                                                                    .and_then(grid_color_rgba)
+                                                                    .or_else(|| {
+                                                                        tag.and_then(|tag| {
+                                                                            tag["color"].as_str()
+                                                                        })
+                                                                        .and_then(grid_color_rgba)
+                                                                    });
+                                                                let text_color = color.unwrap_or([
+                                                                    0x9d, 0xa5, 0xb5, 0xff,
+                                                                ]);
+                                                                let tag_color = color.unwrap_or([
+                                                                    0x3b, 0x41, 0x50, 0xff,
+                                                                ]);
+                                                                div()
+                                                                    // GPUI supports nested ElementId pairs, but not a
+                                                                    // three-item tuple. Keep the row and accessory indices
+                                                                    // distinct without relying on a lossy string id.
+                                                                    .id((
+                                                                        "extension-accessory",
+                                                                        (index as u64) * 1_000_000
+                                                                            + accessory_index
+                                                                                as u64,
+                                                                    ))
+                                                                    .flex()
+                                                                    .items_center()
+                                                                    .gap_1()
+                                                                    .when_some(
+                                                                        tooltip,
+                                                                        |label, text| {
+                                                                            let text = text.clone();
+                                                                            label.tooltip(
+                                                                                move |_, cx| {
+                                                                                    cx.new(|_| {
+                                                                        ExtensionTooltip(
+                                                                            text.clone(),
+                                                                        )
+                                                                    })
+                                                                    .into()
+                                                                                },
+                                                                            )
+                                                                        },
+                                                                    )
+                                                                    .when_some(
+                                                                        accessory["icon_path"]
+                                                                            .as_str(),
+                                                                        |label, path| {
+                                                                            label.child(
                                                                 img(std::path::PathBuf::from(path))
                                                                     .size(px(14.)),
                                                             )
-                                                        },
-                                                    )
-                                                    .when_some(text, |label, text| {
-                                                        label
-                                                            .text_color(extension_rgba(text_color))
-                                                            .child(text.to_owned())
-                                                    })
-                                                    .when_some(
-                                                        tag.and_then(|tag| tag["value"].as_str()),
-                                                        |label, value| {
-                                                            label
-                                                                .px_1()
-                                                                .rounded_sm()
-                                                                .bg(extension_rgba(tag_color))
-                                                                .child(value.to_owned())
-                                                        },
-                                                    )
-                                            },
-                                        ),
-                                    ))
-                                })
+                                                                        },
+                                                                    )
+                                                                    .when_some(
+                                                                        text,
+                                                                        |label, text| {
+                                                                            label
+                                                                                .text_color(
+                                                                                    extension_rgba(
+                                                                                        text_color,
+                                                                                    ),
+                                                                                )
+                                                                                .child(
+                                                                                    text.to_owned(),
+                                                                                )
+                                                                        },
+                                                                    )
+                                                                    .when_some(
+                                                                        tag.and_then(|tag| {
+                                                                            tag["value"].as_str()
+                                                                        }),
+                                                                        |label, value| {
+                                                                            label
+                                                                                .px_1()
+                                                                                .rounded_sm()
+                                                                                .bg(extension_rgba(
+                                                                                    tag_color,
+                                                                                ))
+                                                                                .child(
+                                                                                    value
+                                                                                        .to_owned(),
+                                                                                )
+                                                                        },
+                                                                    )
+                                                            },
+                                                        ),
+                                                    ),
+                                            )
+                                        }),
+                                )
                         })
                         .collect();
                     if is_grid {
@@ -6519,7 +6642,7 @@ impl Render for Launcher {
                             let mut remaining = end - offset;
                             while remaining > 0 {
                                 let count = remaining.min(columns);
-                                groups.push(div().flex().children(rows.drain(..count)));
+                                groups.push(div().flex().px_3().children(rows.drain(..count)));
                                 remaining -= count;
                             }
                             offset = end;
@@ -6580,28 +6703,10 @@ impl Render for Launcher {
             let title = action
                 .and_then(|item| item["title"].as_str())
                 .unwrap_or("No action");
-            let panel_title = view["items"]
-                .as_array()
-                .and_then(|items| items.get(self.selected))
-                .and_then(|item| item["actionPanelTitle"].as_str())
-                .or_else(|| view["actionPanelTitle"].as_str())
-                .filter(|title| !title.is_empty());
-            let action_label =
-                panel_title.map_or_else(|| title.to_owned(), |panel| format!("{panel}: {title}"));
-            if !self.action_panel_open
-                && view["kind"] == "form"
-                && view["fields"][self.selected]["kind"] == "textarea"
-            {
-                format!(
-                    "Return: new line · ⌘ Return: {action_label} · Tab: next action · Esc: back"
-                )
+            if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea" {
+                format!("{title} · ⌘↵")
             } else {
-                let escape = if self.action_panel_open {
-                    "close actions"
-                } else {
-                    "back"
-                };
-                format!("Return: {action_label} · Tab: next action · Esc: {escape}")
+                format!("{title} · ↵")
             }
         } else if matches!(self.mode, Mode::Arguments { .. }) {
             "Tab / Shift Tab switch · Return next/run · ⌘ Return run · Esc cancel".to_owned()
@@ -6840,8 +6945,8 @@ impl Render for Launcher {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .bg(rgb(if selected { 0x3a4050 } else { 0x282c36 }))
-                                    .hover(|row| row.bg(rgb(0x3a4050)))
+                                    .bg(rgb(if selected { 0x494949 } else { 0x292929 }))
+                                    .hover(|row| row.bg(rgb(0x494949)))
                                     .text_color(rgb(if destructive { 0xff7777 } else { 0xf2f4f8 }))
                                     .when_some(icon, |row, path| row.child(img(path).size(px(16.))))
                                     .child(
@@ -6890,16 +6995,16 @@ impl Render for Launcher {
                         .id("action-panel")
                         .absolute()
                         .right_2()
-                        .bottom(px(40.))
+                        .bottom(px(8.))
                         .w(px(350.))
                         .max_w_full()
-                        .max_h(px(320.))
-                        .text_sm()
+                        .max_h(px(280.))
+                        .text_size(px(13.))
                         .px_2()
                         .py_2()
                         .rounded_lg()
                         .border_1()
-                        .border_color(rgb(0x454a57))
+                        .border_color(rgb(0x454545))
                         .shadow_lg()
                         .flex()
                         .flex_col()
@@ -6908,7 +7013,7 @@ impl Render for Launcher {
                             this.action_panel_open = false;
                             cx.notify();
                         }))
-                        .bg(rgb(0x282c36))
+                        .bg(rgb(0x292929))
                         .child(
                             div()
                                 .id("action-panel-scroll")
@@ -6919,7 +7024,7 @@ impl Render for Launcher {
                                     div()
                                         .px_2()
                                         .pb_1()
-                                        .text_sm()
+                                        .text_size(px(12.))
                                         .text_color(rgb(0x9da5b5))
                                         .overflow_hidden()
                                         .text_ellipsis()
@@ -7414,17 +7519,37 @@ impl Render for Launcher {
             .flex_col()
             .relative()
             .size_full()
-            .bg(rgb(0x20232c))
+            .bg(rgb(if matches!(self.mode, Mode::ExtensionView { .. }) { 0x151515 } else { 0x20232c }))
             .text_color(rgb(0xf2f4f8))
-            .child(
+            .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |root| root.child(
                 div()
                     .px_4()
                     .pt_3()
                     .text_color(rgb(if action_is_destructive { 0xff6b6b } else { 0x9da5b5 }))
                     .text_sm()
-                    .child(mode_label),
-            )
-            .child(div().px_4().py_4().child(self.input.clone()))
+                    .child(mode_label.clone()),
+            ))
+            .child(div().flex().items_center().px_4()
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.py_4().child(
+                    div().pr_3().cursor_pointer().text_color(rgb(0xaaaaaa)).child("‹")
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            if this.extension_depth > 1 || matches!(&this.mode, Mode::ExtensionView { view, .. } if view["submenuOpen"] == true) {
+                                if let Some(control) = this.extension_control.as_ref() {
+                                    let _ = control.send(serde_json::json!({"type":"pop"}));
+                                }
+                            } else {
+                                if let Some(control) = this.extension_control.take() {
+                                    let _ = control.send(serde_json::json!({"type":"close"}));
+                                }
+                                this.extension_generation += 1;
+                                this.close_notification(cx);
+                                this.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                            }
+                            cx.notify();
+                        }))
+                ))
+                .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.py_4())
+                .child(div().flex_1().child(self.input.clone())))
             .when_some(clipboard_toolbar, |view, row| view.child(row))
             .when_some(expansion_panel, |view, panel| view.child(panel))
             .when_some(dropdown_row, |view, row| view.child(row))
@@ -7471,15 +7596,23 @@ impl Render for Launcher {
                     .py_2()
                     .text_color(rgb(0x9da5b5))
                     .text_sm()
+                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.text_size(px(12.)))
                     .flex()
                     .items_center()
                     .gap_2()
+                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
+                        div().flex_1().min_w_0().flex().child(
+                            div().max_w(px(300.)).overflow_hidden().text_ellipsis().px_3().py_1().rounded_full().bg(rgb(0x303030)).text_color(rgb(0xd0d0d0)).child(mode_label.clone())
+                        )
+                    ))
                     .when_some(action_icon, |row, (path, mask)| {
                         row.child(img(path).size(px(16.))
                             .when(mask == "circle", |image| image.rounded_full())
                             .when(mask == "roundedRectangle", |image| image.rounded_md()))
                     })
-                    .child(action_hint),
+                    .child(div().min_w_0().overflow_hidden().text_ellipsis()
+                        .when(matches!(&self.mode, Mode::ExtensionView { .. }), |label| label.max_w(px(280.)).px_3().py_1().rounded_full().bg(rgb(0x303030)))
+                        .child(action_hint)),
             )
             .when_some(action_panel, |view, panel| view.child(panel))
     }
@@ -7975,7 +8108,7 @@ fn main() -> Result<()> {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                         None,
-                        size(px(620.), px(480.)),
+                        size(px(750.), px(475.)),
                         cx,
                     ))),
                     titlebar: None,

@@ -1,0 +1,4 @@
+geometry-check
+{"passed":4}bounds-check
+{"passed":6}desktops
+[{"active":true,"screenId":"37D8832A-2D66-02CA-B9F7-8F30A301B230","size":{"height":1169,"width":1800},"id":"space:3","type":"user"},{"active":true,"id":"space:4740","screenId":"291963EF-FCA5-4FF7-A756-923C51D858B0","size":{"height":1440,"width":2560},"type":"user"}]

@@ -1,0 +1,8 @@
+{
+  "statusTitleAndHelp": true,
+  "primaryAndAlternateCallbacks": true,
+  "initialAndReplacementTemplateImages": true,
+  "nativeItemImagesAndTooltipProperties": true,
+  "itemTooltipOCR": true,
+  "tooltipFailures": []
+}

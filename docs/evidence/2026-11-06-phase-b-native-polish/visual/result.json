@@ -1,0 +1,55 @@
+{
+  "dates": {
+    "expected": [
+      "DATE PICKER READY",
+      "2026-11-02"
+    ],
+    "ocr": "Compare Date Picker\n2026-11-02\nDate\nDate Time\nDATE PICKER READY\nCompare Date Picker\n2026-11-02\n2026-11-02 14:30:00\nPick Action Date \u2022\n"
+  },
+  "metadata": {
+    "expected": [
+      "Metadata"
+    ],
+    "ocr": "Search extension\nMeta...\nAcce...\nv READY\nBETA\n2d\nMetadata Acceptance\nStatus\nActions\nDocumentation\nPLAIN\nReady\nCLICK TAG\nhttps://example.invalid/docs\nCompare Metadata\nAuto Focus Root \u2022 H\n"
+  },
+  "panel": {
+    "expected": [
+      "ACTION PANEL READY"
+    ],
+    "ocr": "<\nSearch actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nKeyboard First +\n"
+  },
+  "panel-root": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "\u2039 Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu\nOverride Actions\nScrollable Action 01\nSearch actions\nCompare Action Panel\n>\n"
+  },
+  "panel-submenu": {
+    "expected": [
+      "Nested Action"
+    ],
+    "ocr": "\u2022 Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nOpen Submenu\nNested Action\nSearch actions\nCompare Action Panel \u203a Open Submenu\n"
+  },
+  "panel-scroll": {
+    "expected": [
+      "Scrollable Action 48"
+    ],
+    "ocr": "\u2039 Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nScrollable Action 43\nScrollable Action 44\nScrollable Action 45\nScrollable Action 46\nScrollable Action 47\nScrollable Action 48\nSearch actions\nCompare Action Panel\n"
+  },
+  "list": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "< alpha\nalpha\nbeta\ngamma\nCompare List and Grid\nChange Controlled Props \u2022 +\n"
+  },
+  "grid": {
+    "expected": [
+      "alpha",
+      "G"
+    ],
+    "ocr": "< alpha\nA\nB\nCompare List and Grid\nZ\nT\nChange Controlled Props \u2022 +\n"
+  }
+}

@@ -4,6 +4,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/text_expander.swift");
     println!("cargo:rerun-if-changed=src/clipboard_watcher.swift");
     println!("cargo:rerun-if-changed=src/window_management.swift");
+    println!("cargo:rerun-if-changed=src/space_move.m");
     println!("cargo:rerun-if-changed=src/app_registry.swift");
     let target = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let expansion_status = Command::new("/usr/bin/swiftc")
@@ -35,8 +36,16 @@ fn main() {
         clipboard_status.success(),
         "clipboard watcher failed to compile"
     );
+    let space_object = target.join("space_move.o");
+    let space_status = Command::new("/usr/bin/clang")
+        .args(["-c", "src/space_move.m", "-o"])
+        .arg(&space_object)
+        .status()
+        .expect("Objective-C compiler");
+    assert!(space_status.success(), "Space helper failed to compile");
     let status = Command::new("/usr/bin/swiftc")
         .arg("src/window_management.swift")
+        .arg(&space_object)
         .arg("-o")
         .arg(target.join("xcast-window-management"))
         .args([

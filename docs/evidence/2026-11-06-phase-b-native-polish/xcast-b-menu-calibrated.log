@@ -1,0 +1,5 @@
+Registered 1 commands
+PASS native MenuBarExtra loading title and tooltip
+PASS native MenuBarExtra loading-to-ready update and callback
+PASS native MenuBarExtra Option alternate callback
+PASS native NSImage.isTemplate on initial/replacement icons; observations /private/tmp/xcast-menu-bar-window-ap2fgpw7/native-status-images.jsonl; screenshot /private/tmp/xcast-menu-bar-window-ap2fgpw7/status-item-template-observation.png

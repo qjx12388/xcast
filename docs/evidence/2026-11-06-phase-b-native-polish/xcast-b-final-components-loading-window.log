@@ -1,0 +1,19 @@
+Registered 1 commands
+PASS: list-loading OCR
+PASS: list-ready OCR
+PASS: grid-ready OCR
+PASS: grid-loading OCR
+PASS: grid-ready-after-loading OCR
+PASS: grid-callback OCR
+PASS: detail-ready OCR
+PASS: detail-loading OCR
+PASS: detail-ready-after-loading OCR
+PASS: detail-callback OCR
+PASS: form-ready OCR
+PASS: form-loading OCR
+PASS: form-ready-after-loading OCR
+PASS: form-callback OCR
+PASS: form-loading OCR
+PASS: list-loading-after-navigation OCR
+PASS: list-final OCR
+PASS: component switching, React loading, action callbacks and LocalStorage state; artifacts /private/tmp/xcast-components-loading-window-p4zjs9_c

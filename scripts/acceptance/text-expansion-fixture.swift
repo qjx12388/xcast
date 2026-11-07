@@ -3,7 +3,33 @@ import AppKit
 import Carbon
 
 let args = CommandLine.arguments
-if args[1] == "source" {
+if args[1] == "sources" {
+    let sources = TISCreateInputSourceList(nil, false).takeRetainedValue() as! [TISInputSource]
+    for source in sources {
+        let id = unsafeBitCast(TISGetInputSourceProperty(source, kTISPropertyInputSourceID), to: CFString.self) as String
+        print(id)
+    }
+} else if args[1] == "screens" {
+    let screens = NSScreen.screens.map { screen -> [String: Any] in
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber
+        let frame = CGDisplayBounds(number.uint32Value)
+        let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)!.takeUnretainedValue()
+        let identifier = CFUUIDCreateString(nil, uuid)! as String
+        return ["id": number, "x": frame.minX, "y": frame.minY,
+                "width": frame.width, "height": frame.height, "scale": screen.backingScaleFactor,
+                "uuid": identifier]
+    }
+    FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: screens))
+} else if args[1] == "ime-windows" {
+    let pids = Set(NSWorkspace.shared.runningApplications.filter {
+        $0.bundleIdentifier == "com.apple.inputmethod.SCIM"
+    }.map { $0.processIdentifier })
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let ids = windows.filter {
+        pids.contains(($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value ?? -1)
+    }.compactMap { $0[kCGWindowNumber as String] as? NSNumber }
+    FileHandle.standardOutput.write(try! JSONSerialization.data(withJSONObject: ids))
+} else if args[1] == "source" {
     func identifier(_ source: TISInputSource) -> String {
         unsafeBitCast(TISGetInputSourceProperty(source, kTISPropertyInputSourceID), to: CFString.self) as String
     }
@@ -12,6 +38,17 @@ if args[1] == "source" {
     } else {
         let sources = TISCreateInputSourceList(nil, false).takeRetainedValue() as! [TISInputSource]
         guard let source = sources.first(where: { identifier($0) == args[2] }), TISSelectInputSource(source) == noErr else { exit(1) }
+    }
+} else if args[1] == "key-code" {
+    let source = CGEventSource(stateID: .hidSystemState)
+    for raw in args.dropFirst(2) {
+        guard let code = CGKeyCode(raw) else { exit(2) }
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
+            event.flags = []
+            event.post(tap: .cghidEventTap)
+        }
+        usleep(100_000)
     }
 } else if args[1] == "type" {
     let source = CGEventSource(stateID: .hidSystemState)

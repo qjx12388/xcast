@@ -1,0 +1,13 @@
+Registered 1 commands
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+An update to Command inside a test was not wrapped in act(...).
+
+When testing, code that causes React state updates should be wrapped into act(...):
+
+act(() => {
+  /* fire events that update state */
+});
+/* assert on the output */
+
+This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+PASS SDK cross-Space destination visibility, membership and restore /tmp/xcast-window-management-i8yu9urw

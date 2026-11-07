@@ -120,8 +120,11 @@ return "no"'''
 
 def select_calendar_day(day):
     """Click a day in the first week of the fixed November 2026 fixture."""
+    osa('perform action "AXRaise" of window 1 of targetProcess')
+    time.sleep(0.3)
     subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid),
                     str(108 + (day - 1) * 19), "306", "--any-layer"], check=True)
+    time.sleep(0.3)
 
 
 def boundary(label):

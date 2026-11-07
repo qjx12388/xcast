@@ -1,0 +1,419 @@
+{
+  "status": "passed",
+  "screens": [
+    {
+      "y": 0,
+      "height": 1169,
+      "id": 1,
+      "x": 0,
+      "width": 1800,
+      "scale": 2,
+      "uuid": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+    },
+    {
+      "width": 2560,
+      "x": -2560,
+      "id": 5,
+      "height": 1440,
+      "y": 0,
+      "uuid": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+      "scale": 1
+    }
+  ],
+  "source": {
+    "id": "60264:28525",
+    "active": true,
+    "desktopId": "space:3",
+    "positionable": true,
+    "fullScreenSettable": true,
+    "application": {
+      "name": "owned-fixture",
+      "bundleId": "",
+      "path": "/private/tmp/xcast-window-management-hd6h6mej/owned-fixture"
+    },
+    "title": "XCast Window Management Owned Fixture",
+    "resizable": true,
+    "bounds": {
+      "size": {
+        "width": 520,
+        "height": 288
+      },
+      "position": {
+        "x": 240,
+        "y": 661
+      }
+    }
+  },
+  "stages": [
+    {
+      "sdk": {
+        "index": 0,
+        "before": {
+          "size": {
+            "width": 520,
+            "height": 288
+          },
+          "position": {
+            "x": 240,
+            "y": 661
+          }
+        },
+        "target": {
+          "position": {
+            "x": -2460,
+            "y": 1179
+          },
+          "size": {
+            "width": 600,
+            "height": 200
+          }
+        },
+        "after": {
+          "desktopId": "space:4740",
+          "fullScreenSettable": true,
+          "title": "XCast Window Management Owned Fixture",
+          "resizable": true,
+          "application": {
+            "name": "owned-fixture",
+            "bundleId": "",
+            "path": "/private/tmp/xcast-window-management-hd6h6mej/owned-fixture"
+          },
+          "bounds": {
+            "position": {
+              "x": -2460,
+              "y": 1179
+            },
+            "size": {
+              "width": 600,
+              "height": 200
+            }
+          },
+          "id": "60264:28525",
+          "active": true,
+          "positionable": true
+        },
+        "desktops": [
+          {
+            "size": {
+              "width": 1800,
+              "height": 1169
+            },
+            "id": "space:3",
+            "type": "user",
+            "active": true,
+            "screenId": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+          },
+          {
+            "id": "space:4740",
+            "active": true,
+            "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+            "size": {
+              "height": 1440,
+              "width": 2560
+            },
+            "type": "user"
+          }
+        ]
+      },
+      "ax": {
+        "position": {
+          "x": -2460.0,
+          "y": 1179.0
+        },
+        "size": {
+          "width": 600.0,
+          "height": 200.0
+        }
+      },
+      "screen": {
+        "width": 2560,
+        "x": -2560,
+        "id": 5,
+        "height": 1440,
+        "y": 0,
+        "uuid": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+        "scale": 1
+      }
+    },
+    {
+      "sdk": {
+        "index": 1,
+        "before": {
+          "size": {
+            "width": 520,
+            "height": 288
+          },
+          "position": {
+            "x": 240,
+            "y": 661
+          }
+        },
+        "target": {
+          "position": {
+            "x": -650,
+            "y": 100
+          },
+          "size": {
+            "width": 600,
+            "height": 300
+          }
+        },
+        "after": {
+          "resizable": true,
+          "fullScreenSettable": true,
+          "title": "XCast Window Management Owned Fixture",
+          "active": true,
+          "application": {
+            "name": "owned-fixture",
+            "path": "/private/tmp/xcast-window-management-hd6h6mej/owned-fixture",
+            "bundleId": ""
+          },
+          "desktopId": "space:4740",
+          "positionable": true,
+          "id": "60264:28525",
+          "bounds": {
+            "size": {
+              "height": 300,
+              "width": 600
+            },
+            "position": {
+              "x": -650,
+              "y": 100
+            }
+          }
+        },
+        "desktops": [
+          {
+            "size": {
+              "width": 1800,
+              "height": 1169
+            },
+            "id": "space:3",
+            "type": "user",
+            "active": true,
+            "screenId": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+          },
+          {
+            "id": "space:4740",
+            "active": true,
+            "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+            "size": {
+              "height": 1440,
+              "width": 2560
+            },
+            "type": "user"
+          }
+        ]
+      },
+      "ax": {
+        "position": {
+          "x": -650.0,
+          "y": 100.0
+        },
+        "size": {
+          "width": 600.0,
+          "height": 300.0
+        }
+      },
+      "screen": {
+        "width": 2560,
+        "x": -2560,
+        "id": 5,
+        "height": 1440,
+        "y": 0,
+        "uuid": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+        "scale": 1
+      }
+    },
+    {
+      "sdk": {
+        "index": 2,
+        "before": {
+          "size": {
+            "width": 520,
+            "height": 288
+          },
+          "position": {
+            "x": 240,
+            "y": 661
+          }
+        },
+        "target": {
+          "position": {
+            "x": 100,
+            "y": 100
+          },
+          "size": {
+            "width": 600,
+            "height": 300
+          }
+        },
+        "after": {
+          "positionable": true,
+          "fullScreenSettable": true,
+          "title": "XCast Window Management Owned Fixture",
+          "id": "60264:28525",
+          "desktopId": "space:3",
+          "active": true,
+          "application": {
+            "name": "owned-fixture",
+            "path": "/private/tmp/xcast-window-management-hd6h6mej/owned-fixture",
+            "bundleId": ""
+          },
+          "bounds": {
+            "position": {
+              "x": 100,
+              "y": 100
+            },
+            "size": {
+              "height": 300,
+              "width": 600
+            }
+          },
+          "resizable": true
+        },
+        "desktops": [
+          {
+            "size": {
+              "width": 1800,
+              "height": 1169
+            },
+            "id": "space:3",
+            "type": "user",
+            "active": true,
+            "screenId": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+          },
+          {
+            "id": "space:4740",
+            "active": true,
+            "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+            "size": {
+              "height": 1440,
+              "width": 2560
+            },
+            "type": "user"
+          }
+        ]
+      },
+      "ax": {
+        "position": {
+          "x": 100.0,
+          "y": 100.0
+        },
+        "size": {
+          "width": 600.0,
+          "height": 300.0
+        }
+      },
+      "screen": {
+        "y": 0,
+        "height": 1169,
+        "id": 1,
+        "x": 0,
+        "width": 1800,
+        "scale": 2,
+        "uuid": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+      }
+    },
+    {
+      "sdk": {
+        "index": 3,
+        "before": {
+          "size": {
+            "width": 520,
+            "height": 288
+          },
+          "position": {
+            "x": 240,
+            "y": 661
+          }
+        },
+        "target": {
+          "size": {
+            "width": 520,
+            "height": 288
+          },
+          "position": {
+            "x": 240,
+            "y": 661
+          }
+        },
+        "after": {
+          "positionable": true,
+          "resizable": true,
+          "application": {
+            "path": "/private/tmp/xcast-window-management-hd6h6mej/owned-fixture",
+            "name": "owned-fixture",
+            "bundleId": ""
+          },
+          "active": true,
+          "id": "60264:28525",
+          "title": "XCast Window Management Owned Fixture",
+          "bounds": {
+            "position": {
+              "x": 240,
+              "y": 661
+            },
+            "size": {
+              "height": 288,
+              "width": 520
+            }
+          },
+          "fullScreenSettable": true,
+          "desktopId": "space:3"
+        },
+        "desktops": [
+          {
+            "size": {
+              "width": 1800,
+              "height": 1169
+            },
+            "id": "space:3",
+            "type": "user",
+            "active": true,
+            "screenId": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+          },
+          {
+            "id": "space:4740",
+            "active": true,
+            "screenId": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+            "size": {
+              "height": 1440,
+              "width": 2560
+            },
+            "type": "user"
+          }
+        ]
+      },
+      "ax": {
+        "position": {
+          "x": 240.0,
+          "y": 661.0
+        },
+        "size": {
+          "width": 520.0,
+          "height": 288.0
+        }
+      },
+      "screen": {
+        "y": 0,
+        "height": 1169,
+        "id": 1,
+        "x": 0,
+        "width": 1800,
+        "scale": 2,
+        "uuid": "37D8832A-2D66-02CA-B9F7-8F30A301B230"
+      }
+    }
+  ],
+  "cleanupAX": {
+    "position": {
+      "x": 240.0,
+      "y": 661.0
+    },
+    "size": {
+      "width": 520.0,
+      "height": 288.0
+    }
+  }
+}

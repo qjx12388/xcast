@@ -153,7 +153,7 @@ def capture(label, expected):
 
 def detail_text(label):
     return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
-                                    "0.41,0.22,0.52,0.54"], text=True, timeout=8)
+                                    "0.41,0.22,0.52,0.62"], text=True, timeout=8)
 
 
 def key(code):
@@ -182,13 +182,13 @@ end tell'''], check=True, stdout=subprocess.DEVNULL)
     capture("metadata-visible", ["Metadata Acceptance", "READY", "BETA", "PLAIN", "CLICK TAG", "Documentation"])
     subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "480", "300"], check=True)
     time.sleep(.2)
-    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "22", "170"], check=True)
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "134", "81"], check=True)
     capture("accessory-tooltip", ["ICON ACCESSORY TOOLTIP"])
-    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "480", "207"], check=True)
-    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "480", "207"], check=True)
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "612", "336"], check=True)
+    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "612", "336"], check=True)
     time.sleep(.3)
     assert state().get("tagClicks") == 0, "plain tag must not inherit adjacent callback"
-    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "550", "207"], check=True)
+    subprocess.run([str(HELPER), "click-window-id", WINDOW_ID, "683", "336"], check=True)
     wait_for(lambda: state().get("tagClicks") == 1, "TagList.Item.onAction callback")
     assert "PLAIN" in detail_text("metadata-visible"), "metadata must be in the right pane"
     for name, selected in [("first", "first"), ("second", "second"),

@@ -99,7 +99,6 @@ def run_sdk_fixture():
                         assert abs(result["after"]["bounds"]["position"]["x"] - (result["before"]["position"]["x"] + 40)) <= 2
                         assert abs(result["after"]["bounds"]["position"]["y"] - (result["before"]["position"]["y"] + 40)) <= 2
                         capture_owned("sdk-after")
-                        subprocess.run(["screencapture", "-x", str(ARTIFACTS / "window-management-sdk.png")], check=False)
                         print("PASS SDK bridge owned fixture move/readback", ARTIFACTS)
                         return
                 except (OSError, json.JSONDecodeError, KeyError, TypeError): pass
@@ -109,17 +108,15 @@ def run_sdk_fixture():
         gui.terminate(); gui.wait(timeout=10)
 
 def run_cross_space_sdk_fixture():
-    """Check owned-window Space membership through the SDK and restore it.
-
-    Membership uses the production native readback; it does not independently
-    prove that the window is visible on the destination Space.
-    """
+    """Check SDK membership, owned destination visibility and restoration."""
     source = wait_for_owned_window()
     capture_owned("cross-space-before")
     extension = ARTIFACTS / "cross-space-sdk-extension"
     (extension / "dist").mkdir(parents=True)
-    shutil.copy(ROOT / "scripts/acceptance/window-management-cross-space-sdk-fixture.mjs",
-                extension / "dist/window-management-cross-space.js")
+    inactive = "--inactive-space" in sys.argv
+    template = (ROOT / "scripts/acceptance/window-management-cross-space-sdk-fixture.mjs").read_text()
+    (extension / "dist/window-management-cross-space.js").write_text(
+        template.replace("const preferInactive = false;", f"const preferInactive = {str(inactive).lower()};"))
     (extension / "package.json").write_text(json.dumps({
         "name": "window-management-cross-space-sdk-fixture",
         "type": "module",
@@ -133,8 +130,16 @@ def run_cross_space_sdk_fixture():
     gui = subprocess.Popen([str(binary)], env=env)
     pending = None
     report = {"source": source, "status": "running"}
+    switched = False
+    def switch_space(key):
+        subprocess.run(["osascript", "-e", f'tell application "System Events" to key code {key} using control down'], check=True)
+        time.sleep(1)
     try:
         report["desktops"] = call("desktops")
+        if inactive:
+            source_desktop = next(item for item in report["desktops"] if item["id"] == source["desktopId"])
+            same_screen = [item for item in report["desktops"] if item["screenId"] == source_desktop["screenId"] and item["type"] == "user"]
+            assert len(same_screen) == 2 and same_screen[0]["id"] == source["desktopId"], "requires source then one inactive Space on the same screen"
         deadline = time.time() + 20
         while time.time() < deadline:
             for storage in (ARTIFACTS / "cross-space-data").rglob("storage.json"):
@@ -162,6 +167,22 @@ def run_cross_space_sdk_fixture():
         membership = call("membership", {"id": pending["id"]})
         report.update(pending=pending, destinationMembership=membership)
         assert pending["targetDesktop"] in membership["desktopIds"], (pending, membership)
+        if inactive:
+            # Keep the pointer on the source display; Control-Right acts there.
+            subprocess.run([str(WINDOW_HELPER), "move-window", str(gui.pid), "300", "30"], check=True)
+            switched = True
+            switch_space(124)
+            assert any(item["id"] == pending["targetDesktop"] and item["active"] for item in call("desktops"))
+        if pending.get("targetActive") or inactive:
+            destination = next(item for item in call("windows") if item["id"] == pending["id"])
+            assert destination["desktopId"] == pending["targetDesktop"], destination
+            report["destination"] = destination
+            report["destinationVisual"] = capture_owned("cross-space-destination")
+            report["destinationAX"] = subprocess.check_output(["osascript", "-e",
+                f'tell application "System Events" to tell (first process whose unix id is {fixture.pid}) to get {{position, size}} of window 1'], text=True).strip()
+        if switched:
+            switch_space(123)
+            switched = False
         # The SDK fixture restores by the known window ID; then require active-API
         # visibility and a visual capture of the same owned fixture.
         restored = None
@@ -170,6 +191,8 @@ def run_cross_space_sdk_fixture():
             for storage in (ARTIFACTS / "cross-space-data").rglob("storage.json"):
                 try:
                     stored = json.loads(storage.read_text())
+                    if stored.get("window-management-cross-space-error"):
+                        raise AssertionError(stored["window-management-cross-space-error"])
                     if stored.get("window-management-cross-space"):
                         restored = json.loads(stored["window-management-cross-space"])
                         break
@@ -183,7 +206,7 @@ def run_cross_space_sdk_fixture():
         assert restored["restored"]["id"] == pending["id"]
         assert restored["restored"]["desktopId"] == pending["sourceDesktop"]
         capture_owned("cross-space-after")
-        report.update(status="passed-membership-and-restore", restored=restored)
+        report.update(status="passed-visible-and-restored" if pending.get("targetActive") or inactive else "passed-membership-and-restore", restored=restored)
     except Exception as error:
         report.update(status="failed", error=str(error))
         print("FAIL SDK cross-Space acceptance; artifacts", ARTIFACTS, flush=True)
@@ -191,6 +214,8 @@ def run_cross_space_sdk_fixture():
     finally:
         # A timed-out native move may still take effect, even without a pending SDK result.
         try:
+            if switched:
+                switch_space(123)
             gui.terminate()
             try:
                 gui.wait(timeout=10)
@@ -204,8 +229,117 @@ def run_cross_space_sdk_fixture():
             raise
         finally:
             (ARTIFACTS / "cross-space-result.json").write_text(json.dumps(report, indent=2) + "\n")
-        if report["status"] == "passed-membership-and-restore":
+        if report["status"] == "passed-visible-and-restored":
+            print("PASS SDK cross-Space destination visibility, membership and restore", ARTIFACTS)
+        elif report["status"] == "passed-membership-and-restore":
             print("PASS SDK bridge owned fixture cross-Space membership/restore (destination visibility unverified)", ARTIFACTS)
+
+def run_multi_display_sdk_fixture():
+    """Check SDK moves against AX geometry and screenshots on two displays."""
+    source = wait_for_owned_window()
+    screens = json.loads(subprocess.check_output([str(WINDOW_HELPER), "screens"], text=True))
+    main = next((screen for screen in screens if screen["x"] == 0 and screen["y"] == 0), None)
+    external = next((screen for screen in screens if main and screen["x"] < 0
+                     and screen["x"] + screen["width"] == main["x"]
+                     and screen["y"] + screen["height"] > main["y"] + main["height"] + 220), None)
+    if not external:
+        print("SKIP multi-display: requires a left display extending at least 220 points below the main display", ARTIFACTS)
+        return
+    targets = [
+        {"position": {"x": external["x"] + 100, "y": main["y"] + main["height"] + 10},
+         "size": {"width": 600, "height": 200}},
+        {"position": {"x": main["x"] - 650, "y": main["y"] + 100},
+         "size": {"width": 600, "height": 300}},
+        {"position": {"x": main["x"] + 100, "y": main["y"] + 100},
+         "size": {"width": 600, "height": 300}},
+    ]
+    report = {"status": "running", "screens": screens, "source": source, "stages": []}
+    extension = ARTIFACTS / "multi-display-sdk-extension"
+    (extension / "dist").mkdir(parents=True)
+    template = (ROOT / "scripts/acceptance/window-management-multi-display-sdk-fixture.mjs").read_text()
+    assert template.count("__MULTI_DISPLAY_TARGETS__") == 1
+    (extension / "dist/window-management-multi-display.js").write_text(
+        template.replace("__MULTI_DISPLAY_TARGETS__", json.dumps(targets)))
+    (extension / "package.json").write_text(json.dumps({
+        "name": "window-management-multi-display-sdk-fixture", "type": "module",
+        "commands": [{"name": "window-management-multi-display", "title": "Window Management Multi Display SDK Fixture", "mode": "view"}],
+    }))
+    binary = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+    if not binary.exists(): raise SystemExit("build the XCast bundle before --multi-display")
+    data = ARTIFACTS / "multi-display-data"
+    data.mkdir()
+    env = {**os.environ, "XCAST_DATA_DIR": str(data),
+           "XCAST_DEV_LAUNCH": "Window Management Multi Display SDK Fixture"}
+    subprocess.run([str(binary), "extension-add", str(extension)], env=env, check=True)
+    capture_owned("multi-display-before")
+    gui = subprocess.Popen([str(binary)], env=env)
+    try:
+        def ax_bounds():
+            script = f'''tell application "System Events" to tell (first application process whose unix id is {fixture.pid}) to get {{position, size}} of first window'''
+            values = [float(value.strip()) for value in subprocess.check_output(["osascript", "-e", script], text=True).split(",")]
+            assert len(values) == 4, values
+            return {"position": {"x": values[0], "y": values[1]}, "size": {"width": values[2], "height": values[3]}}
+
+        def close_bounds(actual, expected):
+            for group, fields in (("position", ("x", "y")), ("size", ("width", "height"))):
+                for field in fields:
+                    assert abs(actual[group][field] - expected[group][field]) <= 2, (actual, expected)
+
+        for index in range(len(targets) + 1):
+            deadline = time.monotonic() + 45
+            stage = None
+            while time.monotonic() < deadline:
+                for storage in (ARTIFACTS / "multi-display-data").rglob("storage.json"):
+                    try:
+                        stored = json.loads(storage.read_text())
+                        if stored.get("window-management-multi-display-error"):
+                            raise AssertionError(stored["window-management-multi-display-error"])
+                        value = json.loads(stored.get("window-management-multi-display", "{}"))
+                        if value.get("index") == index: stage = value
+                    except (OSError, json.JSONDecodeError):
+                        pass
+                if stage: break
+                time.sleep(.2)
+            assert stage, f"multi-display stage {index} not reported"
+            expected = targets[index] if index < len(targets) else source["bounds"]
+            assert stage["after"] and stage["after"]["id"] == source["id"], stage
+            close_bounds(stage["target"], expected)
+            close_bounds(stage["after"]["bounds"], expected)
+            ax = ax_bounds()
+            close_bounds(ax, expected)
+            expected_screen = external if index < 2 else main
+            desktop = next((desktop for desktop in stage["desktops"] if desktop["id"] == stage["after"]["desktopId"]), None)
+            assert desktop and desktop["screenId"].lower() in (expected_screen["uuid"].lower(), str(expected_screen["id"]).lower()), (desktop, expected_screen)
+            capture_owned(f"multi-display-{index}")
+            report["stages"].append({"sdk": stage, "ax": ax, "screen": expected_screen})
+            script = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+set frontmost of targetProcess to true
+perform action "AXRaise" of window 1 of targetProcess
+delay 0.2
+end tell'''
+            subprocess.run(["osascript", "-e", script], check=True)
+            subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "300", "30"], check=True)
+            subprocess.run([str(WINDOW_HELPER), "key-code", "36"], check=True)
+        report["status"] = "passed"
+        print("PASS SDK multi-display bounds, AX and dominant-screen readback", ARTIFACTS)
+    except Exception as error:
+        report.update(status="failed", error=str(error))
+        raise
+    finally:
+        gui.terminate()
+        try: gui.wait(timeout=10)
+        except subprocess.TimeoutExpired: gui.kill(); gui.wait(timeout=10)
+        try:
+            call("set", {"id": source["id"], "bounds": source["bounds"]})
+            restored = ax_bounds()
+            close_bounds(restored, source["bounds"])
+            report["cleanupAX"] = restored
+        except Exception as error:
+            report.update(status="failed-cleanup", cleanupError=str(error))
+            raise
+        finally:
+            (ARTIFACTS / "multi-display-result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 def run_fullscreen_sdk_fixture():
     """Check SDK fullscreen transitions against System Events and owned captures."""
@@ -270,6 +404,9 @@ def call(operation, payload={}):
     return json.loads(subprocess.check_output([str(helper), operation, "0", json.dumps(payload)], text=True))
 
 try:
+    if "--multi-display" in sys.argv:
+        run_multi_display_sdk_fixture()
+        raise SystemExit(0)
     if "--fullscreen" in sys.argv:
         run_fullscreen_sdk_fixture()
         raise SystemExit(0)

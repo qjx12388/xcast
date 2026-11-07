@@ -1,0 +1,4 @@
+Registered 1 commands
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+2026-11-06 09:35:34.814 xcast-desktop[60276:12697784] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+PASS SDK multi-display bounds, AX and dominant-screen readback /tmp/xcast-window-management-hd6h6mej

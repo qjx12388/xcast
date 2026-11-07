@@ -198,8 +198,8 @@ def screen_text_content(label):
     """Read only the window content, excluding the persistent action footer.
 
     Vision's region coordinates are normalized from the bottom-left.  The
-    footer is below the popup. Excluding the bottom 8% retains the popup
-    search and bottom action row without footer echoes of action titles.
+    footer is below the popup action rows. Excluding the bottom 9% avoids
+    footer echoes; search-placeholder checks use the full capture separately.
     """
     image = ARTIFACTS / f"{label}.png"
     window = None
@@ -218,7 +218,7 @@ def screen_text_content(label):
         return ""
     try:
         return subprocess.check_output(
-            [str(OCR), "--read-region", str(image), "0,0.08,1,0.92"],
+            [str(OCR), "--read-region", str(image), "0,0.09,1,0.91"],
             text=True, timeout=8,
         ).lower()
     except subprocess.TimeoutExpired:
@@ -289,7 +289,7 @@ try:
     # The left side of the main list must remain visible at the same position.
     def list_text(label):
         return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
-                                        "0.02,0.66,0.36,0.13"], text=True).strip()
+                                        "0.02,0.78,0.46,0.09"], text=True).strip()
     initial_list = list_text("initial")
     assert "PANEL READY" in initial_list, initial_list
     assert initial_list == list_text("opened"), "popup moved or covered the left list"
@@ -314,7 +314,7 @@ try:
 
     # Coordinates are relative to the owned window frame; target the row center.
     open_panel(); capture_content("mouse-before", ["Mouse Action"])
-    click_window(430, 246)
+    click_window(430, 309)
     wait_for(lambda: state().get("mouse") == 1, "mouse action callback")
 
     open_panel()
@@ -335,7 +335,10 @@ try:
 
     # Check the native panel viewport before useActionPanel replaces its list.
     open_panel()
+    capture_content("wheel-before", ["Keyboard First", "Open Submenu"])
     window_id = subprocess.check_output([str(HELPER), "window", str(gui.pid)], text=True).strip()
+    subprocess.run([str(HELPER), "move-window-id", window_id, "430", "320"], check=True)
+    time.sleep(.15)
     subprocess.run([str(HELPER), "scroll-window-id", window_id, "430", "320", "-4000"], check=True)
     capture_content("wheel-bottom", ["Scrollable Action 48"])
     # Keyboard navigation brings selection back into view after pointer scrolling.
@@ -397,27 +400,20 @@ try:
     key(125); key(126); key(36)
     wait_for(lambda: state().get("scroll") == 2, "filtered last original-index dispatch")
     assert main_query() == "preserved action escape outside", "main query changed during action search"
-    open_panel(); capture_content("search-reopened-clear", ["Search actions", "Scrollable Action 48"])
+    open_panel(); capture_content("search-reopened-clear", ["Scrollable Action 48"])
+    capture("search-reopened-placeholder", ["Search actions"])
     type_text("Keyboard"); capture_content("search-reopened-filter", ["Keyboard First", "Keyboard Second"])
     osa('tell p to key code 0 using {command down}')
     key(51)
     type_text("Submenu"); key(36)
     wait_for(lambda: state().get("submenuOpened") == 2, "filtered submenu dispatch")
-    capture_content("search-submenu-reset", ["Nested Action", "Search actions"])
+    capture_content("search-submenu-reset", ["Nested Action"])
+    capture("search-submenu-placeholder", ["Search actions"])
     key(53); key(53)
     capture_content("search-main-preserved", ["preserved action escape outside", "NATIVE READY"])
 
     open_panel()
-    # Reopening can retain the previous action. The footer identifies the
-    # selected action; use it only for selection, then independently prove
-    # that the target row is visible in the panel content.
-    for _ in range(54):
-        text = screen_text("override-selection")
-        if any("return:" in line and ": override actions" in line for line in text.splitlines()):
-            break
-        key(125)
-    else:
-        raise AssertionError(f"Override Actions could not be selected; inspect {ARTIFACTS}")
+    type_text("Override Actions")
     capture_content("override-before-submit", ["Override Actions"])
     key(36); wait_for(lambda: state().get("overridden") is True, "useActionPanel override")
     open_panel(); capture_content("override", ["Override Only Action"])

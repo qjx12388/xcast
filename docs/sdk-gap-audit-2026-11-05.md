@@ -2,49 +2,36 @@
 
 ## Current authoritative status (2026-11-06)
 
-Latest ActionPanel evidence is retained in
-[the independent-search archive](evidence/2026-11-06-action-panel-search/README.md).
-A separate compact action input filters titles case-insensitively and keeps raw
-action indices. Empty results do not dispatch; standard text-editing keys take
-precedence over declared actions while searching. Focused native acceptance
-covers preserved List queries and edited Form drafts, focus restoration after
-action/Escape/outside click, global-hotkey focus, filtered submenu entry and
-reopening with a cleared query. Desktop tests pass 156/156. Exact materials,
-typography, all visual combinations and real IME composition remain open.
+Latest evidence is retained in [the native-polish archive](evidence/2026-11-06-phase-b-native-polish/README.md).
+The final bundle passed 157 desktop tests; eight retained-reference visual
+samples cover dates, Metadata, ActionPanel root/submenu/scroll, List and Grid.
+The UI now uses a compact extension header/footer and action popup, neutral dark
+surfaces, split details and accessory fitting. Real system Pinyin entered through
+physical keycodes passed main/action search and Form composition, commit, cancel
+and backspace without accidental actions. Marked-text UTF-16 selection is now
+relative to replacement text.
 
+SDK-driven cross-Space moves passed to an active Space on the other screen and
+an inactive Space on the same screen, with independent destination screenshots,
+OCR, membership and restoration. This supersedes the earlier failed experiment.
+Physical two-display acceptance passed negative origins, different scale factors,
+positions below the built-in display and near its edge, and roundtrip restoration.
+The private SkyLight ABI is verified only on macOS 27.2 (26B123); a timeout may
+precede late completion and combined desktop/bounds operations may partially
+succeed. AppKit ignored a tested straddling rectangle, which remains unaccepted.
 
-Latest Metadata evidence is retained in
-[the split-detail archive](evidence/2026-11-06-metadata-layout/README.md).
-Selected List details now occupy an independently scrolling right pane instead
-of appearing below the list. Metadata titles and right-aligned values/tags use
-separate columns. Four long details, including two generated item IDs, passed
-top-to-bottom scrolling and selection checks without moving the left list;
-empty detail, tooltips, callbacks, controlled List/Grid and standalone Detail
-navigation also passed focused native acceptance. Desktop tests pass 153/153.
-The official app was not rerun; complete visual parity remains open.
+Final-bundle ActionPanel, Metadata, calendar/text input, controlled List/Grid,
+small Grid labels/aspect ratios and component/loading regressions also pass in
+the latest archive. MenuBar primary/alternate tooltip OCR and exact native
+properties, template-image replacement and callbacks pass after calibrating AX
+points to Retina screenshot pixels. Personal desktop captures are not retained.
 
-Latest Grid evidence is retained in
-[the Grid archive](evidence/2026-11-06-grid-layout/README.md): root/section tile
-aspect ratios, labels/accessories below content, visible one-line ellipsis,
-eight-column layout, section keyboard scrolling and List/Grid tooltips passed
-focused native acceptance. Independent review caught and corrected a shared
-legacy List accessory placement regression; the rebuilt final bundle passed
-its added tooltip acceptance. Desktop tests now pass 153/153.
-Preceding execution evidence is retained in
-[the continuation archive](evidence/2026-11-06-phase-b-continuation/README.md),
-alongside [the preceding Phase B archive](evidence/2026-11-06-phase-b/README.md). Native calendar
-selection (with text editing retained), Quick Look host-SIGKILL cleanup,
-Accessibility fullscreen restoration, live Chromium native messaging,
-controlled List/Grid, small Grid labels and component loading have focused
-native acceptance. A real two-Space experiment failed; unverified movement calls
-were removed and the final helper explicitly rejects cross-Space movement before
-changing fullscreen or bounds. The later final-code one-Space skip verifies
-cleanup only. Same-Space/fullscreen regressions and real List/Grid Cmd+G dispatch
-passed. Installed Raycast 2.11.1.0 comparison exposed Metadata, ActionPanel, date,
-List and Grid layout differences; complete visual parity and multi-display remain
-open. Phase B is still open;
-the strict plan has not advanced to Store, SaaS production or release work.
-Git commits are local only; GitHub Actions has not been observed.
+Earlier Quick Look SIGKILL cleanup, Chromium,
+fullscreen and binary-path evidence remains in the preceding archives. Complete
+visual parity (materials, fonts/keycaps, spacing and MenuBarExtra combinations)
+and native operations on real non-UTF-8 filenames remain open. Phase B stays
+open; Store, SaaS production and release work have not started. Commits remain
+local only and GitHub Actions has not run.
 
 This audit is a current-source gap record, not a completion certificate. The
 implementation currently includes the focused local paths for Keychain-backed
@@ -64,7 +51,7 @@ credentials, and macOS/browser/Accessibility/Keychain permission flows remain
 environment-specific acceptance boundaries. Extension workers remain
 untrusted and retain only the documented host-mediated capability boundary.
 
-This Grid continuation passed desktop build, bundle, 153 desktop tests, formatting,
+The earlier Grid continuation passed desktop build, bundle, 153 desktop tests, formatting,
 clippy with existing warnings, and focused native regressions. The preceding
 archive's complete terminating snapshot is bridge 250/250 plus parser 4/4;
 the latest completed workspace snapshot is 180/180 tests
@@ -190,7 +177,7 @@ implemented subset.
   [Independent search evidence](evidence/2026-11-06-action-panel-search/README.md)
   additionally covers original-index execution, empty results, shortcuts and
   List/Form input preservation with focus restoration. Full typography/material,
-  real IME composition and combination parity remain open.
+  and combination parity remain open. Real Pinyin composition now has the focused native evidence above.
 * DatePicker has a native calendar alongside editable text. Calendar selection,
   inclusive min bounds, DateTime cancel/accept and calendar time preservation,
   plus direct `Action.PickDate` cancel/accept passed in the committed Phase B
@@ -220,12 +207,14 @@ implemented subset.
   on their configured host availability flags. It is not a general Accessibility
   entitlement oracle and must not be documented as one. The actual operation can
   still fail when macOS permission is absent.
-* Window Spaces use opaque `space:<id>` values and private read APIs for
-  enumeration/membership, with a screen-based fallback. Same-Space bounds and
-  fullscreen operations pass focused acceptance. Cross-Space movement is
-  explicitly unsupported: a real two-Space experiment failed and neither
-  unverified private movement call ships. Symbol presence alone does not prove
-  a working ABI or behavior; no SIP cause is established.
+* Window Spaces use opaque `space:<id>` values and private APIs, with screen
+  fallback for enumeration. Guarded SkyLight movement now passes active external
+  and inactive same-screen destination visual acceptance and restoration. Actual
+  Accessibility permission is required. Missing ABI fails explicitly; support
+  outside macOS 27.2 remains unverified. Three-second timeouts may finish later;
+  combined Space/bounds changes are not atomic. Physical multi-display acceptance
+  covers negative origins and mixed scaling, not arbitrary straddling geometry.
+
 * Metadata now uses a split List/detail layout with independent scrolling and
   two-column title/value alignment. Explicit and generated IDs, empty detail,
   accessories, TagList callbacks, root/empty callbacks and the ActionPanel
@@ -240,11 +229,12 @@ implemented subset.
   focused all-surfaces run. It uses isolated test data/Keychain and a loopback
   stub; production OAuth/Stripe/AI credentials and complete production E2E remain
   outside the acceptance boundary.
-* Cross-Space movement requires a working, verified implementation and independent
-  destination visual acceptance. Final-code validation rejects unavailable or
-  different Spaces before changing fullscreen/bounds; the invalid-desktop native
-  regression confirms fullscreen is preserved. A later one-Space skip does not
-  replace the earlier two-Space failure evidence.
+* Cross-Space private ABI stability across macOS releases and arbitrary
+  cross-display straddling rectangles remain open. Existing same-Space/fullscreen
+  acceptance and invalid-desktop validation remain required regressions; the
+  earlier failure/skip entries are historical, superseded only for the tested
+  successful movement scenarios in the latest archive.
+
 
 Grid titles/subtitles and accessory icons now sit below the content tile and
 within its column. Tile aspect ratio follows section overrides, then root,

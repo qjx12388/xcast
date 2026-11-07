@@ -26,7 +26,8 @@
         NSImage *image = button.image;
         NSMutableArray *items = [NSMutableArray array];
         for (NSMenuItem *entry in current.menu.itemArray) {
-            [items addObject:@{@"title": entry.title, @"hasImage": @((BOOL)(entry.image != nil))}];
+            [items addObject:@{@"title": entry.title, @"hasImage": @((BOOL)(entry.image != nil)),
+                               @"tooltip": entry.toolTip ?: @""}];
         }
         NSDictionary *state = @{
             @"pid": @(getpid()), @"title": button.title ?: @"",

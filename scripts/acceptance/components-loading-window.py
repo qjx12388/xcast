@@ -124,6 +124,13 @@ def shortcut(key):
 
 def capture(label, expected=(), forbid=()):
     image = ARTIFACTS / f'{label}.png'
+    if snapshot().get('component') == 'grid':
+        # The default two-column square row exceeds the compact viewport.
+        window = subprocess.check_output([str(FIXTURE), 'window', str(gui.pid)], text=True).strip()
+        subprocess.run([str(FIXTURE), 'move-window-id', window, '430', '300'], check=True)
+        time.sleep(.3)
+        delta = '900' if any(value.startswith('Loading') for value in expected) else '-900'
+        subprocess.run([str(FIXTURE), 'scroll-window-id', window, '430', '300', delta], check=True)
 
     def visible():
         window = subprocess.check_output([str(FIXTURE), 'window', str(gui.pid)], text=True).strip()
@@ -194,6 +201,7 @@ try:
     shortcut('l')
     wait_for(lambda: snapshot().get('loading') is False, 'final loading toggle')
     capture('list-final', ['LIST', f'CALLBACKS {['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR'][callback_count]}', 'LAST LIST'], ['Loading…'])
+    (ARTIFACTS / 'result.json').write_text(json.dumps(snapshot(), indent=2) + '\n')
     print(f'PASS: component switching, React loading, action callbacks and LocalStorage state; artifacts {ARTIFACTS}', flush=True)
 finally:
     if gui is not None:

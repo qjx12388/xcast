@@ -6,31 +6,39 @@ This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-The latest Grid layout evidence is retained in
-[the Grid archive](evidence/2026-11-06-grid-layout/README.md). Content tiles now
-follow root/section aspect ratios, with labels/accessories below and visible
-single-line ellipsis. Eight-column, mixed-section keyboard scrolling and
-List/Grid tooltips passed focused native acceptance; 153 desktop tests passed.
-The preceding execution evidence is retained in
-[the Phase B continuation archive](evidence/2026-11-06-phase-b-continuation/README.md),
-alongside [the preceding archive](evidence/2026-11-06-phase-b/README.md).
-Native calendar selection with retained text input, Quick Look host-SIGKILL
-cleanup, Accessibility fullscreen restoration, a live Chromium native-messaging
-session, controlled List/Grid and small Grid labels have focused acceptance.
-Binary paths use lossless JSON/base64 and raw filesystem URLs; the local
-filesystem rejects non-UTF-8 filename creation, so actual native operations on
-such filenames remain unaccepted. A real two-Space experiment failed to move
-the owned window; the unverified private movement calls were removed. The final
-helper explicitly rejects cross-Space movement before changing fullscreen or
-bounds. Its later one-Space acceptance run skipped and verified cleanup; it
-does not supersede the failed experiment. Same-Space and fullscreen regression
-runs passed, including rejection of an invalid desktop without leaving fullscreen.
-Real Cmd+G dispatch passed for List item and Grid root actions. Comparison with
-installed Raycast 2.11.1.0 exposed layout differences in Metadata, ActionPanel,
-dates, List and Grid; multi-display and complete comparative visual combinations
-remain open. The strict plan remains in Phase B; Store,
-SaaS production hardening and release work have not started. Git delivery is
-local only, with no observed GitHub Actions run.
+Latest evidence is retained in [the native-polish archive](evidence/2026-11-06-phase-b-native-polish/README.md).
+The final bundle passed 157 desktop tests and eight retained-reference visual
+samples (dates, Metadata, ActionPanel root/submenu/scroll, List and Grid).
+Extension typography, neutral backgrounds, split detail, accessory fitting,
+compact actions and footer sizing were adjusted. Real system Pinyin, entered
+with physical keycodes, passed composition/commit/cancel/backspace checks in
+main search, action search and Form input without accidental action dispatch.
+The marked-selection fix interprets UTF-16 offsets relative to replacement text.
+
+Cross-Space movement now uses a guarded private SkyLight operation. SDK-driven
+moves to an active Space on the other display and an inactive Space on the same
+display passed independent destination screenshots/OCR, membership checks and
+restoration. This supersedes the earlier failed experiment and explicit rejection.
+Physical two-display acceptance passed negative origins, different scale factors,
+external positions below the built-in display and near its edge, returning to
+the built-in screen and original geometry. Arbitrary straddling geometry remains
+unaccepted: AppKit ignored the tested cross-display straddle request.
+
+Private Space ABI support is verified only on macOS 27.2 (26B123). Missing APIs
+fail explicitly; moves require Accessibility permission and validated regular-app
+windows/user Spaces. A three-second timeout can precede late asynchronous
+completion. Combined desktop/bounds changes are not atomic and can partially
+succeed before AX failure. No stronger cross-version guarantee is implied.
+
+Native calendar with editable text, Quick Look host-SIGKILL cleanup,
+Accessibility fullscreen restoration, live Chromium messaging and binary-path
+transport retain their preceding focused evidence. Actual native operations on
+non-UTF-8 filenames remain unaccepted because this filesystem rejects creating
+them. Full visual parity remains open (materials, exact fonts/keycaps, metadata
+and icon spacing, MenuBarExtra combinations); normalized side-by-side images
+record the current differences. The strict plan remains in Phase B. Store,
+SaaS production and release work have not started; commits are local only and
+GitHub Actions has not run.
 
 Implemented locally and covered by focused tests or isolated acceptance where
 noted: extension-scoped Keychain-backed password/session handling; account
@@ -1454,3 +1462,65 @@ combinations and complete pixel parity remain unaccepted. Phase B remains open,
 including unsupported cross-Space movement, real multi-display acceptance and
 native operations on actual non-UTF-8 filenames. Store, SaaS production and
 release work have not started. Local commits only; GitHub Actions has not run.
+
+## 2026-11-06 — Native visual polish, real Pinyin and cross-Space hardware acceptance
+
+The main window now uses a compact 750×475 layout with neutral dark surfaces,
+smaller extension header, footer and action popup, a 38% List detail pane,
+Metadata columns, labels outside Grid tiles and preserved narrow-row accessories.
+Selection resets when the component kind changes. Marked-text selection converts
+UTF-16 offsets relative to replacement text, with a regression for a non-ASCII
+prefix and replacement.
+
+[Durable evidence](evidence/2026-11-06-phase-b-native-polish/README.md) retains
+eight final-bundle captures against the unchanged synthetic fixture and earlier
+official Raycast 2.11.1.0/API 2.11.1 reference. The official app was not rerun.
+ActionPanel search/submenus/scroll/focus, Metadata callbacks/detail switching,
+native calendar plus editable text, controlled List/Grid, small Grid ellipsis
+and aspect ratios, and List/Grid/Detail/Form loading/callbacks passed native
+regressions. Tall Grid tiles require scrolling to inspect lower labels.
+MenuBar title/help, primary/Option alternate callbacks, exact tooltip OCR and
+native toolTip/image properties passed. The observer records initial/replacement
+template images at 18×18 and 12×18. MenuBar OCR now scales AX point coordinates
+to Retina screenshot pixels; the preceding unscaled attempt failed. Personal
+desktop screenshots and OCR crops are excluded from the archive.
+
+Real system Pinyin passed composition, commit, Escape cancellation, backspace
+and no unintended actions in main search, action search and Form. Selecting a
+TIS input source alone did not activate the focused NSTextInputContext; physical
+Ctrl+Space after focusing the owned window did. The original source is restored.
+This is evidence for the tested system Pinyin path, not every IME.
+
+Cross-Space movement is implemented using a guarded private SkyLight bridged
+operation. SDK-driven moves to the external display's active Space and a
+temporary inactive Space on the same display passed independent destination
+screenshots/OCR, native membership and return-to-source checks. AX may omit
+inactive-Space windows, so desktop-only movement permits an absent AX handle
+after Accessibility authorization and window/PID/layer/user-Space validation.
+Nil and empty bounds requests are treated as desktop-only moves. The temporary
+Space was removed after acceptance and the original desktops were restored.
+These results supersede the preceding unsupported cross-Space statements.
+
+Physical dual-display acceptance passed a built-in `(0,0,1800,1169)` 2x display
+and left external `(-2560,0,2560,1440)` 1x display, including negative origins,
+positions below the built-in display, edge positions and roundtrip restoration.
+Screen assignment uses greatest intersection with CGDisplayBounds. AppKit
+ignored the tested straddling rectangle `(-400,100) 600×300` despite AX success;
+an independent AppKit reproduction agreed. Arbitrary straddling geometry is
+unaccepted. The private movement ABI is verified only on macOS 27.2 (26B123).
+A three-second timeout may precede late completion; combined Space/bounds
+changes can move the window successfully before a later AX error.
+
+Desktop tests passed **157/157**, production build, ad-hoc bundle, fmt and clippy
+passed (existing warnings), and native self-checks passed all four geometry and six bounds
+assertions. Independent read-only review found no new definite
+blocker after the empty-bounds/AX permission fixes. Fixture syntax, local evidence
+links and diff whitespace were checked. The bridge/parser/workspace full suite
+was not rerun this round; the preceding complete result remains historical.
+
+Full visual parity remains open: materials, fonts/keycaps, icon/Metadata spacing,
+hit targets and remaining combinations. Native operations on actual non-UTF-8
+filenames remain unaccepted because this filesystem rejects fixture creation
+with EILSEQ; binary-safe transport and CFURL byte roundtrips passed earlier.
+Phase B remains open; Store/C/D have not started. Delivery is local only;
+GitHub Actions has not run. This is not release signing or a parity certificate.

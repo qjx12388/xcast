@@ -104,18 +104,21 @@ def osa(body):
     end tell'''], check=True)
 
 
-def capture(label="grid-small-labels", expected=None):
+def capture(label="grid-small-labels", expected=None, region=None):
     image = ARTIFACTS / f"{label}.png"
 
     def visible():
         subprocess.run(["screencapture", "-x", "-l", WINDOW_ID, str(image)], check=True)
         try:
-            text = subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=8)
+            args = [str(OCR), "--read-region" if region else "--read", str(image)]
+            if region:
+                args.append(region)
+            text = subprocess.check_output(args, text=True, timeout=8)
         except subprocess.TimeoutExpired:
             return False
         compact = "".join(text.split()).lower()
         # Eight small columns truncate full labels; inspect placement visually.
-        values = expected or ["Small Grid Labels Acceptance", "Search extension", "Return: Show Sections"]
+        values = expected or ["Small Grid Labels Acceptance", "Search extension", "Show Sections"]
         return (all("".join(value.split()).lower() in compact for value in values)
                 and "longtitleforellipsis" not in compact
                 and "longsubtitleforellipsis" not in compact)
@@ -155,7 +158,14 @@ try:
         osa('tell targetProcess to key code 125')
         wait_for(lambda: state().get("selected") == selected, f"keyboard selection {selected}")
         selected_sequence.append(state()["selected"])
-    capture("grid-tall-section-scrolled", ["tall-1", "Below tile"])
+    capture("grid-tall-section-keyboard", ["tall-1"], "0,0.18,1,0.1")
+    # This row exceeds the content viewport; scroll to reveal labels below it.
+    osa('perform action "AXRaise" of window 1 of targetProcess')
+    subprocess.run([str(HELPER), "move-window-id", WINDOW_ID, "430", "300"], check=True)
+    time.sleep(.3)
+    subprocess.run([str(HELPER), "scroll-window-id", WINDOW_ID, "430", "300", "-900"], check=True)
+    capture("grid-tall-section-scrolled", ["tall-1", "Below tile"], "0,0.12,1,0.25")
+    assert state().get("selected") == "tall-0", state()
     osa('tell targetProcess to key code 126')
     wait_for(lambda: state().get("selected") == "wide-23", "keyboard return across sections")
     capture("grid-wide-section-return", ["wide-23", "Below tile"])
