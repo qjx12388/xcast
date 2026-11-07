@@ -11,7 +11,7 @@ use global_hotkey::{
 use gpui::{
     div, img, prelude::*, px, rgb, rgba, size, App, Application, Bounds, Context, Entity,
     Focusable, KeyDownEvent, ObjectFit, PathPromptOptions, PromptButton, PromptLevel, ScrollHandle,
-    Timer, Window, WindowBounds, WindowOptions,
+    StyledImage, Timer, Window, WindowBounds, WindowOptions,
 };
 #[cfg(target_os = "macos")]
 use objc::{class, msg_send, sel, sel_impl};
@@ -6571,9 +6571,9 @@ impl Render for Launcher {
                                                     .rounded(px(12.))
                                                     .border_2()
                                                     .border_color(rgb(if index == self.selected {
-                                                        0xc9ccd4
+                                                        0xcccccc
                                                     } else {
-                                                        0x292929
+                                                        0x242424
                                                     }))
                                                     .bg(rgb(0x242424))
                                                     .justify_center()
@@ -7850,7 +7850,10 @@ impl Render for Launcher {
             ))
             .child(div().flex().items_center().px_4()
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid" || view["kind"] == "form"), |header| header.py_4().child(
-                    div().w(px(30.)).h(px(30.)).pl(px(6.)).cursor_pointer().text_size(px(28.)).text_color(rgb(0xaaaaaa)).child("‹")
+                    div().w(px(30.)).h(px(30.)).flex().items_center().cursor_pointer()
+                        .child(img(Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg,
+                            include_bytes!("../../../extensions/bridge/icons/chevron-left-16.svg").to_vec())))
+                            .size(px(24.)).ml(px(-2.)).grayscale(true).opacity(0.75))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             if this.extension_depth > 1 || matches!(&this.mode, Mode::ExtensionView { view, .. } if view["submenuOpen"] == true) {
                                 if let Some(control) = this.extension_control.as_ref() {
@@ -7941,10 +7944,10 @@ impl Render for Launcher {
                                 .when(mask == "circle", |image| image.rounded_full())
                                 .when(mask == "roundedRectangle", |image| image.rounded_md()))
                         })
-                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
+                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().text_color(rgb(0xeeeeee)).child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
                         .child(shortcut_badges(action_hint.rsplit_once(" · ").map(|(_, keys)| keys).unwrap_or("")))
-                        .child(div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(0x454545)))
-                        .child(div().id("footer-actions").flex().items_center().gap_2().px_2().py_1().rounded_md().cursor_pointer()
+                        .child(div().w(px(1.)).h(px(20.)).bg(rgb(0x454545)))
+                        .child(div().id("footer-actions").flex().items_center().gap_2().py_1().rounded_md().cursor_pointer().text_color(rgb(0xb3b3b3))
                             .hover(|button| button.bg(rgb(0x343434))).child("Actions").child(shortcut_badges("⌘K"))
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                                 this.action_panel_open = !this.action_panel_open;

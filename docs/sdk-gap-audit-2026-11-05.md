@@ -2,6 +2,16 @@
 
 ## Current authoritative status (2026-11-07)
 
+The [header/footer/Grid checkpoint](evidence/2026-11-07-phase-b-footer-grid/README.md)
+adds an embedded centered chevron, neutral primary/action footer text with less
+padding, and neutral selected/no-contrast unselected Grid borders. Desktop
+**158/158**, build/bundle, fmt, clippy (existing warnings), static fixture and
+reference/old-image pixel measurement checks pass. Native visual and interaction
+regressions are **pending**: the current console is locked, so System Events
+cannot inspect the owned windows and captures retain the startup frame. No new
+native acceptance or visual parity is claimed. Unlock before continuing serial
+visual/ActionPanel acceptance. Earlier accepted bundles retain their own scope.
+
 [Shared-Space acceptance](evidence/2026-11-07-phase-b-shared-spaces/README.md)
 supersedes earlier straddling limitations only for the tested configuration:
 AppKit confirms separate Spaces disabled, and `(-400,100) 600×300` spans the

@@ -1,0 +1,63 @@
+{
+  "list": {
+    "oldBundleRejected": true,
+    "referenceSelfComparisonPassed": true,
+    "eachOldDifferenceDetected": {
+      "backBounds": true,
+      "footerWidth": true,
+      "primaryBrightness": true,
+      "primaryChroma": true
+    },
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 442,
+      "primaryBrightness": 222.97514340344168,
+      "primaryChroma": 0.06883365200764818
+    },
+    "old": {
+      "backBounds": [
+        24,
+        36,
+        30,
+        48
+      ],
+      "footerStart": 414,
+      "primaryBrightness": 159.51162790697674,
+      "primaryChroma": 23.674418604651162
+    }
+  },
+  "grid": {
+    "oldBundleRejected": true,
+    "referenceSelfComparisonPassed": true,
+    "eachOldDifferenceDetected": {
+      "backBounds": true,
+      "unselectedBorder": true,
+      "selectedBorderChroma": true
+    },
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    },
+    "old": {
+      "backBounds": [
+        24,
+        36,
+        30,
+        48
+      ],
+      "unselectedBorderContrast": 5,
+      "selectedBorderChroma": 11
+    }
+  }
+}

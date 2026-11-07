@@ -1685,3 +1685,26 @@ syntax/native acceptance passed. Desktop/bridge/workspace suites were not rerun.
 Complete visual parity and native operations on real non-UTF-8 files remain open;
 no supporting new filesystem was supplied, installed or mounted. Phase B remains
 open, and Store/C/D and GitHub Actions were not started.
+
+## 2026-11-07 — Header/footer/Grid implementation checkpoint
+
+The [checkpoint archive](evidence/2026-11-07-phase-b-footer-grid/README.md)
+records centered embedded chevrons for extension headers, neutral footer label
+colors with less duplicate horizontal padding, and Grid border colors that
+retain card geometry. Existing pointer/navigation and input/action logic remain
+unchanged. Reference-based pixel measurements convert ICC profiles to sRGB;
+self-comparison passes and the old bundle's seven local differences are detected.
+
+Desktop **158/158**, build/ad-hoc bundle, fmt, clippy (existing warnings), Python
+syntax and ActionPanel static fixture pass. Independent read-only review found
+no definite interaction issue. New native visual/interaction acceptance is
+**pending**, because the current macOS console is locked
+(`CGSSessionScreenIsLocked=Yes`): owned windows cannot be inspected through System
+Events and Core Graphics captures remain at startup. Failed attempts are retained;
+no final-bundle screenshot or complete parity is claimed. Unlock, then rerun
+visual and full ActionPanel suites serially and inspect their output.
+
+Phase B remains incomplete, including materials/font/visual combinations and
+native real non-UTF-8 file operations. Shared-Space geometry retains its recorded
+scope. No new filesystem or permission boundary was introduced; Store/C/D and
+GitHub Actions remain unstarted. Delivery is local only.

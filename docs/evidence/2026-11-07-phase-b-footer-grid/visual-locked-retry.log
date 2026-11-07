@@ -1,0 +1,38 @@
+Registered 4 commands
+239:292: execution error: System Events got an error: Can’t get window 1 of application process "xcast-desktop". Invalid index. (-1719)
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 171, in <module>
+    capture(command['name'] if command['name'] != 'controlled' else 'list', {
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        'dates': ['DATE PICKER READY', '2026-11-02'], 'metadata': ['Metadata'],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        'panel': ['ACTION PANEL READY'], 'controlled': ['alpha', 'beta', 'gamma'],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    }[command['name']])
+    ^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 61, in capture
+                osa('''repeat 50 times
+                ~~~^^^^^^^^^^^^^^^^^^^
+    if (count of windows of targetProcess) > 0 then exit repeat
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    delay 0.1
+    ^^^^^^^^^
+    end repeat
+    ^^^^^^^^^^
+    perform action "AXRaise" of window 1 of targetProcess''')
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 43, in osa
+        subprocess.run(['osascript', '-e', f'''tell application "System Events"
+        ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    set targetProcess to first application process whose unix id is {gui.pid}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    set frontmost of targetProcess to true
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    {body}
+    ^^^^^^
+    end tell'''], check=True, stdout=subprocess.DEVNULL)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['osascript', '-e', 'tell application "System Events"\nset targetProcess to first application process whose unix id is 29075\nset frontmost of targetProcess to true\nrepeat 50 times\nif (count of windows of targetProcess) > 0 then exit repeat\ndelay 0.1\nend repeat\nperform action "AXRaise" of window 1 of targetProcess\nend tell']' returned non-zero exit status 1.

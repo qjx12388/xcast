@@ -5,15 +5,17 @@ Requires a built debug bundle and Accessibility/screen recording permission.
 The fixed reference source is reused unchanged so visual comparisons stay useful.
 """
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
+import statistics
 import subprocess
 import tempfile
 import time
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageCms, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / 'docs/evidence/2026-11-06-phase-b-continuation/comparison-fixture'
@@ -89,16 +91,62 @@ def wait_for_grid():
         time.sleep(.1)
     raise AssertionError(f'controlled Grid state not confirmed; inspect {ARTIFACTS}')
 
+def normalized_srgb(raw):
+    image = raw.convert('RGB')
+    if profile := raw.info.get('icc_profile'):
+        image = ImageCms.profileToProfile(image, ImageCms.ImageCmsProfile(io.BytesIO(profile)),
+                                         ImageCms.createProfile('sRGB'))
+    return image.resize((750, 475), Image.Resampling.LANCZOS)
+
+def visual_metrics(image, label):
+    # Fixed regions belong to the unchanged synthetic reference at 750 x 475.
+    arrow = [(x, y) for y in range(15, 52) for x in range(17, 38)
+             if min(image.getpixel((x, y))) > 85]
+    assert arrow, 'back chevron is missing'
+    bounds = [min(x for x, _ in arrow), min(y for _, y in arrow),
+              max(x for x, _ in arrow), max(y for _, y in arrow)]
+    metrics = {'backBounds': bounds}
+    if label == 'list':
+        start = next(x for x in range(350, 600) if min(image.getpixel((x, 449))) > 45)
+        glyphs = [image.getpixel((x, y)) for y in range(441, 456)
+                  for x in range(start + 14, start + 154)
+                  if min(image.getpixel((x, y))) > 155]
+        assert len(glyphs) > 20, 'primary action label is missing or too dim'
+        metrics.update(footerStart=start,
+                       primaryBrightness=statistics.mean(min(pixel) for pixel in glyphs),
+                       primaryChroma=statistics.mean(max(pixel) - min(pixel) for pixel in glyphs))
+    else:
+        edge = statistics.median(min(image.getpixel((x, 65))) for x in range(136, 161))
+        interior = statistics.median(min(image.getpixel((x, 90))) for x in range(136, 161))
+        selected = image.getpixel((17, 100))
+        assert min(selected) > 150, 'selected Grid border is missing'
+        metrics.update(unselectedBorderContrast=edge - interior,
+                       selectedBorderChroma=max(selected) - min(selected))
+    return metrics
+
+def check_visual_alignment(reference, current, label):
+    expected, actual = visual_metrics(reference, label), visual_metrics(current, label)
+    assert all(abs(a - b) <= 2 for a, b in zip(expected['backBounds'], actual['backBounds'])), (label, expected, actual)
+    if label == 'list':
+        assert abs(actual['footerStart'] - expected['footerStart']) <= 5, (expected, actual)
+        assert abs(actual['primaryBrightness'] - expected['primaryBrightness']) <= 12, (expected, actual)
+        assert actual['primaryChroma'] <= expected['primaryChroma'] + 3, (expected, actual)
+    else:
+        assert abs(actual['unselectedBorderContrast'] - expected['unselectedBorderContrast']) <= 2, (expected, actual)
+        assert actual['selectedBorderChroma'] <= expected['selectedBorderChroma'] + 3, (expected, actual)
+    return {'reference': expected, 'current': actual}
+
 def compare_samples():
     references = REFERENCE.parent / 'screenshots'
     for label, reference in [('dates', 'dates'), ('metadata', 'metadata'), ('panel-root', 'panel'),
                              ('panel-submenu', 'panel-submenu'), ('panel-scroll', 'panel-scroll'),
                              ('list', 'list'), ('grid', 'grid')]:
         with Image.open(references / f'raycast-{reference}.png') as raw:
-            reference_image = raw.crop((56, 56, 806, 531)) if label == 'dates' else raw.copy()
+            reference_image = raw.crop((56, 56, 806, 531)) if label == 'dates' else raw
+            assert reference_image.size == (750, 475), (label, reference_image.size)
+            reference_image = normalized_srgb(reference_image)
         with Image.open(ARTIFACTS / f'xcast-{label}.png') as raw:
-            current = raw.resize((750, 475), Image.Resampling.LANCZOS)
-        assert reference_image.size == (750, 475), (label, reference_image.size)
+            current = normalized_srgb(raw)
         pair = Image.new('RGB', (1500, 500), '#ffffff')
         pair.paste(reference_image, (0, 25))
         pair.paste(current, (750, 25))
@@ -106,6 +154,8 @@ def compare_samples():
         draw.text((8, 6), 'Raycast retained reference', fill='black')
         draw.text((758, 6), 'XCast current bundle', fill='black')
         pair.save(ARTIFACTS / f'comparison-{label}.png')
+        if label in ('list', 'grid'):
+            results[f'{label}-visual-metrics'] = check_visual_alignment(reference_image, current, label)
 
 original_source = subprocess.check_output([str(HELPER), 'source'], text=True).strip()
 try:

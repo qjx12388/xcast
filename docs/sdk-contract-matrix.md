@@ -4,6 +4,8 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
+最新 [页头/底栏/Grid 检查点](evidence/2026-11-07-phase-b-footer-grid/README.md)：返回按钮使用内嵌居中 SVG，底栏主动作/Actions 改中性色并减少重复内距，Grid 未选边框与底色一致、选中边框改中性灰。desktop **158/158**、build/bundle、fmt、clippy（既有警告）、静态 fixture 和旧图/参考图像素测量自检通过。当前控制台锁屏阻止原生实窗验收，新版点击/快捷键/IME/导航和像素回归仍 pending，不宣称视觉通过；解锁后继续串行 visual/ActionPanel 验收。历史实窗证据仅适用于当时的 bundle。
+
 最新 [共享 Space 验收](evidence/2026-11-07-phase-b-shared-spaces/README.md)：用户关闭独立 Space 后，AppKit 实际设置为 false；`(-400,100) 600×300` 横跨矩形的 SDK/独立 AX 几何及恢复通过，普通双屏移动保持共享 desktopId 通过。本轮只改验收脚本，重编译 Swift 并通过 Python 语法和两项原生验收，未重跑 desktop/bridge/workspace。下面旧横跨失败记录仅适用于独立 Space 开启时；任意矩形、完整视觉和真实非 UTF-8 原生文件操作仍待验收。
 
 最新证据见 [Metadata/动作对齐归档](evidence/2026-11-06-phase-b-action-metadata/README.md)及 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)：desktop **158/158**。Metadata 行/标签/链接及窄列表附件裁剪、动作默认 keycap/搜索/子菜单进一步对齐；快捷键走共享提交路径且不污染动作选择。ActionPanel 独立递增计数、Metadata、日期文本/日历与 PickDate 自定义/默认快捷键、真实拼音和宿主 Account 请求正文回归通过。八个视觉状态/七组并排图只证明已渲染状态，不等于像素 parity。跨 Space 与普通双显示器矩形保留前轮通过证据；已测横跨矩形受 AppKit 重定位限制，明确拒绝并恢复。真实 `ff` 文件名仅 macOS list/stat、SDK 字节剪贴板通过，原生读/创建/改名 EINVAL、unlink 无实际删除、Trash 拒绝。完整视觉 parity、任意横跨矩形和真实字节路径原生操作仍开放；仅本地提交，Store/C/D、Actions 未启动。
