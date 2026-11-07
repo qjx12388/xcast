@@ -1,0 +1,2 @@
+PASS owned fixture same-Space bounds move/readback /tmp/xcast-window-management-f4h1eprh
+PASS x-only and width-only updates, independent AX and restore /tmp/xcast-window-management-f4h1eprh

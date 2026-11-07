@@ -1,0 +1,114 @@
+{
+  "screens": [
+    {
+      "scale": 2,
+      "id": 1,
+      "x": 0,
+      "uuid": "37D8832A-2D66-02CA-B9F7-8F30A301B230",
+      "height": 1169,
+      "width": 1800,
+      "y": 0
+    },
+    {
+      "x": -2560,
+      "scale": 1,
+      "y": 0,
+      "width": 2560,
+      "height": 1440,
+      "id": 5,
+      "uuid": "291963EF-FCA5-4FF7-A756-923C51D858B0"
+    }
+  ],
+  "target": {
+    "position": {
+      "x": -400,
+      "y": 100
+    },
+    "size": {
+      "width": 600,
+      "height": 300
+    }
+  },
+  "source": {
+    "title": "XCast Window Management Owned Fixture",
+    "desktopId": "space:3",
+    "positionable": true,
+    "fullScreenSettable": true,
+    "application": {
+      "bundleId": "",
+      "path": "/private/tmp/xcast-window-management-8l5qg0f2/owned-fixture",
+      "name": "owned-fixture"
+    },
+    "active": false,
+    "id": "91315:30326",
+    "resizable": true,
+    "bounds": {
+      "position": {
+        "y": 661,
+        "x": 240
+      },
+      "size": {
+        "height": 288,
+        "width": 520
+      }
+    }
+  },
+  "sdk": {
+    "before": {
+      "bounds": {
+        "position": {
+          "y": 661,
+          "x": 240
+        },
+        "size": {
+          "height": 288,
+          "width": 520
+        }
+      },
+      "active": false,
+      "application": {
+        "bundleId": "",
+        "name": "owned-fixture",
+        "path": "/private/tmp/xcast-window-management-8l5qg0f2/owned-fixture"
+      },
+      "id": "91315:30326",
+      "resizable": true,
+      "title": "XCast Window Management Owned Fixture",
+      "positionable": true,
+      "desktopId": "space:3",
+      "fullScreenSettable": true
+    },
+    "after": {
+      "active": false,
+      "id": "91315:30326",
+      "application": {
+        "name": "owned-fixture",
+        "bundleId": "",
+        "path": "/private/tmp/xcast-window-management-8l5qg0f2/owned-fixture"
+      },
+      "desktopId": "space:3",
+      "title": "XCast Window Management Owned Fixture",
+      "resizable": true,
+      "bounds": {
+        "position": {
+          "x": 240,
+          "y": 661
+        },
+        "size": {
+          "width": 520,
+          "height": 288
+        }
+      },
+      "positionable": true,
+      "fullScreenSettable": true
+    },
+    "error": "Error: window management failed: window manager did not apply requested bounds; original geometry restored"
+  },
+  "independentAX": [
+    240.0,
+    661.0,
+    520.0,
+    288.0
+  ],
+  "status": "unsupported-rectangle-restored"
+}

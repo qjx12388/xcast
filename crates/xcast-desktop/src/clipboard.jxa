@@ -14,6 +14,9 @@ function run(argv) {
     if (request.fileUrl !== undefined || request.file !== undefined) {
       const fileURL = request.fileUrl !== undefined ? string(request.fileUrl) : $.NSURL.fileURLWithPath(string(request.file)).absoluteString;
       if (!item.setStringForType(fileURL, string('public.file-url'))) throw new Error('file clipboard write failed');
+      // The pasteboard server can discard public.file-url when its native
+      // resolver cannot represent a filename. Preserve the SDK's byte URL too.
+      if (!item.setStringForType(fileURL, string('dev.xcast.file-url'))) throw new Error('file clipboard write failed');
     } else if (request.html !== undefined) {
       if (!item.setStringForType(string(request.html), string('public.html'))) throw new Error('HTML clipboard write failed');
       if (request.text !== undefined && !item.setStringForType(string(request.text), $.NSPasteboardTypeString)) throw new Error('text clipboard write failed');
@@ -31,7 +34,8 @@ function run(argv) {
     return '{}';
   }
   const result = { text: unwrap(board.stringForType($.NSPasteboardTypeString)) || '' };
-  const fileURL = unwrap(board.stringForType(string('public.file-url')));
+  const fileURL = unwrap(board.stringForType(string('public.file-url'))) ||
+    unwrap(board.stringForType(string('dev.xcast.file-url')));
   if (fileURL) result.fileUrl = fileURL;
   const html = unwrap(board.stringForType(string('public.html')));
   if (html) result.html = html;

@@ -234,6 +234,66 @@ def run_cross_space_sdk_fixture():
         elif report["status"] == "passed-membership-and-restore":
             print("PASS SDK bridge owned fixture cross-Space membership/restore (destination visibility unverified)", ARTIFACTS)
 
+def run_straddling_sdk_fixture():
+    """Observe real spanning or explicit rejection/restoration, without changing Spaces."""
+    source = wait_for_owned_window()
+    screens = json.loads(subprocess.check_output([str(WINDOW_HELPER), "screens"], text=True))
+    main = next((screen for screen in screens if screen["x"] == 0 and screen["y"] == 0), None)
+    left = next((screen for screen in screens if main and screen["x"] < 0
+                 and screen["x"] + screen["width"] == 0), None)
+    if not left:
+        raise SystemExit("straddling acceptance requires adjacent main and left displays")
+    target = {"position": {"x": -400, "y": 100}, "size": {"width": 600, "height": 300}}
+    extension = ARTIFACTS / "straddling-extension"
+    (extension / "dist").mkdir(parents=True)
+    (extension / "package.json").write_text(json.dumps({
+        "name": "straddling-acceptance", "type": "module",
+        "commands": [{"name": "check", "title": "Straddling Acceptance", "mode": "no-view"}],
+    }))
+    (extension / "dist/check.js").write_text('''
+import {WindowManagement, LocalStorage} from '@raycast/api';
+export default async function() {
+  const id = %s;
+  const before = (await WindowManagement.getWindowsOnActiveDesktop()).find(w => w.id === id);
+  if (!before) throw Error('owned fixture missing');
+  let error = null;
+  try { await WindowManagement.setWindowBounds({id, bounds: %s}); }
+  catch (e) { error = String(e); }
+  const after = (await WindowManagement.getWindowsOnActiveDesktop()).find(w => w.id === id);
+  await LocalStorage.setItem('straddling-result', JSON.stringify({before, after, error}));
+}''' % (json.dumps(source["id"]), json.dumps(target)))
+    binary = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+    report = {"screens": screens, "target": target, "source": source}
+    try:
+        capture_owned("straddling-before")
+        subprocess.run([str(binary), "extension-run", str(extension), "check"],
+                       env={**os.environ, "XCAST_DATA_DIR": str(ARTIFACTS / "straddling-data")},
+                       check=True, timeout=45)
+        stored = next((ARTIFACTS / "straddling-data").rglob("storage.json"))
+        result = json.loads(json.loads(stored.read_text())["straddling-result"])
+        report["sdk"] = result
+        ax = subprocess.check_output(["osascript", "-e",
+            f'tell application "System Events" to tell (first process whose unix id is {fixture.pid}) to get {{position, size}} of window 1'], text=True)
+        values = [float(value.strip()) for value in ax.split(",")]
+        expected = source["bounds"] if result["error"] else target
+        wanted = [expected["position"]["x"], expected["position"]["y"], expected["size"]["width"], expected["size"]["height"]]
+        assert len(values) == 4 and all(abs(a - b) <= 2 for a, b in zip(values, wanted)), (values, wanted)
+        assert result["after"] and result["after"]["id"] == source["id"], result
+        report["independentAX"] = values
+        if result["error"]:
+            assert "did not apply requested bounds" in result["error"] and "original geometry restored" in result["error"], result
+            report["status"] = "unsupported-rectangle-restored"
+        else:
+            report["status"] = "spanning-applied"
+        capture_owned("straddling-result")
+        print(report["status"], ARTIFACTS, flush=True)
+    finally:
+        try:
+            call("set", {"id": source["id"], "bounds": source["bounds"]})
+        finally:
+            (ARTIFACTS / "straddling-result.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
 def run_multi_display_sdk_fixture():
     """Check SDK moves against AX geometry and screenshots on two displays."""
     source = wait_for_owned_window()
@@ -404,6 +464,9 @@ def call(operation, payload={}):
     return json.loads(subprocess.check_output([str(helper), operation, "0", json.dumps(payload)], text=True))
 
 try:
+    if "--straddling" in sys.argv:
+        run_straddling_sdk_fixture()
+        raise SystemExit(0)
     if "--multi-display" in sys.argv:
         run_multi_display_sdk_fixture()
         raise SystemExit(0)
@@ -438,6 +501,25 @@ try:
     assert abs(after["bounds"]["position"]["y"] - (position["y"] + delta)) <= 2
     capture_owned("after")
     print("PASS owned fixture same-Space bounds move/readback", ARTIFACTS)
+    partial = []
+    for update in [{"position": {"x": position["x"] + 60}}, {"size": {"width": size["width"] + 80}}]:
+        call("set", {"id": owned["id"], "bounds": update})
+        current = next(item for item in call("windows") if item["id"] == owned["id"])["bounds"]
+        script = f'tell application "System Events" to tell (first application process whose unix id is {fixture.pid}) to get {{position, size}} of first window'
+        ax = [float(value.strip()) for value in subprocess.check_output(["osascript", "-e", script], text=True).split(",")]
+        wanted = [current["position"]["x"], current["position"]["y"], current["size"]["width"], current["size"]["height"]]
+        assert len(ax) == 4 and all(abs(a - b) <= 2 for a, b in zip(ax, wanted)), (ax, wanted)
+        for group, fields in (("position", ("x", "y")), ("size", ("width", "height"))):
+            for field in fields:
+                expected = update.get(group, {}).get(field, after["bounds"][group][field])
+                assert abs(current[group][field] - expected) <= 2, (update, current, after)
+        partial.append({"request": update, "after": current, "independentAX": ax})
+        after["bounds"] = current
+    call("set", {"id": owned["id"], "bounds": bounds})
+    restored = next(item for item in call("windows") if item["id"] == owned["id"])["bounds"]
+    assert restored == bounds, (restored, bounds)
+    (ARTIFACTS / "partial-bounds-result.json").write_text(json.dumps({"status": "passed", "stages": partial, "restored": restored}, indent=2) + "\n")
+    print("PASS x-only and width-only updates, independent AX and restore", ARTIFACTS)
 finally:
     fixture.terminate()
     fixture.wait(timeout=5)

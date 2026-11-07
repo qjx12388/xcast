@@ -99,6 +99,17 @@
 
 前轮完整回归：bridge 250/250、parser 4/4、Rust workspace 180/180（core 24 + desktop 152 + server 4），fmt、clippy、导出名字 79 项及嵌套成员 100 项检查、ad-hoc 开发 bundle 通过，见 [前轮归档](evidence/2026-11-06-phase-b/README.md)。本轮原生打磨重新通过 desktop build、157 项 desktop 测试、fmt、clippy（既有警告）、ad-hoc bundle、Python/Node 语法检查和上述实窗回归；原生几何四项及 bounds 六项自检通过。未重跑 bridge/parser/workspace 全套；不等于发行签名或完整兼容。
 
+最新 [bounds/byte-path 归档](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)
+补充最终 bundle 的日期文本/日历、无效与超范围草稿保留及零回调、动作保护、Form reset、
+真实拼音、x-only/width-only 与双屏独立 AX 回读。无效日期会阻止所有动作（包括自定义 reset），
+仍可直接改文本或使用 Calendar；Option+Return 打开日历。AX 成功后现在须验证请求字段，
+失败恢复原几何并明确报告；真实横跨矩形结果为 unsupported-rectangle-restored，不能算横跨通过。
+真实 `ff` 文件名字节在 OrbStack 挂载可列出/stat，Linux 读/改名/删除通过；macOS
+读/创建/改名 EINVAL，unlink 无实际效果，SDK Trash 失败。SDK Buffer 剪贴板字节往返
+及普通 Unicode/空格/%/# 路径通过，私有 file-URL flavor 仅保护 SDK 字节读取，不能保证原生打开。
+八个视觉状态和七组并排图仍可见材质、字体、间距及 footer 差异。Desktop 157/157、bundle、
+fmt、clippy（既有警告）、语法、geometry/bounds 4/12 自检通过；未重跑全套 bridge/parser/workspace。
+
 明确保持 pending 的边界：Metadata 的完整原生 typography/hit-target/组合视觉、MenuBarExtra
 完整视觉 parity、SaaS 生产 OAuth/Stripe/AI 服务与完整生产 E2E、DatePicker
 及 ActionPanel、List/Grid 的完整视觉 parity，以及跨屏横跨边界的任意窗口矩形和真实非 UTF-8 文件操作验证。跨 Space/物理双屏/真实拼音的上述限定范围已通过。协议或专项测试通过不等于这些

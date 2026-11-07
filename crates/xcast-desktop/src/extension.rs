@@ -2321,7 +2321,10 @@ fn host_call(
                 message["method"] == "clipboard_paste" && payload["closeMainWindow"] == false;
             let content = if let Some(file) = payload.get("file") {
                 let path = absolute_path(file)?;
-                if !path.exists() {
+                if !path
+                    .try_exists()
+                    .map_err(|error| anyhow::anyhow!("cannot inspect clipboard file: {error}"))?
+                {
                     bail!("clipboard file must be an existing absolute path");
                 }
                 json!({"method":"write", "fileUrl":path_file_url(&path)})

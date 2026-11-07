@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "stages": [
+    {
+      "request": {
+        "position": {
+          "x": 300
+        }
+      },
+      "after": {
+        "size": {
+          "height": 288,
+          "width": 520
+        },
+        "position": {
+          "y": 701,
+          "x": 300
+        }
+      },
+      "independentAX": [
+        300.0,
+        701.0,
+        520.0,
+        288.0
+      ]
+    },
+    {
+      "request": {
+        "size": {
+          "width": 600
+        }
+      },
+      "after": {
+        "position": {
+          "x": 300,
+          "y": 701
+        },
+        "size": {
+          "width": 600,
+          "height": 288
+        }
+      },
+      "independentAX": [
+        300.0,
+        701.0,
+        600.0,
+        288.0
+      ]
+    }
+  ],
+  "restored": {
+    "position": {
+      "y": 661,
+      "x": 240
+    },
+    "size": {
+      "height": 288,
+      "width": 520
+    }
+  }
+}

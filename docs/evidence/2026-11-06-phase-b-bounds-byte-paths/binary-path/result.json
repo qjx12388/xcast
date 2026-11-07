@@ -1,0 +1,66 @@
+{
+  "operations": {
+    "stat": {
+      "status": "passed",
+      "value": 17
+    },
+    "read": {
+      "status": "filesystem-rejected",
+      "errno": 22,
+      "message": "Invalid argument"
+    },
+    "create": {
+      "status": "filesystem-rejected",
+      "errno": 22,
+      "message": "Invalid argument"
+    },
+    "rename-roundtrip": {
+      "status": "filesystem-rejected",
+      "errno": 22,
+      "message": "Invalid argument"
+    },
+    "unlink": {
+      "status": "effect-not-confirmed",
+      "value": null
+    }
+  },
+  "volume": "xcast-byte-acceptance-f858e83e432645db86de06a64980b573",
+  "filenameHex": "696e76616c69642dff2e747874",
+  "macListingHex": [
+    "696e76616c69642dff2e747874"
+  ],
+  "linuxReadBefore": "XCAST_BINARY_FILE",
+  "clipboardRestored": true,
+  "sdk": {
+    "clipboard": {
+      "status": "passed",
+      "type": "Buffer",
+      "actualHex": "2f55736572732f636f7272696e2f4f7262537461636b2f646f636b65722f766f6c756d65732f78636173742d627974652d616363657074616e63652d66383538653833653433323634356462383664653036613634393830623537332f696e76616c69642dff2e747874"
+    },
+    "applications": {
+      "status": "returned",
+      "value": {
+        "count": 21
+      }
+    },
+    "defaultApplication": {
+      "status": "returned",
+      "value": {
+        "bundleId": "com.apple.TextEdit"
+      }
+    },
+    "trash": {
+      "status": "rejected",
+      "error": "Error: cannot move item to Trash"
+    }
+  },
+  "linuxAfterSDKTrash": "present",
+  "linuxAfterNativeUnlink": "present",
+  "linuxOracle": "PASS",
+  "nativeStatus": "filesystem-blocked",
+  "sdkStatus": "incomplete",
+  "status": "incomplete",
+  "cleanup": {
+    "volumeRemoved": true
+  }
+}

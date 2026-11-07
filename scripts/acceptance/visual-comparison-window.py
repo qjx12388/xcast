@@ -50,6 +50,9 @@ def capture(label, expected):
     while time.monotonic() < deadline:
         window = subprocess.run([str(HELPER), 'window', str(gui.pid)], text=True, capture_output=True)
         if window.returncode == 0:
+            # A background GPUI window can retain its launch frame until it is
+            # activated. Raise the owned window before interpreting its pixels.
+            osa('perform action "AXRaise" of window 1 of targetProcess')
             subprocess.run(['screencapture', '-x', '-o', '-l', window.stdout.strip(), str(image)], check=True)
             text = subprocess.check_output([str(OCR), '--read', str(image)], text=True)
             if all(value.lower() in text.lower() for value in expected):

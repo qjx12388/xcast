@@ -1,0 +1,24 @@
+{
+  "keyboardFirst": 1,
+  "keyboardSecond": 4,
+  "mouse": 1,
+  "submenuOpened": 2,
+  "nested": 1,
+  "override": 1,
+  "scroll": 2,
+  "overridden": true,
+  "mainQuery": "preserved action escape outside",
+  "formSubmitted": "draft edited",
+  "formDraft": "draft edited retained",
+  "formWrongAction": null,
+  "choiceForm": {
+    "checked": true,
+    "option": "one",
+    "count": 2
+  },
+  "emptyForm": {
+    "checked": false,
+    "option": "one",
+    "count": 2
+  }
+}

@@ -1,0 +1,11 @@
+Registered 4 commands
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 306, in <module>
+    capture_content("opened", ["Keyboard First", "Keyboard Second"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 260, in capture_content
+    wait_for(visible, f"content OCR {label}")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 144, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: content OCR opened; inspect /private/tmp/xcast-action-panel-window-vpwu8q4x

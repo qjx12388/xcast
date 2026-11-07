@@ -26,7 +26,9 @@ OCR = ARTIFACTS / "ocr-helper"
 EXTENSION.joinpath("package.json").write_text(json.dumps({
     "name": "action-panel-acceptance", "type": "module",
     "commands": [{"name": "panel", "title": "Action Panel Acceptance", "mode": "view"},
-                 {"name": "form", "title": "Action Search Form Acceptance", "mode": "view"}],
+                 {"name": "form", "title": "Action Search Form Acceptance", "mode": "view"},
+                 {"name": "choice", "title": "Choice Form Acceptance", "mode": "view"},
+                 {"name": "empty", "title": "Empty Form Acceptance", "mode": "view"}],
 }))
 EXTENSION.joinpath("dist/panel.js").write_text(r'''
 import React from 'react';
@@ -95,11 +97,26 @@ export default function Command() {
 }
 ''')
 
+for kind in ("choice", "empty"):
+    EXTENSION.joinpath(f"dist/{kind}.js").write_text('''
+import React from 'react';
+import {Action, ActionPanel, Form, LocalStorage} from '@raycast/api';
+export default function Command() {
+  const [checked, setChecked] = React.useState(false);
+  const [option, setOption] = React.useState('one');
+  const [count, setCount] = React.useState(0);
+  React.useEffect(() => { void LocalStorage.setItem('%sState', JSON.stringify({checked, option, count})); }, [checked, option, count]);
+  return React.createElement(Form, {actions: React.createElement(ActionPanel, null,
+    React.createElement(Action, {title:'Count Action', shortcut:{modifiers:['cmd'],key:'d'}, onAction:()=>setCount(n=>n+1)}))},
+    %s);
+}
+''' % (kind, "React.createElement(Form.Checkbox, {id:'checked',title:'Toggle',label:'Enabled',value:checked,onChange:setChecked}), React.createElement(Form.Dropdown, {id:'option',title:'Option',value:option,onChange:setOption}, React.createElement(Form.Dropdown.Item,{value:'one',title:'One'}), React.createElement(Form.Dropdown.Item,{value:'two',title:'Two'}))" if kind == "choice" else "null"))
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--static", action="store_true", help="validate fixture without opening a window")
 args = parser.parse_args()
 if args.static:
-    for source in ("panel.js", "form.js"):
+    for source in ("panel.js", "form.js", "choice.js", "empty.js"):
         subprocess.run(["node", "--check", str(EXTENSION / "dist" / source)], check=True)
     source = EXTENSION.joinpath("dist/panel.js").read_text()
     for marker in ("useActionPanel", "ActionPanel.Submenu", "onOpen", "Scrollable Action", "LocalStorage"):
@@ -285,7 +302,11 @@ try:
     # the screenshot still retains the complete marker for manual inspection.
     capture_content("initial", ["NATIVE READY"])
 
-    open_panel(); capture_content("opened", ["Keyboard First", "Keyboard Second"])
+    # AppKit may consume the first pointer click for activation after keyboard
+    # launch. Focus the owned header before testing the Actions button itself.
+    click_window(300, 30)
+    click_window(640, 452)
+    capture_content("opened", ["Keyboard First", "Keyboard Second"])
     # The left side of the main list must remain visible at the same position.
     def list_text(label):
         return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
@@ -315,6 +336,7 @@ try:
     # Coordinates are relative to the owned window frame; target the row center.
     open_panel(); capture_content("mouse-before", ["Mouse Action"])
     click_window(430, 309)
+    screen_text_content("mouse-after")
     wait_for(lambda: state().get("mouse") == 1, "mouse action callback")
 
     open_panel()
@@ -401,14 +423,14 @@ try:
     wait_for(lambda: state().get("scroll") == 2, "filtered last original-index dispatch")
     assert main_query() == "preserved action escape outside", "main query changed during action search"
     open_panel(); capture_content("search-reopened-clear", ["Scrollable Action 48"])
-    capture("search-reopened-placeholder", ["Search actions"])
+    capture("search-reopened-placeholder", ["Search for actions"])
     type_text("Keyboard"); capture_content("search-reopened-filter", ["Keyboard First", "Keyboard Second"])
     osa('tell p to key code 0 using {command down}')
     key(51)
     type_text("Submenu"); key(36)
     wait_for(lambda: state().get("submenuOpened") == 2, "filtered submenu dispatch")
     capture_content("search-submenu-reset", ["Nested Action"])
-    capture("search-submenu-placeholder", ["Search actions"])
+    capture("search-submenu-placeholder", ["Search for actions"])
     key(53); key(53)
     capture_content("search-main-preserved", ["preserved action escape outside", "NATIVE READY"])
 
@@ -441,6 +463,27 @@ try:
     capture_content("form-restored", ["draft edited retained"])
     result = {**state(), "mainQuery": main_query(), "formSubmitted": storage_value("formSubmitted"),
               "formDraft": storage_value("formDraft"), "formWrongAction": storage_value("formWrongAction")}
+    for kind in ("choice", "empty"):
+        key(53)
+        capture(f"{kind}-root", ["Search apps and commands"])
+        type_text(f"{kind.title()} Form Acceptance")
+        capture(f"{kind}-command", [f"{kind.title()} Form Acceptance", "extension"])
+        key(36)
+        def form_state():
+            value = storage_value(f"{kind}State")
+            return json.loads(value) if value else {}
+        wait_for(lambda: form_state().get("count") == 0, f"{kind} form mounted")
+        time.sleep(.5)
+        if kind == "choice":
+            key(49)
+            wait_for(lambda: form_state().get("checked") is True, "choice-only checkbox keyboard focus")
+        osa('tell p to keystroke "d" using command down')
+        wait_for(lambda: form_state().get("count") == 1, f"{kind} form shortcut")
+        open_panel()
+        capture_content(f"{kind}-actions", ["Count Action"])
+        key(36)
+        wait_for(lambda: form_state().get("count") == 2, f"{kind} form action dispatch")
+        result[f"{kind}Form"] = form_state()
     (ARTIFACTS / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     print(f"PASS: ActionPanel search, preserved List/Form input, Cmd-K/Escape, keyboard, mouse, submenu, override, and overflow; artifacts {ARTIFACTS}")
 finally:

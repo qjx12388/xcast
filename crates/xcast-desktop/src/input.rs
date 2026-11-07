@@ -56,6 +56,7 @@ pub struct TextInput {
     editable: bool,
     multiline: bool,
     compact: bool,
+    user_edited: bool,
     extension_search: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -146,6 +147,7 @@ impl TextInput {
             editable: true,
             multiline: false,
             compact: false,
+            user_edited: false,
             extension_search: false,
             selected_range: 0..0,
             selection_reversed: false,
@@ -158,8 +160,8 @@ impl TextInput {
         }
     }
 
-    pub fn set_compact(&mut self) {
-        self.compact = true;
+    pub fn set_compact(&mut self, value: bool) {
+        self.compact = value;
     }
 
     pub fn set_extension_search(&mut self, value: bool, cx: &mut Context<Self>) {
@@ -173,11 +175,16 @@ impl TextInput {
         &self.content
     }
 
+    pub fn user_edited(&self) -> bool {
+        self.user_edited
+    }
+
     pub fn is_composing(&self) -> bool {
         self.marked_range.is_some()
     }
 
     pub fn set_text(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.user_edited = false;
         self.content = value.to_owned().into();
         self.selected_range = value.len()..value.len();
         self.marked_range = None;
@@ -498,8 +505,9 @@ impl EntityInputHandler for TextInput {
             .map(|range| self.range_to_utf16(range))
     }
 
-    fn unmark_text(&mut self, _window: &mut Window, _cx: &mut Context<Self>) {
+    fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.marked_range = None;
+        cx.notify();
     }
 
     fn replace_text_in_range(
@@ -512,6 +520,7 @@ impl EntityInputHandler for TextInput {
         if !self.editable {
             return;
         }
+        self.user_edited = true;
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -539,6 +548,7 @@ impl EntityInputHandler for TextInput {
         if !self.editable {
             return;
         }
+        self.user_edited = true;
         let range = range_utf16
             .as_ref()
             .map(|range_utf16| self.range_from_utf16(range_utf16))
@@ -885,13 +895,13 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .bg(rgb(if self.compact {
-                0x292929
-            } else if self.extension_search {
-                0x151515
-            } else {
-                0x2a2e38
-            }))
+            .when(!self.compact, |element| {
+                element.bg(rgb(if self.extension_search {
+                    0x151515
+                } else {
+                    0x2a2e38
+                }))
+            })
             .text_color(rgb(0xf2f4f8))
             .line_height(px(if self.compact || self.extension_search {
                 22.
@@ -921,13 +931,13 @@ impl Render for TextInput {
                     .p(px(4.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll_handle)
-                    .bg(rgb(if self.compact {
-                        0x292929
-                    } else if self.extension_search {
-                        0x151515
-                    } else {
-                        0x2a2e38
-                    }))
+                    .when(!self.compact, |element| {
+                        element.bg(rgb(if self.extension_search {
+                            0x151515
+                        } else {
+                            0x2a2e38
+                        }))
+                    })
                     .child(TextElement { input: cx.entity() }),
             )
     }

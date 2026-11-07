@@ -188,6 +188,14 @@ private func hasBoundsChanges(_ bounds: Any?) -> Bool {
     return ["position", "size"].contains { !(fields[$0] as? [String: Any] ?? [:]).isEmpty }
 }
 
+private func geometryMatches(_ actual: CGRect, _ requested: CGRect,
+                             fields: Set<String> = ["x", "y", "width", "height"]) -> Bool {
+    return (!fields.contains("x") || abs(actual.minX - requested.minX) <= 2) &&
+        (!fields.contains("y") || abs(actual.minY - requested.minY) <= 2) &&
+        (!fields.contains("width") || abs(actual.width - requested.width) <= 2) &&
+        (!fields.contains("height") || abs(actual.height - requested.height) <= 2)
+}
+
 func setBounds(_ request: [String: Any]) throws {
     guard AXIsProcessTrusted() else {
         throw NSError(domain: "XCast", code: 20, userInfo: [NSLocalizedDescriptionKey: "Accessibility permission is required"])
@@ -277,21 +285,59 @@ func setBounds(_ request: [String: Any]) throws {
     guard let bounds = request["bounds"] as? [String: Any] else {
         throw NSError(domain: "XCast", code: 3, userInfo: [NSLocalizedDescriptionKey: "invalid window bounds"])
     }
-    if let position = bounds["position"] as? [String: Double] {
-        guard var current = point(element) else { throw NSError(domain: "XCast", code: 4, userInfo: [NSLocalizedDescriptionKey: "window is not positionable"]) }
-        if let x = position["x"] { current.x = x }
-        if let y = position["y"] { current.y = y }
-        guard let value = AXValueCreate(.cgPoint, &current), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value) == .success else {
-            throw NSError(domain: "XCast", code: 5, userInfo: [NSLocalizedDescriptionKey: "window position change failed"])
+    guard let originalPosition = point(element), let originalSize = size(element) else {
+        throw NSError(domain: "XCast", code: 4, userInfo: [NSLocalizedDescriptionKey: "window geometry is unavailable"])
+    }
+    var targetPosition = originalPosition
+    var targetSize = originalSize
+    let position = bounds["position"] as? [String: Double] ?? [:]
+    let sizeFields = bounds["size"] as? [String: Double] ?? [:]
+    if let x = position["x"] { targetPosition.x = x }
+    if let y = position["y"] { targetPosition.y = y }
+    if let width = sizeFields["width"] { targetSize.width = width }
+    if let height = sizeFields["height"] { targetSize.height = height }
+    let requestedFields = Set(position.keys).union(sizeFields.keys)
+    func apply(_ origin: CGPoint, _ dimensions: CGSize, restoring: Bool = false) throws {
+        if restoring || !position.isEmpty {
+            var origin = origin
+            if let value = AXValueCreate(.cgPoint, &origin), AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, value) == .success {
+                // Continue to size restoration even if restoring position fails.
+            } else if !restoring {
+                throw NSError(domain: "XCast", code: 5, userInfo: [NSLocalizedDescriptionKey: "window position change failed"])
+            }
+        }
+        if restoring || !sizeFields.isEmpty {
+            var dimensions = dimensions
+            if let value = AXValueCreate(.cgSize, &dimensions), AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value) == .success {
+            } else if !restoring {
+                throw NSError(domain: "XCast", code: 7, userInfo: [NSLocalizedDescriptionKey: "window size change failed"])
+            }
         }
     }
-    if let requestedSize = bounds["size"] as? [String: Double] {
-        guard var current = size(element) else { throw NSError(domain: "XCast", code: 6, userInfo: [NSLocalizedDescriptionKey: "window is not resizable"]) }
-        if let width = requestedSize["width"] { current.width = width }
-        if let height = requestedSize["height"] { current.height = height }
-        guard let value = AXValueCreate(.cgSize, &current), AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value) == .success else {
-            throw NSError(domain: "XCast", code: 7, userInfo: [NSLocalizedDescriptionKey: "window size change failed"])
+    func settled(at frame: CGRect, fields: Set<String>) -> Bool {
+        let deadline = Date().addingTimeInterval(1.2)
+        var matching = 0
+        while Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+            if let origin = point(element), let dimensions = size(element),
+               geometryMatches(CGRect(origin: origin, size: dimensions), frame, fields: fields) {
+                matching += 1
+                if matching >= 4 { return true }
+            } else { matching = 0 }
         }
+        return false
+    }
+    do {
+        try apply(targetPosition, targetSize)
+        // AX can return success before AppKit clamps or ignores a cross-display rectangle.
+        guard settled(at: CGRect(origin: targetPosition, size: targetSize), fields: requestedFields) else {
+            throw NSError(domain: "XCast", code: 21, userInfo: [NSLocalizedDescriptionKey: "window manager did not apply requested bounds"])
+        }
+    } catch {
+        try? apply(originalPosition, originalSize, restoring: true)
+        let restored = settled(at: CGRect(origin: originalPosition, size: originalSize), fields: ["x", "y", "width", "height"])
+        throw NSError(domain: "XCast", code: 21, userInfo: [NSLocalizedDescriptionKey:
+            "\(error.localizedDescription); original geometry \(restored ? "restored" : "restoration not confirmed")"])
     }
 }
 
@@ -337,7 +383,14 @@ do {
         precondition(hasBoundsChanges(["position": ["x": 0]]))
         precondition(hasBoundsChanges(["size": ["width": 600]]))
         precondition(hasBoundsChanges("fullscreen"))
-        result = ["passed": 6]
+        let target = CGRect(x: -400, y: 100, width: 600, height: 300)
+        precondition(geometryMatches(target, target))
+        precondition(geometryMatches(target.offsetBy(dx: 2, dy: -2), target))
+        precondition(!geometryMatches(target.offsetBy(dx: -2560, dy: 12), target))
+        precondition(!geometryMatches(CGRect(x: -400, y: 100, width: 500, height: 300), target))
+        precondition(geometryMatches(target.offsetBy(dx: 100, dy: 100), target, fields: ["width"]))
+        precondition(!geometryMatches(CGRect(x: -400, y: 100, width: 500, height: 300), target, fields: ["width"]))
+        result = ["passed": 12]
     case "windows": result = windows()
     case "active":
         guard let active = windows().first(where: { $0["active"] as? Bool == true }) else {

@@ -1524,3 +1524,51 @@ filenames remain unaccepted because this filesystem rejects fixture creation
 with EILSEQ; binary-safe transport and CFURL byte roundtrips passed earlier.
 Phase B remains open; Store/C/D have not started. Delivery is local only;
 GitHub Actions has not run. This is not release signing or a parity certificate.
+
+## 2026-11-06 — Verified bounds, editable date drafts and actual byte-path probes
+
+[Durable evidence](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md) retains
+the final bundle's eight visual states and seven normalized retained-reference
+comparisons. Shortcut key badges, footer Actions, Grid selection, Metadata links
+and the shared IME-capable input inside the selected Form row are improved.
+Choice-only/empty Forms keep keyboard focus. Materials, font weights, Form offsets,
+Metadata/accessory spacing, submenu/footer and MenuBar combinations still differ;
+complete visual alignment is not accepted.
+
+Date/DateTime text editing now emits user changes without echoing host resets.
+Composition must end and complete text must parse canonically within inclusive
+min/max bounds. Invalid drafts remain visible across field switches and snapshots,
+with inline errors and no date callbacks. All actions, including custom reset
+actions, are blocked until correction; direct text correction and Calendar remain
+available. Removed date fields and navigation clear obsolete drafts. Option+Return
+opens the native calendar, preserving ordinary DateTime spaces. Native date,
+calendar, direct Action.PickDate, Form reset and physical Pinyin main/action/Form
+acceptance pass on the final bundle.
+
+Window bounds now require four consecutive requested-field readbacks (50 ms,
+1.2-second deadline). Failure restores original position/size and reports whether
+restoration was confirmed. Native x-only/width-only updates and SDK dual-display
+requests pass independent AX checks. The actual `(-400,100) 600×300` straddling
+request is rejected on this macOS/Spaces configuration, with original
+`(240,661) 520×288` geometry independently confirmed restored. This closes the
+false-success behavior, not arbitrary cross-screen spanning support. Combined
+Space/bounds requests remain non-atomic; restoration geometry is captured after
+the Space move. Earlier accepted active/inactive Space movement remains historical.
+
+An actual filename containing byte `ff` was created in an owned OrbStack volume.
+Native macOS listing/stat worked; read/create/rename returned EINVAL, and unlink
+returned success without deleting the file according to an independent Linux
+oracle. Linux read/rename/unlink passed. SDK Buffer clipboard bytes roundtripped
+exactly and original clipboard content was restored; application metadata returned,
+but Trash failed. Overall native byte-path acceptance remains **incomplete**.
+The pasteboard server may discard `public.file-url` for an unrepresentable file;
+an additional private `dev.xcast.file-url` flavor preserves SDK byte-URL reads.
+This is transport evidence, not proof that a native app can open the file. No SDK
+filesystem permission expansion or Linux execution proxy was introduced.
+
+Desktop tests **157/157**, development bundle, fmt, clippy (existing warnings),
+Python syntax and native geometry/bounds self-checks **4/12** pass. Independent
+static review found no definite new blocker after the date range/draft/IME fixes.
+Bridge/parser/full-workspace suites were not rerun. Phase B remains open for full
+visuals, arbitrary straddling rectangles and true native non-UTF-8 operations.
+Delivery is local only; Store/C/D and GitHub Actions have not started.

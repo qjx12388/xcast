@@ -75,6 +75,7 @@ ENV = {**os.environ, "XCAST_DATA_DIR": str(ARTIFACTS / "data"),
 STORAGE = ARTIFACTS / "data/extensions" / hashlib.sha256(str(EXTENSION.resolve()).encode()).hexdigest() / "storage.json"
 LOG = (ARTIFACTS / "launcher.log").open("w")
 gui = None
+original_source = subprocess.check_output([str(WINDOW_HELPER), "source"], text=True).strip()
 
 
 def wait_for(predicate, label, seconds=25):
@@ -120,10 +121,15 @@ return "no"'''
 
 def select_calendar_day(day):
     """Click a day in the first week of the fixed November 2026 fixture."""
-    osa('perform action "AXRaise" of window 1 of targetProcess')
+    time.sleep(0.4)  # Wait for the modal to finish becoming key.
+    window = subprocess.check_output([str(WINDOW_HELPER), "window", str(gui.pid), "--any-layer"], text=True).strip()
+    x = str(108 + (day - 1) * 19)
+    subprocess.run([str(WINDOW_HELPER), "move-window-id", window, x, "306"], check=True)
+    time.sleep(0.15)
+    subprocess.run([str(WINDOW_HELPER), "click-window-id", window, x, "306"], check=True)
     time.sleep(0.3)
-    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid),
-                    str(108 + (day - 1) * 19), "306", "--any-layer"], check=True)
+    # AppKit may consume the first click while transferring modal focus.
+    subprocess.run([str(WINDOW_HELPER), "click-window-id", window, x, "306"], check=True)
     time.sleep(0.3)
 
 
@@ -177,6 +183,7 @@ def focus_command():
 
 
 try:
+    subprocess.run([str(WINDOW_HELPER), "source", "com.apple.keylayout.ABC"], check=True)
     subprocess.run([str(BINARY), "extension-add", str(EXTENSION)], env=ENV, check=True)
     gui = subprocess.Popen([str(BINARY)], env=ENV, stdout=LOG, stderr=subprocess.STDOUT)
     wait_for(lambda: subprocess.run([str(WINDOW_HELPER), "window", str(gui.pid)], capture_output=True).returncode == 0,
@@ -189,7 +196,11 @@ try:
 
     # Form.DatePicker date-only: native dialog opens on the initial value and
     # accepts it; min/max are the surrounding selectable range.
-    key(49)  # Space
+    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "514", "88"], check=True)
+    time.sleep(.4)
+    if not modal_visible("Choose Date"):
+        # AppKit may consume the first click while activating the owned window.
+        subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "514", "88"], check=True)
     wait_for(lambda: modal_visible("Choose Date"), "native date modal")
     boundary("02-date-picker-before-accept")
     key(125)  # Move the selected day down to the min bound (Nov 1).
@@ -202,7 +213,7 @@ try:
     # The calendar is a second interactive control bound to the same value.
     # Select the next day with the calendar and verify the React
     # callback receives the calendar selection, not the previous text value.
-    key(49)
+    osa('tell targetProcess to key code 36 using option down')
     wait_for(lambda: modal_visible("Choose Date"), "native calendar modal")
     boundary("03-calendar-before-selection")
     select_calendar_day(2)
@@ -216,11 +227,11 @@ try:
     # Date-time: Escape must dismiss the native dialog without invoking the
     # React callback, then Return accepts the same initial date-time.
     key(125)  # Down to Date Time
-    key(49)
+    osa('tell targetProcess to key code 36 using option down')
     wait_for(lambda: modal_visible("Choose Date and Time"), "native date-time modal")
     key(53)  # Escape / Cancel
     wait_for(lambda: state().get("dateTimeChanges") == 0, "date-time cancel")
-    key(49)
+    osa('tell targetProcess to key code 36 using option down')
     wait_for(lambda: modal_visible("Choose Date and Time"), "native date-time modal retry")
     boundary("04-date-time-before-accept")
     key(36)
@@ -229,7 +240,7 @@ try:
     assert state().get("dateTime") == "2026-11-02 14:30:00", state()
     print("PASS: native date-time picker cancel and accept")
 
-    key(49)
+    osa('tell targetProcess to key code 36 using option down')
     wait_for(lambda: modal_visible("Choose Date and Time"), "date-time calendar modal")
     boundary("05-date-time-calendar-before-selection")
     select_calendar_day(3)
@@ -238,6 +249,39 @@ try:
     wait_for(lambda: state().get("dateTimeChanges") == 2, "date-time calendar callback")
     boundary("05-date-time-calendar-after-selection")
     assert state().get("dateTime") == "2026-11-03 14:30:00", state()
+
+    # The inline field remains editable alongside the native Calendar button.
+    subprocess.run([str(WINDOW_HELPER), "click-window", str(gui.pid), "300", "140"], check=True)
+    osa('tell targetProcess to keystroke "a" using command down')
+    subprocess.run([str(WINDOW_HELPER), "type", "2026-11-02 14:30:00"], check=True)
+    wait_for(lambda: state().get("dateTime") == "2026-11-02 14:30:00", "inline date-time text edit")
+    boundary("05-date-time-text-edited")
+
+    # Invalid drafts survive field changes, emit no callback and block actions.
+    time.sleep(.5)  # Let the valid minute/second callbacks settle.
+    before_invalid = dict(state())
+    for draft in ("2026-11-", "2026-11-05 14:30:00"):
+        osa('tell targetProcess to keystroke "a" using command down')
+        subprocess.run([str(WINDOW_HELPER), "type", draft], check=True)
+        time.sleep(.4)
+        assert state() == before_invalid, state()
+        key(126)  # Date
+        key(125)  # Date Time: draft must still be visible.
+        boundary("05-invalid-date-draft")
+        assert ocr_present(draft, "05-invalid-date-draft-restored"), draft
+        osa('keystroke "k" using command down')
+        time.sleep(.4)
+        key(36)
+        time.sleep(.3)
+        assert not modal_visible("Choose Date"), "invalid draft invoked an action"
+        assert state() == before_invalid, state()
+        key(53)  # Dismiss action panel, retain the draft.
+    osa('tell targetProcess to keystroke "a" using command down')
+    subprocess.run([str(WINDOW_HELPER), "type", "2026-11-02 14:30:00"], check=True)
+    time.sleep(.4)
+    assert state().get("dateTime") == before_invalid["dateTime"], state()
+    assert state().get("pickedChanges") == 0, state()
+    print("PASS: incomplete/out-of-range drafts retained, callbacks suppressed and actions blocked")
 
     # Action.PickDate opens the native picker directly. Cmd-K opens the action
     # panel; Return invokes the action and immediately presents NSDatePicker.
@@ -270,3 +314,4 @@ finally:
         gui.terminate()
         gui.wait(timeout=10)
     LOG.close()
+    subprocess.run([str(WINDOW_HELPER), "source", original_source], check=True)

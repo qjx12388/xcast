@@ -2,7 +2,29 @@
 
 ## Current authoritative status (2026-11-06)
 
-Latest evidence is retained in [the native-polish archive](evidence/2026-11-06-phase-b-native-polish/README.md).
+The [latest bounds/byte-path archive](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)
+supersedes the prior archive for this increment. Final-bundle DatePicker text and
+calendar, invalid/out-of-range draft retention and zero callbacks, action guards,
+Form reset and real Pinyin pass. All actions (including custom reset actions) are
+blocked while a date draft is invalid; text correction and Calendar remain usable.
+Host resets no longer emit date edits, and IME commit notifies the date observer.
+Window changes now verify requested fields and restore/report original geometry
+on failure. Partial-field and physical dual-display checks pass independent AX.
+The straddling request remains unsupported but is explicitly rejected and restored,
+not silently reported successful. This does not establish spanning support.
+
+Actual invalid UTF-8 filename bytes were tested through an owned OrbStack mount:
+listing/stat and SDK Buffer clipboard roundtrip pass; native read/create/rename
+return EINVAL, unlink reports success without effect, and SDK Trash rejects. An
+independent Linux read/rename/unlink oracle passes. Byte-path native acceptance is
+therefore incomplete. A private pasteboard flavor preserves SDK file-URL bytes
+when macOS discards public.file-url; this supplies no native file-open guarantee.
+Eight current visual states/seven retained-reference pairs show the UI changes
+and remaining material/font/spacing/footer differences. Full visual parity stays
+open. Desktop tests remain 157/157; bundle, fmt, clippy (existing warnings), syntax
+and geometry/bounds self-checks (4/12) pass. No later phase was started.
+
+Previous evidence is retained in [the native-polish archive](evidence/2026-11-06-phase-b-native-polish/README.md).
 The final bundle passed 157 desktop tests; eight retained-reference visual
 samples cover dates, Metadata, ActionPanel root/submenu/scroll, List and Grid.
 The UI now uses a compact extension header/footer and action popup, neutral dark

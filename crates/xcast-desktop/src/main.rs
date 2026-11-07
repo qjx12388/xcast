@@ -453,14 +453,33 @@ fn editable_form_row(field: &serde_json::Value) -> bool {
 }
 
 /// Fields whose displayed input text is a host-to-extension text edit.
-/// Date pickers are edited through the native picker and must not echo the
-/// launcher's transient input reset back as an empty field value.
 fn host_text_editable_form_row(field: &serde_json::Value) -> bool {
     editable_form_row(field)
         && !matches!(
             field["kind"].as_str(),
-            Some("checkbox" | "dropdown" | "tagpicker" | "filepicker" | "date")
+            Some("checkbox" | "dropdown" | "tagpicker" | "filepicker")
         )
+}
+
+// Keep incomplete date text in the editor; never send a transient host reset.
+fn date_text_edit_ready(field: &serde_json::Value, text: &str, user_edited: bool) -> bool {
+    if !user_edited {
+        return false;
+    }
+    if text.is_empty() {
+        return true;
+    }
+    let date_only = field["dateType"] == "date";
+    let Some(ms) = parse_native_date(text, date_only) else {
+        return false;
+    };
+    if field["min"].as_i64().is_some_and(|min| ms < min)
+        || field["max"].as_i64().is_some_and(|max| ms > max)
+    {
+        return false;
+    }
+    let formatted = format_native_date(ms, date_only);
+    formatted == text || (!date_only && formatted.strip_suffix(":00") == Some(text))
 }
 
 fn pop_to_root_settings_path() -> PathBuf {
@@ -800,6 +819,41 @@ fn action_shortcut_label(shortcut: &serde_json::Value) -> Option<String> {
         other => other.to_uppercase(),
     });
     Some(label)
+}
+
+fn shortcut_keycaps(label: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut rest = label;
+    while let Some(symbol) = rest.chars().next().filter(|c| "⌃⌥⇧⌘".contains(*c)) {
+        keys.push(symbol.to_string());
+        rest = &rest[symbol.len_utf8()..];
+    }
+    if !rest.is_empty() {
+        keys.push(rest.to_owned());
+    }
+    keys
+}
+
+fn shortcut_badges(label: &str) -> gpui::Div {
+    div()
+        .flex()
+        .gap_1()
+        .items_center()
+        .children(shortcut_keycaps(label).into_iter().map(|key| {
+            div()
+                .min_w(px(20.))
+                .h(px(22.))
+                .px_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .border_1()
+                .border_color(rgb(0x535353))
+                .text_size(px(12.))
+                .text_color(rgb(0xc7c7c7))
+                .child(key)
+        }))
 }
 
 fn extension_shortcut_action<'a>(
@@ -1452,6 +1506,12 @@ mod action_tests {
 
     #[test]
     fn action_shortcuts_show_modifiers_and_special_keys() {
+        assert_eq!(
+            super::shortcut_keycaps("⌃⌥⇧⌘F12"),
+            ["⌃", "⌥", "⇧", "⌘", "F12"]
+        );
+        assert_eq!(super::shortcut_keycaps("Space"), ["Space"]);
+        assert_eq!(super::shortcut_keycaps(""), Vec::<String>::new());
         use serde_json::json;
         assert_eq!(super::action_shortcut_label(&json!(null)), None);
         for (shortcut, expected) in [
@@ -1511,12 +1571,35 @@ mod action_tests {
     }
 
     #[test]
-    fn native_date_fields_are_not_treated_as_text_input_resets() {
+    fn date_text_edits_require_user_input_and_a_complete_valid_date() {
         let text = serde_json::json!({"id": "name", "kind": "text"});
         let date = serde_json::json!({"id": "when", "kind": "date"});
         let dropdown = serde_json::json!({"id": "choice", "kind": "dropdown"});
         assert!(super::host_text_editable_form_row(&text));
-        assert!(!super::host_text_editable_form_row(&date));
+        assert!(super::host_text_editable_form_row(&date));
+        let date = serde_json::json!({"id": "when", "kind": "date", "dateType": "date"});
+        assert!(!super::date_text_edit_ready(&date, "", false));
+        assert!(super::date_text_edit_ready(&date, "", true));
+        assert!(super::date_text_edit_ready(&date, "2026-11-02", true));
+        assert!(!super::date_text_edit_ready(&date, "2026-11-", true));
+        assert!(!super::date_text_edit_ready(&date, "2026-02-30", true));
+        let time = serde_json::json!({"kind": "date", "dateType": "date_time"});
+        assert!(super::date_text_edit_ready(
+            &time,
+            "2026-11-02 14:30:00",
+            true
+        ));
+        assert!(super::date_text_edit_ready(&time, "2026-11-02 14:30", true));
+        assert!(!super::date_text_edit_ready(
+            &time,
+            "2026-11-0214:30:00",
+            true
+        ));
+        let bounded = serde_json::json!({"kind":"date", "dateType":"date", "min":super::parse_native_date("2026-11-02", true), "max":super::parse_native_date("2026-11-04", true)});
+        assert!(super::date_text_edit_ready(&bounded, "2026-11-02", true));
+        assert!(super::date_text_edit_ready(&bounded, "2026-11-04", true));
+        assert!(!super::date_text_edit_ready(&bounded, "2026-11-01", true));
+        assert!(!super::date_text_edit_ready(&bounded, "2026-11-05", true));
         assert!(!super::host_text_editable_form_row(&dropdown));
     }
 
@@ -2203,14 +2286,18 @@ fn extension_detail_rows(
                 }
                 value = value.child(div().min_w_0().text_right().child(text));
                 if let (Some(target), Some(control)) = (target, control.cloned()) {
-                    value = value.text_color(rgb(0x91b9ff)).on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |_, _, _, _| {
-                            let _ = control.send(
-                                serde_json::json!({"type":"metadata_link", "target": target}),
-                            );
-                        }),
-                    );
+                    value = value
+                        .child("↗")
+                        .text_color(rgb(0xe1e1e1))
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            gpui::MouseButton::Left,
+                            cx.listener(move |_, _, _, _| {
+                                let _ = control.send(
+                                    serde_json::json!({"type":"metadata_link", "target": target}),
+                                );
+                            }),
+                        );
                 }
                 metadata_rows.push(
                     div()
@@ -2457,6 +2544,7 @@ struct Launcher {
     extension_generation: u64,
     extension_depth: usize,
     extension_query: String,
+    invalid_date_drafts: HashMap<String, String>,
     // Monotonic host revisions prevent delayed worker snapshots overwriting native input.
     extension_search_revision: u64,
     // Monotonic host revisions prevent delayed worker selection snapshots overwriting native input.
@@ -3304,6 +3392,20 @@ impl Launcher {
         }
     }
 
+    fn form_date_action_blocked(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.input.read(cx).is_composing() {
+            self.status = Some("Finish text composition before running an action".into());
+            cx.notify();
+            return true;
+        }
+        if self.invalid_date_drafts.is_empty() {
+            return false;
+        }
+        self.status = Some("Correct the invalid date before running an action".into());
+        cx.notify();
+        true
+    }
+
     fn show_selected_form_field(&mut self, cx: &mut Context<Self>) {
         if let Mode::ExtensionView { view, .. } = &self.mode {
             if view["kind"] == "form" {
@@ -3322,7 +3424,12 @@ impl Launcher {
                     || field["kind"] == "dropdown"
                     || field["kind"] == "tagpicker"
                     || field["kind"] == "filepicker";
-                let value = field["value"].as_str().unwrap_or("").to_owned();
+                let value = self
+                    .invalid_date_drafts
+                    .get(field["id"].as_str().unwrap_or(""))
+                    .map(String::as_str)
+                    .unwrap_or_else(|| field["value"].as_str().unwrap_or(""))
+                    .to_owned();
                 let placeholder = if field["kind"] == "checkbox" {
                     "Space to toggle"
                 } else if field["kind"] == "dropdown" {
@@ -3345,6 +3452,50 @@ impl Launcher {
         }
     }
 
+    fn open_form_date_picker(&mut self, cx: &mut Context<Self>) {
+        if let Mode::ExtensionView { view, .. } = &self.mode {
+            let field = &view["fields"][self.selected];
+            if let (Some(id), Some(control)) =
+                (field["id"].as_str(), self.extension_control.clone())
+            {
+                let id = id.to_owned();
+                let date_only = field["dateType"] == "date";
+                let initial = field["value"]
+                    .as_str()
+                    .and_then(|value| parse_native_date(value, date_only));
+                let receiver = date_picker::prompt_for_date(
+                    cx,
+                    date_only,
+                    initial,
+                    field["min"].as_i64(),
+                    field["max"].as_i64(),
+                );
+                cx.spawn(async move |this, cx| match receiver.await {
+                    Ok(Ok(Some(ms))) => {
+                        let value = format_native_date(ms, date_only);
+                        let _ = this.update(cx, |launcher, cx| {
+                            launcher.invalid_date_drafts.remove(&id);
+                            cx.notify();
+                        });
+                        let _ = control.send(
+                            serde_json::json!({"type":"field", "field_id":id, "value":value}),
+                        );
+                    }
+                    Ok(Ok(None)) => {}
+                    result => {
+                        if let Some(this) = this.upgrade() {
+                            let _ = this.update(cx, |launcher, cx| {
+                                launcher.status = Some(format!("Date picker failed: {result:?}"));
+                                cx.notify();
+                            });
+                        }
+                    }
+                })
+                .detach();
+            }
+        }
+    }
+
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
         if matches!(self.mode, Mode::FileSearch) {
             self.file_generation
@@ -3352,6 +3503,18 @@ impl Launcher {
         }
         let leaving_files = matches!(self.mode, Mode::FileSearch | Mode::ClipboardHistory)
             && matches!(mode, Mode::Search);
+        if !matches!(&mode, Mode::ExtensionView { view, .. } if view["kind"] == "form") {
+            self.invalid_date_drafts.clear();
+        }
+        if let Mode::ExtensionView { view, .. } = &mode {
+            self.invalid_date_drafts.retain(|id, _| {
+                view["fields"].as_array().is_some_and(|fields| {
+                    fields.iter().any(|field| {
+                        field["kind"] == "date" && field["id"].as_str() == Some(id.as_str())
+                    })
+                })
+            });
+        }
         self.mode = mode;
         if self.extension_control.is_none() {
             if let Mode::ExtensionView { view, .. } = &self.mode {
@@ -3384,6 +3547,7 @@ impl Launcher {
         ) || matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea");
         self.input.update(cx, |input, cx| {
+            input.set_compact(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"));
             input.set_extension_search(matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if view["kind"] == "list" || view["kind"] == "grid"), cx);
             input.set_masked(masked, cx);
@@ -3406,7 +3570,10 @@ impl Launcher {
                 },
                 cx,
             );
-            let value = if choice { "" } else { text };
+            let draft = if let Mode::ExtensionView { view, .. } = &self.mode {
+                self.invalid_date_drafts.get(view["fields"][self.selected]["id"].as_str().unwrap_or(""))
+            } else { None };
+            let value = if choice { "" } else { draft.map(String::as_str).unwrap_or(text) };
             if input.text() != value {
                 input.set_text(value, cx);
             }
@@ -3724,6 +3891,9 @@ impl Launcher {
     }
 
     fn submit(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if self.form_date_action_blocked(cx) {
+            return Ok(());
+        }
         if let Mode::Arguments {
             fields, selected, ..
         } = &self.mode
@@ -5420,10 +5590,13 @@ impl Launcher {
                                                     .unwrap_or_else(|| launcher.extension_query.clone()),
                                                 view["searchBarPlaceholder"]
                                                     .as_str()
-                                                    .unwrap_or("Search extension")
+                                                    .unwrap_or("Search...")
                                                     .to_owned(),
                                             )
                                         };
+                                        if launcher.extension_depth != event["depth"].as_u64().unwrap_or(1) as usize {
+                                            launcher.invalid_date_drafts.clear();
+                                        }
                                         launcher.extension_depth =
                                             event["depth"].as_u64().unwrap_or(1) as usize;
                                         launcher.selected = selected;
@@ -5492,6 +5665,7 @@ impl Launcher {
                                             }
                                         }
                                     } else if event["type"] == "field_reset" {
+                                        if let Some(id) = event["field_id"].as_str() { launcher.invalid_date_drafts.remove(id); }
                                         if let Mode::ExtensionView { view, .. } = &launcher.mode {
                                             if view["kind"] == "form"
                                                 && view["fields"][launcher.selected]["id"]
@@ -5968,12 +6142,11 @@ impl Render for Launcher {
                                     return div()
                                         .flex()
                                         .flex_col()
-                                        .px_4()
+                                        .pl(px(194.))
+                                        .pr_4()
                                         .py_2()
-                                        .child(
-                                            field["title"].as_str().unwrap_or_default().to_owned(),
-                                        )
-                                        .child(div().text_color(rgb(0x9da5b5)).text_sm().child(
+                                        .when_some(field["title"].as_str().filter(|title| !title.is_empty()), |row, title| row.child(title.to_owned()))
+                                        .child(div().text_color(rgb(0xb0b0b0)).text_sm().child(
                                             field["text"].as_str().unwrap_or_default().to_owned(),
                                         ));
                                 }
@@ -6055,7 +6228,8 @@ impl Render for Launcher {
                                 } else if field["kind"] == "password" {
                                     "••••••••".to_owned()
                                 } else {
-                                    field["value"].as_str().unwrap_or("").to_owned()
+                                    self.invalid_date_drafts.get(field["id"].as_str().unwrap_or(""))
+                                        .cloned().unwrap_or_else(|| field["value"].as_str().unwrap_or("").to_owned())
                                 };
                                 div()
                                     .flex()
@@ -6074,24 +6248,37 @@ impl Render for Launcher {
                                             cx.notify();
                                         }),
                                     )
-                                    .bg(rgb(if index == self.selected {
-                                        0x303030
-                                    } else {
-                                        0x151515
-                                    }))
-                                    .child(div().flex().items_center().child(div().w(px(180.)).flex_shrink_0().text_color(rgb(0xb0b0b0)).child(field["title"].as_str().unwrap_or_default().to_owned()))
+                                    .child(div().flex().items_center().gap_6().child(div().w(px(142.)).flex_shrink_0().text_right().text_color(rgb(0xb0b0b0)).child(field["title"].as_str().unwrap_or_default().to_owned()))
                                     .child(
                                         div()
                                             .flex()
-                                            .flex_1()
+                                            .w(px(362.))
                                             .items_center()
                                             .gap_2()
-                                            .text_color(rgb(0x9da5b5))
+                                            .min_w_0()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(6.))
+                                            .border_1()
+                                            .border_color(rgb(if index == self.selected { 0x777777 } else { 0x454545 }))
+                                            .bg(rgb(0x202020))
+                                            .text_color(rgb(0xe1e1e1))
                                             .text_sm()
                                             .when_some(selected_icon_path, |row, path| {
                                                 row.child(img(PathBuf::from(path)).size(px(16.)))
                                             })
-                                            .child(value),
+                                            .when(index == self.selected && host_text_editable_form_row(field), |row| row.child(div().flex_1().min_w_0().child(self.input.clone())))
+                                            .when(index != self.selected || !host_text_editable_form_row(field), |row| row.child(div().flex_1().min_w_0().child(value)))
+                                            .when(field["kind"] == "date", |row| row.child(
+                                                div().id(("form-calendar", index)).px_2().py_1().rounded_md().cursor_pointer()
+                                                    .text_size(px(12.)).text_color(rgb(0xb0b0b0)).hover(|button| button.bg(rgb(0x343434)))
+                                                    .child("Calendar")
+                                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                                        this.selected = index;
+                                                        this.show_selected_form_field(cx);
+                                                        this.open_form_date_picker(cx);
+                                                    }))
+                                            )),
                                     ))
                                     .when_some(markdown_preview, |row, preview| {
                                         row.children(preview)
@@ -6104,7 +6291,7 @@ impl Render for Launcher {
                                                 .child(info.to_owned()),
                                         )
                                     })
-                                    .when_some(field["error"].as_str(), |row, error| {
+                                    .when_some(self.invalid_date_drafts.get(field["id"].as_str().unwrap_or("")).map(|_| "Enter a valid date within the allowed range").or_else(|| field["error"].as_str()), |row, error| {
                                         row.child(
                                             div()
                                                 .text_color(rgb(0xff6b6b))
@@ -6226,7 +6413,11 @@ impl Render for Launcher {
                                 .child(
                                     div()
                                         .flex()
-                                        .when(is_grid, |row| row.flex_col().gap_1())
+                                        .when(is_grid, |row| {
+                                            row.flex_col()
+                                                .gap_1()
+                                                .font_weight(gpui::FontWeight::MEDIUM)
+                                        })
                                         .when(!is_grid, |row| {
                                             row.items_center()
                                                 .gap_2()
@@ -6250,18 +6441,14 @@ impl Render for Launcher {
                                                         card_width / grid_aspect_ratio(view, item)
                                                     ))
                                                     .flex_shrink_0()
-                                                    .rounded_lg()
-                                                    .border_1()
+                                                    .rounded(px(12.))
+                                                    .border_2()
                                                     .border_color(rgb(if index == self.selected {
                                                         0xc9ccd4
                                                     } else {
                                                         0x292929
                                                     }))
-                                                    .bg(rgb(if index == self.selected {
-                                                        0x303030
-                                                    } else {
-                                                        0x292929
-                                                    }))
+                                                    .bg(rgb(0x292929))
                                                     .justify_center()
                                                     .items_center()
                                                     .when_some(
@@ -6934,14 +7121,15 @@ impl Render for Launcher {
                                 action["title"].as_str().unwrap_or("Action").to_owned();
                             let destructive = action["style"] == "destructive";
                             let shortcut = action_shortcut_label(&action["shortcut"])
-                                .or_else(|| selected.then(|| "↵".to_owned()));
+                                .or_else(|| (selected || index == 0).then(|| "↵".to_owned()));
                             let submenu = action["submenu"] == true;
                             let icon = action["icon_path"].as_str().map(PathBuf::from);
                             rows.push(
                                 div()
                                     .px_3()
                                     .h(px(36.))
-                                    .rounded_md()
+                                    .rounded(px(7.))
+                                    .font_weight(gpui::FontWeight::MEDIUM)
                                     .flex()
                                     .items_center()
                                     .gap_2()
@@ -6958,13 +7146,7 @@ impl Render for Launcher {
                                             .child(item_title),
                                     )
                                     .when_some(shortcut, |row, shortcut| {
-                                        row.child(
-                                            div()
-                                                .flex_shrink_0()
-                                                .text_sm()
-                                                .text_color(rgb(0xc7cbd3))
-                                                .child(shortcut),
-                                        )
+                                        row.child(shortcut_badges(&shortcut).flex_shrink_0())
                                     })
                                     .when(submenu, |row| row.child("›"))
                                     .on_mouse_down(
@@ -7002,7 +7184,7 @@ impl Render for Launcher {
                         .text_size(px(13.))
                         .px_2()
                         .py_2()
-                        .rounded_lg()
+                        .rounded(px(18.))
                         .border_1()
                         .border_color(rgb(0x454545))
                         .shadow_lg()
@@ -7144,6 +7326,8 @@ impl Render for Launcher {
                 }
                 if let Mode::ExtensionView { view, .. } = &this.mode {
                     if let Some(id) = extension_shortcut_action(view, this.selected, &event.keystroke, this.action_panel_open) {
+                        let id = id.to_owned();
+                        if this.form_date_action_blocked(cx) { return; }
                         if let Some(control) = this.extension_control.as_ref() {
                             let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
                         }
@@ -7361,32 +7545,9 @@ impl Render for Launcher {
                             }
                         }
                     }
-                    "space" if matches!(&this.mode, Mode::ExtensionView { view, .. }
+                    "enter" if event.keystroke.modifiers.alt && matches!(&this.mode, Mode::ExtensionView { view, .. }
                         if view["kind"] == "form" && view["fields"][this.selected]["kind"] == "date") => {
-                        if let Mode::ExtensionView { view, .. } = &this.mode {
-                            let field = &view["fields"][this.selected];
-                            if let (Some(id), Some(control)) = (field["id"].as_str(), this.extension_control.clone()) {
-                                let id = id.to_owned();
-                                let date_only = field["dateType"] == "date";
-                                let initial = field["value"].as_str().and_then(|value| parse_native_date(value, date_only));
-                                let receiver = date_picker::prompt_for_date(cx, date_only, initial, field["min"].as_i64(), field["max"].as_i64());
-                                cx.spawn(async move |this, cx| {
-                                    match receiver.await {
-                                        Ok(Ok(Some(ms))) => {
-                                            let value = format_native_date(ms, date_only);
-                                            let _ = control.send(serde_json::json!({"type":"field", "field_id":id, "value":value}));
-                                        }
-                                        Ok(Ok(None)) => {}
-                                        result => if let Some(this) = this.upgrade() {
-                                            let _ = this.update(cx, |launcher, cx| {
-                                                launcher.status = Some(format!("Date picker failed: {result:?}"));
-                                                cx.notify();
-                                            });
-                                        },
-                                    }
-                                }).detach();
-                            }
-                        }
+                        this.open_form_date_picker(cx);
                     }
                     "up" if matches!(this.mode, Mode::Search | Mode::FileSearch | Mode::ClipboardHistory | Mode::ExtensionView { .. }) => {
                         let previous_selection = this.selected;
@@ -7521,7 +7682,13 @@ impl Render for Launcher {
             .size_full()
             .bg(rgb(if matches!(self.mode, Mode::ExtensionView { .. }) { 0x151515 } else { 0x20232c }))
             .text_color(rgb(0xf2f4f8))
-            .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |root| root.child(
+            // Choice-only and empty forms still need an attached focus target
+            // for keyboard navigation and action shortcuts.
+            .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"
+                && !host_text_editable_form_row(&view["fields"][self.selected])), |root| root.child(
+                    div().absolute().size(px(0.)).overflow_hidden().child(self.input.clone())
+            ))
+            .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid" || view["kind"] == "form"), |root| root.child(
                 div()
                     .px_4()
                     .pt_3()
@@ -7530,8 +7697,8 @@ impl Render for Launcher {
                     .child(mode_label.clone()),
             ))
             .child(div().flex().items_center().px_4()
-                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.py_4().child(
-                    div().pr_3().cursor_pointer().text_color(rgb(0xaaaaaa)).child("‹")
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid" || view["kind"] == "form"), |header| header.py_4().child(
+                    div().w(px(24.)).h(px(30.)).cursor_pointer().text_size(px(28.)).text_color(rgb(0xaaaaaa)).child("‹")
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             if this.extension_depth > 1 || matches!(&this.mode, Mode::ExtensionView { view, .. } if view["submenuOpen"] == true) {
                                 if let Some(control) = this.extension_control.as_ref() {
@@ -7549,7 +7716,8 @@ impl Render for Launcher {
                         }))
                 ))
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.py_4())
-                .child(div().flex_1().child(self.input.clone())))
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.child(div().text_size(px(16.)).text_color(rgb(0xb0b0b0)).child(mode_label.clone())))
+                .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.child(div().flex_1().child(self.input.clone()))))
             .when_some(clipboard_toolbar, |view, row| view.child(row))
             .when_some(expansion_panel, |view, panel| view.child(panel))
             .when_some(dropdown_row, |view, row| view.child(row))
@@ -7610,9 +7778,24 @@ impl Render for Launcher {
                             .when(mask == "circle", |image| image.rounded_full())
                             .when(mask == "roundedRectangle", |image| image.rounded_md()))
                     })
-                    .child(div().min_w_0().overflow_hidden().text_ellipsis()
-                        .when(matches!(&self.mode, Mode::ExtensionView { .. }), |label| label.max_w(px(280.)).px_3().py_1().rounded_full().bg(rgb(0x303030)))
-                        .child(action_hint)),
+                    .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(div().child(action_hint.clone())))
+                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row
+                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
+                        .child(shortcut_badges(action_hint.rsplit_once(" · ").map(|(_, keys)| keys).unwrap_or("")))
+                        .child(div().w(px(1.)).h(px(20.)).mx_1().bg(rgb(0x454545)))
+                        .child(div().id("footer-actions").flex().items_center().gap_2().px_2().py_1().rounded_md().cursor_pointer()
+                            .hover(|button| button.bg(rgb(0x343434))).child("Actions").child(shortcut_badges("⌘K"))
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                this.action_panel_open = !this.action_panel_open;
+                                if this.action_panel_open {
+                                    this.action_query.clear();
+                                    this.action_input.update(cx, |input, cx| input.set_text("", cx));
+                                    if let Mode::ExtensionView { view, .. } = &this.mode {
+                                        this.action_panel_scroll.scroll_to_item(action_panel_scroll_index(&extension_actions(view, this.selected), this.action_selection, &this.action_query));
+                                    }
+                                }
+                                cx.notify();
+                            })))),
             )
             .when_some(action_panel, |view, panel| view.child(panel))
     }
@@ -8118,8 +8301,8 @@ fn main() -> Result<()> {
                     let input = cx.new(TextInput::new);
                     let action_input = cx.new(|cx| {
                         let mut input = TextInput::new(cx);
-                        input.set_compact();
-                        input.set_placeholder("Search actions", cx);
+                        input.set_compact(true);
+                        input.set_placeholder("Search for actions...", cx);
                         input
                     });
                     cx.new(|_cx| {
@@ -8144,6 +8327,7 @@ fn main() -> Result<()> {
                             extension_generation: 0,
                             extension_depth: 0,
                             extension_query: String::new(),
+                            invalid_date_drafts: HashMap::new(),
                             extension_search_revision: 0,
                             extension_selection_revision: 0,
                             action_selection: 0,
@@ -8203,6 +8387,8 @@ fn main() -> Result<()> {
                     else {
                         return false;
                     };
+                    let id = id.to_owned();
+                    if launcher.form_date_action_blocked(cx) { return true; }
                     if let Some(control) = launcher.extension_control.as_ref() {
                         let _ = control.send(serde_json::json!({"type":"action", "action_id":id}));
                     }
@@ -8230,6 +8416,8 @@ fn main() -> Result<()> {
         }).detach();
         cx.observe(&input_entity, move |input, cx| {
             let query = input.read(cx).text().to_owned();
+            let user_edited = input.read(cx).user_edited();
+            let composing = input.read(cx).is_composing();
             let _ = observer_view.update(cx, |launcher, _, cx| {
                 if matches!(launcher.mode, Mode::Search) {
                     if currency::is_query(&launcher.query) { launcher.status = None; }
@@ -8252,8 +8440,17 @@ fn main() -> Result<()> {
                     if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
                         if view["kind"] == "form" {
                             let field = &view["fields"][launcher.selected];
-                            if !host_text_editable_form_row(field) {
-                                return;
+                            if !host_text_editable_form_row(field) { return; }
+                            if field["kind"] == "date" {
+                                if composing || !user_edited { return; }
+                                if let Some(id) = field["id"].as_str() {
+                                    if !date_text_edit_ready(field, &query, user_edited) {
+                                        launcher.invalid_date_drafts.insert(id.to_owned(), query);
+                                        cx.notify();
+                                        return;
+                                    }
+                                    launcher.invalid_date_drafts.remove(id);
+                                }
                             }
                             if let Some(id) = field["id"].as_str() {
                                 if field["value"].as_str() != Some(query.as_str()) {

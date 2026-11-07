@@ -1,0 +1,14 @@
+<
+Date Picker Acceptance
+Date
+2026-11-02
+Calendar
+Date Time
+2026-11-05 14:30:00
+Enter a valid date within the allowed range
+DATE PICKER READY
+Calendar
+Correct the invalid date before running an action
+Date Picker Acceptance
+Pick Action Date
+Actions
