@@ -1,0 +1,49 @@
+$ cargo test --locked -p xcast-core
+   Compiling xcast-core v0.1.0 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.74s
+     Running unittests src/lib.rs (target/debug/deps/xcast_core-823642a173a4cf36)
+
+running 32 tests
+test conversion::tests::length_mass_volume_and_affine_temperature ... ok
+test conversion::tests::incompatible_ambiguous_and_nonfinite_conversions_are_rejected ... ok
+test arguments::tests::quoted_attributes_support_unicode_delimiters_and_escapes ... ok
+test arguments::tests::substituted_values_are_literal_and_whitespace_is_preserved ... ok
+test arguments::tests::unnamed_arguments_are_distinct_and_defaults_make_empty_values_optional ... ok
+test arguments::tests::malformed_arguments_fail_without_partial_substitution ... ok
+test arguments::tests::repeated_arguments_share_input_and_keep_first_occurrence_order ... ok
+test extension_store::tests::rejects_ambiguous_or_external_tarball_paths ... ok
+test extension_store::tests::rejects_invalid_manifest_metadata ... ok
+test extension_store::tests::wrapper_manifest_round_trip ... ok
+test extension_store::tests::rejects_weak_identity_key_forgery ... ok
+test extension_store::tests::accepts_rfc8032_empty_message_vector ... ok
+test extension_store::tests::rejects_malformed_crypto_inputs_without_panicking ... ok
+test extension_store::tests::required_fields_and_typed_values ... ok
+test extension_store::tests::verifies_exact_bytes_and_rejects_tampering_and_wrong_key ... ok
+test tests::quicklink_metadata_and_snippet_keyword_persist_with_entries ... ok
+test tests::calculator_returns_finite_result_without_persisting_it ... ok
+test tests::conversion_search_is_ephemeral_and_respects_limit ... ok
+test tests::remote_changes_do_not_become_pending ... ok
+test tests::oversized_note_is_rejected ... ok
+test clipboard::tests::capture_is_opt_in_deduplicated_and_never_synced ... ok
+test tests::sync_binding_rejects_another_account ... ok
+test tests::local_edits_and_deletion_keep_sync_revision ... ok
+test tests::notes_keep_identity_sync_and_search_body ... ok
+test tests::search_orders_exact_before_prefix_and_contains ... ok
+test clipboard::tests::recopy_reorders_within_a_second_and_preserves_pin ... ok
+test clipboard::tests::retention_pins_clear_and_offsets ... ok
+test tests::upload_ack_does_not_clear_a_newer_local_edit ... ok
+test text_expansion::tests::expansion_settings_are_opt_in_and_persist ... ok
+test text_expansion::tests::keywords_are_unique_local_and_cleaned_up ... ok
+test text_expansion::tests::unsafe_or_ambiguous_expansions_are_rejected ... ok
+test text_expansion::tests::keyword_limit_counts_valid_expansions_without_hiding_later_records ... ok
+
+test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+
+   Doc-tests xcast_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+exit_code=0

@@ -1,0 +1,30 @@
+$ cargo clippy --locked -p xcast-core --all-targets -- -D warnings
+    Checking libc v0.2.191
+    Checking serde_core v1.0.229
+    Checking once_cell v1.21.4
+    Checking digest v0.11.3
+    Checking signature v3.0.0
+    Checking zeroize v1.9.1
+    Checking subtle v2.6.1
+    Checking smallvec v1.16.4
+    Checking memchr v2.8.3
+    Checking ahash v0.8.12
+    Checking ed25519 v3.0.0
+    Checking curve25519-dalek v5.0.0
+    Checking cpufeatures v0.3.1
+    Checking getrandom v0.4.3
+    Checking cpufeatures v0.2.17
+    Checking hashbrown v0.14.5
+    Checking semver v1.0.28
+    Checking serde_json v1.0.154
+    Checking serde v1.0.229
+    Checking sha2 v0.10.9
+    Checking sha2 v0.11.1
+    Checking uuid v1.29.0
+    Checking hashlink v0.9.1
+    Checking rusqlite v0.32.1
+    Checking ed25519-dalek v3.0.0
+    Checking xcast-core v0.1.0 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.59s
+
+exit_code=0

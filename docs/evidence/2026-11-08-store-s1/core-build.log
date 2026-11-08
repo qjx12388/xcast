@@ -1,0 +1,4 @@
+$ cargo build --locked -p xcast-core
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.09s
+
+exit_code=0

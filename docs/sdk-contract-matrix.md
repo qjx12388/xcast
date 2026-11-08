@@ -27,8 +27,12 @@ permission change was made. The connected REA server is Linux/arm64 and cannot
 access the Mac target or perform native macOS observation; no REA rendering
 conclusion is claimed. Full material/font/spacing/footer and all-combination
 visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
-retains its recorded scope. Phase B is incomplete; Store/C/D and Actions remain
-unstarted, with local-only delivery.
+retains its recorded scope. Per the user's 2026-11-08 instruction, unfinished
+Phase B work is [deferred, not completed](phase-b-deferred-2026-11-08.md).
+Phase B3 (Extension Store) has started with S1: the wrapper-manifest schema and
+pure signed-index verifier. Registry, publishing, installation and discovery UI
+remain unimplemented; Phase C/D and GitHub Actions remain unstarted. Delivery
+continues through local commits only.
 
 Earlier increments retain their original scope:
 

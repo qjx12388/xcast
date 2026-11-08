@@ -11,6 +11,8 @@ mod clipboard;
 pub use clipboard::{ClipboardItem, ClipboardSettings};
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
+mod extension_store;
+pub use extension_store::{verify_store_index, StorePackageManifest};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
