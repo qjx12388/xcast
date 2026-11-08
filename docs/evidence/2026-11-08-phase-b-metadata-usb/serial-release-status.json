@@ -1,0 +1,100 @@
+[
+  {
+    "suite": "metadata-release-visual",
+    "command": [
+      "python3",
+      "scripts/acceptance/visual-comparison-window.py",
+      "--only",
+      "metadata"
+    ],
+    "exitCode": 0,
+    "seconds": 7.6
+  },
+  {
+    "suite": "metadata-release",
+    "command": [
+      "python3",
+      "scripts/acceptance/metadata-accessories-window.py"
+    ],
+    "exitCode": 0,
+    "seconds": 27.5
+  },
+  {
+    "suite": "menu-release",
+    "command": [
+      "python3",
+      "scripts/acceptance/menu-bar-extra-window.py"
+    ],
+    "exitCode": 0,
+    "seconds": 70.1
+  },
+  {
+    "suite": "panel-release-visual",
+    "command": [
+      "python3",
+      "scripts/acceptance/visual-comparison-window.py",
+      "--only",
+      "panel"
+    ],
+    "exitCode": 0,
+    "seconds": 33.4
+  },
+  {
+    "suite": "action-release",
+    "command": [
+      "python3",
+      "scripts/acceptance/action-panel-window.py"
+    ],
+    "exitCode": 0,
+    "seconds": 91.5
+  },
+  {
+    "suite": "dates-release-visual",
+    "command": [
+      "python3",
+      "scripts/acceptance/visual-comparison-window.py",
+      "--only",
+      "dates"
+    ],
+    "exitCode": 0,
+    "seconds": 8.7
+  },
+  {
+    "suite": "date-picker-release",
+    "command": [
+      "python3",
+      "scripts/acceptance/date-picker-window.py"
+    ],
+    "exitCode": 0,
+    "seconds": 60.0
+  },
+  {
+    "suite": "collections-release-visual",
+    "command": [
+      "python3",
+      "scripts/acceptance/visual-comparison-window.py",
+      "--only",
+      "controlled"
+    ],
+    "exitCode": 0,
+    "seconds": 9.1
+  },
+  {
+    "suite": "ime-release",
+    "command": [
+      "python3",
+      "scripts/acceptance/ime-window.py"
+    ],
+    "exitCode": 0,
+    "seconds": 24.5
+  },
+  {
+    "suite": "components-release",
+    "command": [
+      "python3",
+      "scripts/acceptance/components-loading-window.py"
+    ],
+    "exitCode": 0,
+    "seconds": 30.6
+  }
+]

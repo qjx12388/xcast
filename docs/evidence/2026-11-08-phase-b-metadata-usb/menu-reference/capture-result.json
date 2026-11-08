@@ -1,0 +1,22 @@
+{
+  "combination-menu": {
+    "rect": [
+      1265,
+      40,
+      216,
+      165
+    ],
+    "image": "combination-menu.png",
+    "ocr": "Toggle loading\nStatus 0\nCombination Section\nSection Action\nDisabled Action\nNested Menu\n+ 8J\n"
+  },
+  "combination-submenu": {
+    "rect": [
+      1476,
+      171,
+      140,
+      69
+    ],
+    "image": "combination-submenu.png",
+    "ocr": "Nested Action\nNested Disabled\n"
+  }
+}

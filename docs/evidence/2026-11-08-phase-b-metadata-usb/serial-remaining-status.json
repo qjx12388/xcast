@@ -1,0 +1,27 @@
+[
+  {
+    "suite": "dates-final-visual",
+    "exitCode": 0,
+    "seconds": 7.6
+  },
+  {
+    "suite": "date-picker-final",
+    "exitCode": 0,
+    "seconds": 59.5
+  },
+  {
+    "suite": "collections-final-visual",
+    "exitCode": 0,
+    "seconds": 11.4
+  },
+  {
+    "suite": "ime-final",
+    "exitCode": 0,
+    "seconds": 24.2
+  },
+  {
+    "suite": "components-final",
+    "exitCode": 0,
+    "seconds": 29.0
+  }
+]

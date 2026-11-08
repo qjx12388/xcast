@@ -143,7 +143,10 @@ def capture(label, expected):
         # launcher window cached before hover, never whichever window is topmost.
         subprocess.run(["screencapture", "-x", "-l", WINDOW_ID, str(image)], check=True)
         try:
-            text = subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=8)
+            # Full-window Vision OCR merges this tooltip with the heading behind it.
+            command = ([str(OCR), "--read-region", str(image), "0.29,0.72,0.27,0.08"]
+                       if label == "accessory-tooltip" else [str(OCR), "--read", str(image)])
+            text = subprocess.check_output(command, text=True, timeout=8)
         except subprocess.TimeoutExpired:
             return False
         compact = "".join(text.split()).lower()

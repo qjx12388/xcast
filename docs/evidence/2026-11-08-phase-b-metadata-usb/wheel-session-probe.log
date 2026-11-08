@@ -1,0 +1,26 @@
+Registered 4 commands
+{'trial': 0, 'first': True, 'second': None}
+{'trial': 1, 'first': True, 'second': None}
+{'trial': 2, 'first': True, 'second': None}
+{'trial': 3, 'first': True, 'second': None}
+{'trial': 4, 'first': True, 'second': None}
+{'trial': 5, 'first': True, 'second': None}
+{'trial': 6, 'first': True, 'second': None}
+{'trial': 7, 'first': True, 'second': None}
+{'trial': 8, 'first': True, 'second': None}
+{'trial': 9, 'first': False, 'second': True}
+{'trial': 10, 'first': True, 'second': None}
+{'trial': 11, 'first': True, 'second': None}
+{'trial': 12, 'first': True, 'second': None}
+{'trial': 13, 'first': True, 'second': None}
+{'trial': 14, 'first': True, 'second': None}
+{'trial': 15, 'first': True, 'second': None}
+{'trial': 16, 'first': True, 'second': None}
+{'trial': 17, 'first': True, 'second': None}
+{'trial': 18, 'first': True, 'second': None}
+{'trial': 19, 'first': False, 'second': True}
+{'trial': 20, 'first': True, 'second': None}
+{'trial': 21, 'first': True, 'second': None}
+{'trial': 22, 'first': True, 'second': None}
+{'trial': 23, 'first': True, 'second': None}
+Probe artifacts /private/tmp/xcast-action-panel-window-8dlkxooj

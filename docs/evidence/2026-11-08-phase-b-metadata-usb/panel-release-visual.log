@@ -1,0 +1,12 @@
+Registered 4 commands
+PASS owned capture 1500x950
+PASS panel
+PASS owned capture 1500x950
+PASS panel-root
+PASS owned capture 1500x950
+PASS panel-submenu
+PASS owned capture 1500x950
+PASS panel-reopened
+PASS owned capture 1500x950
+PASS panel-scroll
+PASS visual samples; inspect comparisons at /private/tmp/xcast-visual-comparison-fecgz5bb

@@ -1,0 +1,14 @@
+Registered 4 commands
+{'trial': 0, 'first': True, 'second': None}
+{'trial': 1, 'first': True, 'second': None}
+{'trial': 2, 'first': False, 'second': True}
+{'trial': 3, 'first': True, 'second': None}
+{'trial': 4, 'first': True, 'second': None}
+{'trial': 5, 'first': True, 'second': None}
+{'trial': 6, 'first': True, 'second': None}
+{'trial': 7, 'first': False, 'second': True}
+{'trial': 8, 'first': True, 'second': None}
+{'trial': 9, 'first': False, 'second': True}
+{'trial': 10, 'first': True, 'second': None}
+{'trial': 11, 'first': True, 'second': None}
+Probe artifacts /private/tmp/xcast-action-panel-window-6xwnx43u

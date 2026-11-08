@@ -1,0 +1,6 @@
+Registered 1 commands
+PASS first selected=first: TOP -> BOTTOM; left list unchanged
+PASS second selected=second: TOP -> BOTTOM; left list unchanged
+PASS third selected=auto:3: TOP -> BOTTOM; left list unchanged
+PASS fourth selected=auto:4: TOP -> BOTTOM; left list unchanged
+PASS split List/detail, selection and independent detail scrolling; metadata accessories/icons/colors/tags/links/tooltips; TagList, root and empty callbacks; artifacts /private/tmp/xcast-metadata-accessories-n26c8awb

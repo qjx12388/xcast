@@ -1,0 +1,50 @@
+[
+  {
+    "probe": "wheel-initial",
+    "trials": 12,
+    "firstEventPass": 11,
+    "secondEventPass": 1
+  },
+  {
+    "probe": "wheel-instrumented",
+    "trials": 12,
+    "firstEventPass": 9,
+    "secondEventPass": 3
+  },
+  {
+    "probe": "wheel-global",
+    "trials": 12,
+    "firstEventPass": 10,
+    "secondEventPass": 2
+  },
+  {
+    "probe": "wheel-settle",
+    "trials": 24,
+    "firstEventPass": 18,
+    "secondEventPass": 6
+  },
+  {
+    "probe": "wheel-routed",
+    "trials": 12,
+    "firstEventPass": 11,
+    "secondEventPass": 1
+  },
+  {
+    "probe": "wheel-session",
+    "trials": 24,
+    "firstEventPass": 22,
+    "secondEventPass": 2
+  },
+  {
+    "probe": "wheel-lived",
+    "trials": 24,
+    "firstEventPass": 24,
+    "secondEventPass": 0
+  },
+  {
+    "probe": "wheel-final",
+    "trials": 48,
+    "firstEventPass": 48,
+    "secondEventPass": 0
+  }
+]

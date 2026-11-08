@@ -1,0 +1,12 @@
+Registered 4 commands
+PASS main list remains in place behind popup
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 394, in <module>
+    capture_content("wheel-bottom", ["Scrollable Action 48"])
+    ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 266, in capture_content
+    wait_for(visible, f"content OCR {label}")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/action-panel-window.py", line 150, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: content OCR wheel-bottom; inspect /private/tmp/xcast-action-panel-window-vdo01fho

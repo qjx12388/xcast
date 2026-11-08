@@ -1,0 +1,1 @@
+Stopped unique ray develop process; removed only ~/.config/raycast/extensions/xcast-menu-reference-95xh5y78; unrelated registrations retained.

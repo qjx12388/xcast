@@ -1,0 +1,144 @@
+{
+  "attemptedTarget": "/Applications/Raycast.app/Contents/MacOS/Raycast",
+  "openError": "target_unavailable: ENOENT",
+  "open": false,
+  "server_identity": {
+    "package": {
+      "name": "rea-agents",
+      "version": "6.5.0",
+      "root_path": "/usr/local/lib/node_modules/rea-agents",
+      "build_commit": null
+    },
+    "server": {
+      "name": "rea",
+      "version": "6.5.0",
+      "started_at": "2026-11-08T16:04:22.659Z",
+      "command_path": "/usr/local/bin/rea"
+    },
+    "sdk": {
+      "server": "2.3.1",
+      "client_test": "2.3.1",
+      "core": "2.3.1"
+    },
+    "negotiated_protocol_version": "2025-06-18",
+    "client": {
+      "name": "codex-mcp-client",
+      "version": "0.167.0"
+    },
+    "skill": {
+      "name": "reverse-engineer-anything",
+      "expected_version": "42"
+    },
+    "catalog": {
+      "counts": {
+        "cli_commands": 153,
+        "mcp_tools": 207,
+        "mcp_prompts": 6
+      },
+      "digests": {
+        "tools_sha256": "9d636c9886d3587bcc4763a0de4c90453f66326f0989858858ffebca43b2376b",
+        "prompts_sha256": "7152916ab48bd2a9677a5ad9cdbde0a51dc53c113934952ad096e93f5f18aa7e",
+        "combined_sha256": "907376832cac5bf268cd9d5ca63c98ec8f42509977d0b1461f9d911ba7bffc15"
+      }
+    },
+    "protocol_features": {
+      "progress": true,
+      "cancellation": true,
+      "elicitation": false
+    },
+    "alignment": {
+      "state": "unknown",
+      "reasons": [],
+      "remediation": "Supply expected package, catalog, or registration identity to compare the live server."
+    }
+  },
+  "nativeCapabilities": [
+    {
+      "provider": {
+        "id": "native-macos",
+        "name": "macOS native inspection utilities",
+        "version": null
+      },
+      "shared_limitations": [
+        "Availability and textual formats depend on the installed macOS/Xcode toolchain."
+      ],
+      "groups": [
+        {
+          "operations": [
+            "capture_native_ui_scenario",
+            "observe_native_calls"
+          ],
+          "effects": [
+            "launches_process",
+            "may_show_ui",
+            "may_access_network",
+            "may_write_filesystem"
+          ],
+          "limitations": [],
+          "available": false,
+          "reason": "Native macOS utilities require macOS.",
+          "availability_code": "unsupported_host"
+        },
+        {
+          "operations": [
+            "demangle_swift",
+            "inspect_macho",
+            "inspect_plist",
+            "inspect_signature",
+            "list_architectures"
+          ],
+          "effects": [
+            "launches_process"
+          ],
+          "limitations": [],
+          "available": false,
+          "reason": "Native macOS utilities require macOS.",
+          "availability_code": "unsupported_host"
+        },
+        {
+          "operations": [
+            "inspect_native_dispatch_metadata"
+          ],
+          "effects": [],
+          "limitations": [],
+          "available": false,
+          "reason": "Native macOS utilities require macOS.",
+          "availability_code": "unsupported_host"
+        },
+        {
+          "operations": [
+            "observe_native_ui"
+          ],
+          "effects": [
+            "launches_process",
+            "may_write_filesystem"
+          ],
+          "limitations": [],
+          "available": false,
+          "reason": "Native macOS utilities require macOS.",
+          "availability_code": "unsupported_host"
+        }
+      ]
+    }
+  ],
+  "providerCandidates": [
+    {
+      "id": "ghidra",
+      "availability": "unavailable",
+      "code": "not_configured",
+      "reason": "Set GHIDRA_INSTALL_DIR to an extracted Ghidra 12.1.x release directory."
+    },
+    {
+      "id": "hopper",
+      "availability": "unavailable",
+      "code": "executable_missing",
+      "reason": "Hopper launcher is missing or not executable: /opt/hopper/bin/Hopper"
+    },
+    {
+      "id": "ida",
+      "availability": "unavailable",
+      "code": "not_configured",
+      "reason": "Set REA_IDA_MCP_CONFIG to an upstream IDA MCP JSON registration; see docs/ida-provider.md."
+    }
+  ]
+}

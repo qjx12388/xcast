@@ -550,25 +550,44 @@ fn extension_heading(title: &str, view: &serde_json::Value) -> String {
     }
 }
 
+fn menu_item_has_content(item: &serde_json::Value) -> bool {
+    match item["kind"].as_str() {
+        Some("section") => {
+            item["title"]
+                .as_str()
+                .is_some_and(|title| !title.is_empty())
+                || item["items"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(menu_item_has_content))
+        }
+        Some("separator" | "submenu" | "item") => true,
+        _ => false,
+    }
+}
+
 fn append_menu_items(
     items: &[serde_json::Value],
     generation: u64,
     menu: &dyn ContextMenu,
     append: &dyn Fn(&dyn IsMenuItem) -> tray_icon::menu::Result<()>,
 ) -> Result<()> {
-    for item in items {
+    let mut previous_kind = None;
+    for item in items.iter().filter(|item| menu_item_has_content(item)) {
         match item["kind"].as_str() {
             Some("separator") => append(&PredefinedMenuItem::separator())?,
             Some("section") => {
-                let heading = MenuItem::new(item["title"].as_str().unwrap_or(""), false, None);
-                append(&heading)?;
+                if previous_kind.is_some_and(|kind| kind != "separator") {
+                    append(&PredefinedMenuItem::separator())?;
+                }
+                if let Some(title) = item["title"].as_str().filter(|title| !title.is_empty()) {
+                    append(&MenuItem::new(title, false, None))?;
+                }
                 append_menu_items(
                     item["items"].as_array().map(Vec::as_slice).unwrap_or(&[]),
                     generation,
                     menu,
                     append,
                 )?;
-                append(&PredefinedMenuItem::separator())?;
             }
             Some("submenu") => {
                 let submenu = Submenu::new(item["title"].as_str().unwrap_or(""), true);
@@ -611,6 +630,7 @@ fn append_menu_items(
             }
             _ => {}
         }
+        previous_kind = item["kind"].as_str();
     }
     Ok(())
 }
@@ -849,7 +869,7 @@ fn shortcut_badges(label: &str) -> gpui::Div {
                 .justify_center()
                 .rounded(px(4.))
                 .border_1()
-                .border_color(rgb(0x535353))
+                .border_color(rgba(0xffffff38))
                 .text_size(px(12.))
                 .text_color(rgb(0xc7c7c7))
                 .child(key)
@@ -1505,6 +1525,29 @@ fn extension_rgba(color: [u8; 4]) -> gpui::Rgba {
 
 #[cfg(test)]
 mod action_tests {
+    #[test]
+    fn empty_menu_sections_do_not_contribute_separators() {
+        let items = serde_json::json!([
+            {"kind":"section", "items":[{"kind":"section", "items":[]}]},
+            {"kind":"item", "title":"First"},
+            {"kind":"section", "items":[]},
+            {"kind":"section", "title":"Heading", "items":[]},
+            {"kind":"section", "items":[{"kind":"item", "title":"Last"}]},
+            {"kind":"section"},
+            {"kind":"unknown"}
+        ]);
+        let visible: Vec<_> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| super::menu_item_has_content(item))
+            .collect();
+        assert_eq!(visible.len(), 3);
+        assert_eq!(visible[0]["title"], "First");
+        assert_eq!(visible[1]["title"], "Heading");
+        assert_eq!(visible[2]["items"][0]["title"], "Last");
+    }
+
     #[test]
     fn mcp_source_remove_is_scoped_and_keeps_private_registry_mode() {
         let directory = tempfile::tempdir().expect("temporary directory");
@@ -2566,7 +2609,7 @@ fn extension_detail_rows(
                     row.font_weight(gpui::FontWeight::BOLD).text_lg()
                 })
                 .when(matches!(block.kind, BlockKind::Heading(1)), |row| {
-                    row.text_size(px(26.))
+                    row.text_size(px(27.5))
                 })
                 .text_color(rgb(if target.is_some() {
                     0x91b9ff
@@ -6382,6 +6425,7 @@ impl Render for Launcher {
                                             .py_1()
                                             .when(field["kind"] != "textarea", |control| control.h(px(34.)).py_0())
                                             .rounded(px(6.))
+                                            .when(field["kind"] == "date", |control| control.rounded(px(12.)))
                                             .border_1()
                                             .border_color(rgb(if index == self.selected { 0x777777 } else { 0x454545 }))
                                             .bg(rgb(0x202020))
@@ -7267,15 +7311,15 @@ impl Render for Launcher {
                             let icon = action["icon_path"].as_str().map(PathBuf::from);
                             rows.push(
                                 div()
-                                    .px_3()
+                                    .px_2()
                                     .h(px(36.))
                                     .rounded(px(7.))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .bg(rgb(if selected { 0x494949 } else { 0x383838 }))
-                                    .hover(|row| row.bg(rgb(0x494949)))
+                                    .bg(rgb(if selected { 0x535353 } else { 0x3b3b3b }))
+                                    .hover(|row| row.bg(rgb(0x535353)))
                                     .text_color(rgb(if destructive { 0xff7777 } else { 0xf2f4f8 }))
                                     .when_some(icon, |row, path| row.child(img(path).size(px(16.))))
                                     .child(
@@ -7323,7 +7367,7 @@ impl Render for Launcher {
                         .max_h(px(280.))
                         .text_size(px(13.))
                         .px_2()
-                        .py_2()
+                        .pb_2()
                         .rounded(px(18.))
                         .border_1()
                         .border_color(rgb(0x454545))
@@ -7335,11 +7379,14 @@ impl Render for Launcher {
                             this.action_panel_open = false;
                             cx.notify();
                         }))
-                        .bg(rgb(0x383838))
+                        .bg(rgb(0x3b3b3b))
                         .child(
                             div()
                                 .id("action-panel-scroll")
                                 .min_h_0()
+                                .pt_2()
+                                // Keyboard scrolling aligns to viewport bounds, including padding.
+                                .mb_1()
                                 .overflow_y_scroll()
                                 .track_scroll(&self.action_panel_scroll)
                                 .child(
@@ -7832,7 +7879,7 @@ impl Render for Launcher {
             .text_color(rgb(0xf2f4f8))
             .when(list_detail.is_some(), |root| root.child(
                 div().absolute().left(gpui::relative(0.38)).top(px(64.)).bottom_0()
-                    .w(px(1.)).bg(rgb(0x353535))
+                    .w(px(1.)).bg(rgba(0xffffff38))
             ))
             // Views without a visible input still need a focus target for action shortcuts.
             .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "detail"

@@ -1,0 +1,40 @@
+{
+  "mount": "/Volumes/test",
+  "operations": {
+    "76616c69642d636f6e74726f6c2e747874": {
+      "listedNameHex": "76616c69642d636f6e74726f6c2e747874",
+      "preservesNameBytes": true,
+      "renamedNameHex": "72656e616d65642d76616c69642d636f6e74726f6c2e747874",
+      "preservesRenamedBytes": true,
+      "rawPathCreateReadStatRenameUnlink": "passed",
+      "status": "passed"
+    },
+    "696e76616c69642dff2e747874": {
+      "listedNameHex": "696e76616c69642d2546462e747874",
+      "preservesNameBytes": false,
+      "renamedNameHex": "72656e616d65642d696e76616c69642d2546462e747874",
+      "preservesRenamedBytes": false,
+      "rawPathCreateReadStatRenameUnlink": "passed",
+      "status": "filename-bytes-transformed"
+    },
+    "696e76616c69642dc3282e747874": {
+      "listedNameHex": "696e76616c69642d254333282e747874",
+      "preservesNameBytes": false,
+      "renamedNameHex": "72656e616d65642d696e76616c69642d254333282e747874",
+      "preservesRenamedBytes": false,
+      "rawPathCreateReadStatRenameUnlink": "passed",
+      "status": "filename-bytes-transformed"
+    },
+    "696e76616c69642d802e747874": {
+      "listedNameHex": "696e76616c69642d2538302e747874",
+      "preservesNameBytes": false,
+      "renamedNameHex": "72656e616d65642d696e76616c69642d2538302e747874",
+      "preservesRenamedBytes": false,
+      "rawPathCreateReadStatRenameUnlink": "passed",
+      "status": "filename-bytes-transformed"
+    }
+  },
+  "cleanup": "owned directory removed",
+  "status": "native-byte-name-acceptance-incomplete",
+  "sdkInvalidByteFileOperations": "not run: no byte-preserving invalid UTF-8 entry"
+}

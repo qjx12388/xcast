@@ -1,0 +1,11 @@
+Registered 4 commands
+PASS owned capture 1500x950
+PASS metadata
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 269, in <module>
+    compare_samples()
+    ~~~~~~~~~~~~~~~^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 204, in compare_samples
+    assert contrast >= 6, ('Metadata divider must continue below the body', x, contrast)
+           ^^^^^^^^^^^^^
+AssertionError: ('Metadata divider must continue below the body', 285, 4)

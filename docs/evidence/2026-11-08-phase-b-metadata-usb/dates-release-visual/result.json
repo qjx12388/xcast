@@ -1,0 +1,9 @@
+{
+  "dates": {
+    "expected": [
+      "DATE PICKER READY",
+      "2026-11-02"
+    ],
+    "ocr": "<\nDate\nDate Time\nCompare Date Picker\n2026-11-02\n2026-11-02 14:30:00\nDATE PICKER READY\nCalendar\nCalendar\nPick Action Date\nActions\n"
+  }
+}

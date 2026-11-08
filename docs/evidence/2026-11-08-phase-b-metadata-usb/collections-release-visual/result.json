@@ -1,0 +1,103 @@
+{
+  "list": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "<\nalpha\nalpha\nbeta\ngamma\nCompare List and Grid\nChange Controlled Props\nActions\n"
+  },
+  "list-light-backdrop": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "< alpha\nalpha\nbeta\ngamma\nCompare List and Grid\nChange Controlled Props\nActions\n"
+  },
+  "native-material": {
+    "dark": null,
+    "light": null,
+    "aggregateResponseAccepted": false,
+    "probePoints": [
+      350,
+      1
+    ],
+    "imageRetained": false,
+    "scope": "aggregate translucency only; pre/post occlusion checks cannot exclude transient interference",
+    "pendingReason": "ownership/occlusion/geometry guard rejected the probe"
+  },
+  "grid-state": {
+    "kind": "grid",
+    "searchText": "alpha",
+    "selectedItemId": "alpha",
+    "lastEvent": "selection-callback"
+  },
+  "grid": {
+    "expected": [
+      "alpha",
+      "G"
+    ],
+    "ocr": "eydle\nB\nD\nCompare List and Grid\nZ\nChange Controlled Props\nActions\n\nalpha\n\nB\nD\nE\nZ\n"
+  },
+  "list-visual-metrics": {
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 442,
+      "primaryBrightness": 222.97514340344168,
+      "primaryChroma": 0.06883365200764818,
+      "keycapSize": [
+        18,
+        18
+      ]
+    },
+    "current": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 443,
+      "primaryBrightness": 221.72509960159363,
+      "primaryChroma": 0,
+      "keycapSize": [
+        18,
+        18
+      ]
+    }
+  },
+  "list-surface-continuity": {
+    "search": 43.0,
+    "unselectedRow": 43.0,
+    "body": 43.0,
+    "selectedRow": 52.0
+  },
+  "grid-visual-metrics": {
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    },
+    "current": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    }
+  }
+}

@@ -1,0 +1,41 @@
+   Device Identifier:         disk4s1
+   Device Node:               /dev/disk4s1
+   Whole:                     No
+   Part of Whole:             disk4
+
+   Volume Name:               test
+   Mounted:                   Yes
+   Mount Point:               /Volumes/test
+
+   Partition Type:            Apple_HFS
+   File System Personality:   Journaled HFS+
+   Type (Bundle):             hfs
+   Name (User Visible):       Mac OS Extended (Journaled)
+   Journal:                   Journal size 8192 KB at offset 0x6a000
+   Owners:                    Disabled
+
+   OS Can Be Installed:       No
+   Media Type:                Generic
+   Protocol:                  USB
+   SMART Status:              Not Supported
+   Volume UUID:               C8C52252-CD13-3FF6-960A-AF9F65F35E8A
+   Partition Offset:          1003484160 Bytes (1959930 512-Byte-Device-Blocks)
+
+   Disk Size:                 13.9 GB (13892497920 Bytes) (exactly 27133785 512-Byte-Units)
+   Device Block Size:         512 Bytes
+
+   Volume Total Space:        13.9 GB (13892497408 Bytes) (exactly 27133784 512-Byte-Units)
+   Volume Used Space:         38.2 MB (38166528 Bytes) (exactly 74544 512-Byte-Units) (0.3%)
+   Volume Free Space:         13.9 GB (13854330880 Bytes) (exactly 27059240 512-Byte-Units) (99.7%)
+   Allocation Block Size:     4096 Bytes
+
+   Media OS Use Only:         No
+   Media Read-Only:           No
+   Volume Read-Only:          No
+
+   Device Location:           External
+   Removable Media:           Removable
+   Media Removal:             Software-Activated
+
+   Solid State:               Info not available
+

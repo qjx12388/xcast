@@ -1,0 +1,72 @@
+2026-11-08 07:38:35.464 xcast-desktop[6707:15497456] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=Search launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+[dev-launch] rx event=result generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+WHEEL_PROBE render offset=Point { x: 0px, y: 0px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4000px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4000px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }
+WHEEL_PROBE render offset=Point { x: 0px, y: -1743px }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Capture
+WHEEL_PROBE event=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } offset=Point { x: 0px, y: -4023.5px } bounds=Bounds { origin: Point { x: 401px, y: 196px }, size: Size { 332px × 223px } }
+WHEEL_PROBE global=ScrollWheelEvent { position: Point { x: 430px, y: 320px }, delta: Pixels(Point { x: 0px, y: -4000px }), modifiers: Modifiers { control: false, alt: false, shift: false, platform: false, function: false }, touch_phase: Moved } phase=Bubble
+WHEEL_PROBE render offset=Point { x: 0px, y: -4023.5px }

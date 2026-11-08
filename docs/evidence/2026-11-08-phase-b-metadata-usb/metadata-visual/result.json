@@ -1,0 +1,32 @@
+{
+  "metadata": {
+    "expected": [
+      "Metadata"
+    ],
+    "ocr": "<\nSearch...\nMetadata ... Accessor...\nV READY\nMetadata Acceptance\nStatus\nActions\nDocumentation\nPLAIN\nReady\nCLICK TAG\nhttps://example.invalid/docs 7\nCompare Metadata\nAuto Focus Root\nActions\n"
+  },
+  "metadata-divider": {
+    "reference": {
+      "x": 284,
+      "minimumContrast": 21
+    },
+    "current": {
+      "x": 285,
+      "minimumContrast": 24
+    }
+  },
+  "metadata-heading": {
+    "reference": [
+      303,
+      85,
+      580,
+      109
+    ],
+    "current": [
+      303,
+      85,
+      582,
+      109
+    ]
+  }
+}

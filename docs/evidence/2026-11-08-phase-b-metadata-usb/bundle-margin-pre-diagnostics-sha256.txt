@@ -1,0 +1,1 @@
+8d15901c3ab1db1b690bfc41e6c20c55d28831ab8890a14d44c81832002d8445  target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop

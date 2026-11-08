@@ -1,0 +1,122 @@
+[
+  {
+    "trial": 0,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 1,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 2,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 3,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 4,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 5,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 6,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 7,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 8,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 9,
+    "first": false,
+    "second": true
+  },
+  {
+    "trial": 10,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 11,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 12,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 13,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 14,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 15,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 16,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 17,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 18,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 19,
+    "first": false,
+    "second": true
+  },
+  {
+    "trial": 20,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 21,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 22,
+    "first": true,
+    "second": null
+  },
+  {
+    "trial": 23,
+    "first": true,
+    "second": null
+  }
+]

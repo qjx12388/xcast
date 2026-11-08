@@ -1,0 +1,12 @@
+2026-11-08 07:51:42.960 xcast-desktop[8774:15534473] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=Search launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify
+[dev-launch] rx event=result generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] rx event=view generation=0 expected=1
+[dev-launch] event update before mode=ExtensionView launcher_generation=1
+[dev-launch] set_mode completed mode=ExtensionView cx.notify
+[dev-launch] event view applied mode=ExtensionView notify

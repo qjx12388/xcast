@@ -4,6 +4,7 @@
 Requires a built debug bundle and Accessibility/screen recording permission.
 The fixed reference source is reused unchanged so visual comparisons stay useful.
 """
+import argparse
 import hashlib
 import io
 import json
@@ -26,6 +27,10 @@ for source in (REFERENCE / 'src').glob('*.js'):
     shutil.copy(source, EXTENSION / 'dist' / source.name)
 shutil.copytree(REFERENCE / 'assets', EXTENSION / 'assets')
 manifest = json.loads((REFERENCE / 'package.json').read_text())
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--only', choices=[command['name'] for command in manifest['commands']],
+                    help='capture one fixture so acceptance can follow the plan order')
+arguments = parser.parse_args()
 manifest['type'] = 'module'
 (EXTENSION / 'package.json').write_text(json.dumps(manifest))
 HELPER = ARTIFACTS / 'window-helper'
@@ -154,11 +159,20 @@ def check_visual_alignment(reference, current, label):
         assert actual['selectedBorderChroma'] <= expected['selectedBorderChroma'] + 3, (expected, actual)
     return {'reference': expected, 'current': actual}
 
+def selected_shortcut_contrast(image):
+    return statistics.median(max(min(image.getpixel((x, y))) for x in range(704, 711))
+                             - min(image.getpixel((700, y))) for y in range(233, 241))
+
 def compare_samples():
     references = REFERENCE.parent / 'screenshots'
-    for label, reference in [('dates', 'dates'), ('metadata', 'metadata'), ('panel-root', 'panel'),
-                             ('panel-submenu', 'panel-submenu'), ('panel-scroll', 'panel-scroll'),
-                             ('list', 'list'), ('grid', 'grid')]:
+    for label, reference, command in [('metadata', 'metadata', 'metadata'),
+                                     ('panel-root', 'panel', 'panel'),
+                                     ('panel-submenu', 'panel-submenu', 'panel'),
+                                     ('panel-scroll', 'panel-scroll', 'panel'),
+                                     ('dates', 'dates', 'dates'), ('list', 'list', 'controlled'),
+                                     ('grid', 'grid', 'controlled')]:
+        if arguments.only and arguments.only != command:
+            continue
         with Image.open(references / f'raycast-{reference}.png') as raw:
             reference_image = raw.crop((56, 56, 806, 531)) if label == 'dates' else raw
             assert reference_image.size == (750, 475), (label, reference_image.size)
@@ -185,6 +199,32 @@ def compare_samples():
                            for name in ('search', 'unselectedRow')), levels
                 assert levels['selectedRow'] - levels['body'] >= 6, levels
                 results['list-surface-continuity'] = levels
+        elif label in ('panel-root', 'panel-submenu', 'panel-scroll'):
+            if label == 'panel-root':
+                contrasts = [selected_shortcut_contrast(image) for image in (reference_image, current)]
+                assert min(contrasts) >= 20 and abs(contrasts[0] - contrasts[1]) <= 12, contrasts
+                results['selected-shortcut-border-contrast'] = dict(zip(('reference', 'current'), contrasts))
+            bounds = []
+            top, bottom = {'panel-root': (225, 250), 'panel-submenu': (385, 415),
+                           'panel-scroll': (390, 420)}[label]
+            for image in (reference_image, current):
+                pixels = [(x, y) for y in range(top, bottom) for x in range(400, 600)
+                          if min(image.getpixel((x, y))) > 155]
+                assert pixels, ('ActionPanel first action missing', label)
+                bounds.append([min(x for x, y in pixels), min(y for x, y in pixels),
+                               max(x for x, y in pixels), max(y for x, y in pixels)])
+            tolerances = (4, 2, 4, 2) if label == 'panel-scroll' else (2, 2, 2, 2)
+            assert all(abs(a - b) <= limit for a, b, limit in zip(*bounds, tolerances)), (label, bounds)
+            results[f'{label}-text-bounds'] = dict(zip(('reference', 'current'), bounds))
+            if label == 'panel-scroll':
+                fragments = []
+                for image in (reference_image, current):
+                    pixels = [(x, y) for y in range(184, 199) for x in range(405, 550)
+                              if min(image.getpixel((x, y))) > 155]
+                    assert len(pixels) >= 30, 'preceding action must remain visible at the panel top edge'
+                    fragments.append([min(y for x, y in pixels), max(y for x, y in pixels)])
+                assert all(abs(a - b) <= 2 for a, b in zip(*fragments)), fragments
+                results['panel-scroll-top-fragment'] = dict(zip(('reference', 'current'), fragments))
         elif label == 'metadata':
             dividers = []
             for image in (reference_image, current):
@@ -194,7 +234,17 @@ def compare_samples():
                 assert contrast >= 6, ('Metadata divider must continue below the body', x, contrast)
                 dividers.append({'x': x, 'minimumContrast': contrast})
             assert abs(dividers[0]['x'] - dividers[1]['x']) <= 2, dividers
+            assert abs(dividers[0]['minimumContrast'] - dividers[1]['minimumContrast']) <= 4, dividers
             results['metadata-divider'] = dict(zip(('reference', 'current'), dividers))
+            headings = []
+            for image in (reference_image, current):
+                pixels = [(x, y) for y in range(70, 115) for x in range(298, 700)
+                          if min(image.getpixel((x, y))) > 140]
+                assert pixels, 'Metadata heading missing'
+                headings.append([min(x for x, y in pixels), min(y for x, y in pixels),
+                                 max(x for x, y in pixels), max(y for x, y in pixels)])
+            assert all(abs(a - b) <= 3 for a, b in zip(*headings)), headings
+            results['metadata-heading'] = dict(zip(('reference', 'current'), headings))
 
 original_source = subprocess.check_output([str(HELPER), 'source'], text=True).strip()
 try:
@@ -203,6 +253,8 @@ try:
     assert backdrop.stdout.readline().startswith('READY backdrop '), 'synthetic backdrop failed'
     subprocess.run([str(HELPER), 'source', 'com.apple.keylayout.ABC'], check=True)
     for command in manifest['commands']:
+        if arguments.only and arguments.only != command['name']:
+            continue
         with (ARTIFACTS / f'{command["name"]}.log').open('w') as log:
             gui = subprocess.Popen([str(BINARY)], env={**ENV, 'XCAST_DEV_LAUNCH': command['title']}, stdout=log, stderr=subprocess.STDOUT)
             try:

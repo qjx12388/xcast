@@ -1,0 +1,11 @@
+Registered 1 commands
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/metadata-accessories-window.py", line 191, in <module>
+    capture("accessory-tooltip", ["ICON ACCESSORY TOOLTIP"])
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/metadata-accessories-window.py", line 151, in capture
+    wait_for(visible, f"OCR {label}")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/metadata-accessories-window.py", line 129, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: OCR accessory-tooltip; inspect /private/tmp/xcast-metadata-accessories-gz53ugun

@@ -4,7 +4,35 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-Latest [Phase B material/MenuBarExtra evidence](evidence/2026-11-08-phase-b-material/README.md)
+## Current authoritative status (2026-11-08)
+
+The latest [measured-alignment/USB evidence](evidence/2026-11-08-phase-b-metadata-usb/README.md)
+records Markdown heading/divider, DatePicker radius and ActionPanel row/keycap
+alignment, plus native empty-section and separator-placement fixes. A new
+scroll-edge assertion first fails, then passes after moving top padding into the
+scroll viewport; root/submenu/last-row measurements remain unchanged. Desktop
+**159/159**, build/ad-hoc bundle, fmt and clippy (existing warnings) pass.
+Ten serial native batches pass on the pre-scroll-edge bundle; the final bundle
+then passes the focused panel comparison, full ActionPanel and real system
+Pinyin suites. This is a debug development bundle, not distribution signing.
+The synthetic wheel helper now lives 100ms after asynchronous HID posting;
+48/48 first-event trials passed before the final padding-only change, and the
+full ActionPanel wheel check passes afterward. This is a tested mitigation,
+not an established macOS root cause or physical-trackpad guarantee.
+
+The mounted `/Volumes/test` is Journaled HFS+: valid-name operations pass, but
+invalid filename bytes become ASCII percent sequences in actual directory
+entries. It cannot validate real non-UTF-8 native operations; no disk or
+permission change was made. The connected REA server is Linux/arm64 and cannot
+access the Mac target or perform native macOS observation; no REA rendering
+conclusion is claimed. Full material/font/spacing/footer and all-combination
+visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
+retains its recorded scope. Phase B is incomplete; Store/C/D and Actions remain
+unstarted, with local-only delivery.
+
+Earlier increments retain their original scope:
+
+Previous [Phase B material/MenuBarExtra evidence](evidence/2026-11-08-phase-b-material/README.md)
 records a blurred native backing with translucent extension surfaces, tighter
 18pt keycaps, and a Metadata divider that continues below the scroll body.
 MenuBarExtra sections, images, disabled root/submenu items, Cmd-Shift-J, nested

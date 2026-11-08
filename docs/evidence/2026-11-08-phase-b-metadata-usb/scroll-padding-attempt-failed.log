@@ -1,0 +1,19 @@
+Registered 4 commands
+PASS owned capture 1500x950
+PASS panel
+PASS owned capture 1500x950
+PASS panel-root
+PASS owned capture 1500x950
+PASS panel-submenu
+PASS owned capture 1500x950
+PASS panel-reopened
+PASS owned capture 1500x950
+PASS panel-scroll
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 300, in <module>
+    compare_samples()
+    ~~~~~~~~~~~~~~~^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 217, in compare_samples
+    assert all(abs(a - b) <= limit for a, b, limit in zip(*bounds, tolerances)), (label, bounds)
+           ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('panel-submenu', [[409, 396, 494, 405], [410, 392, 496, 401]])

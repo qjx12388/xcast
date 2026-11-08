@@ -1,0 +1,27 @@
+[
+  {
+    "suite": "metadata-final-visual",
+    "exitCode": 0,
+    "seconds": 7.2
+  },
+  {
+    "suite": "metadata-final",
+    "exitCode": 0,
+    "seconds": 25.9
+  },
+  {
+    "suite": "menu-final",
+    "exitCode": 0,
+    "seconds": 64.3
+  },
+  {
+    "suite": "panel-final-visual",
+    "exitCode": 0,
+    "seconds": 33.9
+  },
+  {
+    "suite": "action-final",
+    "exitCode": 1,
+    "seconds": 57.4
+  }
+]

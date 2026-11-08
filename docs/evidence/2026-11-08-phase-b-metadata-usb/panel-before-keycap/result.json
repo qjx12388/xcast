@@ -1,0 +1,62 @@
+{
+  "panel": {
+    "expected": [
+      "ACTION PANEL READY"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nKeyboard First\nActions\n"
+  },
+  "panel-root": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n"
+  },
+  "panel-submenu": {
+    "expected": [
+      "Nested Action"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nOpen Submenu...\nNested Action\nCompare Action Panel\nSearch..\n"
+  },
+  "panel-reopened": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n"
+  },
+  "panel-scroll": {
+    "expected": [
+      "Scrollable Action 48"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nScrollable Action 43\nScrollable Action 44\nScrollable Action 45\nScrollable Action 46\nScrollable Action 47\nScrollable Action 48\nSearch for actions...\n"
+  },
+  "panel-root-text-bounds": {
+    "reference": [
+      409,
+      232,
+      497,
+      244
+    ],
+    "current": [
+      410,
+      232,
+      499,
+      244
+    ]
+  },
+  "panel-submenu-text-bounds": {
+    "reference": [
+      409,
+      396,
+      494,
+      405
+    ],
+    "current": [
+      410,
+      396,
+      496,
+      405
+    ]
+  }
+}

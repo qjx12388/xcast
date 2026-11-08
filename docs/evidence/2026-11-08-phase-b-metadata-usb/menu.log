@@ -1,0 +1,10 @@
+Registered 1 commands
+PASS owned capture 1872x578
+PASS native MenuBarExtra loading title and tooltip
+PASS native MenuBarExtra loading-to-ready update and callback
+PASS owned capture 1872x578
+PASS native MenuBarExtra Option alternate callback
+PASS owned capture 432x330
+PASS owned capture 272x138
+PASS native section/submenu callbacks, Cmd-Shift-J and disabled-item click guards
+PASS native NSImage.isTemplate on initial/replacement icons; observations /private/tmp/xcast-menu-bar-window-877dbp9x/native-status-images.jsonl

@@ -1,0 +1,34 @@
+--- a/crates/xcast-desktop/src/main.rs
++++ b/crates/xcast-desktop/src/main.rs
+@@ -5913,6 +5913,9 @@
+ 
+ impl Render for Launcher {
+     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
++        if self.action_panel_open {
++            eprintln!("WHEEL_PROBE render offset={:?}", self.action_panel_scroll.offset());
++        }
+         if self.action_panel_open != self.action_panel_was_open {
+             let input = if self.action_panel_open {
+                 &self.action_input
+@@ -7359,6 +7362,11 @@
+                 Some(
+                     div()
+                         .id("action-panel")
++                        .child(gpui::canvas(|_, _, _| (), |_, _, window, _| {
++                            window.on_mouse_event(|event: &gpui::ScrollWheelEvent, phase, _, _| {
++                                eprintln!("WHEEL_PROBE global={:?} phase={:?}", event, phase);
++                            });
++                        }).absolute().size(px(0.)))
+                         .absolute()
+                         .right_2()
+                         .bottom(px(8.))
+@@ -7388,6 +7396,9 @@
+                                 .mb_1()
+                                 .overflow_y_scroll()
+                                 .track_scroll(&self.action_panel_scroll)
++                                .on_scroll_wheel(cx.listener(|this, event, _, _| {
++                                    eprintln!("WHEEL_PROBE event={:?} offset={:?} bounds={:?}", event, this.action_panel_scroll.offset(), this.action_panel_scroll.bounds());
++                                }))
+                                 .child(
+                                     div()
+                                         .px_2()

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "xcast-menu-reference-95xh5y78",
+  "title": "XCast Menu Visual Reference",
+  "description": "Local synthetic visual comparison fixtures",
+  "icon": "template.png",
+  "author": "local-fixture",
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "menu",
+      "title": "XCast Menu Visual Reference",
+      "description": "Synthetic native menu reference",
+      "mode": "menu-bar"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "2.11.1",
+    "react": "19.2.0"
+  },
+  "scripts": {
+    "dev": "ray develop",
+    "build": "ray build"
+  }
+}

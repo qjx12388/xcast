@@ -70,11 +70,13 @@ export default function Command() {
   const tooltip = loading ? 'Menu tooltip loading' : 'Menu tooltip ready';
   return React.createElement(MenuBarExtra, {title, tooltip,
     icon: loading ? 'template.png' : READY_ICON, isLoading: loading},
+    React.createElement(MenuBarExtra.Section, null, React.createElement(MenuBarExtra.Section)),
     React.createElement(MenuBarExtra.Item, {title: 'Toggle loading', tooltip: 'Toggle loading tooltip', icon: 'template.png',
       onAction: event => { setEventType(event.type); setLoading(value => !value); setToggles(value => value + 1); },
       alternate: React.createElement(MenuBarExtra.Item, {title: 'Toggle quietly', tooltip: 'Toggle quietly tooltip', icon: 'template-ready.png',
         onAction: event => { setEventType(event.type); setLoading(value => !value); setToggles(value => value + 10); }} )}),
     React.createElement(MenuBarExtra.Item, {title: 'Status ' + toggles}),
+    React.createElement(MenuBarExtra.Section),
     React.createElement(MenuBarExtra.Section, {title: 'Combination Section'},
       React.createElement(MenuBarExtra.Item, {title: 'Section Action', icon: 'template.png',
         shortcut: {modifiers: ['cmd', 'shift'], key: 'j'},
@@ -86,7 +88,8 @@ export default function Command() {
         onAction: () => setNestedClicks(value => value + 1)}),
       React.createElement(MenuBarExtra.Separator),
       React.createElement(MenuBarExtra.Item, {title: 'Nested Disabled', disabled: true,
-        onAction: () => setNestedClicks(value => value + 100)})));
+        onAction: () => setNestedClicks(value => value + 100)})),
+    React.createElement(MenuBarExtra.Section));
 }
 '''.replace('READY_ICON', json.dumps('data:image/png;base64,' + base64.b64encode(
     (EXTENSION / 'template-ready.png').read_bytes()).decode())))
@@ -175,7 +178,14 @@ def native_menu_combinations():
             continue
         nested = items['Nested Menu']['items']
         section = items['Section Action']
+        heading_index = next(index for index, item in enumerate(state['items'])
+                             if item['title'] == 'Combination Section')
         return (not items['Combination Section']['enabled']
+                and not state['items'][0]['separator'] and not state['items'][-1]['separator']
+                and not any(left['separator'] and right['separator']
+                            for left, right in zip(state['items'], state['items'][1:]))
+                and heading_index > 0 and state['items'][heading_index - 1]['separator']
+                and not state['items'][heading_index + 3]['separator']
                 and section['enabled'] and section['hasImage'] and section['key'] == 'j'
                 and section['modifiers'] == (1 << 20 | 1 << 17)
                 and not items['Disabled Action']['enabled']

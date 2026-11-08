@@ -218,6 +218,8 @@ if args[1] == "capture-owned" || args[1] == "material-sample" {
         let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0)!
         event.location = point
         event.post(tap: .cghidEventTap)
+        // Posting is asynchronous; allow delivery before the source process exits.
+        usleep(100_000)
         exit(0)
     }
     let types: [CGEventType] = args[1].hasPrefix("move-window") ? [.mouseMoved] : [.leftMouseDown, .leftMouseUp]

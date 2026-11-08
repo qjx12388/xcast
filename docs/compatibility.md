@@ -6,21 +6,34 @@ This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-Latest [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
-supersedes the locked-console header/footer/Grid checkpoint. Desktop tests pass
-**158/158**, build/ad-hoc bundle, fmt and clippy (existing warnings) pass. Footer
-primary text is semibold white with a 6pt gap. Detail now shares the existing
-back button and 45pt no-search header, retaining hidden input focus for actions.
-The final bundle passes serial visual, navigation, full ActionPanel, physical
-system Pinyin and component/loading/callback acceptance. Detail header click,
-onPop, Cmd-B and its Cmd-K action panel are observed directly. Nine visual
-states, seven retained-reference pairs and fixed List/Grid pixel assertions
-pass; the pairs document remaining differences, not full visual parity.
-Earlier [action/Metadata](evidence/2026-11-06-phase-b-action-metadata/README.md)
-and [bounds/byte-path](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)
-evidence retains its original scope. Complete materials/font/spacing/keycap and
-Metadata/MenuBarExtra combinations remain open. Numeric editable dates plus
-native calendar are user-selected.
+The latest [measured-alignment/USB evidence](evidence/2026-11-08-phase-b-metadata-usb/README.md)
+records Markdown heading/divider, DatePicker radius and ActionPanel row/keycap
+alignment, plus native empty-section and separator-placement fixes. A new
+scroll-edge assertion first fails, then passes after moving top padding into the
+scroll viewport; root/submenu/last-row measurements remain unchanged. Desktop
+**159/159**, build/ad-hoc bundle, fmt and clippy (existing warnings) pass.
+Ten serial native batches pass on the pre-scroll-edge bundle; the final bundle
+then passes the focused panel comparison, full ActionPanel and real system
+Pinyin suites. This is a debug development bundle, not distribution signing.
+The synthetic wheel helper now lives 100ms after asynchronous HID posting;
+48/48 first-event trials passed before the final padding-only change, and the
+full ActionPanel wheel check passes afterward. This is a tested mitigation,
+not an established macOS root cause or physical-trackpad guarantee.
+
+The mounted `/Volumes/test` is Journaled HFS+: valid-name operations pass, but
+invalid filename bytes become ASCII percent sequences in actual directory
+entries. It cannot validate real non-UTF-8 native operations; no disk or
+permission change was made. The connected REA server is Linux/arm64 and cannot
+access the Mac target or perform native macOS observation; no REA rendering
+conclusion is claimed. Full material/font/spacing/footer and all-combination
+visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
+retains its recorded scope. Phase B is incomplete; Store/C/D and Actions remain
+unstarted, with local-only delivery.
+
+The preceding [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
+retains Detail header/back/onPop/Cmd-B and navigation acceptance. Numeric editable
+dates plus a native calendar remain the user-selected behavior. Earlier evidence
+and dated notes retain their original scope.
 
 Cross-Space movement now uses a guarded private SkyLight operation. SDK-driven
 moves to an active Space on the other display and an inactive Space on the same
@@ -53,7 +66,8 @@ actual non-UTF-8 filename. An owned temporary OrbStack mount exposed one created
 by Linux: macOS listing/stat and SDK Buffer clipboard passed, but native
 read/create/rename returned EINVAL, unlink reported success without deletion
 according to the independent Linux oracle, and Trash rejected. Native operations
-remain unaccepted. The private pasteboard fallback preserves SDK URL bytes and
+remain unaccepted. The HFS+ USB result above does not change that requirement.
+The private pasteboard fallback preserves SDK URL bytes and
 does not guarantee native opening. Full visual parity remains open (materials,
 exact font metrics, Metadata/accessory spacing, footer and MenuBarExtra
 combinations); normalized side-by-side images
@@ -1772,3 +1786,41 @@ Full visual parity and real non-UTF-8 native filesystem operations remain open.
 Prior shared-Space spanning and cross-Space evidence retains its recorded scope;
 neither a new filesystem nor broader permissions were introduced. Phase B is
 incomplete. Store/C/D and Actions remain unstarted; delivery is local only.
+
+
+## 2026-11-08 — Measured component alignment, scroll edges and mounted USB
+
+The latest [measured-alignment/USB evidence](evidence/2026-11-08-phase-b-metadata-usb/README.md)
+records Markdown heading/divider, DatePicker radius and ActionPanel row/keycap
+alignment, plus native empty-section and separator-placement fixes. A new
+scroll-edge assertion first fails, then passes after moving top padding into the
+scroll viewport; root/submenu/last-row measurements remain unchanged. Desktop
+**159/159**, build/ad-hoc bundle, fmt and clippy (existing warnings) pass.
+Ten serial native batches pass on the pre-scroll-edge bundle; the final bundle
+then passes the focused panel comparison, full ActionPanel and real system
+Pinyin suites. This is a debug development bundle, not distribution signing.
+The synthetic wheel helper now lives 100ms after asynchronous HID posting;
+48/48 first-event trials passed before the final padding-only change, and the
+full ActionPanel wheel check passes afterward. This is a tested mitigation,
+not an established macOS root cause or physical-trackpad guarantee.
+
+The mounted `/Volumes/test` is Journaled HFS+: valid-name operations pass, but
+invalid filename bytes become ASCII percent sequences in actual directory
+entries. It cannot validate real non-UTF-8 native operations; no disk or
+permission change was made. The connected REA server is Linux/arm64 and cannot
+access the Mac target or perform native macOS observation; no REA rendering
+conclusion is claimed. Full material/font/spacing/footer and all-combination
+visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
+retains its recorded scope. Phase B is incomplete; Store/C/D and Actions remain
+unstarted, with local-only delivery.
+
+The native menu fixture verifies recursively empty untitled sections are absent,
+separators precede headings, no extra separator follows each section, and
+callbacks still run. Metadata heading/divider, selected keycap contrast and
+root/submenu/last-row bounds have fixed measured assertions. The new preceding-
+row fragment assertion covers bright-pixel presence and y bounds in one retained
+fixture, not row identity or arbitrary view sizes. The separate read-only review
+found no definite new defect and records those limits. No dependency, account
+requirement or extension permission boundary changed. Bridge/workspace tests
+were not repeated for this desktop-only increment. All failed attempts, wheel
+investigation results, bundle hashes and owned captures are archived.
