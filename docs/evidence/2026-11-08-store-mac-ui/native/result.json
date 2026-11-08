@@ -1,0 +1,20 @@
+{
+  "result": "passed",
+  "catalog": "local only",
+  "executedExtensions": false,
+  "checks": [
+    "root command",
+    "empty catalog",
+    "grouped local packages",
+    "details",
+    "up/down",
+    "command search",
+    "no matches",
+    "clear",
+    "mouse selection",
+    "missing metadata",
+    "read only",
+    "escape/back",
+    "reopen"
+  ]
+}

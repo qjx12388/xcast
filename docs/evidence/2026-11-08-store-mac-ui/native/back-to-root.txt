@@ -1,0 +1,13 @@
+Search
+Search apps and commands
+SaaS Account
+Account, session and sign out
+SaaS Teams
+Teams and members
+SaaS Billing
+Plan, usage and entitlements
+SaaS AI
+Ask team Al
+Window Behavior
+Default pop to root: Immediate
+\ Space show • 9L link • S snippet • 9N note • 9K keyword • E edit • 9D delete • Esc back

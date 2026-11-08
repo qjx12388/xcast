@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 108, in <module>
+    start("empty")
+    ~~~~~^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 87, in start
+    wait_for(lambda: subprocess.run([str(HELPER), "window", str(gui.pid)],
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                   capture_output=True).returncode == 0, "launcher window")
+                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 38, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: launcher window; inspect /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-08-store-mac-ui/native

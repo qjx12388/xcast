@@ -1,0 +1,12 @@
+Registered 2 commands
+Registered 1 commands
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 155, in <module>
+    capture("mouse-selection", ["missing or invalid"])
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 68, in capture
+    wait_for(matches, f"{name}: {expected}")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 39, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: mouse-selection: ['missing or invalid']; inspect /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-08-store-mac-ui/native

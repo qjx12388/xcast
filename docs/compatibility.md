@@ -29,10 +29,14 @@ conclusion is claimed. Full material/font/spacing/footer and all-combination
 visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
 retains its recorded scope. Per the user's 2026-11-08 instruction, unfinished
 Phase B work is [deferred, not completed](phase-b-deferred-2026-11-08.md).
-Phase B3 (Extension Store) has started with S1: the wrapper-manifest schema and
-pure signed-index verifier. Registry, publishing, installation and discovery UI
-remain unimplemented; Phase C/D and GitHub Actions remain unstarted. Delivery
-continues through local commits only.
+Phase B3 (Extension Store) includes S1's wrapper-manifest schema and signed-index
+verifier, plus a [native Mac Store interface](evidence/2026-11-08-store-mac-ui/README.md)
+prioritized by the user ahead of registry work. “Browse Extension Store” opens a
+searchable, read-only list of locally registered packages and their details;
+the online catalog and installation are explicitly unavailable. This reuses the
+native list/detail host; it does not complete S5's search/install acceptance.
+Registry, publishing and install/update/remove remain unimplemented; Phase C/D
+and GitHub Actions remain unstarted. Delivery continues through local commits only.
 
 The preceding [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
 retains Detail header/back/onPop/Cmd-B and navigation acceptance. Numeric editable
@@ -76,8 +80,8 @@ does not guarantee native opening. Full visual parity remains open (materials,
 exact font metrics, Metadata/accessory spacing, footer and MenuBarExtra
 combinations); normalized side-by-side images
 record the current differences. The user has deferred these remaining Phase B
-items and authorized starting the Extension Store; S1 provides schema and
-signature-verification foundations only. SaaS production and release work have
+items and authorized starting the Extension Store; schema/signature foundations
+and the local Mac browser are implemented. SaaS production and release work have
 not started; commits are local only and GitHub Actions has not run.
 
 Implemented locally and covered by focused tests or isolated acceptance where
@@ -346,7 +350,7 @@ Reference: installed Raycast for macOS 2.10.1.0, plus official [manual](https://
 Action shortcuts pass through view snapshots and dispatch from the macOS window for the selected item, form, detail, or empty view. The shim exports `Keyboard.Shortcut.Common`; exact modifier matching and macOS platform variants are supported. A real XCast window accepted ⌘N and updated the React list title from `Before` to `Shortcut Accepted`. `confirmAlert` shows a native macOS alert through the host, returns the selected action, and calls its callback; Escape maps to dismissal, and user time in the dialog no longer consumes the extension response timeout. With `rememberUserChoice: true`, the alert displays a checkbox and stores the chosen answer for the same title, message, button titles, and action styles in that extension's local support directory. A later call with the same options returns the stored answer without showing an alert. An isolated macOS alert window showed the checkbox; clicking it and then Cancel returned `false`, and a second command invocation returned `false` immediately without a dialog. The primary action callback and `true` result were observed in an earlier isolated `no-view` command. `Alert.ActionStyle.Destructive` marks either button as a macOS destructive action; an isolated window displayed the primary Delete button in red. `Default` and `Cancel` currently use the native default button layout, without separate style handling. `confirmAlert` now forwards `icon` and `Image.fallback`; the host confines local files to the extension or bundled icons directory before loading them in AppKit. Public HTTPS and supported data URL alert icons use the bounded host image loader and temporary cache described above. The alert choice file is scoped to the extension's support directory, which its sandboxed worker can write; this is persistence for the extension's own prompt, not a protected trust decision. The shim also exports `Action.Style`, `AlertActionStyle`, and deprecated component aliases for the already-supported Form and Action components. These additions do not make the SDK fully compatible.
 Host-side environment metadata is injected on every command, tool, and resource invocation: `environment.raycastVersion` identifies XCast itself, while appearance, text size, and development mode are host-provided values. The current compatibility baseline is Raycast API 2.11.1; XCast does not impersonate Raycast, and `environment.canAccess()` reports XCast capability flags rather than proving macOS authorization.
 
-| Extension Store | S1: wrapper-manifest schema/validation and pure strict Ed25519 index verification in `xcast-core`; no network or installer yet | Registry, publish, install/update/remove, discovery UI, key provisioning, freshness/rollback policy and license checks |
+| Extension Store | S1 schema/validation and strict Ed25519 index verification; native searchable read-only browser for locally registered packages, with metadata and command details | Online catalog, registry, publish, install/update/remove, key provisioning, freshness/rollback policy and license checks |
 | Cloud sync | PostgreSQL change API; explicit desktop CLI sync for Quicklinks and Snippets with local tombstones, revision cursors and conflict copies. Temporary PostgreSQL round-trip checked create, download, conflicting edits and delete. | Repeatable CI acceptance, background sync, devices, encrypted payloads |
 | SaaS account and tokens | Self-hosted account provisioning and password CLI; Argon2 password login, temporary lockout, token issue/revoke and account-scoped sync. Password reset revokes existing tokens. Desktop CLI `login` reads a password from stdin and prints a token; `account` uses `XCAST_SYNC_TOKEN`. Tokens are not saved by the client. | Self-registration, account recovery, client sign-in UI and saved session, device management, end-to-end tests |
 | Teams | Create/list teams; owner/admin/member roles; list, add, remove and change members with role checks. Adding a member requires an existing account. Desktop CLI can list teams. | Client team administration, invitations, ownership transfer, richer administration |
@@ -1860,3 +1864,31 @@ review found no definite blocker within S1 and did not independently rerun tests
 No full workspace/bridge or native GUI acceptance was repeated for this core-only
 increment. S2 registry reads are next; SaaS production, release readiness and
 GitHub Actions remain unstarted. Delivery is through local commits only.
+
+## 2026-11-08 — Mac Extension Store interface first
+
+The user prioritized the native Mac interface ahead of registry/backend work.
+“Browse Extension Store” now opens a searchable, read-only browser of locally
+registered packages, grouped by directory, with metadata, commands and location.
+Online discovery and install/update are explicitly unavailable. Return cannot
+execute an extension from this view, and Cmd-K does not open an action panel.
+Browsing needs no account, starts no extension worker and changes no sandbox.
+Local publisher metadata remains unverified plain text.
+
+Manifest reads run in a background thread with a 256 KiB read bound and
+nonblocking open/regular-file validation. Missing, corrupt and unsupported
+manifests retain visible registrations. A stalled ordinary file on a network
+mount can still delay the background load; no timeout is implemented.
+
+[Evidence](evidence/2026-11-08-store-mac-ui/README.md) records desktop **162/162**,
+fmt, all-target Clippy with existing warnings, build/ad-hoc bundle and serial
+native acceptance. Empty/populated catalogs, keyboard/mouse selection, details,
+command search, no matches, clear, read-only behavior and Escape/reopen pass;
+an extension-execution marker remained absent. The separate review's blocking
+manifest-read finding was fixed; final review found no definite blocker.
+
+This is the local UI subset, not completion of S5's search/install acceptance.
+Registry, publishing and install/update/remove remain pending. Phase B's
+unfinished work remains deferred; Phase C/D and Actions have not started.
+Full workspace/bridge tests and production signing were not repeated. Delivery
+is through local commits only.

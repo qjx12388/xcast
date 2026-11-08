@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 111, in <module>
+    capture("empty-local-catalog", ["0 local extension"])
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 67, in capture
+    wait_for(matches, f"{name}: {expected}")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 39, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: empty-local-catalog: ['0 local extension']; inspect /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-08-store-mac-ui/native

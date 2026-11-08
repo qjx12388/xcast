@@ -25,10 +25,14 @@ conclusion is claimed. Full material/font/spacing/footer and all-combination
 visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
 retains its recorded scope. Per the user's 2026-11-08 instruction, unfinished
 Phase B work is [deferred, not completed](phase-b-deferred-2026-11-08.md).
-Phase B3 (Extension Store) has started with S1: the wrapper-manifest schema and
-pure signed-index verifier. Registry, publishing, installation and discovery UI
-remain unimplemented; Phase C/D and GitHub Actions remain unstarted. Delivery
-continues through local commits only.
+Phase B3 (Extension Store) includes S1's wrapper-manifest schema and signed-index
+verifier, plus a [native Mac Store interface](evidence/2026-11-08-store-mac-ui/README.md)
+prioritized by the user ahead of registry work. “Browse Extension Store” opens a
+searchable, read-only list of locally registered packages and their details;
+the online catalog and installation are explicitly unavailable. This reuses the
+native list/detail host; it does not complete S5's search/install acceptance.
+Registry, publishing and install/update/remove remain unimplemented; Phase C/D
+and GitHub Actions remain unstarted. Delivery continues through local commits only.
 
 Earlier increments retain their original scope:
 

@@ -1,0 +1,24 @@
+find notes
+Online catalog coming soon • Browse extensions on this Mac
+On this Mac
+Local extension
+Alpha Tools
+Local
+This local package has not been verified by the Store.
+Extension
+Alpha Tools
+Description
+Alpha Tools local acceptance package
+Version
+1.2.3
+Publisher (unverified)
+Local Author
+Commands
+Location
+Metadata
+Find Notes, Open Notes
+/Users/corrin/codexProjects/xcast/docs/evidence
+/2026-11-08-store-mac-ui/native/alpha-tools
+Read from package.json
+Extension Store
+1 / 4 browse • Esc back

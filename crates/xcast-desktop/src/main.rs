@@ -48,6 +48,7 @@ mod extension_http;
 mod extension_process;
 mod extension_schedule;
 mod extension_sql;
+mod extension_store_ui;
 mod file_picker;
 mod file_search;
 mod input;
@@ -3626,7 +3627,8 @@ impl Launcher {
             self.file_generation
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        let leaving_files = matches!(self.mode, Mode::FileSearch | Mode::ClipboardHistory)
+        let leaving_files = (matches!(self.mode, Mode::FileSearch | Mode::ClipboardHistory)
+            || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true))
             && matches!(mode, Mode::Search);
         if !matches!(&mode, Mode::ExtensionView { view, .. } if view["kind"] == "form") {
             self.invalid_date_drafts.clear();
@@ -4079,6 +4081,9 @@ impl Launcher {
             Mode::Search | Mode::FileSearch => return self.launch(cx),
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
+                if view["xcastStore"] == true {
+                    return Ok(());
+                }
                 if view["xcastMcp"] == true {
                     let action = extension_actions(view, self.selected)
                         .get(action_selection)
@@ -4890,6 +4895,18 @@ impl Launcher {
                 },
             );
         }
+        if self.query.is_empty() || "browse extension store".contains(&self.query.to_lowercase()) {
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:extension-store".into(),
+                    kind: EntryKind::Command,
+                    title: "Browse Extension Store".into(),
+                    subtitle: "Browse local extensions · online catalog coming soon".into(),
+                    target: String::new(),
+                },
+            );
+        }
         if self.query.is_empty() || "mcp servers".contains(&self.query.to_lowercase()) {
             self.entries.insert(
                 0,
@@ -5444,6 +5461,50 @@ impl Launcher {
                     {"id":"input", "kind":"textarea", "title":"JSON input or resource URI", "value":"{}", "placeholder":"{} or resource://…"}
                 ]}),
             }, "{}", "Tool JSON input", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:extension-store" {
+            self.extension_generation += 1;
+            let generation = self.extension_generation;
+            self.extension_depth = 1;
+            self.extension_query.clear();
+            self.selected = 0;
+            self.set_mode(
+                Mode::ExtensionView {
+                    title: "Extension Store".into(),
+                    view: serde_json::json!({"kind":"list", "xcastStore":true,
+                        "items":[], "empty":"Loading local extensions…"}),
+                },
+                "",
+                "Search local extensions…",
+                cx,
+            );
+            self.status = None;
+            self.results_scroll.scroll_to_item(0);
+            let entries = self.store.list();
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(extension_store_ui::view(entries));
+            });
+            cx.spawn(async move |this, cx| loop {
+                match receiver.try_recv() {
+                    Ok(mut view) => {
+                        let _ = this.update(cx, |launcher, cx| {
+                            if launcher.extension_generation != generation
+                                || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
+                            extension_store_ui::filter(&mut view, launcher.input.read(cx).text());
+                            launcher.mode = Mode::ExtensionView { title:"Extension Store".into(), view };
+                            launcher.selected = 0;
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        Timer::after(Duration::from_millis(40)).await;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                }
+            }).detach();
             return Ok(());
         }
         if entry.id == "xcast:mcp-servers" {
@@ -7056,7 +7117,10 @@ impl Render for Launcher {
         let action_search_empty = self.action_panel_open
             && matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if filtered_action_indices(&extension_actions(view, self.selected), &self.action_query).is_empty());
-        let action_hint = if action_search_empty {
+        let action_hint = if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true)
+        {
+            "↑ / ↓ browse · Esc back".to_owned()
+        } else if action_search_empty {
             "No matching actions · Esc: close actions".to_owned()
         } else if let Mode::ExtensionView { view, .. } = &self.mode {
             let actions = extension_actions(view, self.selected);
@@ -7502,7 +7566,7 @@ impl Render for Launcher {
                         return;
                     }
                 }
-                if matches!(this.mode, Mode::ExtensionView { .. })
+                if matches!(&this.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] != true)
                     && event.keystroke.modifiers.platform
                     && event.keystroke.key == "k"
                 {
@@ -7925,6 +7989,10 @@ impl Render for Launcher {
             .when_some(dropdown_row, |view, row| view.child(row))
             .children(dropdown_popup_rows)
             .when_some(link_row, |view, row| view.child(row))
+            .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true), |view| view.child(
+                div().px_4().pb_2().text_sm().text_color(rgb(0x9da5b5))
+                    .child("Online catalog coming soon · Browse extensions on this Mac")
+            ))
             .child(
                 div()
                     .flex()
@@ -7982,7 +8050,8 @@ impl Render for Launcher {
                         )
                     ))
                     .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(div().child(action_hint.clone())))
-                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
+                    .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true), |row| row.child(action_hint.clone()))
+                    .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] != true), |row| row.child(
                         div().flex().items_center().gap(px(6.)).h(px(36.)).px_3().rounded_full()
                         .border_1().border_color(rgb(0x4a4a4a)).bg(rgb(0x383838))
                         .when_some(action_icon, |row, (path, mask)| {
@@ -8650,7 +8719,13 @@ fn main() -> Result<()> {
                         return;
                     }
                     if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
-                        if view["kind"] == "form" {
+                        if view["xcastStore"] == true {
+                            if composing { return; }
+                            extension_store_ui::filter(view, &query);
+                            launcher.selected = 0;
+                            launcher.action_selection = 0;
+                            launcher.results_scroll.scroll_to_item(0);
+                        } else if view["kind"] == "form" {
                             let field = &view["fields"][launcher.selected];
                             if !host_text_editable_form_row(field) { return; }
                             if field["kind"] == "date" {
