@@ -1,0 +1,9 @@
+Registered 1 commands
+PASS owned capture 1812x578
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/menu-bar-extra-window.py", line 505, in <module>
+    hover_tooltip("Toggle loading")
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/menu-bar-extra-window.py", line 405, in hover_tooltip
+    raise AssertionError(f"invalid retry geometry for {title!r}: {reopened}")
+AssertionError: invalid retry geometry for 'Toggle loading': ['0', '1169', '0', '0']

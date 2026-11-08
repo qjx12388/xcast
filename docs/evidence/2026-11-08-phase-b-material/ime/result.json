@@ -1,0 +1,102 @@
+[
+  {
+    "label": "main-composing",
+    "state": {
+      "form": false,
+      "query": "prefix-ni hao",
+      "draft": "",
+      "count": 0
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "main-committed",
+    "state": {
+      "form": false,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 0
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "actions-composing",
+    "state": {
+      "form": false,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 1
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "actions-romanization",
+    "state": {
+      "form": false,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 1
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "actions-committed",
+    "state": {
+      "form": false,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 1
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "actions-backspace",
+    "state": {
+      "form": false,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 2
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "actions-cancelled",
+    "state": {
+      "form": false,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 2
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "form-initial",
+    "state": {
+      "form": true,
+      "query": "prefix-你好",
+      "draft": "",
+      "count": 2
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "form-composing",
+    "state": {
+      "form": true,
+      "query": "prefix-你好",
+      "draft": "ni hao",
+      "count": 2
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  },
+  {
+    "label": "form-committed",
+    "state": {
+      "form": true,
+      "query": "prefix-你好",
+      "draft": "你好",
+      "count": 2
+    },
+    "source": "com.apple.inputmethod.SCIM.ITABC"
+  }
+]

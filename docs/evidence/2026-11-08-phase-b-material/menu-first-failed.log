@@ -1,0 +1,17 @@
+Registered 1 commands
+PASS owned capture 1812x578
+PASS native MenuBarExtra loading title and tooltip
+PASS native MenuBarExtra loading-to-ready update and callback
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/menu-bar-extra-window.py", line 518, in <module>
+    hover_tooltip("Toggle quietly", option=True)
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/menu-bar-extra-window.py", line 429, in hover_tooltip
+    subprocess.run([str(WINDOW_HELPER), 'capture-owned', str(gui.pid), str(backdrop.pid),
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                    str(ocr_image), rectangle], check=True)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/private/tmp/xcast-menu-bar-window-3_9xma8_/window-helper', 'capture-owned', '17829', '17821', '/private/tmp/xcast-menu-bar-window-3_9xma8_/alternate-tooltip-ocr.png', '923,0,877,289']' returned non-zero exit status 1.

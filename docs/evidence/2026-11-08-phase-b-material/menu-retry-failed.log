@@ -1,0 +1,17 @@
+Registered 1 commands
+RETRY owned tooltip capture: No owned window intersects requested capture rectangle
+RETRY owned tooltip capture: No owned window intersects requested capture rectangle
+PASS native MenuBarExtra loading title and tooltip
+PASS native MenuBarExtra loading-to-ready update and callback
+RETRY owned tooltip capture: No owned window intersects requested capture rectangle
+PASS owned capture 1754x578
+PASS native MenuBarExtra Option alternate callback
+PASS owned capture 432x330
+PASS owned capture 272x138
+PASS native section/submenu callbacks, Cmd-Shift-J and disabled-item click guards
+PASS native NSImage.isTemplate on initial/replacement icons; observations /private/tmp/xcast-menu-bar-window-ml4n73ga/native-status-images.jsonl
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/menu-bar-extra-window.py", line 563, in <module>
+    raise AssertionError(f"native tooltip OCR missing after callback checks:\n{details}")
+AssertionError: native tooltip OCR missing after callback checks:
+'Toggle loading' option=False: OCR artifact /private/tmp/xcast-menu-bar-window-ml4n73ga/primary-tooltip-ocr.png

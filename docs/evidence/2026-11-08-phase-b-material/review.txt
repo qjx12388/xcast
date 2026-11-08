@@ -1,0 +1,6 @@
+Narrow independent review by /root/phase_b_material_review:
+
+The surface fix preserves the selected-row highlight and non-extension input backgrounds. The new assertion targets the opaque patches shown by the regression capture.
+I found no additional confirmed issue and did not run GUI tests.
+
+Scope: surface continuity fix only; this is not certification of the entire increment.

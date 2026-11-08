@@ -1,0 +1,23 @@
+{
+  "display": {
+    "height": 1440,
+    "width": 2560,
+    "uuid": "291963EF-FCA5-4FF7-A756-923C51D858B0",
+    "x": -2560,
+    "y": 0,
+    "scale": 1,
+    "id": 5
+  },
+  "backdropSequence": [
+    "dark",
+    "light",
+    "dark"
+  ],
+  "medianLevels": [
+    28.800712265074253,
+    59.223196506500244,
+    28.800712265074253
+  ],
+  "bundleSHA256": "5ffc128c0a7158687df987c10cfdd2e99badabafbbc922fa352f013a5a0b2169",
+  "scope": "Native background response only; no whole-window parity or blur-kernel equivalence."
+}

@@ -1,0 +1,28 @@
+Registered 4 commands
+PASS owned capture 1500x950
+PASS dates
+PASS owned capture 1500x950
+PASS metadata
+PASS owned capture 1500x950
+PASS panel
+PASS owned capture 1500x950
+PASS panel-root
+PASS owned capture 1500x950
+PASS panel-submenu
+PASS owned capture 1500x950
+PASS panel-reopened
+PASS owned capture 1500x950
+PASS panel-scroll
+PASS owned capture 1500x950
+PASS list
+UNVERIFIED material probe: Probe intersects foreign window (layer 20)
+Probe occluded before capture
+PASS owned capture 1500x950
+PASS list-light-backdrop
+UNVERIFIED material probe: Probe intersects foreign window (layer 20)
+Probe occluded before capture
+PASS owned capture 1500x950
+PASS grid
+/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py:179: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  levels = {name: statistics.median(min(pixel) for pixel in current.crop(box).getdata())
+PASS visual samples; inspect comparisons at /private/tmp/xcast-visual-comparison-ea0ozd_y

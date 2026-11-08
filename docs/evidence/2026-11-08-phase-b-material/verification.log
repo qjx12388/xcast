@@ -1,0 +1,8 @@
+PASS Python syntax: action-panel-window.py
+PASS Python syntax: menu-bar-extra-window.py
+PASS Python syntax: visual-comparison-window.py
+PASS archived reproduction Python syntax
+PASS archive README local links
+PASS current bundle SHA256 matches archived final bundle
+PASS result records parse and retain both passing/failing menu states
+PASS git diff --check

@@ -332,7 +332,7 @@ try:
     # AppKit may consume the first pointer click for activation after keyboard
     # launch. Focus the owned header before testing the Actions button itself.
     click_window(300, 30)
-    click_window(640, 452)
+    click_window(680, 452)
     capture_content("opened", ["Keyboard First", "Keyboard Second"])
     # The left side of the main list must remain visible at the same position.
     def list_text(label):

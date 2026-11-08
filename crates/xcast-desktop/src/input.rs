@@ -895,12 +895,8 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .when(!self.compact, |element| {
-                element.bg(rgb(if self.extension_search {
-                    0x151515
-                } else {
-                    0x2a2e38
-                }))
+            .when(!self.compact && !self.extension_search, |element| {
+                element.bg(rgb(0x2a2e38))
             })
             .text_color(rgb(0xf2f4f8))
             .line_height(px(if self.compact || self.extension_search {
@@ -931,12 +927,8 @@ impl Render for TextInput {
                     .p(px(4.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll_handle)
-                    .when(!self.compact, |element| {
-                        element.bg(rgb(if self.extension_search {
-                            0x151515
-                        } else {
-                            0x2a2e38
-                        }))
+                    .when(!self.compact && !self.extension_search, |element| {
+                        element.bg(rgb(0x2a2e38))
                     })
                     .child(TextElement { input: cx.entity() }),
             )

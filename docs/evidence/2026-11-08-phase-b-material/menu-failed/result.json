@@ -1,0 +1,24 @@
+{
+  "statusTitleAndHelp": true,
+  "primaryAndAlternateCallbacks": true,
+  "initialAndReplacementTemplateImages": true,
+  "nativeItemImagesAndTooltipProperties": true,
+  "itemTooltipOCR": false,
+  "tooltipFailures": [
+    {
+      "title": "Toggle loading",
+      "option": false,
+      "artifact": "/private/tmp/xcast-menu-bar-window-ml4n73ga/primary-tooltip-ocr.png"
+    }
+  ],
+  "sectionDisabledShortcutAndSubmenu": true,
+  "shortcutCallback": true,
+  "disabledItemClickGuards": true,
+  "snapshot": {
+    "loading": true,
+    "toggles": 11,
+    "eventType": "left-click",
+    "sectionClicks": 2,
+    "nestedClicks": 1
+  }
+}

@@ -1,0 +1,8 @@
+Registered 1 commands
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/navigation-callback-window.py", line 144, in <module>
+    wait_for(lambda: state() == "PUSHED", "second onPush callback")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/navigation-callback-window.py", line 81, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: second onPush callback; inspect /private/tmp/xcast-navigation-callback-h3b95o1n

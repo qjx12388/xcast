@@ -1736,3 +1736,39 @@ neither was rerun in this increment. No dependency, filesystem or permission
 boundary changed. Bridge/workspace suites were not rerun for the desktop-only
 change. Phase B remains incomplete; Store/C/D and Actions were not started.
 Delivery is local only.
+
+## 2026-11-08 — Native material, Metadata divider and MenuBarExtra combinations
+
+The [material archive](evidence/2026-11-08-phase-b-material/README.md) records
+native blurred window backing with translucent extension surfaces, tighter
+keycap spacing/padding/radii while preserving the measured 18pt height, and a
+Metadata divider extending beneath its independently scrolling body. The main
+launcher retains its opaque surface; local SDK features require no account.
+
+MenuBarExtra native acceptance now includes sections, images, disabled root and
+submenu items, actual Cmd-Shift-J activation, nested callbacks and both primary
+and Option-alternate tooltip OCR. The observer reads actual recursive NSMenuItem
+properties; enabled callbacks and disabled click guards use extension state.
+The final bundle passes the complete menu suite, but earlier tooltip tracking/
+capture failures remain archived; this does not establish deterministic tracking.
+
+Visual-comparison and menu captures use ScreenCaptureKit's owned-window allowlist
+and an owned opaque backdrop. Full-desktop diagnostics were removed from this
+menu harness. Capture resolution follows the actual display backing scale;
+logical SCDisplay widths otherwise change text rasterization on Retina. Filtered
+captures flatten behind-window NSVisualEffectView and cannot prove live blur
+response or whole-window parity. A separate external-display live probe passes
+dark/light/dark medians **28.80 → 59.22 → 28.80**. It is cropped before capture,
+retained only as a median, and rejects foreign-window overlap. Its pre/post
+checks cannot rule out transient interference; the rejected built-in-display
+sample remains unaccepted. This proves background response, not blur-kernel
+equivalence. Desktop **158/158**, build/bundle, fmt and clippy (existing warnings)
+pass. The final bundle also passes visual, ActionPanel, physical Pinyin,
+loading/components, Metadata, DatePicker and navigation acceptance. Navigation's
+second push failed once before two unchanged passes; no root cause is claimed.
+See the archive for metrics and all relevant failed attempts.
+
+Full visual parity and real non-UTF-8 native filesystem operations remain open.
+Prior shared-Space spanning and cross-Space evidence retains its recorded scope;
+neither a new filesystem nor broader permissions were introduced. Phase B is
+incomplete. Store/C/D and Actions remain unstarted; delivery is local only.

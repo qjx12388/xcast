@@ -1,0 +1,8 @@
+RUN tests
+PASS tests
+RUN bundle
+PASS bundle
+RUN clippy
+PASS clippy
+RUN fmt
+PASS fmt

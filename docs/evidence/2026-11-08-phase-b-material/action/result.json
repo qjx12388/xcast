@@ -1,0 +1,38 @@
+{
+  "keyboardFirst": 1,
+  "keyboardSecond": 6,
+  "mouse": 3,
+  "submenuOpened": 2,
+  "nested": 1,
+  "override": 1,
+  "scroll": 2,
+  "overridden": true,
+  "mainQuery": "preserved action escape outside",
+  "formSubmitted": "draft edited retained",
+  "formDraft": "draft edited retained",
+  "formWrongAction": 2,
+  "choiceForm": {
+    "checked": true,
+    "option": "one",
+    "count": 2
+  },
+  "emptyForm": {
+    "checked": false,
+    "option": "one",
+    "count": 2
+  },
+  "footerIcons": {
+    "commandOverride": {
+      "command": 1296,
+      "extension": 0
+    },
+    "manifestFallback": {
+      "command": 0,
+      "extension": 1296
+    },
+    "hostCleared": {
+      "command": 0,
+      "extension": 0
+    }
+  }
+}

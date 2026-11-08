@@ -3,6 +3,18 @@
 #import <objc/runtime.h>
 #include <unistd.h>
 
+static NSArray *menuItems(NSMenu *menu) {
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSMenuItem *entry in menu.itemArray) {
+        [items addObject:@{@"title": entry.title, @"hasImage": @((BOOL)(entry.image != nil)),
+                           @"tooltip": entry.toolTip ?: @"", @"enabled": @(entry.enabled),
+                           @"separator": @(entry.separatorItem), @"alternate": @(entry.alternate),
+                           @"key": entry.keyEquivalent, @"modifiers": @(entry.keyEquivalentModifierMask),
+                           @"items": entry.submenu ? menuItems(entry.submenu) : @[]}];
+    }
+    return items;
+}
+
 @interface NSStatusBar (XCastAcceptance)
 - (NSStatusItem *)xcast_observedStatusItemWithLength:(CGFloat)length;
 @end
@@ -24,15 +36,10 @@
         if (!current) { [timer invalidate]; return; }
         NSStatusBarButton *button = current.button;
         NSImage *image = button.image;
-        NSMutableArray *items = [NSMutableArray array];
-        for (NSMenuItem *entry in current.menu.itemArray) {
-            [items addObject:@{@"title": entry.title, @"hasImage": @((BOOL)(entry.image != nil)),
-                               @"tooltip": entry.toolTip ?: @""}];
-        }
         NSDictionary *state = @{
             @"pid": @(getpid()), @"title": button.title ?: @"",
             @"hasImage": @((BOOL)(image != nil)), @"isTemplate": @(image.isTemplate),
-            @"width": @(image.size.width), @"height": @(image.size.height), @"items": items
+            @"width": @(image.size.width), @"height": @(image.size.height), @"items": menuItems(current.menu)
         };
         if ([state isEqual:previous]) return;
         previous = state;

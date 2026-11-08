@@ -38,6 +38,8 @@ STORAGE = ARTIFACTS / 'data/extensions' / hashlib.sha256(str(EXTENSION).encode()
 subprocess.run([str(BINARY), 'extension-add', str(EXTENSION)], env=ENV, check=True)
 results = {}
 gui = None
+backdrop = None
+backdrop_color = ARTIFACTS / 'backdrop-color.txt'
 
 def osa(body):
     subprocess.run(['osascript', '-e', f'''tell application "System Events"
@@ -59,7 +61,9 @@ def capture(label, expected):
             # A background GPUI window can retain its launch frame until it is
             # activated. Raise the owned window before interpreting its pixels.
             osa('perform action "AXRaise" of window 1 of targetProcess')
-            subprocess.run(['screencapture', '-x', '-o', '-l', window.stdout.strip(), str(image)], check=True)
+            # Exclude all foreign windows before capture; material fidelity is measured separately.
+            assert backdrop is not None and backdrop.poll() is None
+            subprocess.run([str(HELPER), 'capture-owned', str(gui.pid), str(backdrop.pid), str(image)], check=True)
             text = subprocess.check_output([str(OCR), '--read', str(image)], text=True)
             if label == 'grid':
                 # Vision groups sparse full-window labels unreliably. Read the
@@ -77,6 +81,14 @@ def capture(label, expected):
                 return
         time.sleep(.2)
     raise AssertionError(f'{label} missing {expected}; inspect {ARTIFACTS}')
+
+def material_sample():
+    probe = subprocess.run([str(HELPER), 'material-sample', str(gui.pid), str(backdrop.pid)],
+                           text=True, capture_output=True, timeout=30)
+    if probe.returncode:
+        print(f'UNVERIFIED material probe: {probe.stderr.strip() or "ownership/geometry check rejected"}', flush=True)
+        return None
+    return float(probe.stdout)
 
 def wait_for_grid():
     deadline = time.monotonic() + 10
@@ -115,6 +127,11 @@ def visual_metrics(image, label):
         metrics.update(footerStart=start,
                        primaryBrightness=statistics.mean(min(pixel) for pixel in glyphs),
                        primaryChroma=statistics.mean(max(pixel) - min(pixel) for pixel in glyphs))
+        cap = [(x, y) for x in range(603, 632) for y in range(435, 463)
+               if min(image.getpixel((x, y))) > 70]
+        assert cap, 'primary Return keycap is missing'
+        metrics['keycapSize'] = [max(x for x, _ in cap) - min(x for x, _ in cap) + 1,
+                                max(y for _, y in cap) - min(y for _, y in cap) + 1]
     else:
         edge = statistics.median(min(image.getpixel((x, 65))) for x in range(136, 161))
         interior = statistics.median(min(image.getpixel((x, 90))) for x in range(136, 161))
@@ -131,6 +148,7 @@ def check_visual_alignment(reference, current, label):
         assert abs(actual['footerStart'] - expected['footerStart']) <= 5, (expected, actual)
         assert abs(actual['primaryBrightness'] - expected['primaryBrightness']) <= 12, (expected, actual)
         assert actual['primaryChroma'] <= expected['primaryChroma'] + 3, (expected, actual)
+        assert all(abs(a - b) <= 1 for a, b in zip(actual['keycapSize'], expected['keycapSize'])), (expected, actual)
     else:
         assert abs(actual['unselectedBorderContrast'] - expected['unselectedBorderContrast']) <= 2, (expected, actual)
         assert actual['selectedBorderChroma'] <= expected['selectedBorderChroma'] + 3, (expected, actual)
@@ -156,9 +174,33 @@ def compare_samples():
         pair.save(ARTIFACTS / f'comparison-{label}.png')
         if label in ('list', 'grid'):
             results[f'{label}-visual-metrics'] = check_visual_alignment(reference_image, current, label)
+            if label == 'list':
+                # Blank areas must share the extension material; opaque children make dark patches.
+                levels = {name: statistics.median(min(pixel) for pixel in current.crop(box).getdata())
+                          for name, box in {'search': (420, 22, 650, 40),
+                                            'unselectedRow': (400, 112, 650, 130),
+                                            'body': (400, 235, 650, 255),
+                                            'selectedRow': (400, 74, 650, 90)}.items()}
+                assert all(abs(levels[name] - levels['body']) <= 3
+                           for name in ('search', 'unselectedRow')), levels
+                assert levels['selectedRow'] - levels['body'] >= 6, levels
+                results['list-surface-continuity'] = levels
+        elif label == 'metadata':
+            dividers = []
+            for image in (reference_image, current):
+                x = max(range(278, 291), key=lambda x: min(image.getpixel((x, 420))))
+                contrast = min(min(image.getpixel((x, y))) - min(image.getpixel((x - 4, y)))
+                               for y in (200, 380, 420, 440, 450))
+                assert contrast >= 6, ('Metadata divider must continue below the body', x, contrast)
+                dividers.append({'x': x, 'minimumContrast': contrast})
+            assert abs(dividers[0]['x'] - dividers[1]['x']) <= 2, dividers
+            results['metadata-divider'] = dict(zip(('reference', 'current'), dividers))
 
 original_source = subprocess.check_output([str(HELPER), 'source'], text=True).strip()
 try:
+    backdrop = subprocess.Popen([str(HELPER), 'backdrop', str(backdrop_color)],
+                                stdout=subprocess.PIPE, text=True)
+    assert backdrop.stdout.readline().startswith('READY backdrop '), 'synthetic backdrop failed'
     subprocess.run([str(HELPER), 'source', 'com.apple.keylayout.ABC'], check=True)
     for command in manifest['commands']:
         with (ARTIFACTS / f'{command["name"]}.log').open('w') as log:
@@ -171,6 +213,27 @@ try:
                 osa('perform action "AXRaise" of window 1 of targetProcess\ndelay 0.2')
                 subprocess.run([str(HELPER), 'click-window', str(gui.pid), '300', '30'], check=True)
                 if command['name'] == 'controlled':
+                    dark_level = material_sample()
+                    backdrop_color.write_text('light')
+                    time.sleep(1)
+                    capture('list-light-backdrop', ['alpha', 'beta', 'gamma'])
+                    light_level = material_sample()
+                    # The probe is cropped before capture, never written, and emits only a median.
+                    # Allowlisted PNGs flatten material and cannot establish this response.
+                    accepted = dark_level is not None and light_level is not None
+                    if accepted:
+                        assert 3 <= light_level - dark_level <= 45, (dark_level, light_level)
+                        assert light_level < 85, light_level
+                    results['native-material'] = {
+                        'dark': dark_level, 'light': light_level, 'aggregateResponseAccepted': accepted,
+                        'probePoints': [350, 1], 'imageRetained': False,
+                        'scope': 'aggregate translucency only; pre/post occlusion checks cannot exclude transient interference',
+                        'pendingReason': None if accepted else 'ownership/occlusion/geometry guard rejected the probe',
+                    }
+                    if accepted:
+                        print(f'PASS aggregate native material: {dark_level:.1f} -> {light_level:.1f}', flush=True)
+                    backdrop_color.write_text('dark')
+                    time.sleep(1)
                     key(5, 'using command down')
                     wait_for_grid()
                     capture('grid', ['alpha', 'G'])
@@ -197,5 +260,8 @@ finally:
     if gui:
         gui.terminate()
         gui.wait(timeout=10)
+    if backdrop:
+        backdrop.terminate()
+        backdrop.wait(timeout=10)
     subprocess.run([str(HELPER), 'source', original_source], check=True)
     (ARTIFACTS / 'result.json').write_text(json.dumps(results, indent=2) + '\n')

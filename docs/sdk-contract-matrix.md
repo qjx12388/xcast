@@ -4,6 +4,21 @@
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
+Latest [Phase B material/MenuBarExtra evidence](evidence/2026-11-08-phase-b-material/README.md)
+records a blurred native backing with translucent extension surfaces, tighter
+18pt keycaps, and a Metadata divider that continues below the scroll body.
+MenuBarExtra sections, images, disabled root/submenu items, Cmd-Shift-J, nested
+callbacks and primary/alternate tooltip OCR pass in the actual AppKit menu.
+Visual-comparison and menu captures allowlist owned windows and synthetic backdrops;
+filtered material appearance is not live-material proof. A separate guarded
+external-display probe passes dark/light/dark response (28.80/59.22/28.80),
+without claiming blur-kernel equivalence. The final bundle passes desktop
+158/158 and eight serial native suites. Menu tracking failures and one second-
+push failure before two unchanged navigation passes remain archived and unresolved.
+Complete visual parity and real non-UTF-8 native file operations remain open.
+Shared-Space geometry
+retains its prior scoped acceptance; no Store/C/D or Actions work has begun.
+
 最新 [解锁后最终 bundle 验收](evidence/2026-11-08-phase-b-unlocked/README.md)覆盖上一轮锁屏 pending：底栏主动作改半粗白字与 6pt 间距；实测发现 Detail 缺返回按钮，现复用已有返回处理及 Form 的 45pt 无搜索页头，并保留隐藏输入焦点。desktop **158/158**、build/bundle、fmt、clippy（既有警告）通过。最终 bundle 串行 visual、navigation、完整 ActionPanel、真实系统拼音、组件切换/加载/回调均通过；Detail 的 Cmd-K、实际返回点击/onPop 和 Cmd-B 已验证。九个视觉状态、七组已检查参考并排图及固定 List/Grid 像素抽样通过；完整视觉 parity 仍开放。
 
 最新 [共享 Space 验收](evidence/2026-11-07-phase-b-shared-spaces/README.md)：用户关闭独立 Space 后，AppKit 实际设置为 false；`(-400,100) 600×300` 横跨矩形的 SDK/独立 AX 几何及恢复通过，普通双屏移动保持共享 desktopId 通过。本轮只改验收脚本，重编译 Swift 并通过 Python 语法和两项原生验收，未重跑 desktop/bridge/workspace。下面旧横跨失败记录仅适用于独立 Space 开启时；任意矩形、完整视觉和真实非 UTF-8 原生文件操作仍待验收。

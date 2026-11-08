@@ -1,0 +1,5 @@
+<stdin>:4: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+{'search': 21.0, 'unselectedRow': 21.0, 'body': 43.0}
+Traceback (most recent call last):
+  File "<stdin>", line 6, in <module>
+AssertionError: {'search': 21.0, 'unselectedRow': 21.0, 'body': 43.0}

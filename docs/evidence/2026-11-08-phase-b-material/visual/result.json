@@ -1,0 +1,158 @@
+{
+  "dates": {
+    "expected": [
+      "DATE PICKER READY",
+      "2026-11-02"
+    ],
+    "ocr": "<\nDate\nDate Time\nCompare Date Picker\n2026-11-02\n2026-11-02 14:30:00\nDATE PICKER READY\nCalendar\nCalendar\nPick Action Date\nActions\n"
+  },
+  "metadata": {
+    "expected": [
+      "Metadata"
+    ],
+    "ocr": "<\nSearch...\nMetadata ... Accessor...\nV READY\nMetadata Acceptance\nStatus\nActions\nDocumentation\nPLAIN\nReady\nCLICK TAG\nhttps://example.invalid/docs 7\nCompare Metadata\nAuto Focus Root\nActions\n"
+  },
+  "panel": {
+    "expected": [
+      "ACTION PANEL READY"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nKeyboard First\nActions\n"
+  },
+  "panel-root": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n+\n"
+  },
+  "panel-submenu": {
+    "expected": [
+      "Nested Action"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nOpen Submenu...\nNested Action\nCompare Action Panel\nSearch..\n"
+  },
+  "panel-reopened": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n+\n"
+  },
+  "panel-scroll": {
+    "expected": [
+      "Scrollable Action 48"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nScrollable Action 43\nScrollable Action 44\nScrollable Action 45\nScrollable Action 46\nScrollable Action 47\nScrollable Action 48\nCompare Action Panel\nSearch for actions...\n"
+  },
+  "list": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "<\nalpha\nalpha\nbeta\ngamma\nCompare List and Grid\nChange Controlled Props\nActions\n"
+  },
+  "list-light-backdrop": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "< alpha\nalpha\nbeta\ngamma\nCompare List and Grid\nChange Controlled Props\nActions\n"
+  },
+  "native-material": {
+    "dark": null,
+    "light": null,
+    "aggregateResponseAccepted": false,
+    "probePoints": [
+      350,
+      1
+    ],
+    "imageRetained": false,
+    "scope": "aggregate translucency only; pre/post occlusion checks cannot exclude transient interference",
+    "pendingReason": "ownership/occlusion/geometry guard rejected the probe"
+  },
+  "grid-state": {
+    "kind": "grid",
+    "searchText": "alpha",
+    "selectedItemId": "alpha",
+    "lastEvent": "selection-callback"
+  },
+  "grid": {
+    "expected": [
+      "alpha",
+      "G"
+    ],
+    "ocr": "eydle\nB\nD\nCompare List and Grid\nZ\nChange Controlled Props\nActions\n\nalpha\n\nB\nD\nE\nZ\n"
+  },
+  "metadata-divider": {
+    "reference": {
+      "x": 284,
+      "minimumContrast": 21
+    },
+    "current": {
+      "x": 285,
+      "minimumContrast": 9
+    }
+  },
+  "list-visual-metrics": {
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 442,
+      "primaryBrightness": 222.97514340344168,
+      "primaryChroma": 0.06883365200764818,
+      "keycapSize": [
+        18,
+        18
+      ]
+    },
+    "current": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 443,
+      "primaryBrightness": 221.72509960159363,
+      "primaryChroma": 0,
+      "keycapSize": [
+        18,
+        18
+      ]
+    }
+  },
+  "list-surface-continuity": {
+    "search": 43.0,
+    "unselectedRow": 43.0,
+    "body": 43.0,
+    "selectedRow": 52.0
+  },
+  "grid-visual-metrics": {
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    },
+    "current": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    }
+  }
+}

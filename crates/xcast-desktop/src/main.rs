@@ -11,7 +11,7 @@ use global_hotkey::{
 use gpui::{
     div, img, prelude::*, px, rgb, rgba, size, App, Application, Bounds, Context, Entity,
     Focusable, KeyDownEvent, ObjectFit, PathPromptOptions, PromptButton, PromptLevel, ScrollHandle,
-    StyledImage, Timer, Window, WindowBounds, WindowOptions,
+    StyledImage, Timer, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
 };
 #[cfg(target_os = "macos")]
 use objc::{class, msg_send, sel, sel_impl};
@@ -837,17 +837,17 @@ fn shortcut_keycaps(label: &str) -> Vec<String> {
 fn shortcut_badges(label: &str) -> gpui::Div {
     div()
         .flex()
-        .gap_1()
+        .gap(px(3.))
         .items_center()
         .children(shortcut_keycaps(label).into_iter().map(|key| {
             div()
                 .min_w(px(16.))
                 .h(px(18.))
-                .px(px(3.))
+                .px(px(2.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(5.))
+                .rounded(px(4.))
                 .border_1()
                 .border_color(rgb(0x535353))
                 .text_size(px(12.))
@@ -6228,8 +6228,6 @@ impl Render for Launcher {
                             .min_w_0()
                             .overflow_y_scroll()
                             .overflow_x_hidden()
-                            .border_l_1()
-                            .border_color(rgb(0x353535))
                             .flex()
                             .flex_col()
                             .children(extension_detail_rows(
@@ -6553,11 +6551,9 @@ impl Render for Launcher {
                                                 .rounded_md()
                                                 .text_size(px(13.))
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                                .bg(rgb(if index == self.selected {
-                                                    0x343434
-                                                } else {
-                                                    0x151515
-                                                }))
+                                                .when(index == self.selected, |row| {
+                                                    row.bg(rgb(0x343434))
+                                                })
                                         })
                                         .when(is_grid, |card| {
                                             card.child(
@@ -7832,8 +7828,12 @@ impl Render for Launcher {
             .flex_col()
             .relative()
             .size_full()
-            .bg(rgb(if matches!(self.mode, Mode::ExtensionView { .. }) { 0x151515 } else { 0x20232c }))
+            .bg(if matches!(self.mode, Mode::ExtensionView { .. }) { rgba(0x151515dd) } else { rgb(0x20232c) })
             .text_color(rgb(0xf2f4f8))
+            .when(list_detail.is_some(), |root| root.child(
+                div().absolute().left(gpui::relative(0.38)).top(px(64.)).bottom_0()
+                    .w(px(1.)).bg(rgb(0x353535))
+            ))
             // Views without a visible input still need a focus target for action shortcuts.
             .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "detail"
                 || (view["kind"] == "form" && !host_text_editable_form_row(&view["fields"][self.selected]))), |root| root.child(
@@ -8458,6 +8458,7 @@ fn main() -> Result<()> {
                         cx,
                     ))),
                     titlebar: None,
+                    window_background: WindowBackgroundAppearance::Blurred,
                     ..Default::default()
                 },
                 |_, cx| {

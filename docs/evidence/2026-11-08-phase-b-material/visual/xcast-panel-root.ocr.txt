@@ -1,0 +1,13 @@
+< Search actions
+ACTION PANEL READY NATIVE READY
+STATE keyboard=0 mouse=0 submenu=0 override=0
+Compare Action Panel
+Acceptance Panel Overlay
+Keyboard First
+Keyboard Second
+Mouse Action
+Open Submenu...
+Override Actions
+Scrollable Action 01
+Search for actions...
++

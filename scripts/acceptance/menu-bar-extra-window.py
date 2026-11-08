@@ -17,8 +17,6 @@ import tempfile
 import time
 import zlib
 
-from PIL import Image
-
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-menu-bar-window-", dir="/tmp")).resolve()
@@ -63,9 +61,11 @@ export default function Command() {
   const [loading, setLoading] = React.useState(true);
   const [toggles, setToggles] = React.useState(0);
   const [eventType, setEventType] = React.useState(null);
+  const [sectionClicks, setSectionClicks] = React.useState(0);
+  const [nestedClicks, setNestedClicks] = React.useState(0);
   React.useEffect(() => {
-    void LocalStorage.setItem('snapshot', JSON.stringify({loading, toggles, eventType}));
-  }, [loading, toggles, eventType]);
+    void LocalStorage.setItem('snapshot', JSON.stringify({loading, toggles, eventType, sectionClicks, nestedClicks}));
+  }, [loading, toggles, eventType, sectionClicks, nestedClicks]);
   const title = loading ? 'Menu Loading' : 'Menu Ready';
   const tooltip = loading ? 'Menu tooltip loading' : 'Menu tooltip ready';
   return React.createElement(MenuBarExtra, {title, tooltip,
@@ -74,7 +74,19 @@ export default function Command() {
       onAction: event => { setEventType(event.type); setLoading(value => !value); setToggles(value => value + 1); },
       alternate: React.createElement(MenuBarExtra.Item, {title: 'Toggle quietly', tooltip: 'Toggle quietly tooltip', icon: 'template-ready.png',
         onAction: event => { setEventType(event.type); setLoading(value => !value); setToggles(value => value + 10); }} )}),
-    React.createElement(MenuBarExtra.Item, {title: 'Status ' + toggles}));
+    React.createElement(MenuBarExtra.Item, {title: 'Status ' + toggles}),
+    React.createElement(MenuBarExtra.Section, {title: 'Combination Section'},
+      React.createElement(MenuBarExtra.Item, {title: 'Section Action', icon: 'template.png',
+        shortcut: {modifiers: ['cmd', 'shift'], key: 'j'},
+        onAction: () => setSectionClicks(value => value + 1)}),
+      React.createElement(MenuBarExtra.Item, {title: 'Disabled Action', disabled: true,
+        onAction: () => setSectionClicks(value => value + 100)})),
+    React.createElement(MenuBarExtra.Submenu, {title: 'Nested Menu'},
+      React.createElement(MenuBarExtra.Item, {title: 'Nested Action', icon: 'template-ready.png',
+        onAction: () => setNestedClicks(value => value + 1)}),
+      React.createElement(MenuBarExtra.Separator),
+      React.createElement(MenuBarExtra.Item, {title: 'Nested Disabled', disabled: true,
+        onAction: () => setNestedClicks(value => value + 100)})));
 }
 '''.replace('READY_ICON', json.dumps('data:image/png;base64,' + base64.b64encode(
     (EXTENSION / 'template-ready.png').read_bytes()).decode())))
@@ -87,6 +99,7 @@ if parser.parse_args().static:
     raise SystemExit(0)
 
 gui = None
+backdrop = None
 log = (ARTIFACTS / "launcher.log").open("w")
 tooltip_failures = []
 
@@ -147,6 +160,66 @@ def native_menu_images():
                for title in ['Toggle loading', 'Toggle quietly']):
             return True
     return False
+
+
+def native_menu_combinations():
+    for line in reversed(STATUS_IMAGES.read_text().splitlines()):
+        try:
+            state = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if state.get('pid') != gui.pid:
+            continue
+        items = {item['title']: item for item in state['items']}
+        if not all(title in items for title in ['Combination Section', 'Section Action', 'Disabled Action', 'Nested Menu']):
+            continue
+        nested = items['Nested Menu']['items']
+        section = items['Section Action']
+        return (not items['Combination Section']['enabled']
+                and section['enabled'] and section['hasImage'] and section['key'] == 'j'
+                and section['modifiers'] == (1 << 20 | 1 << 17)
+                and not items['Disabled Action']['enabled']
+                and any(item['separator'] for item in state['items'])
+                and len(nested) == 3 and nested[0]['title'] == 'Nested Action'
+                and nested[0]['enabled'] and nested[0]['hasImage']
+                and nested[1]['separator'] and not nested[2]['enabled'])
+    return False
+
+
+def capture_menu(label, submenu=None):
+    # Capture the owned menu rectangle over the synthetic all-display backdrop.
+    nested = f'''perform action "AXPress" of menu item "{submenu}" of menuRef
+delay 0.4
+set menuRef to menu 1 of menu item "{submenu}" of menuRef''' if submenu else ''
+    script = f'''tell application "System Events"
+set targetProcess to first application process whose unix id is {gui.pid}
+repeat with barRef in menu bars of targetProcess
+repeat with itemRef in menu bar items of barRef
+  if name of itemRef is "⟳ Menu Loading" then
+    key code 53
+    perform action "AXPress" of itemRef
+    delay 0.4
+    set menuRef to menu 1 of itemRef
+    {nested}
+    set p to position of menuRef
+    set s to size of menuRef
+    return (item 1 of p as text) & "," & (item 2 of p as text) & "," & (item 1 of s as text) & "," & (item 2 of s as text)
+  end if
+end repeat
+end repeat
+error "owned menu not found"
+end tell'''
+    rectangle = subprocess.check_output(['osascript', '-e', script], text=True).strip()
+    values = [int(value) for value in rectangle.split(',')]
+    assert len(values) == 4 and all(value > 0 for value in values[2:]), rectangle
+    assert backdrop is not None and backdrop.poll() is None
+    image = ARTIFACTS / f'{label}.png'
+    subprocess.run([str(WINDOW_HELPER), 'capture-owned', str(gui.pid), str(backdrop.pid), str(image), rectangle], check=True)
+    text = subprocess.check_output([str(OCR), '--read', str(image)], text=True)
+    expected = ['Nested Action', 'Nested Disabled'] if submenu else ['Combination Section', 'Section Action', 'Disabled Action', 'Nested Menu']
+    assert all(value.lower() in text.lower() for value in expected), text
+    (ARTIFACTS / f'{label}.ocr.txt').write_text(text)
+    reset_modifiers()
 
 
 def status_items():
@@ -276,11 +349,7 @@ end tell'''
     (ARTIFACTS / ("alternate-tooltip-geometry.json" if option else "primary-tooltip-geometry.json")).write_text(
         json.dumps({"title": title, "option": option, "x": x, "y": y,
                     "width": width, "height": height}, indent=2))
-    # Capture the menu while it is definitely open.  If the later hover move
-    # closes it, this distinguishes an invalid AX rectangle from modifier
-    # state being lost during the synthetic mouse event.
-    before = ARTIFACTS / ("alternate-tooltip-before-move.png" if option else "primary-tooltip-before-move.png")
-    subprocess.run(["screencapture", "-x", "-m", str(before)], check=True)
+    # Preserve owned AX state before the hover tracking transition.
     ax_snapshot = f'''tell application "System Events"
 set targetProcess to first application process whose unix id is {gui.pid}
 set resultRows to ""
@@ -320,12 +389,11 @@ end tell'''
     # tracked alternate menu before its tooltip timer can fire.
     # A same-coordinate mouseMoved event is not guaranteed to retrigger
     # AppKit's menu-item tracking (especially when primary/alternate rows have
-    # identical geometry).  Move outside the menu first, then back over the
+    # identical geometry). Move outside the menu first, then back over the
     # target while retaining System Events' Option state for alternates.
     try:
         expected_text = "Toggle quietly tooltip" if option else "Toggle loading tooltip"
         text = ""
-        image = ARTIFACTS / ("alternate-tooltip.png" if option else "primary-tooltip.png")
         # AppKit can occasionally miss the first tracking transition. Retry
         # one complete menu session, including a fresh open and geometry read,
         # while preserving the exact tooltip assertion.
@@ -350,25 +418,20 @@ end tell'''
             time.sleep(0.15)
             subprocess.run(return_args, check=True)
             time.sleep(3.0)
-            subprocess.run(["screencapture", "-x", "-m", str(image)], check=True)
-            # AX uses points; screencapture -m uses primary-display pixels.
-            # Full-desktop images are diagnostic only and must not be archived.
             ocr_image = ARTIFACTS / ("alternate-tooltip-ocr.png" if option else "primary-tooltip-ocr.png")
             screens = json.loads(subprocess.check_output([str(WINDOW_HELPER), "screens"], text=True))
-            primary = next(screen for screen in screens if screen['x'] == 0 and screen['y'] == 0)
-            assert 0 <= x < primary['width'] and 0 <= y < primary['height'], "menu is not on captured primary display"
-            with Image.open(image) as screenshot:
-                scale_x = screenshot.width / primary['width']
-                scale_y = screenshot.height / primary['height']
-                assert abs(scale_x - scale_y) < 0.01, "unexpected screenshot aspect ratio"
-                margin_x, margin_y = 360, 220
-                crop_box = (
-                    max(0, int((x - margin_x) * scale_x)),
-                    max(0, int((y - margin_y) * scale_y)),
-                    min(screenshot.width, int((x + width + margin_x) * scale_x)),
-                    min(screenshot.height, int((y + height + margin_y) * scale_y)),
-                )
-                screenshot.crop(crop_box).save(ocr_image)
+            screen = next(screen for screen in screens if screen['x'] <= x < screen['x'] + screen['width']
+                          and screen['y'] <= y < screen['y'] + screen['height'])
+            left, top = max(screen['x'], x - 360), max(screen['y'], y - 220)
+            right = min(screen['x'] + screen['width'], x + width + 360)
+            bottom = min(screen['y'] + screen['height'], y + height + 220)
+            rectangle = ','.join(str(round(value)) for value in (left, top, right - left, bottom - top))
+            captured = subprocess.run([str(WINDOW_HELPER), 'capture-owned', str(gui.pid), str(backdrop.pid),
+                                       str(ocr_image), rectangle], text=True, capture_output=True)
+            if captured.returncode:
+                print(f'RETRY owned tooltip capture: {captured.stderr.strip() or "menu closed before capture"}', flush=True)
+                continue
+            print(captured.stdout, end='', flush=True)
             text = subprocess.check_output([str(OCR), "--read", str(ocr_image)], text=True, timeout=8)
             if expected_text in text:
                 break
@@ -376,7 +439,7 @@ end tell'''
             tooltip_failures.append({
                 "title": title,
                 "option": option,
-                "artifact": str(image),
+                "artifact": str(ocr_image),
             })
     finally:
         subprocess.run(["osascript", "-e", 'tell application "System Events" to key code 53'], check=True)
@@ -384,14 +447,18 @@ end tell'''
             subprocess.run(["osascript", "-e", 'tell application "System Events" to key up option'], check=True)
 
 
-def click_status_menu(title, option=False):
+def click_status_menu(title, option=False, submenu=None, keyboard=False):
     expected = "Toggle quietly" if option else title
     # The preceding tooltip hover can leave AppKit closing its tracking session.
     # Wait for a fresh menu before clicking instead of trusting one AX snapshot.
-    wait_for(lambda: any(name == expected for name, _ in menu_rows(option)),
+    wait_for(lambda: any(name == (submenu or expected) for name, _ in menu_rows(option)),
              f"native menu item {expected!r} visible before click")
     option_down = "key down option" if option else ""
     option_up = "key up option" if option else ""
+    nested = f'''perform action "AXPress" of menu item "{submenu}" of menuRef
+    delay 0.3
+    set menuRef to menu 1 of menu item "{submenu}" of menuRef''' if submenu else ''
+    activation = 'keystroke "j" using {command down, shift down}' if keyboard else 'click menuItem'
     script = f'''tell application "System Events"
 set targetProcess to first application process whose unix id is {gui.pid}
 repeat with barRef in menu bars of targetProcess
@@ -400,9 +467,11 @@ repeat with itemRef in menu bar items of barRef
     {option_down}
     perform action "AXPress" of itemRef
     delay 0.3
-    repeat with menuItem in menu items of menu 1 of itemRef
+    set menuRef to menu 1 of itemRef
+    {nested}
+    repeat with menuItem in menu items of menuRef
       if name of menuItem is "{expected}" then
-        click menuItem
+        {activation}
         {option_up}
         return
       end if
@@ -418,6 +487,8 @@ end tell'''
 
 try:
     reset_modifiers()
+    backdrop = subprocess.Popen([str(WINDOW_HELPER), 'backdrop'], stdout=subprocess.PIPE, text=True)
+    assert backdrop.stdout.readline().startswith('READY backdrop '), 'synthetic backdrop failed'
     subprocess.run([str(BINARY), "extension-add", str(EXTENSION)], env=ENV, check=True)
     gui = subprocess.Popen([str(BINARY)], env={**ENV,
         "DYLD_INSERT_LIBRARIES": str(OBSERVER),
@@ -454,15 +525,34 @@ try:
              "alternate callback")
     print("PASS native MenuBarExtra Option alternate callback", flush=True)
 
+    wait_for(native_menu_combinations, "native section/disabled/shortcut/submenu combinations")
+    capture_menu('combination-menu')
+    capture_menu('combination-submenu', 'Nested Menu')
+    click_status_menu('Section Action')
+    wait_for(lambda: snapshot().get('sectionClicks') == 1, 'section callback')
+    click_status_menu('Nested Action', submenu='Nested Menu')
+    wait_for(lambda: snapshot().get('nestedClicks') == 1, 'submenu callback')
+    click_status_menu('Section Action', keyboard=True)
+    wait_for(lambda: snapshot().get('sectionClicks') == 2, 'Cmd-Shift-J callback')
+    click_status_menu('Disabled Action')
+    time.sleep(.3)
+    assert snapshot().get('sectionClicks') == 2, 'disabled item dispatched a callback'
+    reset_modifiers()
+    click_status_menu('Nested Disabled', submenu='Nested Menu')
+    time.sleep(.3)
+    assert snapshot().get('nestedClicks') == 1, 'disabled submenu item dispatched a callback'
+    reset_modifiers()
+    print('PASS native section/submenu callbacks, Cmd-Shift-J and disabled-item click guards', flush=True)
+
     # AX checks titles/callbacks; the test-only observer independently reads the
     # actual status button's NSImage properties inside this isolated process.
-    screenshot = ARTIFACTS / "status-item-template-observation.png"
-    subprocess.run(["screencapture", "-x", "-m", str(screenshot)], check=True)
-    print(f"PASS native NSImage.isTemplate on initial/replacement icons; observations {STATUS_IMAGES}; screenshot {screenshot}", flush=True)
+    print(f"PASS native NSImage.isTemplate on initial/replacement icons; observations {STATUS_IMAGES}", flush=True)
     (ARTIFACTS / "result.json").write_text(json.dumps({
         "statusTitleAndHelp": True, "primaryAndAlternateCallbacks": True,
         "initialAndReplacementTemplateImages": True, "nativeItemImagesAndTooltipProperties": True,
         "itemTooltipOCR": not tooltip_failures, "tooltipFailures": tooltip_failures,
+        "sectionDisabledShortcutAndSubmenu": True, "shortcutCallback": True,
+        "disabledItemClickGuards": True, "snapshot": snapshot(),
     }, indent=2))
     if tooltip_failures:
         details = "\n".join(
@@ -476,4 +566,7 @@ finally:
     if gui is not None:
         gui.terminate()
         gui.wait(timeout=10)
+    if backdrop is not None:
+        backdrop.terminate()
+        backdrop.wait(timeout=10)
     log.close()

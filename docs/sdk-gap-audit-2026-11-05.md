@@ -2,6 +2,20 @@
 
 ## Current authoritative status (2026-11-08)
 
+The [material/MenuBarExtra increment](evidence/2026-11-08-phase-b-material/README.md)
+adds native blurred backing, translucent extension surfaces, compact 18pt keycap
+spacing and a full-height Metadata split divider. Actual AppKit section/submenu
+callbacks, Cmd-Shift-J and disabled-item click guards pass, alongside primary/
+alternate tooltip OCR and native item/image observations. Visual-comparison and
+menu captures use an owned-window allowlist. Filtered captures flatten behind-window material;
+a separate guarded external-display dark/light/dark probe passes (28.80/59.22/
+28.80), proving background response only. The built-in sample remains rejected.
+Desktop 158/158 and eight final-bundle native suites pass; earlier menu tracking
+failures and a second-push failure before two unchanged navigation passes remain
+archived, without a claimed root-cause fix. Full visual parity and
+native operations on real non-UTF-8 files are still open. The preceding shared-
+Space geometry scope is unchanged. Store/C/D and GitHub Actions remain unstarted.
+
 The [unlocked final-bundle archive](evidence/2026-11-08-phase-b-unlocked/README.md)
 supersedes the locked-console pending checkpoint. Footer primary labels now use
 semibold white text and a 6pt gap. Actual header-click acceptance exposed a

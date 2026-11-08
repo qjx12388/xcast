@@ -1,9 +1,129 @@
 // Real AppKit editor and CGEvent input for the isolated A7 acceptance script.
 import AppKit
 import Carbon
+import ScreenCaptureKit
 
 let args = CommandLine.arguments
-if args[1] == "sources" {
+if args[1] == "capture-owned" || args[1] == "material-sample" {
+    // Filter before capture; desktop rectangle screenshots can expose floating windows.
+    let sample = args[1] == "material-sample"
+    guard args.count >= (sample ? 4 : 5), let targetPID = Int32(args[2]),
+          let backdropPID = Int32(args[3]), targetPID != backdropPID else { exit(2) }
+    Task { @MainActor in
+        do {
+            let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+            let targets = content.windows.filter { $0.owningApplication?.processID == targetPID }
+            let frame: CGRect
+            if sample {
+                guard let window = targets.first(where: { $0.windowLayer == 0 }) else { exit(1) }
+                frame = CGRect(x: window.frame.minX + 200, y: window.frame.minY + 260, width: 350, height: 1)
+                guard window.frame.contains(frame) else { exit(1) }
+            } else if args.count > 5 {
+                let values = args[5].split(separator: ",").compactMap { Double($0) }
+                guard values.count == 4, values.allSatisfy({ $0.isFinite }),
+                      values[2] > 0, values[3] > 0 else { exit(2) }
+                frame = CGRect(x: values[0], y: values[1], width: values[2], height: values[3])
+            } else {
+                guard let window = targets.first(where: { $0.windowLayer == 0 }) else { exit(1) }
+                frame = window.frame
+            }
+            guard let display = content.displays.first(where: { $0.frame.contains(frame) }),
+                  let backdrop = content.windows.first(where: {
+                      $0.owningApplication?.processID == backdropPID && $0.frame.contains(frame)
+                  }) else { exit(1) }
+            let owned = targets.filter { $0.frame.intersects(frame) }
+            guard !owned.isEmpty else {
+                fputs("No owned window intersects requested capture rectangle\n", stderr)
+                exit(1)
+            }
+            func clearProbe() -> Bool {
+                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+                var targetAbove = false
+                for window in windows {
+                    guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                          let rect = CGRect(dictionaryRepresentation: bounds), rect.intersects(frame),
+                          (window[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+                    let pid = (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+                    if pid == backdropPID && rect.contains(frame) { return targetAbove }
+                    guard pid == targetPID else {
+                        fputs("Probe intersects foreign window (layer \(window[kCGWindowLayer as String] ?? -1))\n", stderr)
+                        return false
+                    }
+                    if rect.contains(frame) { targetAbove = true }
+                }
+                return false
+            }
+            if sample && !clearProbe() { fputs("Probe occluded before capture\n", stderr); exit(1) }
+            let filter = sample ? SCContentFilter(display: display, excludingWindows: [])
+                                : SCContentFilter(display: display, including: owned + [backdrop])
+            let config = SCStreamConfiguration()
+            config.sourceRect = frame.offsetBy(dx: -display.frame.minX, dy: -display.frame.minY)
+            guard let screen = NSScreen.screens.first(where: {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == display.displayID
+            }) else { exit(1) }
+            // SCDisplay.width uses points on Retina; preserve native text rasterization.
+            let scale = screen.backingScaleFactor
+            guard scale.isFinite, scale >= 1, scale <= 4 else { exit(1) }
+            config.colorSpaceName = CGColorSpace.sRGB
+            config.width = Int((frame.width * scale).rounded())
+            config.height = Int((frame.height * scale).rounded())
+            config.showsCursor = false
+            let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+            guard image.width == config.width, image.height == config.height else {
+                fputs("Capture dimensions mismatch: \(image.width)x\(image.height), expected \(config.width)x\(config.height)\n", stderr)
+                exit(1)
+            }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            if sample {
+                guard clearProbe() else { fputs("Probe occluded after capture\n", stderr); exit(1) }
+                var levels: [Double] = []
+                for y in 0..<image.height {
+                    for x in 0..<image.width {
+                        guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { exit(1) }
+                        levels.append(min(color.redComponent, color.greenComponent, color.blueComponent) * 255)
+                    }
+                }
+                levels.sort()
+                print(levels[levels.count / 2])
+                exit(0)
+            }
+            guard let png = bitmap.representation(using: .png, properties: [:]) else { exit(1) }
+            try png.write(to: URL(fileURLWithPath: args[4]), options: .atomic)
+            print("PASS owned capture \(config.width)x\(config.height)")
+            exit(0)
+        } catch {
+            fputs("Owned capture failed: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+    RunLoop.main.run()
+} else if args[1] == "backdrop" {
+    // Cover every display with owned pixels before capturing translucent windows.
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    let colorFile = args.count > 2 ? args[2] : ""
+    let windows = NSScreen.screens.map { screen -> NSWindow in
+        let window = NSWindow(contentRect: screen.frame, styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        window.backgroundColor = NSColor(srgbRed: 0.125, green: 0.125, blue: 0.125, alpha: 1)
+        window.orderFrontRegardless()
+        return window
+    }
+    let timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+        let light = (try? String(contentsOfFile: colorFile, encoding: .utf8)) == "light"
+        let level = light ? 0.8 : 0.125
+        for window in windows {
+            window.backgroundColor = NSColor(srgbRed: level, green: level, blue: level, alpha: 1)
+        }
+    }
+    RunLoop.main.add(timer, forMode: .common)
+    print("READY backdrop \(windows.count) screens")
+    fflush(stdout)
+    app.run()
+} else if args[1] == "sources" {
     let sources = TISCreateInputSourceList(nil, false).takeRetainedValue() as! [TISInputSource]
     for source in sources {
         let id = unsafeBitCast(TISGetInputSourceProperty(source, kTISPropertyInputSourceID), to: CFString.self) as String
