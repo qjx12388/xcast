@@ -1,0 +1,21 @@
+Registered 4 commands
+PASS dates
+PASS metadata
+PASS panel
+PASS panel-root
+PASS panel-submenu
+PASS panel-reopened
+PASS panel-scroll
+PASS list
+PASS grid
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 194, in <module>
+    compare_samples()
+    ~~~~~~~~~~~~~~~^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 158, in compare_samples
+    results[f'{label}-visual-metrics'] = check_visual_alignment(reference_image, current, label)
+                                         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 132, in check_visual_alignment
+    assert abs(actual['primaryBrightness'] - expected['primaryBrightness']) <= 12, (expected, actual)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ({'backBounds': [22, 25, 29, 38], 'footerStart': 442, 'primaryBrightness': 222.97514340344168, 'primaryChroma': 0.06883365200764818}, {'backBounds': [22, 25, 29, 38], 'footerStart': 438, 'primaryBrightness': 200.84754521963825, 'primaryChroma': 0})

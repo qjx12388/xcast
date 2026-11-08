@@ -1,10 +1,10 @@
 # XCast / Raycast SDK contract matrix
 
-审计日期：2026-11-07。固定比较输入为 Raycast `@raycast/api` 2.11.1
+审计日期：2026-11-08。固定比较输入为 Raycast `@raycast/api` 2.11.1
 (`/tmp/raycast-api-2.11.1.d.ts`) 与 `@raycast/utils` 2.3.3 的公开声明及实现。
 这是行为与验收台账；导出名字齐全不构成完整兼容证明。
 
-最新 [页头/底栏/Grid 检查点](evidence/2026-11-07-phase-b-footer-grid/README.md)：返回按钮使用内嵌居中 SVG，底栏主动作/Actions 改中性色并减少重复内距，Grid 未选边框与底色一致、选中边框改中性灰。desktop **158/158**、build/bundle、fmt、clippy（既有警告）、静态 fixture 和旧图/参考图像素测量自检通过。当前控制台锁屏阻止原生实窗验收，新版点击/快捷键/IME/导航和像素回归仍 pending，不宣称视觉通过；解锁后继续串行 visual/ActionPanel 验收。历史实窗证据仅适用于当时的 bundle。
+最新 [解锁后最终 bundle 验收](evidence/2026-11-08-phase-b-unlocked/README.md)覆盖上一轮锁屏 pending：底栏主动作改半粗白字与 6pt 间距；实测发现 Detail 缺返回按钮，现复用已有返回处理及 Form 的 45pt 无搜索页头，并保留隐藏输入焦点。desktop **158/158**、build/bundle、fmt、clippy（既有警告）通过。最终 bundle 串行 visual、navigation、完整 ActionPanel、真实系统拼音、组件切换/加载/回调均通过；Detail 的 Cmd-K、实际返回点击/onPop 和 Cmd-B 已验证。九个视觉状态、七组已检查参考并排图及固定 List/Grid 像素抽样通过；完整视觉 parity 仍开放。
 
 最新 [共享 Space 验收](evidence/2026-11-07-phase-b-shared-spaces/README.md)：用户关闭独立 Space 后，AppKit 实际设置为 false；`(-400,100) 600×300` 横跨矩形的 SDK/独立 AX 几何及恢复通过，普通双屏移动保持共享 desktopId 通过。本轮只改验收脚本，重编译 Swift 并通过 Python 语法和两项原生验收，未重跑 desktop/bridge/workspace。下面旧横跨失败记录仅适用于独立 Space 开启时；任意矩形、完整视觉和真实非 UTF-8 原生文件操作仍待验收。
 

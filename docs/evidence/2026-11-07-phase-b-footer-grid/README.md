@@ -1,5 +1,9 @@
 # Phase B: header, footer and Grid styles (2026-11-07)
 
+Superseded for native regression by the [2026-11-08 unlocked final-bundle
+acceptance](../2026-11-08-phase-b-unlocked/README.md). The pending statements below
+record the historical locked-console checkpoint.
+
 This is an implementation checkpoint with **native visual acceptance pending**.
 No new screenshot is presented as proof that the final bundle renders correctly.
 

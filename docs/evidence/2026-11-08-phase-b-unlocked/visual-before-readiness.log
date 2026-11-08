@@ -1,0 +1,13 @@
+Registered 4 commands
+PASS dates
+PASS metadata
+PASS panel
+PASS panel-root
+PASS panel-submenu
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 188, in <module>
+    capture('panel-scroll', ['Scrollable Action 48'])
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/visual-comparison-window.py", line 79, in capture
+    raise AssertionError(f'{label} missing {expected}; inspect {ARTIFACTS}')
+AssertionError: panel-scroll missing ['Scrollable Action 48']; inspect /private/tmp/xcast-visual-comparison-etmsq3hz

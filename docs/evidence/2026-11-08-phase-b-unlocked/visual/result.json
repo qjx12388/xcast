@@ -1,0 +1,114 @@
+{
+  "dates": {
+    "expected": [
+      "DATE PICKER READY",
+      "2026-11-02"
+    ],
+    "ocr": "<\nDate\nDate Time\nCompare Date Picker\n2026-11-02\n2026-11-02 14:30:00\nDATE PICKER READY\nCalendar\nCalendar\nPick Action Date\nActions\nK\n"
+  },
+  "metadata": {
+    "expected": [
+      "Metadata"
+    ],
+    "ocr": "<\nSearch...\nMetadata ... Accessor...\nv READY\nMetadata Acceptance\nStatus\nActions\nDocumentation\nPLAIN\nReady\nCLICK TAG\nhttps://example.invalid/docs 7\nCompare Metadata\nAuto Focus Root\nActions\n"
+  },
+  "panel": {
+    "expected": [
+      "ACTION PANEL READY"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nKeyboard First\nActions\nK\n"
+  },
+  "panel-root": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n+\n"
+  },
+  "panel-submenu": {
+    "expected": [
+      "Nested Action"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nOpen Submenu\u2026.\nNested Action\nSearch\u2026.\n"
+  },
+  "panel-reopened": {
+    "expected": [
+      "Keyboard First",
+      "Open Submenu"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nCompare Action Panel\nAcceptance Panel Overlay\nKeyboard First\nKeyboard Second\nMouse Action\nOpen Submenu...\nOverride Actions\nScrollable Action 01\nSearch for actions...\n+\n"
+  },
+  "panel-scroll": {
+    "expected": [
+      "Scrollable Action 48"
+    ],
+    "ocr": "< Search actions\nACTION PANEL READY NATIVE READY\nSTATE keyboard=0 mouse=0 submenu=0 override=0\nScrollable Action 43\nScrollable Action 44\nScrollable Action 45\nScrollable Action 46\nScrollable Action 47\nScrollable Action 48\nCompare Action Panel\nSearch for actions...\n"
+  },
+  "list": {
+    "expected": [
+      "alpha",
+      "beta",
+      "gamma"
+    ],
+    "ocr": "\u2039 alpha\nalpha\nbeta\ngamma\nCompare List and Grid\nChange Controlled Props +\nActions\nK\n"
+  },
+  "grid-state": {
+    "kind": "grid",
+    "searchText": "alpha",
+    "selectedItemId": "alpha",
+    "lastEvent": "selection-callback"
+  },
+  "grid": {
+    "expected": [
+      "alpha",
+      "G"
+    ],
+    "ocr": "< alpha\nB\nE\nZ\nCompare List and Grid\nChange Controlled Props\nActions\nK\n\nalpha\n\nG\nD\nE\nZ\nE\n"
+  },
+  "list-visual-metrics": {
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 442,
+      "primaryBrightness": 222.97514340344168,
+      "primaryChroma": 0.06883365200764818
+    },
+    "current": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "footerStart": 438,
+      "primaryBrightness": 221.72509960159363,
+      "primaryChroma": 0
+    }
+  },
+  "grid-visual-metrics": {
+    "reference": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    },
+    "current": {
+      "backBounds": [
+        22,
+        25,
+        29,
+        38
+      ],
+      "unselectedBorderContrast": 0,
+      "selectedBorderChroma": 0
+    }
+  }
+}

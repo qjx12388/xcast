@@ -128,6 +128,21 @@ end tell'''], check=True, stdout=subprocess.DEVNULL)
     activate()
     wait_for(lambda: state() == "PUSHED", "onPush callback")
     capture("pushed", "PUSHED PAGE")
+    subprocess.run(["osascript", "-e", f'''tell application "System Events"
+set p to first application process whose unix id is {gui.pid}
+set frontmost of p to true
+tell p to keystroke "k" using command down
+end tell'''], check=True, stdout=subprocess.DEVNULL)
+    capture("detail-actions", "Search for actions")
+    subprocess.run([str(HELPER), "key-code", "53"], check=True)
+    capture("detail-actions-closed", "PUSHED PAGE")
+    subprocess.run([str(HELPER), "move-window", str(gui.pid), "24", "32"], check=True)
+    subprocess.run([str(HELPER), "click-window", str(gui.pid), "24", "32"], check=True)
+    wait_for(lambda: state() == "RETURNED", "header back button onPop callback")
+    capture("header-returned", "POP CALLBACK OK")
+    activate()
+    wait_for(lambda: state() == "PUSHED", "second onPush callback")
+    capture("pushed-again", "PUSHED PAGE")
     subprocess.run([str(HELPER), "click-window", str(gui.pid), "300", "40"], check=True)
     subprocess.run(["osascript", "-e", f'''tell application "System Events"
 set p to first application process whose unix id is {gui.pid}
@@ -136,7 +151,7 @@ tell p to keystroke "b" using command down
 end tell'''], check=True, stdout=subprocess.DEVNULL)
     wait_for(lambda: state() == "RETURNED", "onPop callback")
     capture("returned", "POP CALLBACK OK")
-    print(f"PASS: Action.Push, onPush, useNavigation.pop and onPop; artifacts {ARTIFACTS}")
+    print(f"PASS: Action.Push, onPush, Detail action panel, header back button, useNavigation.pop and onPop; artifacts {ARTIFACTS}")
 finally:
     if gui is not None:
         gui.terminate()

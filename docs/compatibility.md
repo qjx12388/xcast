@@ -1,24 +1,26 @@
 # Compatibility status
 
-## Current authoritative status (2026-11-07)
+## Current authoritative status (2026-11-08)
 
 This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
 
-Latest evidence is retained in [the action/Metadata archive](evidence/2026-11-06-phase-b-action-metadata/README.md)
-and [the bounds/byte-path archive](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md).
-Desktop tests pass **158/158**. Metadata rows/tags/link and narrow-list accessory
-clipping, action search/submenu labels and view-specific first/second default
-shortcuts were refined. Shortcuts use shared native/host submission without
-changing persistent action selection, including snapshot-free callbacks.
-ActionPanel independent counters, Metadata, editable date/calendar plus PickDate
-custom/default shortcuts, physical system Pinyin and isolated Account exact
-request bodies pass native regression. Eight visual states and seven retained
-reference pairs document the current UI, not complete visual parity. Valid PNG
-footer-icon evidence and ICC-to-sRGB pixel assertions remain in the preceding
-visual-alignment archive. Full materials/font/footer/MenuBarExtra combinations
-remain open; numeric editable dates plus native calendar are user-selected.
+Latest [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
+supersedes the locked-console header/footer/Grid checkpoint. Desktop tests pass
+**158/158**, build/ad-hoc bundle, fmt and clippy (existing warnings) pass. Footer
+primary text is semibold white with a 6pt gap. Detail now shares the existing
+back button and 45pt no-search header, retaining hidden input focus for actions.
+The final bundle passes serial visual, navigation, full ActionPanel, physical
+system Pinyin and component/loading/callback acceptance. Detail header click,
+onPop, Cmd-B and its Cmd-K action panel are observed directly. Nine visual
+states, seven retained-reference pairs and fixed List/Grid pixel assertions
+pass; the pairs document remaining differences, not full visual parity.
+Earlier [action/Metadata](evidence/2026-11-06-phase-b-action-metadata/README.md)
+and [bounds/byte-path](evidence/2026-11-06-phase-b-bounds-byte-paths/README.md)
+evidence retains its original scope. Complete materials/font/spacing/keycap and
+Metadata/MenuBarExtra combinations remain open. Numeric editable dates plus
+native calendar are user-selected.
 
 Cross-Space movement now uses a guarded private SkyLight operation. SDK-driven
 moves to an active Space on the other display and an inactive Space on the same
@@ -1708,3 +1710,29 @@ Phase B remains incomplete, including materials/font/visual combinations and
 native real non-UTF-8 file operations. Shared-Space geometry retains its recorded
 scope. No new filesystem or permission boundary was introduced; Store/C/D and
 GitHub Actions remain unstarted. Delivery is local only.
+
+## 2026-11-08 — Unlocked final-bundle native regression and Detail header
+
+The [unlocked archive](evidence/2026-11-08-phase-b-unlocked/README.md) supersedes
+the preceding locked-console pending result. Footer primary text is semibold
+white with a 6pt child gap. Actual header-click acceptance exposed that Detail
+had no back button and retained an unnecessary mode label/search field. Detail
+now uses the existing back handler and Form-style 45pt no-search header; hidden
+attached input focus preserves action shortcuts.
+
+Desktop **158/158**, build/ad-hoc bundle, fmt, clippy (existing warnings), Python
+syntax and diff checks pass. The final bundle passes serial visual, navigation,
+full ActionPanel, physical system Pinyin and component/loading/callback suites.
+Navigation checks Detail Cmd-K/Escape, header click/onPop, a second push and
+Cmd-B/useNavigation.pop. Main/action/Form Pinyin composition, commit, cancel,
+backspace and dispatch guards pass. Nine visual states and seven inspected
+reference pairs pass unchanged sampled List/Grid tolerances. The archive retains
+initial failures and fixes for panel readiness, label brightness and Detail back.
+
+Full visual parity remains open, including materials, exact fonts, spacing/
+keycaps and Metadata/MenuBarExtra combinations. Shared-Space geometry and
+native non-UTF-8 filesystem restrictions retain their preceding scoped evidence;
+neither was rerun in this increment. No dependency, filesystem or permission
+boundary changed. Bridge/workspace suites were not rerun for the desktop-only
+change. Phase B remains incomplete; Store/C/D and Actions were not started.
+Delivery is local only.

@@ -7834,13 +7834,12 @@ impl Render for Launcher {
             .size_full()
             .bg(rgb(if matches!(self.mode, Mode::ExtensionView { .. }) { 0x151515 } else { 0x20232c }))
             .text_color(rgb(0xf2f4f8))
-            // Choice-only and empty forms still need an attached focus target
-            // for keyboard navigation and action shortcuts.
-            .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"
-                && !host_text_editable_form_row(&view["fields"][self.selected])), |root| root.child(
+            // Views without a visible input still need a focus target for action shortcuts.
+            .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "detail"
+                || (view["kind"] == "form" && !host_text_editable_form_row(&view["fields"][self.selected]))), |root| root.child(
                     div().absolute().size(px(0.)).overflow_hidden().child(self.input.clone())
             ))
-            .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid" || view["kind"] == "form"), |root| root.child(
+            .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |root| root.child(
                 div()
                     .px_4()
                     .pt_3()
@@ -7849,7 +7848,7 @@ impl Render for Launcher {
                     .child(mode_label.clone()),
             ))
             .child(div().flex().items_center().px_4()
-                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid" || view["kind"] == "form"), |header| header.py_4().child(
+                .when(matches!(&self.mode, Mode::ExtensionView { .. }), |header| header.py_4().child(
                     div().w(px(30.)).h(px(30.)).flex().items_center().cursor_pointer()
                         .child(img(Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg,
                             include_bytes!("../../../extensions/bridge/icons/chevron-left-16.svg").to_vec())))
@@ -7872,8 +7871,8 @@ impl Render for Launcher {
                 ))
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.py_4())
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
-                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.h(px(45.)).py_0())
-                .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"), |header| header.child(div().flex_1().child(self.input.clone()))))
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.h(px(45.)).py_0())
+                .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.child(div().flex_1().child(self.input.clone()))))
             .when_some(clipboard_toolbar, |view, row| view.child(row))
             .when_some(expansion_panel, |view, panel| view.child(panel))
             .when_some(dropdown_row, |view, row| view.child(row))
@@ -7937,14 +7936,14 @@ impl Render for Launcher {
                     ))
                     .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(div().child(action_hint.clone())))
                     .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
-                        div().flex().items_center().gap_2().h(px(36.)).px_3().rounded_full()
+                        div().flex().items_center().gap(px(6.)).h(px(36.)).px_3().rounded_full()
                         .border_1().border_color(rgb(0x4a4a4a)).bg(rgb(0x383838))
                         .when_some(action_icon, |row, (path, mask)| {
                             row.child(img(path).size(px(16.))
                                 .when(mask == "circle", |image| image.rounded_full())
                                 .when(mask == "roundedRectangle", |image| image.rounded_md()))
                         })
-                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().text_color(rgb(0xeeeeee)).child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
+                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(0xffffff)).child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
                         .child(shortcut_badges(action_hint.rsplit_once(" · ").map(|(_, keys)| keys).unwrap_or("")))
                         .child(div().w(px(1.)).h(px(20.)).bg(rgb(0x454545)))
                         .child(div().id("footer-actions").flex().items_center().gap_2().py_1().rounded_md().cursor_pointer().text_color(rgb(0xb3b3b3))

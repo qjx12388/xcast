@@ -184,6 +184,7 @@ try:
                     key(53)
                     key(53)
                     key(40, 'using command down')
+                    capture('panel-reopened', ['Keyboard First', 'Open Submenu'])
                     for _ in range(52): key(125)
                     capture('panel-scroll', ['Scrollable Action 48'])
             finally:

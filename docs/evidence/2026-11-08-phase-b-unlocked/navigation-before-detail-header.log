@@ -1,0 +1,8 @@
+Registered 1 commands
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/navigation-callback-window.py", line 133, in <module>
+    wait_for(lambda: state() == "RETURNED", "header back button onPop callback")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/navigation-callback-window.py", line 81, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: header back button onPop callback; inspect /private/tmp/xcast-navigation-callback-ejpyk7_u
