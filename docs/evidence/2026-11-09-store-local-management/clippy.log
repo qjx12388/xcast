@@ -1,0 +1,1312 @@
+    Checking xcast-desktop v0.1.0 (/Users/corrin/codexProjects/xcast/crates/xcast-desktop)
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:25:42
+   |
+25 |             let alert: cocoa::base::id = msg_send![class!(NSAlert), new];
+   |                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: `#[warn(unexpected_cfgs)]` on by default
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:25:52
+   |
+25 |             let alert: cocoa::base::id = msg_send![class!(NSAlert), new];
+   |                                                    ^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:27:25
+   |
+27 |             let _: () = msg_send![alert, setMessageText: title];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:28:25
+   |
+28 |             let _: () = msg_send![alert, addButtonWithTitle: NSString::alloc(nil).init_str("Choose")];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:29:25
+   |
+29 |             let _: () = msg_send![alert, addButtonWithTitle: NSString::alloc(nil).init_str("Cancel")];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:30:43
+   |
+30 |             let picker: cocoa::base::id = msg_send![class!(NSDatePicker), alloc];
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:30:53
+   |
+30 |             let picker: cocoa::base::id = msg_send![class!(NSDatePicker), alloc];
+   |                                                     ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:31:43
+   |
+31 | ... = msg_send![picker, initWithFrame: NSRect { origin: NSPoint { x: 0., y: 176. }, size: NSSize { width: 320., height: 24. } }];
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:32:45
+   |
+32 |             let calendar: cocoa::base::id = msg_send![class!(NSDatePicker), alloc];
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:32:55
+   |
+32 |             let calendar: cocoa::base::id = msg_send![class!(NSDatePicker), alloc];
+   |                                                       ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:33:45
+   |
+33 | ... = msg_send![calendar, initWithFrame: NSRect { origin: NSPoint { x: 0., y: 0. }, size: NSSize { width: 320., height: 168. } }];
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:37:25
+   |
+37 |             let _: () = msg_send![picker, setDatePickerElements: elements];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:38:25
+   |
+38 |             let _: () = msg_send![picker, setDatePickerStyle: 0usize];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:39:25
+   |
+39 |             let _: () = msg_send![picker, setBezeled: true];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:40:25
+   |
+40 |             let _: () = msg_send![calendar, setDatePickerElements: 0x00e0usize];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:41:25
+   |
+41 |             let _: () = msg_send![calendar, setDatePickerStyle: 1usize];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:43:45
+   |
+43 |                 let date: cocoa::base::id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0];
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:43:55
+   |
+43 |                 let date: cocoa::base::id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0];
+   |                                                       ^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:44:29
+   |
+44 |                 let _: () = msg_send![picker, setDateValue: date];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:47:45
+   |
+47 |                 let date: cocoa::base::id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0];
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:47:55
+   |
+47 |                 let date: cocoa::base::id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0];
+   |                                                       ^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:48:29
+   |
+48 |                 let _: () = msg_send![picker, setMinDate: date];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:49:29
+   |
+49 |                 let _: () = msg_send![calendar, setMinDate: date];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:52:45
+   |
+52 |                 let date: cocoa::base::id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0];
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:52:55
+   |
+52 |                 let date: cocoa::base::id = msg_send![class!(NSDate), dateWithTimeIntervalSince1970: ms as f64 / 1000.0];
+   |                                                       ^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:53:29
+   |
+53 |                 let _: () = msg_send![picker, setMaxDate: date];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:54:29
+   |
+54 |                 let _: () = msg_send![calendar, setMaxDate: date];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:56:25
+   |
+56 | ... = msg_send![calendar, bind: NSString::alloc(nil).init_str("value") toObject: picker withKeyPath: NSString::alloc(nil).init_str("dateValue") options: nil];
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:57:46
+   |
+57 |             let accessory: cocoa::base::id = msg_send![class!(NSView), alloc];
+   |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:57:56
+   |
+57 |             let accessory: cocoa::base::id = msg_send![class!(NSView), alloc];
+   |                                                        ^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:58:46
+   |
+58 | ... = msg_send![accessory, initWithFrame: NSRect { origin: NSPoint { x: 0., y: 0. }, size: NSSize { width: 320., height: 200. } }];
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:59:25
+   |
+59 |             let _: () = msg_send![accessory, addSubview: calendar];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:60:25
+   |
+60 |             let _: () = msg_send![accessory, addSubview: picker];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:61:25
+   |
+61 |             let _: () = msg_send![alert, setAccessoryView: accessory];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:62:43
+   |
+62 |             let window: cocoa::base::id = msg_send![alert, window];
+   |                                           ^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:63:27
+   |
+63 |             let _: bool = msg_send![window, makeFirstResponder: picker];
+   |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:64:45
+   |
+64 |             let response: NSModalResponse = msg_send![alert, runModal];
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:68:45
+   |
+68 |                 let date: cocoa::base::id = msg_send![picker, dateValue];
+   |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:69:36
+   |
+69 |                 let seconds: f64 = msg_send![date, timeIntervalSince1970];
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/date_picker.rs:72:25
+   |
+72 |             let _: () = msg_send![calendar, unbind: NSString::alloc(nil).init_str("value")];
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2457:45
+     |
+2457 |                 let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+     |                                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2457:55
+     |
+2457 |                 let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+     |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2459:52
+     |
+2459 |                     let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
+     |                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2459:62
+     |
+2459 |                     let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
+     |                                                              ^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2464:58
+     |
+2464 | ...   let success: cocoa::base::BOOL = msg_send![manager, trashItemAtURL:url.0 resultingItemURL:&mut moved error:&mut error];
+     |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2471:29
+     |
+2471 |                 let _: () = msg_send![pool, drain];
+     |                             ^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2937:37
+     |
+2937 |         let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+     |                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2937:47
+     |
+2937 |         let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+     |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2939:46
+     |
+2939 |             let workspace: cocoa::base::id = msg_send![class!(NSWorkspace), sharedWorkspace];
+     |                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2939:56
+     |
+2939 |             let workspace: cocoa::base::id = msg_send![class!(NSWorkspace), sharedWorkspace];
+     |                                                        ^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2941:44
+     |
+2941 |                 let app: cocoa::base::id = msg_send![workspace, URLForApplicationToOpenURL:url.0];
+     |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2948:21
+     |
+2948 |                     msg_send![workspace, URLsForApplicationsToOpenURL:url.0];
+     |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2952:40
+     |
+2952 |                     let count: usize = msg_send![array, count];
+     |                                        ^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2955:56
+     |
+2955 | ...                   let app: cocoa::base::id = msg_send![array, objectAtIndex:i];
+     |                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2970:47
+     |
+2970 |                 let bundle: cocoa::base::id = msg_send![class!(NSBundle), bundleWithURL:app];
+     |                                               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2970:57
+     |
+2970 |                 let bundle: cocoa::base::id = msg_send![class!(NSBundle), bundleWithURL:app];
+     |                                                         ^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2972:55
+     |
+2972 |                     let identifier: cocoa::base::id = msg_send![bundle, bundleIdentifier];
+     |                                                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2974:64
+     |
+2974 |                         let raw: *const std::os::raw::c_char = msg_send![identifier, UTF8String];
+     |                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+    --> crates/xcast-desktop/src/extension.rs:2991:21
+     |
+2991 |         let _: () = msg_send![pool, drain];
+     |                     ^^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: no expected values for `feature`
+     = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+     = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+     = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+     = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/file_picker.rs:29:29
+   |
+29 |                 let _: () = msg_send![panel, setShowsHiddenFiles: cocoa::base::YES];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/file_picker.rs:30:29
+   |
+30 |                 let _: () = msg_send![panel, setCanCreateDirectories: cocoa::base::YES];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/file_picker.rs:34:33
+   |
+34 |                     let _: () = msg_send![panel, setPrompt: prompt];
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/file_picker.rs:46:37
+   |
+46 | ...                   msg_send![url, fileSystemRepresentation];
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+  --> crates/xcast-desktop/src/file_picker.rs:63:29
+   |
+63 |                 let _: () = msg_send![panel, beginWithCompletionHandler: block];
+   |                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: no expected values for `feature`
+   = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+   = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+   = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+   = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:686:25
+    |
+686 |         let items: id = msg_send![menu, itemArray];
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:687:28
+    |
+687 |         let count: usize = msg_send![items, count];
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:691:26
+    |
+691 |         let native: id = msg_send![items, objectAtIndex: count - 1];
+    |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:697:17
+    |
+697 |                 msg_send![native, setKeyEquivalentModifierMask: NS_EVENT_MODIFIER_FLAG_OPTION];
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:698:25
+    |
+698 |             let _: () = msg_send![native, setAlternate: true];
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:704:21
+    |
+704 |         let _: () = msg_send![native, setToolTip: tooltip.as_ref().map_or(nil, |value| *value)];
+    |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:753:23
+    |
+753 |         let app: id = msg_send![class!(NSApplication), sharedApplication];
+    |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:753:33
+    |
+753 |         let app: id = msg_send![class!(NSApplication), sharedApplication];
+    |                                 ^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `class` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `class` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:757:25
+    |
+757 |         let event: id = msg_send![app, currentEvent];
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:761:33
+    |
+761 |         let event_type: usize = msg_send![event, type];
+    |                                 ^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unexpected `cfg` condition value: `cargo-clippy`
+   --> crates/xcast-desktop/src/main.rs:762:36
+    |
+762 |         let button_number: usize = msg_send![event, buttonNumber];
+    |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: no expected values for `feature`
+    = note: using a cfg inside a macro will use the cfgs from the destination crate and not the ones from the defining crate
+    = help: try referring to `sel_impl` crate for guidance on how handle this unexpected cfg
+    = note: see <https://doc.rust-lang.org/nightly/rustc/check-cfg/cargo-specifics.html> for more information about checking conditional configuration
+    = note: this warning originates in the macro `sel_impl` which comes from the expansion of the macro `msg_send` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: function `grid_color` is never used
+    --> crates/xcast-desktop/src/main.rs:1471:4
+     |
+1471 | fn grid_color(value: &str) -> Option<u32> {
+     |    ^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `metadata_tag_background` is never used
+    --> crates/xcast-desktop/src/main.rs:1515:4
+     |
+1515 | fn metadata_tag_background(color: u32) -> gpui::Rgba {
+     |    ^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `run_tool` is never used
+   --> crates/xcast-desktop/src/extension.rs:362:8
+    |
+362 | pub fn run_tool(directory: &Path, tool: &str, input: Value) -> Result<()> {
+    |        ^^^^^^^^
+
+warning: function `run_interactive_with_selection` is never used
+   --> crates/xcast-desktop/src/extension.rs:441:8
+    |
+441 | pub fn run_interactive_with_selection(
+    |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `scan_applications` is never used
+    --> crates/xcast-desktop/src/extension.rs:2996:4
+     |
+2996 | fn scan_applications(directory: &Path, depth: usize, apps: &mut Vec<Value>) {
+     |    ^^^^^^^^^^^^^^^^^
+
+warning: function `execute` is never used
+  --> crates/xcast-desktop/src/extension_process.rs:34:8
+   |
+34 | pub fn execute(payload: &Value) -> Result<Value> {
+   |        ^^^^^^^
+
+warning: function `apple_script` is never used
+   --> crates/xcast-desktop/src/extension_process.rs:393:8
+    |
+393 | pub fn apple_script(payload: &Value) -> Result<Value> {
+    |        ^^^^^^^^^^^^
+
+warning: fields `interval_seconds` and `scheduled_at` are never read
+  --> crates/xcast-desktop/src/extension_schedule.rs:53:9
+   |
+50 | pub struct DueCommand {
+   |            ---------- fields in this struct
+...
+53 |     pub interval_seconds: u64,
+   |         ^^^^^^^^^^^^^^^^
+54 |     pub scheduled_at: u64,
+   |         ^^^^^^^^^^^^
+   |
+   = note: `DueCommand` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+warning: methods `refresh_from_disk`, `reconcile`, `claim_due`, `is_running`, and `last_started` are never used
+   --> crates/xcast-desktop/src/extension_schedule.rs:83:12
+    |
+ 63 | impl ScheduleCatalog {
+    | -------------------- methods in this implementation
+...
+ 83 |     pub fn refresh_from_disk(&mut self) -> Result<()> {
+    |            ^^^^^^^^^^^^^^^^^
+...
+114 |     pub fn reconcile(&mut self, specs: impl IntoIterator<Item = CommandSpec>) -> Result<()> {
+    |            ^^^^^^^^^
+...
+151 |     pub fn claim_due(&mut self, specs: &[CommandSpec], now: SystemTime) -> Result<Vec<DueCommand>> {
+    |            ^^^^^^^^^
+...
+218 |     pub fn is_running(&self, extension: &str, command: &str) -> bool {
+    |            ^^^^^^^^^^
+...
+222 |     pub fn last_started(&self, extension: &str, command: &str) -> Option<SystemTime> {
+    |            ^^^^^^^^^^^^
+
+warning: function `render` is never used
+  --> crates/xcast-desktop/src/tinted_image.rs:10:15
+   |
+10 | pub(crate) fn render(source: &Path, color: u32, cache: &Path) -> Result<PathBuf> {
+   |               ^^^^^^
+
+warning: using `map` over `inspect`
+    --> crates/xcast-desktop/src/extension.rs:1029:34
+     |
+1029 | ...                   .map(|value| {
+     |                        ^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_inspect
+     = note: `#[warn(clippy::manual_inspect)]` on by default
+help: try
+     |
+1029 ~                                 .inspect(|value| {
+1030 |                                     if message["payload"]["type"] == "userInitiated" {
+1031 |                                         approved_launches.push(message["payload"].clone());
+1032 ~                                     }
+     |
+
+warning: using `map` over `inspect`
+    --> crates/xcast-desktop/src/extension.rs:1038:30
+     |
+1038 | ...                   .map(|value| {
+     |                        ^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_inspect
+help: try
+     |
+1038 ~                             .inspect(|value| {
+1039 |                                 if let Some(events) = &events {
+1040 |                                     let _ = events.send(json!({"type":"command_metadata_updated"}));
+1041 ~                                 }
+     |
+
+warning: enclosing `Ok` and `?` operator are unneeded
+    --> crates/xcast-desktop/src/extension.rs:2173:5
+     |
+2173 | /     Ok(value
+2174 | |         .as_array()
+2175 | |         .cloned()
+2176 | |         .context("invalid MCP server registry")?)
+     | |_________________________________________________^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_question_mark
+     = note: `#[warn(clippy::needless_question_mark)]` on by default
+help: remove the enclosing `Ok` and `?` operator
+     |
+2173 ~     value
+2174 |         .as_array()
+2175 |         .cloned()
+2176 ~         .context("invalid MCP server registry")
+     |
+
+warning: writing `&PathBuf` instead of `&Path` involves a new object where a slice will do
+   --> crates/xcast-desktop/src/extension_schedule.rs:251:22
+    |
+251 |     fn acquire(path: &PathBuf) -> Result<Self> {
+    |                      ^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#ptr_arg
+    = note: `#[warn(clippy::ptr_arg)]` on by default
+help: change this to
+    |
+251 -     fn acquire(path: &PathBuf) -> Result<Self> {
+251 +     fn acquire(path: &Path) -> Result<Self> {
+    |
+
+warning: a `Vec` of `Range` that is only one element
+   --> crates/xcast-desktop/src/input.rs:719:13
+    |
+719 |             vec![0..display_text.len()]
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#single_range_in_vec_init
+    = note: `#[warn(clippy::single_range_in_vec_init)]` on by default
+help: if you wanted a `Vec` that contains the entire range, try
+    |
+719 -             vec![0..display_text.len()]
+719 +             (0..display_text.len()).collect::<std::vec::Vec<usize>>()
+    |
+
+warning: redundant guard
+   --> crates/xcast-desktop/src/markdown.rs:351:44
+    |
+351 |         Some([red, green, blue, alpha]) if alpha == 0xff => {
+    |                                            ^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#redundant_guards
+    = note: `#[warn(clippy::redundant_guards)]` on by default
+help: try
+    |
+351 -         Some([red, green, blue, alpha]) if alpha == 0xff => {
+351 +         Some([red, green, blue, 0xff]) => {
+    |
+
+warning: using `Result.or_else(|x| Err(y))`, which is more succinctly expressed as `map_err(|x| y)`
+   --> crates/xcast-desktop/src/saas.rs:131:56
+    |
+131 |           Err(error) if session::is_not_found(&error) => std::env::var("XCAST_SYNC_TOKEN")
+    |  ________________________________________________________^
+132 | |             .context("SaaS login required (run `xcast-desktop login EMAIL`)")
+133 | |             .or_else(|_| Err(error)),
+    | |____________________________________^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#bind_instead_of_map
+    = note: `#[warn(clippy::bind_instead_of_map)]` on by default
+help: try
+    |
+131 ~         Err(error) if session::is_not_found(&error) => std::env::var("XCAST_SYNC_TOKEN")
+132 ~             .context("SaaS login required (run `xcast-desktop login EMAIL`)").map_err(|_| error),
+    |
+
+warning: using `chunks_exact` with a constant chunk size
+  --> crates/xcast-desktop/src/tinted_image.rs:55:18
+   |
+55 |                 .chunks_exact(4)
+   |                  ^^^^^^^^^^^^^^^ help: consider using `as_chunks` instead: `as_chunks::<4>().0.iter()`
+   |
+   = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#chunks_exact_to_as_chunks
+   = note: `#[warn(clippy::chunks_exact_to_as_chunks)]` on by default
+
+warning: this manual char comparison can be written more succinctly
+   --> crates/xcast-desktop/src/main.rs:297:16
+    |
+297 |         .split(|ch| ch == '-' || ch == ' ' || ch == ':')
+    |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: consider using an array of `char`: `['-', ' ', ':']`
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#manual_pattern_char_comparison
+    = note: `#[warn(clippy::manual_pattern_char_comparison)]` on by default
+
+warning: function `run_tool` is never used
+   --> crates/xcast-desktop/src/extension.rs:362:8
+    |
+362 | pub fn run_tool(directory: &Path, tool: &str, input: Value) -> Result<()> {
+    |        ^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: methods `is_running` and `last_started` are never used
+   --> crates/xcast-desktop/src/extension_schedule.rs:218:12
+    |
+ 63 | impl ScheduleCatalog {
+    | -------------------- methods in this implementation
+...
+218 |     pub fn is_running(&self, extension: &str, command: &str) -> bool {
+    |            ^^^^^^^^^^
+...
+222 |     pub fn last_started(&self, extension: &str, command: &str) -> Option<SystemTime> {
+    |            ^^^^^^^^^^^^
+
+warning: the following explicit lifetimes could be elided: 'a
+    --> crates/xcast-desktop/src/main.rs:2789:25
+     |
+2789 |     fn dropdown_options<'a>(&'a self, popup: DropdownPopup) -> Option<&'a [serde_json::Value]> {
+     |                         ^^   ^^                                        ^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_lifetimes
+     = note: `#[warn(clippy::needless_lifetimes)]` on by default
+help: elide the lifetimes
+     |
+2789 -     fn dropdown_options<'a>(&'a self, popup: DropdownPopup) -> Option<&'a [serde_json::Value]> {
+2789 +     fn dropdown_options(&self, popup: DropdownPopup) -> Option<&[serde_json::Value]> {
+     |
+
+warning: this function has too many arguments (8/7)
+    --> crates/xcast-desktop/src/main.rs:4044:5
+     |
+4044 | /     fn begin_create_prefilled_with_metadata(
+4045 | |         &mut self,
+4046 | |         kind: EntryKind,
+4047 | |         name: String,
+...    |
+4052 | |         cx: &mut Context<Self>,
+4053 | |     ) {
+     | |_____^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#too_many_arguments
+     = note: `#[warn(clippy::too_many_arguments)]` on by default
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:6001:87
+     |
+6001 | ...                   let indices = filtered_action_indices(&actions, &launcher.action_query);
+     |                                                             ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+     = note: `#[warn(clippy::needless_borrow)]` on by default
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:6005:53
+     |
+6005 | ...                   &actions, launcher.action_selection, &launcher.action_query,
+     |                       ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:7249:44
+     |
+7249 |                 if filtered_action_indices(&extension_actions(view, self.selected), &self.action_query).is_empty());
+     |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `extension_actions(view, self.selected)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:7465:55
+     |
+7465 |                 let indices = filtered_action_indices(&actions, &self.action_query);
+     |                                                       ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:7706:33
+     |
+7706 | ...                   &extension_actions(view, this.selected),
+     |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `extension_actions(view, this.selected)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:7727:63
+     |
+7727 |                         let indices = filtered_action_indices(&actions, &this.action_query);
+     |                                                               ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:7738:37
+     |
+7738 | ...                   &actions, this.action_selection, &this.action_query));
+     |                       ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:8199:107
+     |
+8199 | ...croll_index(&extension_actions(view, this.selected), this.action_selection, &this.action_query));
+     |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: change this to: `extension_actions(view, this.selected)`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: using `clone` on type `WindowHandle<Launcher>` which implements the `Copy` trait
+    --> crates/xcast-desktop/src/main.rs:8777:29
+     |
+8777 |         let observer_view = view.clone();
+     |                             ^^^^^^^^^^^^ help: try removing the `clone` call: `view`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#clone_on_copy
+     = note: `#[warn(clippy::clone_on_copy)]` on by default
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:8818:73
+     |
+8818 | ...   launcher.action_selection = filtered_action_indices(&actions, &launcher.action_query).first().copied().unwrap_or(0);
+     |                                                           ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+    --> crates/xcast-desktop/src/main.rs:8820:25
+     |
+8820 |                         &actions, launcher.action_selection, &launcher.action_query));
+     |                         ^^^^^^^^ help: change this to: `actions`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#needless_borrow
+
+warning: using `clone` on type `WindowHandle<Launcher>` which implements the `Copy` trait
+    --> crates/xcast-desktop/src/main.rs:8936:27
+     |
+8936 |         let hotkey_view = view.clone();
+     |                           ^^^^^^^^^^^^ help: try removing the `clone` call: `view`
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#clone_on_copy
+
+warning: returning the result of a `let` binding from a block
+    --> crates/xcast-desktop/src/extension.rs:3466:9
+     |
+3453 | /         let result = (|| {
+3454 | |             let values = effective_preferences_for(&directory, &storage, "search")?;
+3455 | |             assert_eq!(values["apiPassword"], "test-secret-not-printed");
+3456 | |             let record = fs::read_to_string(storage.join("preferences.json"))?;
+...    |
+3464 | |             Ok(())
+3465 | |         })();
+     | |_____________- unnecessary `let` binding
+3466 |           result
+     |           ^^^^^^
+     |
+     = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#let_and_return
+     = note: `#[warn(clippy::let_and_return)]` on by default
+help: return the expression directly
+     |
+3453 ~
+3454 ~         (|| {
+3455 +             let values = effective_preferences_for(&directory, &storage, "search")?;
+3456 +             assert_eq!(values["apiPassword"], "test-secret-not-printed");
+3457 +             let record = fs::read_to_string(storage.join("preferences.json"))?;
+3458 +             assert!(!record.contains("test-secret-not-printed"));
+3459 +             assert_eq!(
+3460 +                 preference_keychain_get(&directory, "extension", "search", "apiPassword")?,
+3461 +                 Some(String::from("test-secret-not-printed"))
+3462 +             );
+3463 +             let reloaded = effective_preferences_for(&directory, &storage, "search")?;
+3464 +             assert_eq!(reloaded["apiPassword"], "test-secret-not-printed");
+3465 +             Ok(())
+3466 +         })()
+     |
+
+warning: items after a test module
+   --> crates/xcast-desktop/src/input.rs:939:1
+    |
+939 | mod tests {
+    | ^^^^^^^^^
+...
+978 | impl Focusable for TextInput {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.99.0/index.html#items_after_test_module
+    = note: `#[warn(clippy::items_after_test_module)]` on by default
+    = help: move the items to before the test module was defined
+
+warning: `xcast-desktop` (bin "xcast-desktop") generated 108 warnings (run `cargo clippy --fix --bin "xcast-desktop" -p xcast-desktop -- ` to apply 19 suggestions)
+warning: `xcast-desktop` (bin "xcast-desktop" test) generated 104 warnings (100 duplicates) (run `cargo clippy --fix --bin "xcast-desktop" -p xcast-desktop --tests -- ` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.67s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`

@@ -1,0 +1,32 @@
+alpha
+Online catalog coming soon • Brows
+On this Mac
+Alpha Tools
+Local
+Add Local Extension?
+/Users/corrin/codexProjects/xcast/
+docs/evidence/2026-11-09-store-
+local-management/native/beta-
+tools
+This local package is unverified.
+Commands run in a restricted
+worker but can request actions and
+data through XCast; file read
+isolation depends on Node
+permissions. Background and
+menu commands may run after
+restart. Only add extensions you
+trust.
+een verified by the Store.
+Alpha Tools
+Alpha Tools local acceptance package
+1.2.4
+Local Author
+Find Notes, Open Notes
+local-management/native/alpha-tools.app
+Read from package.json
+Add Local Extension
+Cancel
+Extension Store
+Show Extension Folder
+Actions

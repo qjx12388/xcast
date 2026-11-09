@@ -1,0 +1,31 @@
+{
+  "result": "passed",
+  "catalog": "local only",
+  "executedExtensions": false,
+  "checks": [
+    "root command",
+    "empty catalog",
+    "grouped local packages",
+    "details",
+    "up/down",
+    "command search",
+    "no matches",
+    "clear",
+    "mouse selection",
+    "missing metadata",
+    "actions",
+    "show selected folder",
+    "escape/back",
+    "reopen",
+    "add from no matches",
+    "cancel picker",
+    "cancel confirmation",
+    "local addition",
+    "duplicate add while pending",
+    "refresh during registration",
+    "long location tooltip",
+    "refresh keeps query",
+    "invalid package",
+    "added root command"
+  ]
+}

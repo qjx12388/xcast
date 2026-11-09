@@ -1,0 +1,13 @@
+Registered 2 commands
+Registered 1 commands
+
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 238, in <module>
+    dialog_button("Cancel")
+    ~~~~~~~~~~~~~^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 141, in dialog_button
+    wait_for(click, f"native {title} button")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 41, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: native Cancel button; inspect /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-09-store-local-management/native

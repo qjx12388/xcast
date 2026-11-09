@@ -1,0 +1,23 @@
+gamma
+Online catalog coming soon • Browse extensions on this Mac
+On this Mac
+Local extension
+Gamma Tools
+Local
+This local package has not been verified by the Store.
+Extension
+Description
+Version
+Publisher (unverified)
+Commands
+Gamma Tools
+Not specified
+1.0.0
+Not specified
+Gamma Acceptance Command
+- Is
+/Users/corrin/codexProjects/xcast/docs/evidence/2026-11-09-store-local-management/native/gamma-tools
+Added local extension • Commands: 1
+Extension Store
+Show Extension Folder
+Actions

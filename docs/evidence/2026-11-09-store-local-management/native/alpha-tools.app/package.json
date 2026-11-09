@@ -1,0 +1,1 @@
+{"name": "alpha-tools.app", "title": "Alpha Tools", "version": "1.2.4", "author": "Local Author", "description": "Alpha Tools local acceptance package", "commands": [{"name": "command-0", "title": "Find Notes", "mode": "view"}, {"name": "command-1", "title": "Open Notes", "mode": "view"}]}

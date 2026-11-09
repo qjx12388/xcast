@@ -1,0 +1,25 @@
+alpha
+Online catalog coming soon • Browse extensions on this Mac
+On this Mac
+Local extension
+Alpha Tools
+Local
+This local package has not been verified by the Store.
+Extension
+Description
+Version
+Publisher (unverified)
+Commands
+Alpha Tools
+Alpha Tools local acceptance package
+1.2.3
+Local Author
+Find Notes, Open Notes
+Location
+11-09-store-local-management/native/alpha-tools.app
+Metadata
+Read from package.json
+Added local extension • Commands: 1
+Extension Store
+Show Extension Folder
+Actions

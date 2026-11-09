@@ -1,0 +1,23 @@
+gamma
+Online catalog coming soon • Brows
+No matching local extensions
+Add Local Extension?
+/Users/corrin/codexProjects/xcast/
+docs/evidence/2026-11-09-store-
+local-management/native/gamma-
+tools
+This local package is unverified.
+Commands run in a restricted
+worker but can request actions and
+data through XCast; file read
+isolation depends on Node
+permissions. Background and
+menu commands may run after
+restart. Only add extensions you
+trust.
+Add Local Extension
+Cancel
+Extension Store
+Add Local Extension...
+Actions
+K

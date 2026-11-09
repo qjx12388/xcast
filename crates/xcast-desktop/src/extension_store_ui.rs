@@ -3,18 +3,23 @@ use std::{collections::BTreeMap, io::Read, os::unix::fs::OpenOptionsExt, path::P
 use serde_json::{json, Value};
 use xcast_core::{Entry, EntryKind};
 
-use crate::extension::ExtensionTarget;
+use crate::extension::{encode_path, ExtensionTarget};
 
 // shortcut: browse registered local packages until the signed catalog and installer ship.
 pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
+    let actions = json!([
+        {"id":"store:add-local", "title":"Add Local Extension…"},
+        {"id":"store:refresh", "title":"Refresh Local Extensions"}
+    ]);
     let mut items = vec![json!({
         "id":"store:discover", "title":"Discover", "subtitle":"Coming soon",
         "section":0, "sectionTitle":"Extension Store",
+        "actions":actions,
         "detail":{
-            "markdown":"# Extension Store\n\nBrowse extensions on this Mac.\n\nOnline discovery and installation are coming soon. No account required.",
+            "markdown":"# Extension Store\n\nBrowse or add local extensions on this Mac.\n\nOnline discovery and installation are coming soon. No account required.",
             "metadata":[
                 {"title":"Online catalog", "text":"Not available yet"},
-                {"title":"Install / Update", "text":"Not available yet"},
+                {"title":"Online install / update", "text":"Not available yet"},
                 {"title":"On this Mac", "text":"Locally registered extensions"}
             ]
         }
@@ -69,6 +74,12 @@ pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
                 items.push(json!({
                     "id":format!("store:local:{index}"), "title":title,
                     "subtitle":"Local", "section":1, "sectionTitle":"On this Mac",
+                    "storeDirectory":encode_path(&directory),
+                    "actions":[
+                        {"id":"store:show-folder", "title":"Show Extension Folder"},
+                        {"id":"store:add-local", "title":"Add Local Extension…"},
+                        {"id":"store:refresh", "title":"Refresh Local Extensions"}
+                    ],
                     "keywords":format!("{} {} {}", text("name"), text("description"), commands.join(" ")),
                     "detail":{
                         "markdown":"## Local extension\n\nThis local package has not been verified by the Store.",
@@ -103,7 +114,7 @@ pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
         }
     }
     json!({"kind":"list", "xcastStore":true, "isShowingDetail":true,
-        "items":items, "storeItems":items, "empty":"No matching local extensions"})
+        "items":items, "storeItems":items, "actions":actions, "empty":"No matching local extensions"})
 }
 
 pub fn filter(view: &mut Value, query: &str) {
@@ -170,7 +181,14 @@ mod tests {
         assert!(view["items"].as_array().unwrap().is_empty());
         filter(&mut view, "");
         assert_eq!(view["items"].as_array().unwrap().len(), 2);
-        assert!(view["items"][1]["actions"].is_null());
+        assert_eq!(view["items"][0]["actions"][0]["id"], "store:add-local");
+        assert_eq!(view["items"][1]["actions"][0]["id"], "store:show-folder");
+        assert_eq!(
+            crate::extension::decode_path(&view["items"][1]["storeDirectory"]).unwrap(),
+            dir.path()
+        );
+        assert_eq!(view["items"][1]["actions"][1]["id"], "store:add-local");
+        assert_eq!(view["items"][1]["actions"][2]["id"], "store:refresh");
     }
 
     #[test]
@@ -234,8 +252,17 @@ mod tests {
             .to_string()
             .contains("package.json missing or invalid"));
         assert_eq!(view(Ok(vec![]))["items"].as_array().unwrap().len(), 1);
-        assert!(view(Err(anyhow::anyhow!("fixture error")))
-            .to_string()
-            .contains("fixture error"));
+        let mut empty = view(Err(anyhow::anyhow!("fixture error")));
+        assert!(empty.to_string().contains("fixture error"));
+        filter(&mut empty, "no matches");
+        assert!(empty["items"].as_array().unwrap().is_empty());
+        assert_eq!(
+            crate::extension_actions(&empty, 0)[0]["id"],
+            "store:add-local"
+        );
+        assert_eq!(
+            crate::extension_actions(&empty, 0)[1]["id"],
+            "store:refresh"
+        );
     }
 }

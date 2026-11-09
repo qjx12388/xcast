@@ -1892,3 +1892,39 @@ Registry, publishing and install/update/remove remain pending. Phase B's
 unfinished work remains deferred; Phase C/D and Actions have not started.
 Full workspace/bridge tests and production signing were not repeated. Delivery
 is through local commits only.
+
+## 2026-11-09 — Mac Store local extension actions
+
+The native Store now supports **Add Local Extension…**, **Show Extension Folder**
+and **Refresh Local Extensions** through its existing action panel and footer.
+Global actions remain available with no matching results. Refresh keeps the
+query, and Finder reveals and selects the package directory without launching
+app bundles. Local addition uses a
+native directory picker and trust confirmation, then reuses atomic registration
+on a background thread. Invalid packages leave existing registrations intact.
+Commands become available in root search without immediate execution. Local
+features require no account.
+
+The confirmation describes the actual boundary: local packages are unverified;
+restricted workers can still request host-mediated actions/data, file read
+isolation depends on Node permissions, and background/menu commands may run
+after restart. This UI adds no sandbox or publisher verification guarantee.
+Approved registration can finish after navigation; completion refreshes the
+current Store/root search without reopening the Store. A repeated Add waits
+while registration is pending. Refresh during registration preserves its result.
+An explicitly selected package can stall its background manifest read; no
+registration timeout is implemented.
+
+Long plain/link metadata values now stay on one line and expose their full text
+in a hover tooltip, preventing folder paths from overlapping neighboring rows.
+
+[Evidence](evidence/2026-11-09-store-local-management/README.md) records desktop
+**162/162**, formatting, desktop all-target Clippy with existing warnings,
+build/ad-hoc signature verification and native acceptance scope.
+
+This completes another local UI increment, not the online Store. Registry,
+publishing, online search/install, update/remove and full S5 acceptance remain
+pending. Phase B's unfinished work stays deferred; production SaaS/release
+readiness and GitHub Actions have not started. Full workspace/bridge tests,
+production signing and OS-version coverage were not repeated. Delivery is local
+only.

@@ -9,9 +9,10 @@ use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
 };
 use gpui::{
-    div, img, prelude::*, px, rgb, rgba, size, App, Application, Bounds, Context, Entity,
-    Focusable, KeyDownEvent, ObjectFit, PathPromptOptions, PromptButton, PromptLevel, ScrollHandle,
-    StyledImage, Timer, Window, WindowBackgroundAppearance, WindowBounds, WindowOptions,
+    div, img, prelude::*, px, rgb, rgba, size, App, AppContext, Application, Bounds, Context,
+    Entity, Focusable, KeyDownEvent, ObjectFit, PathPromptOptions, PromptButton, PromptLevel,
+    ScrollHandle, StyledImage, Timer, Window, WindowBackgroundAppearance, WindowBounds,
+    WindowOptions,
 };
 #[cfg(target_os = "macos")]
 use objc::{class, msg_send, sel, sel_impl};
@@ -2404,7 +2405,15 @@ fn extension_detail_rows(
                             }),
                     );
                 }
-                value = value.child(div().min_w_0().text_right().child(text));
+                value = value.child(
+                    div()
+                        .id(("metadata-value", row_index))
+                        .min_w_0()
+                        .truncate()
+                        .text_right()
+                        .child(text.clone())
+                        .tooltip(move |_, cx| cx.new(|_| ExtensionTooltip(text.clone())).into()),
+                );
                 if let (Some(target), Some(control)) = (target, control.cloned()) {
                     value = value
                         .child("↗")
@@ -2665,6 +2674,7 @@ struct Launcher {
     extension_root: Option<std::path::PathBuf>,
     extension_icon: Option<PathBuf>,
     extension_generation: u64,
+    store_registration_pending: bool,
     extension_depth: usize,
     extension_query: String,
     invalid_date_drafts: HashMap<String, String>,
@@ -3619,6 +3629,122 @@ impl Launcher {
         }
     }
 
+    fn reload_extension_store(&mut self, cx: &mut Context<Self>) {
+        self.extension_generation += 1;
+        let generation = self.extension_generation;
+        let entries = self.store.list();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(extension_store_ui::view(entries));
+        });
+        cx.spawn(async move |this, cx| loop {
+            match receiver.try_recv() {
+                Ok(mut view) => {
+                    let _ = this.update(cx, |launcher, cx| {
+                        if launcher.extension_generation != generation || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
+                        extension_store_ui::filter(&mut view, launcher.input.read(cx).text());
+                        launcher.mode = Mode::ExtensionView { title: "Extension Store".into(), view };
+                        launcher.selected = 0;
+                        launcher.results_scroll.scroll_to_item(0);
+                        cx.notify();
+                    });
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+            }
+        }).detach();
+    }
+
+    fn add_local_extension(&mut self, cx: &mut Context<Self>) {
+        if self.store_registration_pending {
+            self.status = Some("Adding local extension…".into());
+            return;
+        }
+        self.extension_generation += 1;
+        let generation = self.extension_generation;
+        let Some(window) = cx.active_window() else {
+            self.status = Some("Could not open folder picker".into());
+            return;
+        };
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Choose".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(paths))) => match paths.into_iter().next() { Some(path) => path, None => return },
+                Ok(Ok(None)) => return,
+                result => {
+                    let _ = this.update(cx, |launcher, cx| {
+                        if launcher.extension_generation == generation && matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) {
+                            launcher.status = Some(format!("Folder picker failed: {result:?}")); cx.notify();
+                        }
+                    });
+                    return;
+                }
+            };
+            let valid = this.update(cx, |launcher, _| launcher.extension_generation == generation && matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true)).unwrap_or(false);
+            if !valid { return; }
+            let message = format!("{}\n\nThis local package is unverified. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions. Background and menu commands may run after restart. Only add extensions you trust.", path.display());
+            let Ok(answer) = cx.update_window(window, |_, window, cx| window.prompt(PromptLevel::Warning, "Add Local Extension?", Some(&message), &[PromptButton::ok("Add Local Extension"), PromptButton::cancel("Cancel")], cx)) else { return; };
+            if answer.await != Ok(0) { return; }
+            let valid = this.update(cx, |launcher, _| launcher.extension_generation == generation && matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true)).unwrap_or(false);
+            if !valid { return; }
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.store_registration_pending = true;
+                launcher.status = Some("Adding local extension…".into());
+                cx.notify();
+            });
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                // shortcut: registration reads have no timeout; add cancellation if selected filesystem reads stall.
+                let result = Store::open(&default_db_path()).and_then(|store| extension::register(&store, &path)).map_err(|error| format!("{error:#}"));
+                let _ = sender.send(result);
+            });
+            loop {
+                match receiver.try_recv() {
+                    Ok(result) => {
+                        let _ = this.update(cx, |launcher, cx| {
+                            launcher.store_registration_pending = false;
+                            if matches!(launcher.mode, Mode::Search) && result.is_ok() {
+                                launcher.refresh();
+                                cx.notify();
+                            }
+                            if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
+                            match result {
+                                Ok(count) => {
+                                    if launcher.extension_generation == generation {
+                                        launcher.input.update(cx, |input, cx| input.set_text("", cx));
+                                        launcher.extension_query.clear();
+                                    }
+                                    launcher.status = Some(format!("Added local extension · Commands: {count}"));
+                                    launcher.reload_extension_store(cx);
+                                }
+                                Err(error) => launcher.status = Some(format!("Adding local extension failed: {error}")),
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        let _ = this.update(cx, |launcher, cx| {
+                            launcher.store_registration_pending = false;
+                            if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) {
+                                launcher.status = Some("Local extension registration stopped unexpectedly".into());
+                                cx.notify();
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+        }).detach();
+    }
+
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
         if !matches!(&mode, Mode::ExtensionView { .. }) || self.extension_control.is_none() {
             self.extension_icon = None;
@@ -4082,6 +4208,35 @@ impl Launcher {
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
                 if view["xcastStore"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|v| v["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let directory = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item.get("storeDirectory"))
+                        .cloned();
+                    self.action_panel_open = false;
+                    self.action_selection = 0;
+                    match action.as_str() {
+                        "store:add-local" => self.add_local_extension(cx),
+                        "store:refresh" => {
+                            self.status = None;
+                            self.reload_extension_store(cx);
+                        }
+                        "store:show-folder" => {
+                            if let Some(directory) = directory {
+                                Command::new("/usr/bin/open")
+                                    .arg("-R")
+                                    .arg(extension::decode_path(&directory)?)
+                                    .spawn()?;
+                            }
+                        }
+                        _ => {}
+                    }
+                    cx.notify();
                     return Ok(());
                 }
                 if view["xcastMcp"] == true {
@@ -5464,8 +5619,6 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:extension-store" {
-            self.extension_generation += 1;
-            let generation = self.extension_generation;
             self.extension_depth = 1;
             self.extension_query.clear();
             self.selected = 0;
@@ -5481,30 +5634,7 @@ impl Launcher {
             );
             self.status = None;
             self.results_scroll.scroll_to_item(0);
-            let entries = self.store.list();
-            let (sender, receiver) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let _ = sender.send(extension_store_ui::view(entries));
-            });
-            cx.spawn(async move |this, cx| loop {
-                match receiver.try_recv() {
-                    Ok(mut view) => {
-                        let _ = this.update(cx, |launcher, cx| {
-                            if launcher.extension_generation != generation
-                                || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
-                            extension_store_ui::filter(&mut view, launcher.input.read(cx).text());
-                            launcher.mode = Mode::ExtensionView { title:"Extension Store".into(), view };
-                            launcher.selected = 0;
-                            cx.notify();
-                        });
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        Timer::after(Duration::from_millis(40)).await;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
-                }
-            }).detach();
+            self.reload_extension_store(cx);
             return Ok(());
         }
         if entry.id == "xcast:mcp-servers" {
@@ -7117,10 +7247,7 @@ impl Render for Launcher {
         let action_search_empty = self.action_panel_open
             && matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if filtered_action_indices(&extension_actions(view, self.selected), &self.action_query).is_empty());
-        let action_hint = if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true)
-        {
-            "↑ / ↓ browse · Esc back".to_owned()
-        } else if action_search_empty {
+        let action_hint = if action_search_empty {
             "No matching actions · Esc: close actions".to_owned()
         } else if let Mode::ExtensionView { view, .. } = &self.mode {
             let actions = extension_actions(view, self.selected);
@@ -7566,7 +7693,7 @@ impl Render for Launcher {
                         return;
                     }
                 }
-                if matches!(&this.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] != true)
+                if matches!(&this.mode, Mode::ExtensionView { .. })
                     && event.keystroke.modifiers.platform
                     && event.keystroke.key == "k"
                 {
@@ -8050,8 +8177,7 @@ impl Render for Launcher {
                         )
                     ))
                     .when(!matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(div().child(action_hint.clone())))
-                    .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true), |row| row.child(action_hint.clone()))
-                    .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] != true), |row| row.child(
+                    .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(
                         div().flex().items_center().gap(px(6.)).h(px(36.)).px_3().rounded_full()
                         .border_1().border_color(rgb(0x4a4a4a)).bg(rgb(0x383838))
                         .when_some(action_icon, |row, (path, mask)| {
@@ -8606,6 +8732,7 @@ fn main() -> Result<()> {
                             extension_root: None,
                             extension_icon: None,
                             extension_generation: 0,
+                            store_registration_pending: false,
                             extension_depth: 0,
                             extension_query: String::new(),
                             invalid_date_drafts: HashMap::new(),

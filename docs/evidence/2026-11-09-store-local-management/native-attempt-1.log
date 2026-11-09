@@ -1,0 +1,13 @@
+Registered 2 commands
+Registered 1 commands
+
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 228, in <module>
+    capture("cancelled-picker", ["No matching local extensions"])
+    ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 69, in capture
+    wait_for(matches, f"{name}: {expected}")
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/extension-store-window.py", line 40, in wait_for
+    raise AssertionError(f"{label}; inspect {ARTIFACTS}")
+AssertionError: cancelled-picker: ['No matching local extensions']; inspect /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-09-store-local-management/native
