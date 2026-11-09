@@ -21,8 +21,10 @@ ID `dev.xcast.XCast`. The default signature is ad-hoc; set
 `XCAST_CODESIGN_IDENTITY` to a local signing identity to use that instead. A fixed
 bundle path/ID is useful for permission settings, but ad-hoc signing does not
 guarantee TCC grants survive rebuilds. The embedded window helper still uses a
-temporary executable path. This bundle is not notarized or ready for distribution;
-extension execution still requires the source checkout and Node on PATH.
+temporary executable path. This development bundle is not notarized and uses the
+source checkout and Node on PATH for extensions. For a self-contained production
+bundle with Developer ID signing, notarization and Gatekeeper checks, see
+[macOS releases](docs/macos-release.md).
 
 Executable scripts with Raycast metadata can be registered using
 `script-commands-add FOLDER`. See [Script Commands](docs/script-commands.md) for
@@ -72,6 +74,31 @@ The desktop CLI also exposes the self-hosted SaaS endpoints. Set `XCAST_SYNC_URL
 XCAST_SYNC_URL=http://127.0.0.1:8787 cargo run -p xcast-desktop -- login you@example.com < password.txt
 XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- teams
 printf 'Hello' | XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- ai TEAM_ID
+```
+
+## Extension Store
+
+Search **Browse Extension Store** in the launcher to browse, search, install,
+update and remove packages from a signed registry. Set `XCAST_STORE_URL` and the
+trusted `XCAST_STORE_PUBLIC_KEY` when launching XCast. Browsing and installation
+need no account; publishing requires a registry account. The Store also supports
+**Add Local Extension…**, folder reveal and local command unregistration when
+offline. Removal preserves saved extension data and local source folders.
+
+See [registry setup and publishing](docs/extension-registry.md) for configuration,
+archive limits and API usage. A valid signature authenticates catalog metadata;
+review the trust prompt before installing code. Commands run in a restricted
+worker but can request actions and data through XCast; file read isolation
+depends on Node permissions.
+
+The CLI exposes the same managed package operations:
+
+```sh
+cargo run -p xcast-desktop -- extension-store search tools
+cargo run -p xcast-desktop -- extension-store install PACKAGE_NAME
+cargo run -p xcast-desktop -- extension-store update PACKAGE_NAME
+cargo run -p xcast-desktop -- extension-store installed
+cargo run -p xcast-desktop -- extension-store remove PACKAGE_NAME
 ```
 
 ## Local extensions

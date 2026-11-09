@@ -196,6 +196,9 @@ pub fn read(store: &Store, payload: &Value) -> Result<Value> {
 }
 
 pub fn helper_path(data: &Path) -> Result<PathBuf> {
+    if let Some(path) = crate::extension::bundled_helper("xcast-clipboard-watcher") {
+        return Ok(path);
+    }
     use sha2::{Digest, Sha256};
     let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/xcast-clipboard-watcher"));
     let directory = data.join("helpers");

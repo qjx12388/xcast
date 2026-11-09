@@ -2,6 +2,9 @@
 """Serial native Store UI acceptance; requires an unlocked Mac and GUI permissions."""
 import argparse
 import errno
+import hashlib
+import http.server
+import io
 import json
 import os
 from pathlib import Path
@@ -11,12 +14,15 @@ import signal
 import shutil
 import subprocess
 import tempfile
+import tarfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--output", type=Path)
+parser.add_argument("--online", action="store_true", help="run isolated signed online catalog scenario")
 args = parser.parse_args()
 ARTIFACTS = (args.output or Path(tempfile.mkdtemp(prefix="xcast-store-window-"))).resolve()
 ARTIFACTS.mkdir(parents=True, exist_ok=True)
@@ -102,7 +108,7 @@ def open_store(name):
     type_text("Browse Extension Store")
     capture(f"{name}-command", ["Browse Extension Store"])
     key(36)
-    capture(f"{name}-welcome", ["Discover", "Not available yet", "Extension Store"])
+    capture(f"{name}-welcome", ["Discover", "Extension Store"])
 
 
 def store_action(title):
@@ -150,6 +156,118 @@ def registrations():
     return json.loads(subprocess.check_output([str(BINARY), "list"], env=ENV, text=True))
 
 
+def online_acceptance():
+    """Exercise the native UI against a signed, loopback-only fixture registry."""
+    key_file = ARTIFACTS / "fixture-private.pem"
+    public_file = ARTIFACTS / "fixture-public.der"
+    run("openssl", "genpkey", "-algorithm", "ED25519", "-out", key_file)
+    run("openssl", "pkey", "-in", key_file, "-pubout", "-outform", "DER", "-out", public_file)
+    public_key = public_file.read_bytes()[-32:].hex()
+    marker = ARTIFACTS / "online-command-executed"
+    state = {"offline": False}
+
+    def publish(version):
+        payload = io.BytesIO()
+        manifest = {"name": "acceptance-online", "title": "Online Acceptance",
+                    "version": version, "commands": [{"name": "probe", "title": "Online Acceptance Command", "mode": "view"}]}
+        with tarfile.open(fileobj=payload, mode="w:gz") as archive:
+            for name, data in (("package.json", json.dumps(manifest).encode()),
+                               ("dist/probe.js", ('require("fs").writeFileSync(' + json.dumps(str(marker)) + ', "executed");').encode())):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        archive_bytes = payload.getvalue()
+        package = {"name": "acceptance-online", "publisher_account_id": "d26da655-e370-4a6b-bae1-f31b90a7b6cc",
+                   "version": version, "sha256": hashlib.sha256(archive_bytes).hexdigest(),
+                   "size_bytes": len(archive_bytes), "min_xcast_version": "0.1.0",
+                   "tarball_path": "/packages/acceptance-online.tar.gz"}
+        body = json.dumps({"generated_at": int(time.time()), "packages": [package]}, separators=(",", ":")).encode()
+        index_path, signature_path = ARTIFACTS / "fixture-index.json", ARTIFACTS / "fixture-signature"
+        index_path.write_bytes(body)
+        run("openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key_file, "-in", index_path, "-out", signature_path)
+        state.update(index=body, signature=signature_path.read_bytes().hex(), archive=archive_bytes)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            if state["offline"]:
+                self.send_error(503)
+                return
+            if self.path == "/v1/store/index":
+                body = state["index"]
+                self.send_response(200)
+                self.send_header("X-XCast-Signature", state["signature"])
+            elif self.path == "/packages/acceptance-online.tar.gz":
+                body = state["archive"]
+                self.send_response(200)
+            else:
+                self.send_error(404)
+                return
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+
+    publish("1.0.0")
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    ENV.update(XCAST_STORE_URL=f"http://127.0.0.1:{server.server_port}", XCAST_STORE_PUBLIC_KEY=public_key)
+    try:
+        start("online")
+        open_store("online")
+        type_text("acceptance-online")
+        capture("online-search", ["acceptance-online", "Available"])
+        store_action("Install")
+        capture("install-confirmation", ["Install Extension", "Cancel"])
+        dialog_button("Cancel")
+        assert not any(e["title"] == "Online Acceptance Command" for e in registrations())
+        store_action("Install")
+        dialog_button("Continue")
+        wait_for(lambda: any(e["title"] == "Online Acceptance Command" for e in registrations()), "online install")
+        capture("online-installed", ["acceptance-online", "Installed"])
+        managed = DATA / "store/extensions/acceptance-online"
+        assert managed.is_dir()
+        storage = DATA / "extensions" / hashlib.sha256(str(managed.resolve()).encode()).hexdigest()
+        storage.mkdir(parents=True, exist_ok=True)
+        saved = storage / "saved-data-marker"
+        saved.write_text("preserved")
+        publish("2.0.0")
+        store_action("Refresh Store")
+        capture("online-update-available", ["acceptance-online", "Update available"])
+        store_action("Update")
+        capture("update-confirmation", ["Update Extension", "Cancel"])
+        dialog_button("Continue")
+        def updated():
+            try:
+                return json.loads((managed / "package.json").read_text())["version"] == "2.0.0"
+            except (OSError, ValueError, KeyError):
+                return False
+        wait_for(updated, "online update")
+        capture("online-updated", ["acceptance-online", "Installed"])
+        state["offline"] = True
+        store_action("Refresh Store")
+        capture("offline-installed", ["acceptance-online", "Installed"])
+        store_action("Remove")
+        capture("remove-confirmation", ["Remove Extension", "Cancel"])
+        dialog_button("Cancel")
+        assert managed.is_dir()
+        store_action("Remove")
+        dialog_button("Remove")
+        wait_for(lambda: not managed.exists(), "online removal")
+        assert not any(e["title"] == "Online Acceptance Command" for e in registrations())
+        assert saved.read_text() == "preserved"
+        assert not marker.exists(), "Store browsing executed extension code"
+        (ARTIFACTS / "result.json").write_text(json.dumps({"result": "passed", "catalog": "signed fixture",
+            "checks": ["online search", "install cancellation", "install", "update", "offline management", "remove cancellation", "remove", "saved data preserved"]}, indent=2) + "\n")
+        print(f"PASS signed online Store UI; artifacts {ARTIFACTS}")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
 try:
     assert BINARY.is_file(), "Build scripts/bundle-macos.sh first"
     for source, output in (("text-expansion-fixture.swift", HELPER), ("oauth-callback.swift", OCR)):
@@ -157,6 +275,9 @@ try:
     run(OCR, "--check")
     original_source = subprocess.check_output([str(HELPER), "source"], text=True).strip()
     run(HELPER, "source", "com.apple.keylayout.ABC")
+    if args.online:
+        online_acceptance()
+        raise SystemExit(0)
     start("empty")
     open_store("empty")
     capture("empty-local-catalog", ["0 local extension"])
@@ -203,7 +324,7 @@ try:
     type_text("find notes")
     capture("search-command", ["Alpha Tools", "Local Author"])
     key(40, "command down")
-    capture("package-actions", ["Show Extension Folder", "Add Local Extension", "Refresh Local Extensions"])
+    capture("package-actions", ["Show Extension Folder", "Add Local Extension", "Refresh Store"])
     key(53)
     finder_ids = subprocess.check_output([
         "osascript", "-e", 'tell application "Finder" to get id of every Finder window'
@@ -229,7 +350,7 @@ try:
     capture("show-selected-folder", ["Alpha Tools", "Local Author"])
     key(0, "command down")
     type_text("does-not-exist")
-    capture("no-matches", ["No matching local extensions"])
+    capture("no-matches", ["No matching extensions"])
     key(0, "command down")
     key(51)
     capture("search-cleared", ["Discover", "2 local extension"])
@@ -250,16 +371,16 @@ try:
     (directory / "dist/gamma.js").write_text(
         'require("fs").writeFileSync(' + json.dumps(str(marker)) + ', "executed");\n')
     type_text("gamma")
-    capture("add-from-no-matches", ["No matching local extensions"])
+    capture("add-from-no-matches", ["No matching extensions"])
     store_action("Add Local Extension")
     dialog_button("Cancel")
-    capture("cancelled-picker", ["No matching local extensions"])
+    capture("cancelled-picker", ["No matching extensions"])
     assert not any(entry["title"] == "Gamma Acceptance Command" for entry in registrations())
     store_action("Add Local Extension")
     pick_directory(directory)
     capture("local-trust-confirmation", ["Add Local Extension", "Cancel"])
     dialog_button("Cancel")
-    capture("cancelled-add", ["No matching local extensions"])
+    capture("cancelled-add", ["No matching extensions"])
     assert not any(entry["title"] == "Gamma Acceptance Command" for entry in registrations())
 
     # Hold the approved registration in its background manifest read so Refresh
@@ -272,11 +393,11 @@ try:
     pick_directory(directory)
     capture("local-trust-confirmation-again", ["Add Local Extension", "Cancel"])
     dialog_button("Add Local Extension")
-    capture("registration-pending", ["Adding local extension", "No matching local extensions"])
+    capture("registration-pending", ["Adding local extension", "No matching extensions"])
     store_action("Add Local Extension")
-    capture("duplicate-add-pending", ["Adding local extension", "No matching local extensions"])
-    store_action("Refresh Local Extensions")
-    capture("refresh-during-registration", ["No matching local extensions"])
+    capture("duplicate-add-pending", ["Adding local extension", "No matching extensions"])
+    store_action("Refresh Store")
+    capture("refresh-during-registration", ["No matching extensions"])
 
     def release_manifest():
         try:
@@ -309,7 +430,7 @@ try:
     manifest = json.loads(alpha_manifest.read_text())
     manifest["version"] = "1.2.4"
     alpha_manifest.write_text(json.dumps(manifest))
-    store_action("Refresh Local Extensions")
+    store_action("Refresh Store")
     capture("refresh-keeps-query", ["Alpha Tools", "1.2.4"])
 
     # An invalid package fails visibly without damaging existing registrations.
@@ -319,6 +440,15 @@ try:
     dialog_button("Add Local Extension")
     capture("invalid-package-error", ["failed"])
     assert any(entry["title"] == "Gamma Acceptance Command" for entry in registrations())
+    store_action("Remove")
+    capture("local-remove-confirmation", ["Remove Extension", "Cancel"])
+    dialog_button("Cancel")
+    assert any(entry["title"] == "Find Notes" for entry in registrations())
+    store_action("Remove")
+    dialog_button("Remove")
+    wait_for(lambda: not any(entry["title"] == "Find Notes" for entry in registrations()), "local unregistration")
+    assert alpha_manifest.is_file(), "local removal deleted source files"
+    capture("local-removed", ["No matching extensions"])
     key(53)
     type_text("Gamma Acceptance Command")
     capture("added-root-command", ["Gamma Acceptance Command"])
@@ -331,7 +461,8 @@ try:
                    "missing metadata", "actions", "show selected folder", "escape/back", "reopen",
                    "add from no matches", "cancel picker", "cancel confirmation", "local addition",
                    "duplicate add while pending", "refresh during registration", "long location tooltip",
-                   "refresh keeps query", "invalid package", "added root command"],
+                   "refresh keeps query", "invalid package", "local remove cancellation",
+                   "local unregistration preserves source", "added root command"],
     }, indent=2) + "\n")
     print(f"PASS native Store UI; artifacts {ARTIFACTS}")
 finally:

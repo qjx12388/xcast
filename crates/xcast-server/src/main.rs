@@ -18,11 +18,13 @@ use std::time::Duration;
 use uuid::Uuid;
 mod auth;
 mod saas;
+mod store;
 
 #[derive(Clone)]
 struct AppState {
     db: PgPool,
     http: reqwest::Client,
+    store_signing_key: Option<ed25519_dalek::SigningKey>,
 }
 
 #[derive(Serialize)]
@@ -257,6 +259,11 @@ async fn put_item(
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt().with_env_filter("info").init();
+    if std::env::args().nth(1).as_deref() == Some("store-public-key") {
+        let key = store::signing_key()?.context("XCAST_STORE_SIGNING_KEY_FILE is required")?;
+        println!("{}", hex::encode(key.verifying_key().to_bytes()));
+        return Ok(());
+    }
     let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL is required")?;
     let db = PgPool::connect(&database_url).await?;
     sqlx::migrate!("./migrations").run(&db).await?;
@@ -335,12 +342,24 @@ async fn main() -> Result<()> {
     }
     let state = AppState {
         db,
+        store_signing_key: store::signing_key()?,
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(30))
             .build()?,
     };
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
+        .route("/v1/store/index", get(store::index))
+        .route(
+            "/v1/store/extensions/{name}/versions/{version}/tarball",
+            get(store::download),
+        )
+        .route(
+            "/v1/store/extensions/{name}/versions/{version}",
+            post(store::publish)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024))
+                .layer(axum::middleware::from_fn(store::limit_uploads)),
+        )
         .route("/v1/account", get(account))
         .route("/v1/login", post(saas::login))
         .route("/v1/auth/register", post(auth::register))

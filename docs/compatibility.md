@@ -1,6 +1,6 @@
 # Compatibility status
 
-## Current authoritative status (2026-11-08)
+## Current authoritative status (2026-11-09)
 
 This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
@@ -29,14 +29,30 @@ conclusion is claimed. Full material/font/spacing/footer and all-combination
 visual parity remain open. Prior cross-Space/shared-Space geometry acceptance
 retains its recorded scope. Per the user's 2026-11-08 instruction, unfinished
 Phase B work is [deferred, not completed](phase-b-deferred-2026-11-08.md).
-Phase B3 (Extension Store) includes S1's wrapper-manifest schema and signed-index
-verifier, plus a [native Mac Store interface](evidence/2026-11-08-store-mac-ui/README.md)
-prioritized by the user ahead of registry work. “Browse Extension Store” opens a
-searchable, read-only list of locally registered packages and their details;
-the online catalog and installation are explicitly unavailable. This reuses the
-native list/detail host; it does not complete S5's search/install acceptance.
-Registry, publishing and install/update/remove remain unimplemented; Phase C/D
-and GitHub Actions remain unstarted. Delivery continues through local commits only.
+Phase B3 (Extension Store) now includes a signed online catalog, native search,
+install/update/remove, local registration and offline management. The self-hosted
+[registry](extension-registry.md) offers anonymous catalog/download access and
+authenticated publishing with package ownership and immutable increasing versions.
+Clients pin the registry public key, verify the exact signed bytes, reject stale
+catalogs and validate archive length, SHA-256, paths and declared command files.
+Managed updates/removal reject running workers, retain saved extension data, and
+recover interrupted mutations on the next startup. Recovery does not guarantee
+power-loss durability. A signature authenticates metadata, not code safety.
+
+The [production release workflow](macos-release.md) packages Node, the bridge and
+four native helpers,
+requires Developer ID signing and accepted notarization, then staples and checks
+Gatekeeper. Actual production signing is blocked on this Mac by the absence of a
+valid Developer ID identity. SaaS production deployment and GitHub Actions remain
+unstarted. Delivery continues through local commits only.
+
+[Store integration evidence](evidence/2026-11-09-store-online/README.md) records
+**34 core, 171 desktop and 4 server** workspace tests, **250 bridge** tests,
+and disposable PostgreSQL publishing plus desktop CLI catalog/search/install/
+update/remove acceptance. Native confirmation acceptance is still pending: an
+initial run exposed a window-borrow bug, fixed by deferring prompt creation; the
+Mac locked before the corrected UI could be rerun. Actual Developer ID signing,
+notarization and clean-Mac execution remain unverified.
 
 The preceding [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
 retains Detail header/back/onPop/Cmd-B and navigation acceptance. Numeric editable
@@ -80,9 +96,9 @@ does not guarantee native opening. Full visual parity remains open (materials,
 exact font metrics, Metadata/accessory spacing, footer and MenuBarExtra
 combinations); normalized side-by-side images
 record the current differences. The user has deferred these remaining Phase B
-items and authorized starting the Extension Store; schema/signature foundations
-and the local Mac browser are implemented. SaaS production and release work have
-not started; commits are local only and GitHub Actions has not run.
+items and authorized starting the Extension Store. Its current implementation and
+release-signing limitation are described above; commits are local only and GitHub
+Actions has not run.
 
 Implemented locally and covered by focused tests or isolated acceptance where
 noted: extension-scoped Keychain-backed password/session handling; account

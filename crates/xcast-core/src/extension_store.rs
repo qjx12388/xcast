@@ -55,6 +55,136 @@ impl StorePackageManifest {
     }
 }
 
+/// Signed catalog. Signatures cover the exact serialized response bytes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoreIndex {
+    pub generated_at: u64,
+    pub packages: Vec<StorePackageManifest>,
+}
+
+pub const MAX_STORE_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_UNPACKED_BYTES: u64 = 256 * 1024 * 1024;
+// Include tar headers, padding, and metadata consumed internally by the tar parser.
+const MAX_DECOMPRESSED_BYTES: u64 = MAX_UNPACKED_BYTES + 8 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 4096;
+
+/// Extract a built package into a fresh, empty directory. Never follows archive links.
+pub fn extract_store_package(
+    bytes: &[u8],
+    destination: &std::path::Path,
+    expected_name: &str,
+) -> Result<()> {
+    extract_store_package_with_limit(bytes, destination, expected_name, MAX_DECOMPRESSED_BYTES)
+}
+
+fn extract_store_package_with_limit(
+    bytes: &[u8],
+    destination: &std::path::Path,
+    expected_name: &str,
+    decompressed_limit: u64,
+) -> Result<()> {
+    use anyhow::Context;
+    use std::{
+        collections::HashSet,
+        fs::{self, OpenOptions},
+        io::{self, Read},
+        path::Component,
+    };
+    ensure!(
+        (bytes.len() as u64) <= MAX_STORE_ARCHIVE_BYTES,
+        "archive too large"
+    );
+    ensure!(
+        destination.is_dir() && fs::read_dir(destination)?.next().is_none(),
+        "destination must be an empty directory"
+    );
+    let mut archive =
+        tar::Archive::new(flate2::read::GzDecoder::new(bytes).take(decompressed_limit));
+    let mut seen = HashSet::new();
+    let mut total = 0u64;
+    for (index, entry) in archive.entries()?.enumerate() {
+        ensure!(index < MAX_ARCHIVE_ENTRIES, "too many archive entries");
+        let mut entry = entry?;
+        let path = entry.path()?.into_owned();
+        ensure!(
+            !path.as_os_str().is_empty()
+                && path.components().all(|c| matches!(c, Component::Normal(_))),
+            "invalid archive path"
+        );
+        ensure!(seen.insert(path.clone()), "duplicate archive path");
+        let kind = entry.header().entry_type();
+        ensure!(
+            kind.is_file() || kind.is_dir(),
+            "archive contains a link or special file"
+        );
+        let size = entry.size();
+        total = total.checked_add(size).context("archive size overflow")?;
+        ensure!(total <= MAX_UNPACKED_BYTES, "archive contents too large");
+        let target = destination.join(&path);
+        if kind.is_dir() {
+            ensure!(size == 0, "directory has data");
+            fs::create_dir_all(&target)?;
+        } else {
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&target)?;
+            ensure!(
+                io::copy(&mut entry, &mut file)? == size,
+                "truncated archive entry"
+            );
+        }
+    }
+    ensure!(
+        archive.into_inner().limit() > 0,
+        "decompressed archive too large"
+    );
+    let package_path = destination.join("package.json");
+    ensure!(
+        fs::metadata(&package_path)?.len() <= 1024 * 1024,
+        "package manifest too large"
+    );
+    let package: serde_json::Value = serde_json::from_slice(&fs::read(package_path)?)?;
+    ensure!(
+        package["name"].as_str() == Some(expected_name),
+        "package name does not match catalog"
+    );
+    let commands = package["commands"]
+        .as_array()
+        .context("extension commands required")?;
+    ensure!(!commands.is_empty(), "extension has no commands");
+    let mut command_names = HashSet::new();
+    for command in commands {
+        let name = command["name"].as_str().context("command name required")?;
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+            "invalid command name"
+        );
+        ensure!(command_names.insert(name), "duplicate command name");
+        ensure!(
+            matches!(
+                command["mode"].as_str(),
+                Some("view" | "no-view" | "menu-bar")
+            ),
+            "invalid command mode"
+        );
+        ensure!(
+            destination
+                .join("dist")
+                .join(format!("{name}.js"))
+                .is_file(),
+            "built command missing: {name}"
+        );
+    }
+    Ok(())
+}
+
 /// Verify the exact index response bytes before parsing or trusting any metadata.
 /// The caller supplies a trusted raw 32-byte public key and raw 64-byte signature.
 /// This authenticates bytes only; it does not enforce freshness or validate JSON.
@@ -76,6 +206,96 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     use serde_json::json;
+
+    fn archive(entries: &[(&str, &[u8], tar::EntryType)]) -> Vec<u8> {
+        let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut tar = tar::Builder::new(encoder);
+        for (path, data, kind) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(*kind);
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, path, *data).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    }
+
+    #[test]
+    fn extracts_built_package_and_rejects_links_duplicates_and_missing_code() {
+        let package = br#"{"name":"demo","commands":[{"name":"go","mode":"view"}]}"#;
+        let file = tar::EntryType::Regular;
+        let good = archive(&[
+            ("package.json", package, file),
+            ("dist/go.js", b"// built", file),
+        ]);
+        let dest = tempfile::tempdir().unwrap();
+        extract_store_package(&good, dest.path(), "demo").unwrap();
+        assert_eq!(
+            std::fs::read(dest.path().join("dist/go.js")).unwrap(),
+            b"// built"
+        );
+        assert!(extract_store_package(&good, dest.path(), "demo").is_err());
+        let missing = archive(&[("package.json", package, file)]);
+        assert!(
+            extract_store_package(&missing, tempfile::tempdir().unwrap().path(), "demo").is_err()
+        );
+        let duplicate = archive(&[
+            ("package.json", package, file),
+            ("package.json", package, file),
+        ]);
+        assert!(
+            extract_store_package(&duplicate, tempfile::tempdir().unwrap().path(), "demo").is_err()
+        );
+        let link = archive(&[("a", b"", tar::EntryType::Symlink)]);
+        assert!(extract_store_package(&link, tempfile::tempdir().unwrap().path(), "demo").is_err());
+        assert!(
+            extract_store_package(&good, tempfile::tempdir().unwrap().path(), "different").is_err()
+        );
+    }
+
+    #[test]
+    fn bounds_decompressed_pax_metadata_and_accepts_small_pax() {
+        fn pax_archive(pax: &[u8]) -> Vec<u8> {
+            let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            let mut tar = tar::Builder::new(encoder);
+            let package = br#"{"name":"demo","commands":[{"name":"go","mode":"view"}]}"#;
+            for (path, data, kind) in [
+                ("PaxHeaders/demo", pax, tar::EntryType::XHeader),
+                ("package.json", package.as_slice(), tar::EntryType::Regular),
+                (
+                    "dist/go.js",
+                    b"// built".as_slice(),
+                    tar::EntryType::Regular,
+                ),
+            ] {
+                let mut header = tar::Header::new_gnu();
+                header.set_entry_type(kind);
+                header.set_size(data.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                tar.append_data(&mut header, path, data).unwrap();
+            }
+            tar.into_inner().unwrap().finish().unwrap()
+        }
+        let small = pax_archive(b"13 comment=hi\n");
+        extract_store_package_with_limit(&small, tempfile::tempdir().unwrap().path(), "demo", 8192)
+            .unwrap();
+        let value = "x".repeat(16384);
+        let length = value.len() + " comment=\n".len() + 5;
+        let record = format!("{length} comment={value}\n");
+        assert_eq!(record.len(), length);
+        let huge = pax_archive(record.as_bytes());
+        extract_store_package_with_limit(&huge, tempfile::tempdir().unwrap().path(), "demo", 32768)
+            .unwrap();
+        assert!(extract_store_package_with_limit(
+            &huge,
+            tempfile::tempdir().unwrap().path(),
+            "demo",
+            8192
+        )
+        .is_err());
+    }
 
     fn manifest_json() -> serde_json::Value {
         json!({

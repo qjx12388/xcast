@@ -1,0 +1,1 @@
+scripts/bundle-macos.sh: line 20: XCAST_CODESIGN_IDENTITY: Set XCAST_CODESIGN_IDENTITY to a Developer ID Application identity

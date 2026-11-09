@@ -1,0 +1,11 @@
+$ cargo fmt --all --check
+exit=0
+$ python3 -m py_compile scripts/publish-extension.py scripts/acceptance/store-registry.py scripts/acceptance/extension-store-window.py
+exit=0
+$ bash -n scripts/bundle-macos.sh
+exit=0
+$ plutil -lint packaging/macos/node-entitlements.plist
+packaging/macos/node-entitlements.plist: OK
+exit=0
+$ git diff --check
+exit=0

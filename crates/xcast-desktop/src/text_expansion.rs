@@ -11,6 +11,9 @@ use std::{
 use xcast_core::Store;
 
 fn helper_path(data: &Path) -> Result<PathBuf> {
+    if let Some(path) = crate::extension::bundled_helper("xcast-text-expander") {
+        return Ok(path);
+    }
     use sha2::{Digest, Sha256};
     let bytes = include_bytes!(concat!(env!("OUT_DIR"), "/xcast-text-expander"));
     let directory = data.join("helpers");

@@ -16,3 +16,9 @@ uuid.workspace = true
 semver = { version = "1.0.28", features = ["serde"] }
 ed25519-dalek = "3.0.0"
 
+
+flate2 = "1"
+tar = "0.4"
+
+[dev-dependencies]
+tempfile = "3"

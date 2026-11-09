@@ -166,6 +166,9 @@ fn window_management_request(operation: &str, payload: &Value) -> Result<Value> 
     let helper = HELPER
         .get_or_init(|| {
             let result = (|| -> Result<PathBuf> {
+                if let Some(path) = bundled_helper("xcast-window-management") {
+                    return Ok(path);
+                }
                 let directory =
                     env::temp_dir().join(format!("xcast-window-{}", uuid::Uuid::new_v4()));
                 fs::create_dir(&directory)?;
@@ -467,6 +470,42 @@ pub fn run_interactive_with_launch(
     )
 }
 
+fn bundled_bridge(executable: &Path) -> Option<PathBuf> {
+    let contents = executable.parent()?.parent()?;
+    let bridge = contents.join("Resources/bridge");
+    (contents.file_name().is_some_and(|name| name == "Contents")
+        && contents.join("Info.plist").is_file()
+        && bridge.join("worker.mjs").is_file())
+    .then_some(bridge)
+}
+
+fn bundled_helper_at(executable: &Path, name: &str) -> Option<PathBuf> {
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let helper = macos.join(name);
+    (macos.file_name().is_some_and(|part| part == "MacOS")
+        && contents.file_name().is_some_and(|part| part == "Contents")
+        && contents.join("Info.plist").is_file()
+        && helper.is_file())
+    .then_some(helper)
+}
+
+pub(crate) fn bundled_helper(name: &str) -> Option<PathBuf> {
+    env::current_exe()
+        .ok()
+        .and_then(|path| bundled_helper_at(&path, name))
+}
+
+pub fn bridge_root() -> PathBuf {
+    if let Some(bridge) = env::current_exe()
+        .ok()
+        .and_then(|path| bundled_bridge(&path))
+    {
+        return bridge;
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/bridge")
+}
+
 fn run_inner(
     directory: &Path,
     command: &str,
@@ -477,10 +516,8 @@ fn run_inner(
     initial: Option<Value>,
 ) -> Result<()> {
     let directory = directory.canonicalize().context("extension directory")?;
-    let bridge = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../extensions/bridge")
-        .canonicalize()
-        .context("extension bridge")?;
+    let _store_lock = crate::extension_store::worker_lock(&directory)?;
+    let bridge = bridge_root().canonicalize().context("extension bridge")?;
     let node = find_node()?;
     let data = env::var_os("XCAST_DATA_DIR")
         .map(PathBuf::from)
@@ -3018,6 +3055,9 @@ fn installed_applications() -> Result<Value> {
     let helper = HELPER
         .get_or_init(|| {
             let result = (|| -> Result<PathBuf> {
+                if let Some(path) = bundled_helper("xcast-app-registry") {
+                    return Ok(path);
+                }
                 let directory =
                     env::temp_dir().join(format!("xcast-app-registry-{}", uuid::Uuid::new_v4()));
                 fs::create_dir(&directory)?;
@@ -3059,6 +3099,16 @@ fn installed_applications() -> Result<Value> {
 }
 
 fn find_node() -> Result<PathBuf> {
+    if let Ok(executable) = env::current_exe() {
+        if let Some(parent) = executable.parent() {
+            let candidate = parent.join("node");
+            if candidate.is_file() {
+                return candidate
+                    .canonicalize()
+                    .context("resolve bundled Node.js executable");
+            }
+        }
+    }
     for directory in env::split_paths(&env::var_os("PATH").unwrap_or_default()) {
         let candidate = directory.join("node");
         if candidate.is_file() {
@@ -3124,6 +3174,40 @@ mod tests {
     // integration tests that launch them serialized; otherwise a parallel
     // test run can starve each worker past the bridge's ten-second deadline.
     static EXTENSION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn packaged_bridge_is_used_only_when_present() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let contents = dir.path().join("XCast.app/Contents");
+        let executable = contents.join("MacOS/xcast-desktop");
+        fs::create_dir_all(contents.join("Resources/bridge"))?;
+        fs::write(contents.join("Info.plist"), "")?;
+        assert_eq!(bundled_bridge(&executable), None);
+        fs::write(contents.join("Resources/bridge/worker.mjs"), "")?;
+        assert_eq!(
+            bundled_bridge(&executable),
+            Some(contents.join("Resources/bridge"))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn packaged_helper_is_used_only_when_present() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let contents = dir.path().join("XCast.app/Contents");
+        let executable = contents.join("MacOS/xcast-desktop");
+        let helper = contents.join("MacOS/xcast-text-expander");
+        fs::create_dir_all(contents.join("MacOS"))?;
+        assert_eq!(bundled_helper_at(&executable, "xcast-text-expander"), None);
+        fs::write(contents.join("Info.plist"), "")?;
+        assert_eq!(bundled_helper_at(&executable, "xcast-text-expander"), None);
+        fs::write(&helper, "")?;
+        assert_eq!(
+            bundled_helper_at(&executable, "xcast-text-expander"),
+            Some(helper)
+        );
+        Ok(())
+    }
 
     #[test]
     fn quick_look_monitor_reaps_only_its_child_on_pipe_eof() -> Result<()> {

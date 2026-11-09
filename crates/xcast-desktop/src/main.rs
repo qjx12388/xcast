@@ -49,6 +49,7 @@ mod extension_http;
 mod extension_process;
 mod extension_schedule;
 mod extension_sql;
+mod extension_store;
 mod extension_store_ui;
 mod file_picker;
 mod file_search;
@@ -956,7 +957,7 @@ fn resolve_extension_icon(root: &Path, source: &str) -> Option<String> {
     if let Some(path) = source.strip_prefix("file-icon:") {
         return resolve_file_icon(path);
     }
-    let builtin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/bridge/icons");
+    let builtin = extension::bridge_root().join("icons");
     let candidate = if source.ends_with("-16")
         && source
             .bytes()
@@ -1040,7 +1041,7 @@ fn resolve_quicklink_icon(source: Option<&str>) -> Option<String> {
     {
         return None;
     }
-    let builtin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/bridge/icons");
+    let builtin = extension::bridge_root().join("icons");
     let path = builtin.join(format!("{source}.svg")).canonicalize().ok()?;
     let allowed = builtin.canonicalize().ok()?;
     path.starts_with(allowed)
@@ -3635,11 +3636,23 @@ impl Launcher {
         let entries = self.store.list();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(extension_store_ui::view(entries));
+            let _ = sender.send((extension_store_ui::view(entries), false));
+            let installed = extension_store::installed().map(|packages| {
+                packages
+                    .into_iter()
+                    .map(|p| (p.manifest, p.directory))
+                    .collect()
+            });
+            let catalog = extension_store::catalog();
+            let entries = Store::open(&default_db_path()).and_then(|store| store.list());
+            let _ = sender.send((
+                extension_store_ui::online_view(entries, catalog, installed),
+                true,
+            ));
         });
         cx.spawn(async move |this, cx| loop {
             match receiver.try_recv() {
-                Ok(mut view) => {
+                Ok((mut view, complete)) => {
                     let _ = this.update(cx, |launcher, cx| {
                         if launcher.extension_generation != generation || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
                         extension_store_ui::filter(&mut view, launcher.input.read(cx).text());
@@ -3648,7 +3661,7 @@ impl Launcher {
                         launcher.results_scroll.scroll_to_item(0);
                         cx.notify();
                     });
-                    break;
+                    if complete { break; }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
@@ -3656,9 +3669,106 @@ impl Launcher {
         }).detach();
     }
 
+    fn mutate_store_package(
+        &mut self,
+        action: String,
+        item: serde_json::Value,
+        cx: &mut Context<Self>,
+    ) {
+        if self.store_registration_pending {
+            self.status = Some("An extension operation is in progress…".into());
+            return;
+        }
+        let Some(window) = cx.active_window() else {
+            return;
+        };
+        let removing = action == "store:remove";
+        let title = if removing {
+            "Remove Extension?"
+        } else if action == "store:update" {
+            "Update Extension?"
+        } else {
+            "Install Extension?"
+        };
+        let message = if removing {
+            "Commands will be unregistered. Store-managed package files will be removed; local source folders and saved extension data are preserved. Close running extension commands before continuing.".to_owned()
+        } else {
+            format!("{}\n\nThe registry signature authenticates catalog metadata; it does not establish that extension code is safe. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions. Background and menu commands may run after installation. Only install extensions you trust.", item["title"].as_str().unwrap_or("Extension"))
+        };
+        self.store_registration_pending = true;
+        let generation = self.extension_generation;
+        cx.spawn(async move |this, cx| {
+            // The input callback still borrows the window; prompt after it returns.
+            let answer = cx.update_window(window, |_, window, cx| {
+                window.prompt(
+                    PromptLevel::Warning,
+                    title,
+                    Some(&message),
+                    &[
+                        PromptButton::ok(if removing { "Remove" } else { "Continue" }),
+                        PromptButton::cancel("Cancel"),
+                    ],
+                    cx,
+                )
+            });
+            let Ok(answer) = answer else {
+                let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; launcher.status = Some("Could not open extension confirmation".into()); cx.notify(); });
+                return;
+            };
+            if answer.await != Ok(0) {
+                let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; cx.notify(); });
+                return;
+            }
+            let valid = this.update(cx, |launcher, cx| {
+                let valid = launcher.extension_generation == generation && matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true);
+                if valid { launcher.status = Some("Applying extension change…".into()); }
+                else { launcher.store_registration_pending = false; }
+                cx.notify(); valid
+            }).unwrap_or(false);
+            if !valid { return; }
+            let (sender, receiver) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let result = (|| -> Result<String> {
+                    let store = Store::open(&default_db_path())?;
+                    if removing {
+                        let directory = extension::decode_path(&item["storeDirectory"])?;
+                        extension_store::remove(&store, &directory)?;
+                        Ok("Extension removed · saved data preserved".into())
+                    } else {
+                        let package = serde_json::from_value(item["storePackage"].clone())?;
+                        let count = extension_store::install(&store, &package)?;
+                        Ok(format!("Extension installed · Commands: {count}"))
+                    }
+                })().map_err(|error| format!("{error:#}"));
+                let _ = sender.send(result);
+            });
+            loop {
+                match receiver.try_recv() {
+                    Ok(result) => {
+                        let _ = this.update(cx, |launcher, cx| {
+                            launcher.store_registration_pending = false;
+                            if matches!(launcher.mode, Mode::Search) { launcher.refresh(); }
+                            if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) {
+                                launcher.status = Some(match result { Ok(message) => message, Err(error) => format!("Extension change failed: {error}") });
+                                launcher.reload_extension_store(cx);
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; launcher.status = Some("Extension operation stopped unexpectedly".into()); cx.notify(); });
+                        break;
+                    }
+                }
+            }
+        }).detach();
+    }
+
     fn add_local_extension(&mut self, cx: &mut Context<Self>) {
         if self.store_registration_pending {
-            self.status = Some("Adding local extension…".into());
+            self.status = Some("An extension operation is in progress…".into());
             return;
         }
         self.extension_generation += 1;
@@ -4213,6 +4323,11 @@ impl Launcher {
                         .and_then(|v| v["id"].as_str())
                         .unwrap_or("")
                         .to_owned();
+                    let item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .cloned()
+                        .unwrap_or_default();
                     let directory = view["items"]
                         .as_array()
                         .and_then(|items| items.get(self.selected))
@@ -4222,6 +4337,9 @@ impl Launcher {
                     self.action_selection = 0;
                     match action.as_str() {
                         "store:add-local" => self.add_local_extension(cx),
+                        "store:install" | "store:update" | "store:remove" => {
+                            self.mutate_store_package(action, item, cx)
+                        }
                         "store:refresh" => {
                             self.status = None;
                             self.reload_extension_store(cx);
@@ -5057,7 +5175,7 @@ impl Launcher {
                     id: "xcast:extension-store".into(),
                     kind: EntryKind::Command,
                     title: "Browse Extension Store".into(),
-                    subtitle: "Browse local extensions · online catalog coming soon".into(),
+                    subtitle: "Discover, install and manage extensions".into(),
                     target: String::new(),
                 },
             );
@@ -5626,10 +5744,10 @@ impl Launcher {
                 Mode::ExtensionView {
                     title: "Extension Store".into(),
                     view: serde_json::json!({"kind":"list", "xcastStore":true,
-                        "items":[], "empty":"Loading local extensions…"}),
+                        "items":[], "empty":"Loading extensions…"}),
                 },
                 "",
-                "Search local extensions…",
+                "Search extensions…",
                 cx,
             );
             self.status = None;
@@ -8118,7 +8236,7 @@ impl Render for Launcher {
             .when_some(link_row, |view, row| view.child(row))
             .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true), |view| view.child(
                 div().px_4().pb_2().text_sm().text_color(rgb(0x9da5b5))
-                    .child("Online catalog coming soon · Browse extensions on this Mac")
+                    .child("Signed catalog · Review trust before installing · No account needed")
             ))
             .child(
                 div()
@@ -8424,6 +8542,7 @@ fn main() -> Result<()> {
         return Ok(());
     }
     let store = Store::open(&default_db_path())?;
+    extension_store::recover(&store)?;
     {
         use std::os::unix::fs::PermissionsExt;
         let data = default_db_path()
@@ -8442,6 +8561,38 @@ fn main() -> Result<()> {
         println!(
             "Chrome native messaging host installed. Load browser/chrome as an unpacked Chrome extension."
         );
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "extension-store") {
+        match args.get(1).map(String::as_str) {
+            Some("catalog" | "search") if args.len() == 2 || (args[1] == "search" && args.len() == 3) => {
+                let mut index = extension_store::catalog()?;
+                if let Some(query) = args.get(2) {
+                    let query = query.to_lowercase();
+                    index.packages.retain(|package| package.name.to_lowercase().contains(&query));
+                }
+                println!("{}", serde_json::to_string_pretty(&index)?);
+            }
+            Some("installed") if args.len() == 2 => {
+                let installed = extension_store::installed()?.into_iter().map(|p| serde_json::json!({"manifest":p.manifest,"directory":p.directory})).collect::<Vec<_>>();
+                println!("{}", serde_json::to_string_pretty(&installed)?);
+            }
+            Some("install" | "update") if args.len() == 3 => {
+                let package = extension_store::catalog()?.packages.into_iter().find(|package| package.name == args[2]).context("extension not found in signed catalog")?;
+                let count = extension_store::install(&store, &package)?;
+                println!("Installed {} {} · Commands: {count}", package.name, package.version);
+            }
+            Some("remove") if args.len() == 3 => {
+                let package = extension_store::installed()?.into_iter().find(|package| package.manifest.name == args[2]).context("installed Store extension not found")?;
+                extension_store::remove(&store, &package.directory)?;
+                println!("Removed extension; saved data preserved.");
+            }
+            Some("unregister") if args.len() == 3 => {
+                extension_store::remove(&store, Path::new(&args[2]))?;
+                println!("Unregistered extension; local source and saved data preserved.");
+            }
+            _ => bail!("usage: extension-store catalog|search [QUERY]|installed|install NAME|update NAME|remove NAME|unregister DIRECTORY"),
+        }
         return Ok(());
     }
     browser_bridge::start(default_db_path().parent().context("XCast data directory")?)?;
