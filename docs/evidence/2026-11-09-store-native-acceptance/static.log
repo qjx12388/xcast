@@ -1,0 +1,6 @@
+$ git diff --check
+PASS
+$ cargo fmt --all -- --check
+PASS
+$ python3 -m py_compile scripts/acceptance/extension-store-window.py
+PASS

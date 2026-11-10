@@ -1,0 +1,20 @@
+gamma
+Signed catalog • Review trust before
+No matching extensions
+Add Local Extension?
+/private/tmp/xcast-store-native-
+ocal-final3/gamma-tools
+This local package is unverified.
+Commands run in a restricted
+worker but can request actions and
+data through XCast; file read
+lation depends on Node
+permissions. Background and
+menu commands may run after
+restart. Only add extensions you
+trust.
+Add Local Extension
+Cancel
+Extension Store
+Add Local Extension...
+Actions.

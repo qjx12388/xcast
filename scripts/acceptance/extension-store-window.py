@@ -74,7 +74,8 @@ def capture(name, expected):
         text = subprocess.check_output([str(OCR), "--read", str(path)], text=True, timeout=8)
         path.with_suffix(".txt").write_text(text)
         normalized = text.lower().replace("o local extension", "0 local extension")
-        return all(marker.lower() in normalized for marker in expected)
+        return (all(marker.lower() in normalized for marker in expected)
+                and not (name.startswith("action-") and "no matching actions" in normalized))
 
     wait_for(matches, f"{name}: {expected}")
 
@@ -246,6 +247,9 @@ def online_acceptance():
                 return False
         wait_for(updated, "online update")
         capture("online-updated", ["acceptance-online", "Installed"])
+        key(0, "command down")
+        type_text("Online Acceptance Command")
+        capture("installed-command-search", ["acceptance-online", "Installed"])
         state["offline"] = True
         store_action("Refresh Store")
         capture("offline-installed", ["acceptance-online", "Installed"])
@@ -259,8 +263,9 @@ def online_acceptance():
         assert not any(e["title"] == "Online Acceptance Command" for e in registrations())
         assert saved.read_text() == "preserved"
         assert not marker.exists(), "Store browsing executed extension code"
+        capture("online-removed", ["No matching extensions"])
         (ARTIFACTS / "result.json").write_text(json.dumps({"result": "passed", "catalog": "signed fixture",
-            "checks": ["online search", "install cancellation", "install", "update", "offline management", "remove cancellation", "remove", "saved data preserved"]}, indent=2) + "\n")
+            "checks": ["online search", "install cancellation", "install", "update", "installed command search", "offline management", "remove cancellation", "remove", "saved data preserved"]}, indent=2) + "\n")
         print(f"PASS signed online Store UI; artifacts {ARTIFACTS}")
     finally:
         server.shutdown()
@@ -395,7 +400,8 @@ try:
     dialog_button("Add Local Extension")
     capture("registration-pending", ["Adding local extension", "No matching extensions"])
     store_action("Add Local Extension")
-    capture("duplicate-add-pending", ["Adding local extension", "No matching extensions"])
+    capture("duplicate-add-pending", ["operation is in progress", "No matching extensions"])
+    assert not any(entry["title"] == "Gamma Acceptance Command" for entry in registrations())
     store_action("Refresh Store")
     capture("refresh-during-registration", ["No matching extensions"])
 

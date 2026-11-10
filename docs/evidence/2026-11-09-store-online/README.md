@@ -6,6 +6,10 @@ production macOS packaging/signing/notarization workflow. This evidence does not
 certify production release readiness or native UI acceptance.
 Log copies have trailing whitespace normalized.
 
+Follow-up: [Store native UI acceptance](../2026-11-09-store-native-acceptance/README.md)
+now passes on a later corrected bundle. The blocked native state below records
+this delivery's original result; production signing remains open.
+
 ## Automated checks
 
 - `cargo test --workspace -- --test-threads=1`: **34 core, 171 desktop, 4 server**

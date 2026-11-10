@@ -210,26 +210,45 @@ pub fn online_view(
         }
     }
     if let Some(installed) = &installed {
-        for item in &mut items {
-            if item["sectionTitle"] == "On this Mac"
-                && installed
-                    .iter()
-                    .any(|(_, directory)| item["storeDirectory"] == encode_path(directory))
-            {
-                item["subtitle"] = json!("Installed from Store");
-                item["detail"]["markdown"] = json!("## Store extension\n\nCommands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions.");
-            }
-        }
         for (manifest, directory) in installed {
+            // Registration canonicalizes paths; receipts may use a data-directory alias.
+            let canonical = directory
+                .canonicalize()
+                .unwrap_or_else(|_| directory.clone());
+            let keywords = items
+                .iter()
+                .position(|item| {
+                    item["sectionTitle"] == "On this Mac"
+                        && (item["storeDirectory"] == encode_path(directory)
+                            || item["storeDirectory"] == encode_path(&canonical))
+                })
+                .map(|index| {
+                    let local = items.remove(index);
+                    format!(
+                        "{} {}",
+                        local["title"].as_str().unwrap_or_default(),
+                        local["keywords"].as_str().unwrap_or_default()
+                    )
+                })
+                .unwrap_or_default();
             if catalog_identities.contains(&(manifest.publisher_account_id, manifest.name.clone()))
             {
+                if let Some(item) = items.iter_mut().find(|item| {
+                    item["sectionTitle"] == "Discover"
+                        && item["storeDirectory"] == encode_path(directory)
+                }) {
+                    item["keywords"] = json!(format!(
+                        "{} {keywords}",
+                        item["keywords"].as_str().unwrap_or_default()
+                    ));
+                }
                 continue;
             }
             items.push(json!({
                 "id":format!("store:installed:{}:{}", manifest.publisher_account_id, manifest.name),
                 "title":manifest.name, "subtitle":"Installed",
                 "section":1, "sectionTitle":"Installed from Store",
-                "keywords":format!("{} {} {}", manifest.name, manifest.publisher_account_id, manifest.version),
+                "keywords":format!("{} {} {} {keywords}", manifest.name, manifest.publisher_account_id, manifest.version),
                 "storePackage":manifest, "storeDirectory":encode_path(directory),
                 "actions":[{"id":"store:remove", "title":"Remove"}, {"id":"store:refresh", "title":"Refresh Store"}],
                 "detail":{
@@ -239,6 +258,11 @@ pub fn online_view(
             }));
         }
     }
+    let local_count = items
+        .iter()
+        .filter(|item| item["sectionTitle"] == "On this Mac")
+        .count();
+    items[0]["detail"]["metadata"][2]["text"] = json!(format!("{local_count} local extension(s)"));
     items[0]["detail"]["metadata"]
         .as_array_mut()
         .unwrap()
@@ -338,6 +362,64 @@ mod tests {
             Ok(vec![(package("2.0.0+old"), dir.path().into())]),
         );
         assert_eq!(build_metadata["items"][1]["subtitle"], "Installed");
+    }
+
+    #[test]
+    fn registered_store_package_has_one_actionable_row_online_and_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let directory = dir.path().join("sample");
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(
+            directory.join("package.json"),
+            r#"{"name":"sample","title":"Sample Tools","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        let alias = dir.path().join("alias");
+        std::os::unix::fs::symlink(&directory, &alias).unwrap();
+        let entry = Entry {
+            id: "registered-command".into(),
+            kind: EntryKind::Extension,
+            title: "Find Notes".into(),
+            subtitle: String::new(),
+            target: serde_json::to_string(&ExtensionTarget {
+                directory: directory.canonicalize().unwrap(),
+                command: "find".into(),
+            })
+            .unwrap(),
+        };
+        for online in [true, false] {
+            let catalog = if online {
+                Ok(StoreIndex {
+                    generated_at: 1,
+                    packages: vec![package("2.0.0")],
+                })
+            } else {
+                Err(anyhow::anyhow!("offline"))
+            };
+            let mut view = online_view(
+                Ok(vec![entry.clone()]),
+                catalog,
+                Ok(vec![(package("1.0.0"), alias.clone())]),
+            );
+            filter(&mut view, "sample");
+            assert_eq!(view["items"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                view["items"][0]["actions"][0]["id"],
+                if online {
+                    "store:update"
+                } else {
+                    "store:remove"
+                }
+            );
+            assert!(view["items"][0]["detail"]["markdown"]
+                .as_str()
+                .unwrap()
+                .contains("## Store extension"));
+            for query in ["Find Notes", "Sample Tools"] {
+                filter(&mut view, query);
+                assert_eq!(view["items"].as_array().unwrap().len(), 1);
+            }
+        }
     }
 
     #[test]

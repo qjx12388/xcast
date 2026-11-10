@@ -1,0 +1,25 @@
+<
+acceptance-online
+Signed catalog • Review trust before installing - No account needed
+On this Mac
+Online Acceptance Local
+Discover
+acceptance-online Update available
+Local extension
+This local package has not been verified by the Store.
+Extension
+Online Acceptance
+Description
+Not specified
+Version
+1.0.0
+Publisher (unverified)
+Not specified
+Commands
+Online Acceptance Command
+Location
+re-data-79v9oncx/storelextensions/accentance-online
+Metadata
+Actions
+No matching actions
+Extension Store

@@ -1,0 +1,21 @@
+acceptance-online
+Signed catalog • Review trust before installing - No account needed
+Discover
+acceptance-online Installed
+Store extension
+The catalog metadata is signed. Commands run in a
+restricted worker but can request actions and data through
+XCast; file read isolation depends on Node permissions.
+Status
+Version
+Publisher account
+Minimum XCast version
+Installed
+1.0.0
+d26da655-e370-4a6b-bae1-f31b90a7b6cc
+0.1.0
+Extension installed • Commands: 1
+Extension Store
+Remove
+Actions
+96 K

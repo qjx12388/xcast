@@ -1,0 +1,29 @@
+acceptance-online
+Signed catalog • Review trust before installing . No account needed
+Update Extension?
+Discover
+acceptance-online
+acceptance-online Update availabl
+The registry signature
+authenticates catalog metadata; it
+does not establish that extension
+code is safe. Commands run in a
+restricted worker but can request
+actions and data through XCast;
+file read isolation depends on Node
+permissions. Background and
+menu commands may run after
+installation. Only install extensions
+you trust.
+Cancel
+Continue
+Extension Store
+ed. Commands run in a
+quest actions and data through
+ends on Node permissions.
+Update available
+2.0.0
+26da655-e370-4a6b-bae1-f31b90a7b6cc
+0.1.0
+Update
+Actions

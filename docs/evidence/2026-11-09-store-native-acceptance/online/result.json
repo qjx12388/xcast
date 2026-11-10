@@ -1,0 +1,15 @@
+{
+  "result": "passed",
+  "catalog": "signed fixture",
+  "checks": [
+    "online search",
+    "install cancellation",
+    "install",
+    "update",
+    "installed command search",
+    "offline management",
+    "remove cancellation",
+    "remove",
+    "saved data preserved"
+  ]
+}

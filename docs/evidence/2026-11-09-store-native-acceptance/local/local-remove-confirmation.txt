@@ -1,0 +1,27 @@
+alpha
+Signed catalog • Review trust before installing • No account needed
+On this Mac
+Local extension
+Alpha Tools
+Local
+Remove Extension?
+Commands will be unregistered.
+Store-managed package files will
+be removed; local source folders
+and saved extension data are
+preserved. Close running extension
+commands before continuing.
+een verified by the Store.
+Cancel
+Remove
+Metadata
+Alpha Tools
+Alpha Tools local acceptance package
+1.2.4
+Local Author
+Find Notes, Open Notes
+te/umpyxcast-store-native-local-final3/alpha-tools.app/
+Read from package json
+Extension Store
+Show Extension Folder
+Actions

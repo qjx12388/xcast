@@ -1,0 +1,15 @@
+Online Acceptance Command
+Signed catalog • Review trust before installing - No account needed
+Installed from Store
+acceptance-online Installed
+Store extension
+Commands run in a restricted worker but can request
+actions and data through XCast; file read isolation depends
+on Node permissions.
+Status
+Version
+Installed from Store
+2.0.0
+Extension Store
+Remove
+Actions

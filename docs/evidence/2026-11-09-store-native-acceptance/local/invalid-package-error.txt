@@ -1,0 +1,25 @@
+alpha
+Signed catalog • Review trust before installing - No account needed
+On this Mac
+Alpha Tools
+Local
+Local extension
+This local package has not been verified by the Store.
+Extension
+Alpha Tools
+Description
+Alpha Tools local acceptance package
+Version
+1.2.4
+Publisher (unverified)
+Local Author
+Commands
+Find Notes, Open Notes
+Location
+te/tmp/xcast-store-native-local-final3/alpha-tools.app
+Metadata
+Read from package.json
+Adding local extension failed: key must be a string at line 1 column 2
+Extension Store
+Show Extension Folder
+Actions

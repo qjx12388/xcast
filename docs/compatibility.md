@@ -1944,3 +1944,40 @@ pending. Phase B's unfinished work stays deferred; production SaaS/release
 readiness and GitHub Actions have not started. Full workspace/bridge tests,
 production signing and OS-version coverage were not repeated. Delivery is local
 only.
+
+## 2026-11-09 — Signed Store native UI acceptance
+
+The Store supports signed online catalog/search/install/update/remove and offline
+installed management without an account. Registry publishing and workspace/bridge
+validation are recorded in the [online delivery](evidence/2026-11-09-store-online/README.md).
+Both serial native Store scenarios now pass on the same final ad-hoc bundle on
+macOS 27.2 arm64; [native evidence](evidence/2026-11-09-store-native-acceptance/README.md)
+includes owned-window screenshots, OCR, results, logs and the accepted binary hash.
+
+Native execution exposed duplicate managed/local rows: canonical registration
+paths differed from receipt aliases, leaving the local row mislabeled and
+selected without Update. Receipt reconciliation now keeps one actionable Store
+row, retains package-title/command search online and offline, and counts only
+remaining local packages. A symlink regression covers both catalog states.
+
+Acceptance covers signed online search, install cancellation/approval, update
+confirmation/approval, installed command search, offline management, removal
+cancellation/approval and saved-data preservation. Local acceptance covers empty
+and populated catalogs, keyboard/mouse navigation, details/search, Finder reveal
+without app-bundle execution, picker/trust cancellation, approved addition,
+repeated Add while pending, Refresh during registration, location tooltip,
+query-preserving refresh, invalid addition, source-preserving unregistration and
+root command discovery. Extension execution markers remained absent.
+
+Desktop **172/172**, desktop all-target Clippy with existing warnings, formatting,
+Python compilation, build and ad-hoc signature verification passed. Untouched
+workspace/bridge/registry suites were not repeated for this UI follow-up.
+Signatures authenticate registry metadata, not extension safety; restricted
+workers can request host-mediated actions/data and file read isolation depends
+on Node permissions. Local use remains account-free.
+
+The Store native UI gate is complete within these scenarios. Production Developer
+ID signing/notarization remains open (**0 valid signing identities**), as do
+Gatekeeper, hardened-runtime execution, clean-Mac/cross-version coverage and
+unrelated compatibility gaps. Delivery remains local only; no push, Actions run
+or live registry deployment was performed.

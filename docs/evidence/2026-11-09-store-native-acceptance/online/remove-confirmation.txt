@@ -1,0 +1,24 @@
+Online Acceptance Command
+Signed catalog • Review trust before installing • No account needed
+Installed from Store
+Store extension
+acceptance-online
+Installed
+Remove Extension?
+Commands will be unregistered.
+Store-managed package files will
+be removed; local source folders
+and saved extension data are
+preserved. Close running extension
+commands before continuing.
+Cancel
+status
+Version
+Remove
+Extension Store
+d worker but can request
+ast; file read isolation depends
+Installed from Store
+2.0.0
+Remove
+Actions

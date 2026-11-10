@@ -1,0 +1,30 @@
+Search extensions...
+Signed catalog • Review trust before installing - No account needed
+Extension Store
+Local extension
+Discover
+On this Mac
+Alpha Tools
+beta-tools
+Browse extensio...
+This local package has not been verified by the Store.
+Local
+Local
+Extension
+Alpha Tools
+Description
+Alpha Tools local acceptance package
+Version
+1.2.3
+Publisher (unverified)
+Local Author
+Commands
+Find Notes, Open Notes
+Location
+te/tmp/xcast-store-native-local-final3/alpha-tools.app
+Metadata
+Read from package.json
+Extension Store
+Show Extension Folder
+Actions
+96 K
