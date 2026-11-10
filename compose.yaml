@@ -1,4 +1,20 @@
 services:
+  server:
+    build: .
+    init: true
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://xcast:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/xcast
+      XCAST_BIND: 0.0.0.0:8787
+      XCAST_STORE_SIGNING_KEY_FILE: /run/secrets/store-signing-key
+    secrets:
+      - store-signing-key
+    ports:
+      - "127.0.0.1:${XCAST_PORT:-8787}:8787"
+
   postgres:
     image: postgres:17-alpine
     environment:
@@ -13,7 +29,11 @@ services:
       timeout: 3s
       retries: 10
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${XCAST_POSTGRES_PORT:-5432}:5432"
+
+secrets:
+  store-signing-key:
+    file: ${XCAST_STORE_SIGNING_KEY_FILE:-./secrets/store-signing-key.hex}
 
 volumes:
   postgres_data:

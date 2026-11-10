@@ -2,7 +2,10 @@
 
 An open-source Rust launcher for macOS, under active development. This repository contains a GPUI search window, SQLite-backed application/Quicklink/Snippet entries, an interactive React extension bridge, and a self-hosted PostgreSQL API. See [compatibility status](docs/compatibility.md) before evaluating Raycast compatibility.
 
-See the [roadmap](docs/roadmap.md) for the remaining work toward extension compatibility and self-hostable SaaS.
+The current target is local Mac use with Docker-based extension and team item
+sharing. Start with [local use and self-hosting](docs/self-hosting.md). No paid
+Apple Developer account is needed for this mode. See the [roadmap](docs/roadmap.md)
+for deferred distribution and hosted-service work.
 
 ## Build
 

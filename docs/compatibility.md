@@ -1977,7 +1977,48 @@ workers can request host-mediated actions/data and file read isolation depends
 on Node permissions. Local use remains account-free.
 
 The Store native UI gate is complete within these scenarios. Production Developer
-ID signing/notarization remains open (**0 valid signing identities**), as do
+ID signing/notarization is deferred for the selected local-use scope, as are
 Gatekeeper, hardened-runtime execution, clean-Mac/cross-version coverage and
 unrelated compatibility gaps. Delivery remains local only; no push, Actions run
 or live registry deployment was performed.
+
+
+## 2026-11-09 — Local Mac, Docker and team sharing
+
+The selected delivery scope is local Mac use with a Docker API and both sharing
+paths: signed extension registry distribution and explicit team Quicklink/Snippet
+snapshots. [Self-hosting instructions](self-hosting.md) cover setup, client
+configuration, permissions and backup. Local launcher features remain usable
+without an account. Paid Apple Developer membership, App Store release,
+Developer ID signing and notarization are deferred for this scope.
+
+Compose now builds the API, runs it as UID 10001 after PostgreSQL becomes
+healthy, mounts the persistent registry seed as a file secret and binds both
+ports to loopback by default. Migrations and registry packages, accounts and
+shared snapshots live in PostgreSQL. The signing seed remains outside the image.
+Remote access requires an operator-provided HTTPS reverse proxy.
+
+The native **Shared Items** command selects a team and supports title/target
+search, explicit publication, refresh, import and removal. Imports create fresh
+local IDs and preserve existing entries; snippets receive no expansion keyword.
+Publishing sends only the selected item's snapshot. The CLI supports the same
+operations. The API accepts only Quicklinks/Snippets, validates size and URL
+schemes, requires team membership, limits each team to 500 snapshots, and permits
+removal only by the publisher or team owner/admin. Already imported copies
+survive remote removal and membership revocation. The server operator can read
+shared content; this is not end-to-end encryption.
+
+Native screenshot review exposed an unfiltered host-rendered list despite text
+in its search bar. Host SaaS lists now filter from their original snapshot,
+reset selection and preserve the matching row's actions. A regression verifies
+URL filtering, empty results and restoration. Native acceptance asserts the
+imported URL as well as its title so duplicate titles cannot mask a wrong import.
+
+Validation and owned-window evidence are recorded in
+[local sharing acceptance](evidence/2026-11-09-local-sharing/README.md). Core
+**35/35**, desktop **175/175**, server **4/4**, and bridge **250/250** tests pass.
+Workspace all-target Clippy passes with existing warnings; the development app
+builds and its ad-hoc signature verifies. The earlier Store native acceptance
+remains recorded in its own evidence directory; its scenarios were not repeated
+for this sharing change. Unrelated Phase B compatibility gaps remain deferred.
+Delivery is local only; no remote deployment, push or GitHub Actions run.

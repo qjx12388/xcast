@@ -1,0 +1,10 @@
+Escape to return
+Shared Docs https://local.invalid
+Hello
+Shared Greeting
+Team
+Shared Greeting Original local text
+Shared Docs https://example.invalid/{query}
+Team Shared Items
+Import local copy
+Actions

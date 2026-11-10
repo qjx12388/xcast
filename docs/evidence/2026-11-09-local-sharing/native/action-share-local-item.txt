@@ -1,0 +1,11 @@
+<
+Escape to return
+Shared Greeting
+Hello
+Team
+Shared Greeting Original local text
+Shared Docs https://example.invalid/{query}
+Team Shared Items
+Actions
+Share local item...
+Share local i

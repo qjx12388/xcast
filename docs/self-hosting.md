@@ -1,0 +1,137 @@
+# Local Mac use and Docker sharing
+
+The current delivery target is a local Mac app with a Docker API and PostgreSQL
+for sharing. Local launcher features need no account or paid Apple Developer
+membership. Apple distribution signing and notarization are optional future work.
+
+## Start the service
+
+Create `.env` from `.env.example` if you do not already have one. Set
+`POSTGRES_PASSWORD` to a long random **hex** string (for example, generate one with
+`openssl rand -hex 32`). Hex avoids special-character escaping in the database URL.
+Do not commit `.env`. Generate the registry signing seed once:
+
+```sh
+mkdir -p secrets
+chmod 700 secrets
+(set -C; umask 222; openssl rand -hex 32 > secrets/store-signing-key.hex)
+docker compose up -d --build --wait
+curl --fail http://127.0.0.1:8787/health
+```
+
+The generation command refuses to overwrite an existing seed. Keep its directory
+private (`0700`) and its file readable (`0444`): Compose mounts the file directly
+as a secret and the container runs as UID `10001`, not root. The private parent
+directory protects the host file. Native server runs can instead use a `0600`
+file owned by the server user. Set `XCAST_STORE_SIGNING_KEY_FILE` in `.env` to use
+another host path. Never put the seed in the image or share it with clients.
+
+The default ports bind to loopback only: API `8787`, PostgreSQL `5432`.
+`XCAST_PORT` and `XCAST_POSTGRES_PORT` override the host ports. The database lives
+in the Compose `postgres_data` volume; migrations run at server startup. The
+existing `docker compose up -d postgres` workflow remains available for native
+server development. Docker downloads public Rust dependencies during image builds.
+
+Create accounts with the operator command; each prints its bearer token once:
+
+```sh
+docker compose exec server xcast-server provision person@example.com
+docker compose exec server xcast-server store-public-key
+```
+
+Store the token privately. Provisioning is sufficient for a private server and
+does not require email delivery, Stripe or an AI provider. Existing account
+registration/login also remains available. Sharing and private sync use
+`XCAST_SYNC_URL` and the signed-in Keychain session, falling back to
+`XCAST_SYNC_TOKEN` when no session exists. Restart XCast with these variables in
+its process environment; the desktop does not read `.env` automatically:
+
+```sh
+export XCAST_SYNC_URL=http://127.0.0.1:8787
+# Set XCAST_SYNC_TOKEN privately to the provisioned token.
+scripts/bundle-macos.sh
+target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop
+```
+
+The development bundle uses ad-hoc signing and the source checkout/Node on PATH
+for extensions. Keep the checkout in place. macOS permissions may need to be
+granted again after rebuilding. See [macOS release modes](macos-release.md).
+
+## Share extensions
+
+Follow [the registry guide](extension-registry.md) to configure `XCAST_STORE_URL`,
+pin the public key with `XCAST_STORE_PUBLIC_KEY`, and publish using
+`XCAST_STORE_TOKEN`. **Browse Extension Store** provides catalog search, install,
+update and removal. Catalog/download access is anonymous; publishing requires a
+token, package ownership and an immutable increasing version. The private seed
+stays on the server. A valid signature authenticates the package metadata, not
+the safety of extension code. Workers use Node permission restrictions and can
+request host-mediated actions; this is not an OS sandbox.
+
+## Share Quicklinks and Snippets
+
+Search **Shared Items**, select a team, then use **Share local item…** and
+**Share copy with team**. The form names the audience: every member of that team.
+Use **Back to shared items** or **Refresh shared items** to reload. Choose a row
+and **Import local copy** to save it locally. **Remove shared copy** removes the
+server snapshot if you are its publisher or a team owner/admin.
+
+Create teams and manage members through **SaaS Teams**. Only team members can
+list, fetch or publish snapshots. Ordinary members cannot remove other people's
+shares. Removing membership blocks subsequent access; already imported copies
+remain with the recipient. Owners/admins should only add trusted recipients.
+
+These are explicit snapshots, separate from private account sync. Publishing
+does not upload the whole local library. Import assigns a fresh ID and appends
+` (shared copy)` to the title, preserving existing entries and leaving snippet
+keywords unassigned. Later edits are independent; publish again to share changes.
+Only Quicklinks and Snippets are accepted. Shared Quicklinks allow `http://`,
+`https://` and `mailto:`; imports never execute them. Custom icons and preferred
+applications are not included. Each team may retain 500 snapshots, each with a
+target of at most 64 KiB, title of 512 bytes and subtitle of 4096 bytes.
+
+The same operations are available through the desktop CLI:
+
+```sh
+target/debug/xcast-desktop list
+target/debug/xcast-desktop sharing publish TEAM_ID LOCAL_ID
+target/debug/xcast-desktop sharing list TEAM_ID
+target/debug/xcast-desktop sharing import TEAM_ID SHARE_ID
+target/debug/xcast-desktop sharing remove TEAM_ID SHARE_ID
+```
+
+The API uses `GET/POST /v1/teams/{team}/shared` and
+`GET/DELETE /v1/teams/{team}/shared/{item}`. POST accepts an `Entry` with `kind`,
+`id`, `title`, `subtitle`, and `target`; the server replaces its ID. Sharing is
+not end-to-end encrypted: the server operator can read stored items.
+
+## Backup and remote access
+
+Back up PostgreSQL and the signing seed together. Keep the seed off public storage:
+
+```sh
+docker compose exec -T postgres pg_dump -U xcast -d xcast -Fc > xcast.dump
+```
+
+Use `docker compose stop` to stop the service. `docker compose down` retains the
+named volume; **`docker compose down -v` deletes the database**. Do not regenerate
+the signing seed during upgrades; clients pin its public key. Restarting the API
+preserves accounts, registry packages and team snapshots in PostgreSQL.
+
+To share with people on other machines, put an HTTPS reverse proxy in front of
+the loopback API and configure clients with that URL. Remote plain HTTP is
+rejected. Expose the API through the proxy; keep PostgreSQL private. No remote
+server or TLS certificate is provisioned by this local setup.
+
+## Reproduce acceptance
+
+```sh
+cargo test --workspace
+python3 scripts/acceptance/store-registry.py --docker
+# Requires an unlocked Mac and GUI permissions, plus a current development bundle:
+python3 scripts/acceptance/store-registry.py --docker --native-output /tmp/xcast-sharing-native
+```
+
+Acceptance creates a randomly named disposable Compose project, its own database,
+seed, tokens, desktop directory and Keychain service name. It removes only that
+project and volume. It does not change the user's account or registry.

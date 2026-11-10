@@ -1,5 +1,14 @@
 # macOS release signing
 
+For the current local-only scope, run `scripts/bundle-macos.sh` (or `--release`).
+These modes use ad-hoc signing by default and need no Apple Developer membership,
+Developer ID certificate or notarization. They depend on this checkout and Node
+on PATH for extensions. The Docker sharing service also needs no Apple account;
+see [self-hosting](self-hosting.md). Public distribution is deferred.
+
+The optional `--production` mode below supports distribution outside the Mac App
+Store. An Apple Account email alone is not a Developer ID certificate.
+
 Production distribution requires an Apple Developer ID Application certificate and
 its private key in the macOS keychain, plus Apple notarization credentials stored
 in a `notarytool` keychain profile. The signing identity must be valid for the

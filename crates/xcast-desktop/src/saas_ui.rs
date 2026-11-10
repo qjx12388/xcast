@@ -37,11 +37,71 @@ pub fn teams(value: &Value) -> Value {
             let id = team["id"].as_str().unwrap_or_default();
             json!({"title": team["name"].as_str().unwrap_or("Unnamed team"),
             "subtitle": format!("{} · {id}", team["role"].as_str().unwrap_or("member")),
-            "actions":[{"id":format!("billing:{id}"),"title":"Billing & entitlements"},{"id":format!("members:{id}"),"title":"Members"},{"id":"create-team","title":"Create team"}]})
+            "actions":[{"id":format!("billing:{id}"),"title":"Billing & entitlements"},{"id":format!("members:{id}"),"title":"Members"},{"id":format!("shared:{id}"),"title":"Shared Items"},{"id":"create-team","title":"Create team"}]})
         })
         .collect::<Vec<_>>();
     json!({"kind":"list", "xcastSaas":"teams", "items":items, "empty":"No teams found",
       "actions":[{"id":"create-team","title":"Create team"}]})
+}
+
+pub fn sharing_teams(value: &Value) -> Value {
+    let mut view = teams(value);
+    for item in view["items"].as_array_mut().into_iter().flatten() {
+        let action = item["actions"].as_array_mut().unwrap().remove(2);
+        item["actions"].as_array_mut().unwrap().insert(0, action);
+    }
+    view
+}
+
+pub fn shared(team: &str, value: &Value) -> Value {
+    let items = value.as_array().into_iter().flatten().map(|item| {
+        json!({"title":item["entry"]["title"],"subtitle":item["entry"]["target"],
+          "actions":[{"id":format!("import-shared:{}",item["id"].as_str().unwrap_or_default()),"title":"Import local copy"},{"id":"share-new","title":"Share local item…"},{"id":format!("shared:{team}"),"title":"Refresh shared items"},{"id":format!("remove-shared:{}",item["id"].as_str().unwrap_or_default()),"title":"Remove shared copy"}]})
+    }).collect::<Vec<_>>();
+    json!({"kind":"list","xcastSaas":"shared","xcastTeam":team,"items":items,
+      "empty":"No shared items. Share a Quicklink or Snippet with this team.",
+      "actions":[{"id":"share-new","title":"Share local item…"},{"id":format!("shared:{team}"),"title":"Refresh shared items"}]})
+}
+
+pub fn filter(view: &mut Value, query: &str) {
+    if !view["allItems"].is_array() {
+        view["allItems"] = view["items"].clone();
+    }
+    let query = query.trim().to_lowercase();
+    view["items"] = json!(view["allItems"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| {
+            format!(
+                "{} {}",
+                item["title"].as_str().unwrap_or_default(),
+                item["subtitle"].as_str().unwrap_or_default()
+            )
+            .to_lowercase()
+            .contains(&query)
+        })
+        .collect::<Vec<_>>());
+}
+
+pub fn share_form(team: &str, entries: &[xcast_core::Entry]) -> Value {
+    let options = entries
+        .iter()
+        .filter(|entry| {
+            matches!(
+                entry.kind,
+                xcast_core::EntryKind::Quicklink | xcast_core::EntryKind::Snippet
+            )
+        })
+        .map(|entry| json!({"title":format!("{} · {:?}",entry.title,entry.kind),"value":entry.id}))
+        .collect::<Vec<_>>();
+    let first = options
+        .first()
+        .and_then(|v| v["value"].as_str())
+        .unwrap_or("");
+    json!({"kind":"form","xcastSaas":"share-form","xcastTeam":team,
+      "fields":[{"id":"entry","kind":"dropdown","title":"Item to share with every team member","value":first,"options":options}],
+      "actions":[{"id":"publish-shared","title":"Share copy with team"},{"id":format!("shared:{team}"),"title":"Back to shared items"}]})
 }
 
 pub fn billing(team: &str, value: &Value) -> Value {
@@ -95,5 +155,35 @@ mod tests {
     fn teams_have_billing_actions() {
         let view = teams(&json!([{"id":"t1","name":"Acme","role":"owner"}]));
         assert_eq!(view["items"][0]["actions"][0]["id"], "billing:t1");
+    }
+    #[test]
+    fn sharing_actions_choose_team_and_require_explicit_import_or_publish() {
+        let teams = sharing_teams(&json!([{"id":"t1","name":"Home","role":"owner"}]));
+        assert_eq!(teams["items"][0]["actions"][0]["id"], "shared:t1");
+        let list = shared(
+            "t1",
+            &json!([{"id":"s1","entry":{"title":"Docs","target":"https://example.com"}}]),
+        );
+        assert_eq!(list["xcastTeam"], "t1");
+        assert_eq!(list["items"][0]["actions"][0]["id"], "import-shared:s1");
+        assert_eq!(share_form("t1", &[])["fields"][0]["value"], "");
+    }
+
+    #[test]
+    fn shared_search_preserves_matching_actions_and_restores_all_rows() {
+        let mut view = shared(
+            "t1",
+            &json!([
+                {"id":"s1","entry":{"title":"Docs","target":"https://one.invalid"}},
+                {"id":"s2","entry":{"title":"Docs","target":"https://two.invalid"}}
+            ]),
+        );
+        filter(&mut view, " TWO.INVALID ");
+        assert_eq!(view["items"].as_array().unwrap().len(), 1);
+        assert_eq!(view["items"][0]["actions"][0]["id"], "import-shared:s2");
+        filter(&mut view, "missing");
+        assert!(view["items"].as_array().unwrap().is_empty());
+        filter(&mut view, "");
+        assert_eq!(view["items"].as_array().unwrap().len(), 2);
     }
 }

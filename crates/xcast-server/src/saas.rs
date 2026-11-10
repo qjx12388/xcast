@@ -175,7 +175,11 @@ pub async fn list_teams(
     ))
 }
 
-async fn role(state: &AppState, headers: &HeaderMap, team: Uuid) -> Result<String, ApiError> {
+pub(crate) async fn role(
+    state: &AppState,
+    headers: &HeaderMap,
+    team: Uuid,
+) -> Result<String, ApiError> {
     let account = account_id(headers, &state.db).await?;
     sqlx::query_scalar("SELECT role FROM team_members WHERE team_id=$1 AND account_id=$2")
         .bind(team)

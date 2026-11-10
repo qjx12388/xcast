@@ -62,6 +62,7 @@ mod saas;
 mod saas_ui;
 mod script_commands;
 mod session;
+mod sharing;
 mod sync;
 mod text_expansion;
 mod tinted_image;
@@ -2676,6 +2677,7 @@ struct Launcher {
     extension_icon: Option<PathBuf>,
     extension_generation: u64,
     store_registration_pending: bool,
+    sharing_pending: bool,
     extension_depth: usize,
     extension_query: String,
     invalid_date_drafts: HashMap<String, String>,
@@ -4550,6 +4552,120 @@ impl Launcher {
                         self.set_mode(Mode::ExtensionView { title:"Create team".into(), view:serde_json::json!({"kind":"form","xcastSaas":"create-team","fields":[{"id":"name","kind":"textfield","title":"Team name","value":""}],"actions":[{"id":"submit","title":"Create"}]}) }, "", "Team name", cx);
                         return Ok(());
                     }
+                    if let Some(team) = action.strip_prefix("shared:") {
+                        self.open_saas_resource(
+                            "Team Shared Items",
+                            vec!["v1".into(), "teams".into(), team.into(), "shared".into()],
+                            "shared",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "shared" && action == "share-new" {
+                        let team = view["xcastTeam"].as_str().context("team missing")?;
+                        let form = crate::saas_ui::share_form(team, &self.store.list()?);
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: "Share Quicklink or Snippet".into(),
+                                view: form,
+                            },
+                            "",
+                            "Choose an item to share",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if (view["xcastSaas"] == "share-form" && action == "publish-shared")
+                        || (view["xcastSaas"] == "shared" && action.starts_with("import-shared:"))
+                        || (view["xcastSaas"] == "shared" && action.starts_with("remove-shared:"))
+                    {
+                        if self.sharing_pending {
+                            self.status = Some("A sharing request is in progress…".into());
+                            return Ok(());
+                        }
+                        let team = view["xcastTeam"]
+                            .as_str()
+                            .context("team missing")?
+                            .to_owned();
+                        let local = if action == "publish-shared" {
+                            let id = view["fields"][0]["value"].as_str().unwrap_or_default();
+                            Some(
+                                self.store
+                                    .get(id)?
+                                    .context("choose a local Quicklink or Snippet first")?,
+                            )
+                        } else {
+                            None
+                        };
+                        let share_id = action
+                            .strip_prefix("import-shared:")
+                            .or_else(|| action.strip_prefix("remove-shared:"))
+                            .unwrap_or_default()
+                            .to_owned();
+                        let removing = action.starts_with("remove-shared:");
+                        let request_team = team.clone();
+                        self.sharing_pending = true;
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let result = if let Some(entry) = local {
+                                crate::sharing::publish(&request_team, &entry).map(|_| None)
+                            } else if removing {
+                                crate::saas::mutate_json(
+                                    reqwest::Method::DELETE,
+                                    &["v1", "teams", &request_team, "shared", &share_id],
+                                    None,
+                                )
+                                .map(|_| None)
+                            } else {
+                                crate::sharing::fetch(&request_team, &share_id).map(Some)
+                            };
+                            let _ = tx.send(result);
+                        });
+                        self.status = Some("Sharing request in progress…".into());
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(result) => {
+                                    let _ = this.update(cx, |launcher, cx| {
+                                        launcher.sharing_pending = false;
+                                        launcher.status = Some(
+                                            match result.and_then(|entry| {
+                                                entry
+                                                    .map(|entry| {
+                                                        crate::sharing::save_copy(
+                                                            &launcher.store,
+                                                            entry,
+                                                        )
+                                                    })
+                                                    .transpose()
+                                            }) {
+                                                Ok(Some(entry)) => {
+                                                    format!("Imported {}", entry.title)
+                                                }
+                                                Ok(None) if removing => "Shared copy removed · Refresh to reload".into(),
+                                                Ok(None) => "Copy shared with team · Back to shared items to view".into(),
+                                                Err(error) => error.to_string(),
+                                            },
+                                        );
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => {
+                                    let _ = this.update(cx, |launcher, cx| {
+                                        launcher.sharing_pending = false;
+                                        launcher.status = Some("Sharing request stopped unexpectedly".into());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
                     if view["xcastSaas"] == "create-team" && action == "submit" {
                         let name = view["fields"]
                             .get(0)
@@ -5249,6 +5365,11 @@ impl Launcher {
         }
         let saas_entries = [
             (
+                "xcast:sharing",
+                "Shared Items",
+                "Share Quicklinks and Snippets with a team",
+            ),
+            (
                 "xcast:saas-account",
                 "SaaS Account",
                 "Account, session and sign out",
@@ -5464,6 +5585,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         let title = title.to_owned();
+        let team = segments.get(2).cloned().unwrap_or_default();
         self.status = Some(format!("Loading {title}…"));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -5480,6 +5602,8 @@ impl Launcher {
                     let view = match kind {
                         "account" => crate::saas_ui::account(value),
                         "teams" => crate::saas_ui::teams(&value),
+                        "sharing" => crate::saas_ui::sharing_teams(&value),
+                        "shared" => crate::saas_ui::shared(&team, &value),
                         _ => crate::saas_ui::billing("", &value),
                     };
                     let _ = this.update(cx, |launcher, cx| {
@@ -5542,6 +5666,15 @@ impl Launcher {
         }
         if entry.id == "xcast:saas-teams" {
             self.open_saas_resource("SaaS Teams", vec!["v1".into(), "teams".into()], "teams", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:sharing" {
+            self.open_saas_resource(
+                "Shared Items",
+                vec!["v1".into(), "teams".into()],
+                "sharing",
+                cx,
+            );
             return Ok(());
         }
         if entry.id == "xcast:saas-billing" {
@@ -8699,6 +8832,7 @@ fn main() -> Result<()> {
             "sync" if args.len() == 1 => {
                 return sync::run(&store);
             }
+            "sharing" => return sharing::run(&store, &args[1..]),
             "login" if args.len() == 2 => return saas::login(&args[1]),
             "register" if args.len() == 2 => return saas::register(&args[1]),
             "verify-email" if args.len() == 1 => return saas::verify_email_stdin(),
@@ -8782,7 +8916,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             _ => bail!(
-                "usage: xcast-desktop [add-link NAME URL | add-snippet NAME TEXT | snippet-keyword ID KEYWORD | text-expansion status|enable|disable|exclude [BUNDLE_ID ...] | add-note TITLE BODY | search QUERY | list | delete ID | sync | login EMAIL < PASSWORD | logout | account | teams | billing TEAM_ID | entitlements TEAM_ID | ai TEAM_ID < PROMPT | diagnostics | script-commands-add FOLDER | extension-add DIRECTORY | extension-run DIRECTORY COMMAND | extension-tool DIRECTORY TOOL JSON | extension-schedule enable|disable DIRECTORY COMMAND]"
+                "usage: xcast-desktop [add-link NAME URL | add-snippet NAME TEXT | snippet-keyword ID KEYWORD | text-expansion status|enable|disable|exclude [BUNDLE_ID ...] | add-note TITLE BODY | search QUERY | list | delete ID | sync | sharing publish TEAM_ID LOCAL_ID | sharing list TEAM_ID | sharing import TEAM_ID SHARE_ID | sharing remove TEAM_ID SHARE_ID | login EMAIL < PASSWORD | logout | account | teams | billing TEAM_ID | entitlements TEAM_ID | ai TEAM_ID < PROMPT | diagnostics | script-commands-add FOLDER | extension-add DIRECTORY | extension-run DIRECTORY COMMAND | extension-tool DIRECTORY TOOL JSON | extension-schedule enable|disable DIRECTORY COMMAND]"
             ),
         }
     }
@@ -8884,6 +9018,7 @@ fn main() -> Result<()> {
                             extension_icon: None,
                             extension_generation: 0,
                             store_registration_pending: false,
+                            sharing_pending: false,
                             extension_depth: 0,
                             extension_query: String::new(),
                             invalid_date_drafts: HashMap::new(),
@@ -9000,6 +9135,12 @@ fn main() -> Result<()> {
                         if view["xcastStore"] == true {
                             if composing { return; }
                             extension_store_ui::filter(view, &query);
+                            launcher.selected = 0;
+                            launcher.action_selection = 0;
+                            launcher.results_scroll.scroll_to_item(0);
+                        } else if view["xcastSaas"].is_string() && view["kind"] == "list" {
+                            if composing { return; }
+                            crate::saas_ui::filter(view, &query);
                             launcher.selected = 0;
                             launcher.action_selection = 0;
                             launcher.results_scroll.scroll_to_item(0);

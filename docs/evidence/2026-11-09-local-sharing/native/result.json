@@ -1,0 +1,14 @@
+{
+  "status": "passed",
+  "checks": [
+    "team selection",
+    "catalog search",
+    "explicit publish",
+    "refresh",
+    "explicit import",
+    "local originals preserved",
+    "remove shared snapshot",
+    "local copies retained"
+  ],
+  "binary_sha256": "56f21d848fcb5ac369fef0efbe792c557576ca69b52329e184400bd44c443fe7"
+}

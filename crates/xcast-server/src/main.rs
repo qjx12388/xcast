@@ -18,6 +18,7 @@ use std::time::Duration;
 use uuid::Uuid;
 mod auth;
 mod saas;
+mod sharing;
 mod store;
 
 #[derive(Clone)]
@@ -367,6 +368,14 @@ async fn main() -> Result<()> {
         .route("/v1/auth/forgot-password", post(auth::forgot_password))
         .route("/v1/auth/reset-password", post(auth::reset_password))
         .route("/v1/teams", get(saas::list_teams).post(saas::create_team))
+        .route(
+            "/v1/teams/{team}/shared",
+            get(sharing::list).post(sharing::publish),
+        )
+        .route(
+            "/v1/teams/{team}/shared/{item}",
+            get(sharing::get).delete(sharing::remove),
+        )
         .route(
             "/v1/teams/{team}/members",
             get(saas::list_members).post(saas::add_member),

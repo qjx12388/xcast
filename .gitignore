@@ -1,5 +1,6 @@
 /target/
 /.env
+/secrets/
 .env.*
 !.env.example
 node_modules/

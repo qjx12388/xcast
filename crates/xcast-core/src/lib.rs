@@ -12,10 +12,12 @@ pub use clipboard::{ClipboardItem, ClipboardSettings};
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
 mod extension_store;
+mod sharing;
 pub use extension_store::{
     extract_store_package, verify_store_index, StoreIndex, StorePackageManifest,
     MAX_STORE_ARCHIVE_BYTES,
 };
+pub use sharing::validate_shared_entry;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
