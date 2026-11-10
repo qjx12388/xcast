@@ -69,13 +69,20 @@ Authenticated team endpoints are `GET/POST /v1/teams`, `GET/POST /v1/teams/{team
 
 Configure `XCAST_AI_ENDPOINT` and `XCAST_AI_MODEL` to enable `POST /v1/teams/{team}/ai/chat` with JSON `{ "messages": [{ "role": "user", "content": "Hello" }] }`. The endpoint must use HTTPS or local loopback; `XCAST_AI_API_KEY` is optional for a self-hosted compatible provider. Team usage is limited to 20 requests per month on free and 1000 on pro. Provider failures release the reserved request.
 
-The desktop CLI can explicitly synchronize Quicklinks, Snippets and Notes with this API. Local changes, deletions, revisions and cursors are kept in SQLite. A conflicting remote update leaves a local conflict copy; a conflicting local deletion preserves a copy of the remote item before retrying the deletion. The local database binds to one server URL and token fingerprint to avoid mixing accounts. Private sync currently requires `XCAST_SYNC_TOKEN` in the environment, independently of Keychain login; the token is never stored in SQLite. Use HTTPS for a remote server; HTTP is accepted only on localhost.
+Search **Private Sync** in the launcher to synchronize Quicklinks, Snippets and Notes. **Sync Now** runs once; **Enable Background Sync** opts in to an initial run and checks one minute after each completed run while XCast is open. Background sync defaults off, persists across restarts and retries after failures. **Disable Background Sync** and logout stop future automatic runs; a running sync may finish. Local features remain available without an account.
+
+Private sync uses the signed-in Keychain session, falling back to `XCAST_SYNC_TOKEN` only when no Keychain item exists. Locked, unavailable or invalid Keychain sessions fail instead of falling back. Configure `XCAST_SYNC_URL` before launching XCast. Tokens are never stored in SQLite. Use HTTPS for a remote server; HTTP is accepted only on localhost.
+
+Local changes, deletions, revisions and cursors are kept in SQLite. A conflicting remote update leaves a local conflict copy; a conflicting local deletion preserves a copy of the remote item before retrying the deletion. Merge and cursor updates are atomic; overlapping CLI/background runs for the same database are rejected. The database binds to one server URL and authenticated account ID, allowing new login tokens for that account. An older token-bound database upgrades only with its original token; a mismatch requires that token or a separate `XCAST_DATA_DIR`, never a silent rebind.
 
 ```sh
-XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- sync
+XCAST_SYNC_URL=http://127.0.0.1:8787 cargo run -p xcast-desktop -- sync
+cargo run -p xcast-desktop -- sync enable
+cargo run -p xcast-desktop -- sync status
+cargo run -p xcast-desktop -- sync disable
 ```
 
-Synchronization is manual; background sync, device management and end-to-end encryption remain open. Native account, teams, billing and AI screens are implemented. Billing and AI need their respective provider configuration. Keep a backup of the local SQLite database while this development protocol is evolving.
+Device/session management and end-to-end encryption remain open. Native account, teams, billing and AI screens are implemented. Billing and AI need their respective provider configuration. Keep a backup of the local SQLite database while this development protocol is evolving.
 The desktop CLI also exposes the self-hosted SaaS endpoints. Set `XCAST_SYNC_URL` to the server URL. `login EMAIL` reads the password from standard input, saves the session in Keychain, and prints a success message without exposing the token. `account`, `teams`, `billing TEAM_ID`, and `ai TEAM_ID` (prompt from standard input) use Keychain first and fall back to `XCAST_SYNC_TOKEN` when no session exists. The billing CLI command shows plan state; the native UI offers Checkout and Customer Portal actions.
 
 ```sh

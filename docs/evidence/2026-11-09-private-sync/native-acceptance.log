@@ -1,0 +1,15 @@
+Unlock the macOS session before window acceptance; locked windows can return stale screenshots.
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/private-sync-window.py", line 162, in <module>
+    main()
+    ~~~~^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/private-sync-window.py", line 76, in main
+    ui.run([str(ui.OCR), '--check'])
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/saas-ui-window.py", line 45, in run
+    def run(command, **kwargs): return subprocess.run(command, check=True, **kwargs)
+                                       ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-private-sync-tools-o36dbw18/ocr', '--check']' returned non-zero exit status 1.

@@ -2678,6 +2678,9 @@ struct Launcher {
     extension_generation: u64,
     store_registration_pending: bool,
     sharing_pending: bool,
+    sync_pending: bool,
+    sync_message: String,
+    sync_next: Option<std::time::Instant>,
     extension_depth: usize,
     extension_query: String,
     invalid_date_drafts: HashMap<String, String>,
@@ -2789,6 +2792,102 @@ impl Drop for Launcher {
 }
 
 impl Launcher {
+    fn private_sync_view(&self) -> Result<serde_json::Value> {
+        Ok(crate::saas_ui::private_sync(
+            self.store.sync_enabled()?,
+            self.sync_pending,
+            &self.sync_message,
+        ))
+    }
+
+    fn open_private_sync(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let view = self.private_sync_view()?;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: "Private Sync".into(),
+                view,
+            },
+            "",
+            "Escape to return",
+            cx,
+        );
+        self.status = None;
+        Ok(())
+    }
+
+    fn refresh_private_sync(&mut self, cx: &mut Context<Self>) {
+        if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastSaas"] == "sync") {
+            if let Ok(model) = self.private_sync_view() {
+                if let Mode::ExtensionView { view, .. } = &mut self.mode {
+                    *view = model;
+                }
+            }
+            cx.notify();
+        }
+    }
+
+    fn request_private_sync(&mut self, cx: &mut Context<Self>) {
+        if self.sync_pending {
+            return;
+        }
+        self.sync_pending = true;
+        self.sync_message = "Synchronizing…".into();
+        self.refresh_private_sync(cx);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let path = default_db_path();
+            let result = Store::open(&path).and_then(|store| sync::run(&store, &path));
+            let _ = tx.send(result);
+        });
+        cx.spawn(async move |this, cx| loop {
+            match rx.try_recv() {
+                Ok(result) => {
+                    let _ = this.update(cx, |launcher, cx| {
+                        launcher.sync_pending = false;
+                        launcher.sync_next =
+                            Some(std::time::Instant::now() + Duration::from_secs(60));
+                        launcher.sync_message = match result {
+                            Ok(()) => format!(
+                                "Last sync succeeded at {}.",
+                                format_native_date(
+                                    std::time::SystemTime::now()
+                                        .duration_since(std::time::UNIX_EPOCH)
+                                        .unwrap_or_default()
+                                        .as_millis() as i64,
+                                    false
+                                )
+                            ),
+                            Err(error) => {
+                                format!("Sync failed: {error}. Local changes are retained.")
+                            }
+                        };
+                        if matches!(launcher.mode, Mode::Search) {
+                            launcher.refresh();
+                            cx.notify();
+                        }
+                        launcher.refresh_private_sync(cx);
+                    });
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    Timer::after(Duration::from_millis(50)).await;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    let _ = this.update(cx, |launcher, cx| {
+                        launcher.sync_pending = false;
+                        launcher.sync_next =
+                            Some(std::time::Instant::now() + Duration::from_secs(60));
+                        launcher.sync_message =
+                            "Sync worker stopped. Local changes are retained.".into();
+                        launcher.refresh_private_sync(cx);
+                    });
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn dropdown_options<'a>(&'a self, popup: DropdownPopup) -> Option<&'a [serde_json::Value]> {
         match popup {
             DropdownPopup::Form { field, .. } | DropdownPopup::Tag { field, .. } => {
@@ -4424,6 +4523,21 @@ impl Launcher {
                         .and_then(|v| v["id"].as_str())
                         .unwrap_or("")
                         .to_owned();
+                    if view["xcastSaas"] == "sync" {
+                        match action.as_str() {
+                            "sync-now" => self.request_private_sync(cx),
+                            "enable-sync" | "disable-sync" => {
+                                let enabled = action == "enable-sync";
+                                self.store.set_sync_enabled(enabled)?;
+                                if enabled {
+                                    self.sync_next = None;
+                                }
+                                self.refresh_private_sync(cx);
+                            }
+                            _ => {}
+                        }
+                        return Ok(());
+                    }
                     if view["xcastSaas"] == "account" && action == "login" {
                         let fields = view["fields"].as_array().cloned().unwrap_or_default();
                         let email = fields
@@ -4535,7 +4649,7 @@ impl Launcher {
                         return Ok(());
                     }
                     if view["xcastSaas"] == "account" && action == "logout" {
-                        crate::saas::logout()?;
+                        crate::saas::logout(&self.store)?;
                         self.set_mode(
                             Mode::ExtensionView {
                                 title: "SaaS account".into(),
@@ -5401,6 +5515,11 @@ impl Launcher {
         }
         let saas_entries = [
             (
+                "xcast:private-sync",
+                "Private Sync",
+                "Sync Quicklinks, Snippets and Notes; background sync is opt-in",
+            ),
+            (
                 "xcast:sharing",
                 "Shared Items",
                 "Share Quicklinks and Snippets with a team",
@@ -5691,6 +5810,9 @@ impl Launcher {
         launch: Option<serde_json::Value>,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if entry.id == "xcast:private-sync" {
+            return self.open_private_sync(cx);
+        }
         if entry.id == "xcast:saas-account" {
             self.open_saas_resource(
                 "SaaS Account",
@@ -8866,7 +8988,17 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             "sync" if args.len() == 1 => {
-                return sync::run(&store);
+                return sync::run(&store, &default_db_path());
+            }
+            "sync" if args.len() == 2 => {
+                match args[1].as_str() {
+                    "enable" => store.set_sync_enabled(true)?,
+                    "disable" => store.set_sync_enabled(false)?,
+                    "status" => {},
+                    _ => bail!("usage: xcast-desktop sync [enable|disable|status]"),
+                }
+                println!("Background private sync: {} (runs while XCast is open)", if store.sync_enabled()? { "enabled" } else { "disabled" });
+                return Ok(());
             }
             "sharing" => return sharing::run(&store, &args[1..]),
             "login" if args.len() == 2 => return saas::login(&args[1]),
@@ -8874,7 +9006,7 @@ fn main() -> Result<()> {
             "verify-email" if args.len() == 1 => return saas::verify_email_stdin(),
             "forgot-password" if args.len() == 2 => return saas::forgot_password(&args[1]),
             "reset-password" if args.len() == 1 => return saas::reset_password_stdin(),
-            "logout" if args.len() == 1 => return saas::logout(),
+            "logout" if args.len() == 1 => return saas::logout(&store),
             "account" if args.len() == 1 => return saas::get(&["v1", "account"]),
             "teams" if args.len() == 1 => return saas::get(&["v1", "teams"]),
             "billing" if args.len() == 2 => {
@@ -8952,7 +9084,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             _ => bail!(
-                "usage: xcast-desktop [add-link NAME URL | add-snippet NAME TEXT | snippet-keyword ID KEYWORD | text-expansion status|enable|disable|exclude [BUNDLE_ID ...] | add-note TITLE BODY | search QUERY | list | delete ID | sync | sharing publish TEAM_ID LOCAL_ID | sharing list TEAM_ID | sharing import TEAM_ID SHARE_ID | sharing remove TEAM_ID SHARE_ID | sharing sync | login EMAIL < PASSWORD | logout | account | teams | billing TEAM_ID | entitlements TEAM_ID | ai TEAM_ID < PROMPT | diagnostics | script-commands-add FOLDER | extension-add DIRECTORY | extension-run DIRECTORY COMMAND | extension-tool DIRECTORY TOOL JSON | extension-schedule enable|disable DIRECTORY COMMAND]"
+                "usage: xcast-desktop [add-link NAME URL | add-snippet NAME TEXT | snippet-keyword ID KEYWORD | text-expansion status|enable|disable|exclude [BUNDLE_ID ...] | add-note TITLE BODY | search QUERY | list | delete ID | sync [enable|disable|status] | sharing publish TEAM_ID LOCAL_ID | sharing list TEAM_ID | sharing import TEAM_ID SHARE_ID | sharing remove TEAM_ID SHARE_ID | sharing sync | login EMAIL < PASSWORD | logout | account | teams | billing TEAM_ID | entitlements TEAM_ID | ai TEAM_ID < PROMPT | diagnostics | script-commands-add FOLDER | extension-add DIRECTORY | extension-run DIRECTORY COMMAND | extension-tool DIRECTORY TOOL JSON | extension-schedule enable|disable DIRECTORY COMMAND]"
             ),
         }
     }
@@ -9055,6 +9187,9 @@ fn main() -> Result<()> {
                             extension_generation: 0,
                             store_registration_pending: false,
                             sharing_pending: false,
+                            sync_pending: false,
+                            sync_message: "No sync attempted in this session.".into(),
+                            sync_next: None,
                             extension_depth: 0,
                             extension_query: String::new(),
                             invalid_date_drafts: HashMap::new(),
@@ -9219,6 +9354,7 @@ fn main() -> Result<()> {
         .detach();
         let clipboard_view = view;
         cx.spawn(async move |cx| {
+          let mut last_sync_check = std::time::Instant::now() - Duration::from_secs(1);
           let mut last_prune = std::time::Instant::now();
           let mut last_expansion_sync = std::time::Instant::now();
           loop {
@@ -9226,6 +9362,14 @@ fn main() -> Result<()> {
             if clipboard_view.update(cx, |launcher, _, cx| {
                 let mut changed = false;
                 let mut message = None;
+                if last_sync_check.elapsed() >= Duration::from_secs(1) {
+                    if launcher.store.sync_enabled().unwrap_or(false)
+                        && launcher.sync_next.is_none_or(|next| std::time::Instant::now() >= next) {
+                        launcher.request_private_sync(cx);
+                    }
+                    launcher.refresh_private_sync(cx);
+                    last_sync_check = std::time::Instant::now();
+                }
                 if last_expansion_sync.elapsed() >= Duration::from_millis(500) {
                     let result = launcher.text_expander.sync(&launcher.store, &Launcher::expansion_data());
                     if matches!(launcher.mode, Mode::TextExpansion) {

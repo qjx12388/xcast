@@ -33,10 +33,18 @@ verification, restart persistence and backup restoration in a separate database.
 Only disposable fixture accounts were used and removed. Provision a real account
 when needed, following [self-hosting](self-hosting.md).
 
-Local features and catalog browsing need no account. Private sync is manual and
-requires `XCAST_SYNC_TOKEN`; sharing/SaaS use Keychain first with an environment
-fallback. Background private sync, device/session management and end-to-end
-encryption remain open product work. Hosted multi-tenant operation, public HTTPS,
+Local features and catalog browsing need no account. Private sync now uses
+Keychain-first authentication with missing-item-only environment fallback.
+**Private Sync** offers a manual run and persisted, default-off background sync
+while XCast is open. It checks one minute after each completion/failure. Logout
+disables future automatic runs. Account-ID binding permits new tokens for the
+same account; legacy token binding upgrades conservatively. Atomic conflict/cursor
+merges and cross-process exclusion protect concurrent edits.
+See [private-sync delivery](evidence/2026-11-09-private-sync/README.md) for current
+acceptance and the remaining native-control check.
+
+Device/session management and end-to-end encryption remain open product work.
+Hosted multi-tenant operation, public HTTPS,
 email delivery and live Stripe/AI-provider operation remain outside this local
 deployment acceptance.
 
@@ -44,8 +52,8 @@ deployment acceptance.
 
 The accepted development bundle passes ad-hoc signature verification. It requires
 this checkout and Node on PATH for extensions. The Docker server image was built
-and verified in the running local stack. No desktop source changed in this
-continuation, so the accepted bundle was reused.
+and verified in the running local stack. The private-sync phase rebuilt the
+development bundle and passed all 225 workspace tests; the bridge is unchanged.
 
 [Production packaging](macos-release.md) exists, but Developer ID signing,
 notarization, Gatekeeper distribution and clean-Mac execution are unverified and
@@ -56,8 +64,9 @@ account to use the local app or service.
 
 The [domain continuation archive](evidence/2026-11-09-domain-completion/README.md)
 retains the Raycast reference, XCast native observations/screenshots and sanitized
-local-service results. README and self-hosting instructions distinguish Keychain
-login from the private sync token requirement and document backup/restore.
+local-service results. The [private-sync evidence](evidence/2026-11-09-private-sync/README.md)
+records this phase's checks. README and self-hosting instructions describe
+Keychain-first sync, opt-in controls, legacy account binding and backup/restore.
 Credentials, signing seeds, database dumps and runtime SQLite files are excluded.
 
 Extensions remain untrusted: Node restrictions and host-mediated actions are the

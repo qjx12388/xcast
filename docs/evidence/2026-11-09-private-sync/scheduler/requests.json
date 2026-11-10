@@ -1,0 +1,104 @@
+[
+  {
+    "method": "GET",
+    "path": "/v1/account",
+    "offline": true,
+    "elapsedSeconds": 2.069
+  },
+  {
+    "method": "GET",
+    "path": "/v1/account",
+    "offline": true,
+    "elapsedSeconds": 2.993
+  },
+  {
+    "method": "GET",
+    "path": "/v1/account",
+    "offline": false,
+    "elapsedSeconds": 63.596
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/quicklinks?after=0",
+    "offline": false,
+    "elapsedSeconds": 63.623
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/snippets?after=0",
+    "offline": false,
+    "elapsedSeconds": 63.644
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/sync/snippets/snippet:Native%20background%20fixture",
+    "offline": false,
+    "elapsedSeconds": 63.67
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/notes?after=0",
+    "offline": false,
+    "elapsedSeconds": 63.696
+  },
+  {
+    "method": "GET",
+    "path": "/v1/account",
+    "offline": false,
+    "elapsedSeconds": 129.7
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/quicklinks?after=28",
+    "offline": false,
+    "elapsedSeconds": 129.725
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/snippets?after=32",
+    "offline": false,
+    "elapsedSeconds": 129.748
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/sync/snippets/snippet:Disabled%20background%20fixture",
+    "offline": false,
+    "elapsedSeconds": 129.79
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/notes?after=33",
+    "offline": false,
+    "elapsedSeconds": 129.817
+  },
+  {
+    "method": "GET",
+    "path": "/v1/account",
+    "offline": false,
+    "elapsedSeconds": 130.782
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/quicklinks?after=28",
+    "offline": false,
+    "elapsedSeconds": 130.799
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/snippets?after=34",
+    "offline": false,
+    "elapsedSeconds": 130.812
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/sync/snippets/snippet:Restart%20background%20fixture",
+    "offline": false,
+    "elapsedSeconds": 130.826
+  },
+  {
+    "method": "GET",
+    "path": "/v1/sync/notes?after=33",
+    "offline": false,
+    "elapsedSeconds": 130.86
+  }
+]

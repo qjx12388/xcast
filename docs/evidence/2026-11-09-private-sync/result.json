@@ -1,0 +1,23 @@
+{
+  "keychainOnlyPrivateSync": true,
+  "sameAccountNewLogin": true,
+  "twoDesktopRoundtripAndEnvironmentFallback": true,
+  "keychainPrecedesEnvironment": true,
+  "invalidKeychainDoesNotFallBack": true,
+  "differentAccountRetainsLibraryAndCursors": true,
+  "offlineRetainsChangesAndRetrySucceeds": true,
+  "crossProcessSyncExclusion": true,
+  "matchingLegacyTokenUpgrade": true,
+  "unauthorizedDoesNotBindOrClearPending": true,
+  "logoutDisablesBackgroundSync": true,
+  "backgroundOptInPersists": true,
+  "scheduler": {
+    "controls": "cli-settings",
+    "defaultOffWithoutNetwork": true,
+    "retryIntervalSeconds": 60.603,
+    "realIntervalOfflineRetryWithKeychain": true,
+    "disabledAcrossFullInterval": true,
+    "enabledRestartSync": true
+  },
+  "ownedFixturesRemoved": true
+}

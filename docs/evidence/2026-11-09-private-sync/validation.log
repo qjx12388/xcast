@@ -1,0 +1,51 @@
+$ cargo test --workspace --no-fail-fast
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+test result: ok. 179 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.83s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+$ scripts/bundle-macos.sh
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.27s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+/Users/corrin/codexProjects/xcast/target/debug/bundle/.xcast.KEU8mf/XCast.app/Contents/Info.plist: OK
+/Users/corrin/codexProjects/xcast/target/debug/bundle/.xcast.KEU8mf/XCast.app: replacing existing signature
+/Users/corrin/codexProjects/xcast/target/debug/bundle/.xcast.KEU8mf/XCast.app: valid on disk
+/Users/corrin/codexProjects/xcast/target/debug/bundle/.xcast.KEU8mf/XCast.app: satisfies its Designated Requirement
+Development bundle: /Users/corrin/codexProjects/xcast/target/debug/bundle/XCast.app
+
+$ cargo clippy --workspace --all-targets
+
+warning: `xcast-desktop` (bin "xcast-desktop") generated 108 warnings (run `cargo clippy --fix --bin "xcast-desktop" -p xcast-desktop -- ` to apply 19 suggestions)
+warning: `xcast-desktop` (bin "xcast-desktop" test) generated 104 warnings (100 duplicates) (run `cargo clippy --fix --bin "xcast-desktop" -p xcast-desktop --tests -- ` to apply 2 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.08s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+$ cargo fmt --all --check
+
+exit: 0
+
+$ codesign --verify --deep --strict target/debug/bundle/XCast.app
+
+exit: 0
+
+$ shasum -a 256 target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop
+70646ae6e9fe44b6e62d812112683efb913b4b51caeb940df223e610b00f2491  target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop
+exit: 0
+
+scripts/acceptance/private-sync.py: Python syntax OK
+
+scripts/acceptance/private-sync-window.py: Python syntax OK
+
+$ python3 scripts/acceptance/private-sync.py --output docs/evidence/2026-11-09-private-sync --scheduler-only
+exit: 0; all assertions passed; retryIntervalSeconds: 60.603; ownedFixturesRemoved: true
+
+$ docker compose ps --format json
+postgres: running, healthy
+server: running, healthy
+
+$ docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U xcast -d xcast -Atc 'SELECT count(*) FROM accounts'
+0
+
+Acceptance Python syntax: PASS (both scripts)

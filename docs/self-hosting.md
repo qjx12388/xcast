@@ -48,16 +48,17 @@ does not require email delivery, Stripe or an AI provider. Existing account
 registration/login also remains available. Sharing and the SaaS account/team
 commands use `XCAST_SYNC_URL` and the signed-in Keychain session, falling back to
 `XCAST_SYNC_TOKEN` when no session exists. The native **SaaS Account** screen and
-CLI `login EMAIL` save the login session in Keychain. The separate manual private
-`sync` command currently requires `XCAST_SYNC_TOKEN` directly; it does not load
-the Keychain session. Restart XCast with these variables in its process
+CLI `login EMAIL` save the login session in Keychain. Private sync uses the same
+Keychain-first credentials; environment fallback occurs only for a missing item,
+not for locked, unavailable or invalid Keychain sessions.
+Restart XCast with these variables in its process
 environment; the desktop does not read `.env` automatically:
 
 ```sh
 export XCAST_SYNC_URL=http://127.0.0.1:8787
 export XCAST_STORE_URL=http://127.0.0.1:8787
 export XCAST_STORE_PUBLIC_KEY="$(docker compose exec -T server xcast-server store-public-key)"
-# For provisioned-token authentication or manual private sync, set
+# For provisioned-token authentication, set
 # XCAST_SYNC_TOKEN privately; otherwise sign in through SaaS Account.
 scripts/bundle-macos.sh
 target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop
@@ -66,6 +67,27 @@ target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop
 The development bundle uses ad-hoc signing and the source checkout/Node on PATH
 for extensions. Keep the checkout in place. macOS permissions may need to be
 granted again after rebuilding. See [macOS release modes](macos-release.md).
+
+## Private sync
+
+Sign in through **SaaS Account**, then open **Private Sync**. **Sync Now** runs
+once; **Enable Background Sync** opts in to uploading/downloading Quicklinks,
+Snippets and Notes. Background sync defaults off and runs only while XCast is
+open, initially when enabled and one minute after each completion or failure.
+The screen shows the latest result. Disabling sync or logging out stops future
+automatic runs; an in-flight run may finish. Local features need no account.
+
+The CLI supports `xcast-desktop sync` and `sync enable|disable|status` with the
+same data directory. `sync enable` saves the setting; the native app performs
+the background work. Concurrent sync runs for a database are rejected.
+
+The database binds to the server URL and authenticated account ID. Signing in
+again to the same account can use a new token. Older token-bound databases
+upgrade only when the original token still matches. A mismatch retains local
+data and refuses sync: use the original token for that upgrade or a separate
+`XCAST_DATA_DIR` for another server/account. Do not delete the binding to bypass
+the check. Sync has conflict copies and retry retention, but no end-to-end
+encryption or device/session management. Keep local SQLite backups.
 
 ## Share extensions
 
@@ -189,3 +211,17 @@ python3 scripts/acceptance/store-registry.py --docker --native-output /tmp/xcast
 Acceptance creates a randomly named disposable Compose project, its own database,
 seed, tokens, desktop directory and Keychain service name. It removes only that
 project and volume. It does not change the user's account or registry.
+
+For the already running local Compose project, rebuild the desktop bundle, then:
+
+```sh
+python3 scripts/acceptance/private-sync.py --output /tmp/xcast-private-sync --scheduler-only
+# Run serially on an unlocked Mac for visible controls and screenshots:
+python3 scripts/acceptance/private-sync.py --output /tmp/xcast-private-sync-native --native
+```
+
+These private-sync checks create and remove only their own disposable accounts,
+Keychain item and desktop directories. They leave the existing service running.
+`--scheduler-only` observes the running native app through requests and SQLite
+using CLI settings; it does not accept native controls or visuals. Both scheduler
+modes wait for the real one-minute retry and a full disabled interval.

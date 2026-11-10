@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -137,6 +137,9 @@ impl Store {
                id INTEGER PRIMARY KEY CHECK(id=1),
                fingerprint TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS sync_settings (
+               id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS quicklink_metadata (
                id TEXT PRIMARY KEY REFERENCES entries(id), icon TEXT, application TEXT
              );",
@@ -217,6 +220,12 @@ impl Store {
 
     pub fn delete(&self, id: &str) -> Result<()> {
         let tx = self.db.unchecked_transaction()?;
+        Self::delete_entry(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn delete_entry(tx: &Connection, id: &str) -> Result<()> {
         if let Some(kind) = tx
             .query_row("SELECT kind FROM entries WHERE id=?1", [id], |r| {
                 r.get::<_, String>(0)
@@ -235,7 +244,6 @@ impl Store {
         tx.execute("DELETE FROM quicklink_metadata WHERE id=?1", [id])?;
         tx.execute("DELETE FROM entries WHERE id=?1", [id])?;
         tx.execute("DELETE FROM extension_subtitles WHERE id=?1", [id])?;
-        tx.commit()?;
         Ok(())
     }
 
@@ -400,7 +408,8 @@ impl Store {
     }
 
     pub fn pending(&self, kind: EntryKind) -> Result<Vec<PendingChange>> {
-        let mut stmt = self.db.prepare("SELECT id, kind, revision, deleted, local_version FROM sync_items WHERE kind=?1 AND pending=1 ORDER BY id")?;
+        let tx = self.db.unchecked_transaction()?;
+        let mut stmt = tx.prepare("SELECT id, kind, revision, deleted, local_version FROM sync_items WHERE kind=?1 AND pending=1 ORDER BY id")?;
         let rows = stmt.query_map([kind.as_str()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
@@ -471,25 +480,22 @@ impl Store {
         entry: Option<&Entry>,
         revision: i64,
     ) -> Result<()> {
-        if !matches!(
-            kind,
-            EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
-        ) {
-            bail!("remote sync cannot modify this entry kind");
-        }
-        if let Some(existing) = self.get(id)? {
-            if existing.kind != kind {
-                bail!("remote sync item conflicts with a different local entry kind");
-            }
-        }
-        let tx = self.db.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        self.apply_remote_entry(&tx, id, kind, entry, revision)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn apply_remote_entry(
+        &self,
+        tx: &Connection,
+        id: &str,
+        kind: EntryKind,
+        entry: Option<&Entry>,
+        revision: i64,
+    ) -> Result<()> {
+        self.validate_remote(id, kind, entry)?;
         if let Some(entry) = entry {
-            if entry.id != id || entry.kind != kind {
-                bail!("remote item identity mismatch");
-            }
-            if kind == EntryKind::Note && entry.target.len() > 1024 * 1024 {
-                bail!("note body exceeds 1 MiB");
-            }
             tx.execute(
                 "INSERT INTO entries (id, kind, title, subtitle, target, updated_at)
                 VALUES (?1, ?2, ?3, ?4, ?5, unixepoch())
@@ -509,7 +515,96 @@ impl Store {
         tx.execute("INSERT INTO sync_items (id, kind, revision, pending, deleted) VALUES (?1, ?2, ?3, 0, ?4)
             ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, pending=0, deleted=excluded.deleted",
             params![id, kind.as_str(), revision, entry.is_none()])?;
+        Ok(())
+    }
+
+    fn validate_remote(&self, id: &str, kind: EntryKind, entry: Option<&Entry>) -> Result<()> {
+        if !matches!(
+            kind,
+            EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+        ) {
+            bail!("remote sync cannot modify this entry kind");
+        }
+        if let Some(existing) = self.get(id)? {
+            if existing.kind != kind {
+                bail!("remote sync item conflicts with a different local entry kind");
+            }
+        }
+        let existing_kind: Option<String> = self
+            .db
+            .query_row("SELECT kind FROM sync_items WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if existing_kind.is_some_and(|existing| existing != kind.as_str()) {
+            bail!("remote sync item conflicts with a different local entry kind");
+        }
+        if let Some(entry) = entry {
+            if entry.id != id || entry.kind != kind {
+                bail!("remote item identity mismatch");
+            }
+            if kind == EntryKind::Note && entry.target.len() > 1024 * 1024 {
+                bail!("note body exceeds 1 MiB");
+            }
+        }
+        Ok(())
+    }
+
+    /// Merge and advance the cursor together, excluding concurrent local writers.
+    pub fn merge_sync_item(
+        &self,
+        collection: &str,
+        kind: EntryKind,
+        id: &str,
+        entry: Option<&Entry>,
+        revision: i64,
+    ) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        if collection != format!("{}s", kind.as_str()) || revision <= self.cursor(collection)? {
+            bail!("invalid sync collection or revision");
+        }
+        self.validate_remote(id, kind, entry)?;
+        let pending = self.is_pending(id)?;
+        let local = self.get(id)?;
+        let pending_delete = pending && local.is_none();
+        if pending && self.revision(id)? == Some(revision) {
+            self.set_cursor(collection, revision)?;
+            tx.commit()?;
+            return Ok(());
+        }
+        // Validate before preserving either side of a conflict.
+        self.apply_remote_entry(&tx, id, kind, entry, revision)?;
+        if pending {
+            if let Some(mut copy) = local.or_else(|| entry.cloned()) {
+                copy.id = format!("conflict:{}", uuid::Uuid::new_v4());
+                copy.title.push_str(" (conflict copy)");
+                Self::upsert_entry(&tx, &copy)?;
+            }
+        }
+        if pending_delete && entry.is_some() {
+            Self::delete_entry(&tx, id)?;
+        }
+        self.set_cursor(collection, revision)?;
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn sync_enabled(&self) -> Result<bool> {
+        Ok(self
+            .db
+            .query_row("SELECT enabled FROM sync_settings WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .unwrap_or(false))
+    }
+
+    pub fn set_sync_enabled(&self, enabled: bool) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO sync_settings (id, enabled) VALUES (1, ?1)
+            ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled",
+            [enabled],
+        )?;
         Ok(())
     }
 
@@ -553,11 +648,21 @@ impl Store {
     }
 
     pub fn bind_sync(&self, fingerprint: &str) -> Result<()> {
-        self.check_sync_binding(fingerprint)?;
-        self.db.execute(
-            "INSERT OR IGNORE INTO sync_binding (id, fingerprint) VALUES (1, ?1)",
+        self.bind_sync_account(fingerprint, fingerprint)
+    }
+
+    /// A matching legacy token fingerprint proves continuity for a one-time upgrade.
+    pub fn bind_sync_account(&self, fingerprint: &str, legacy: &str) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        if self.check_sync_binding(fingerprint).is_err() {
+            self.check_sync_binding(legacy)?;
+        }
+        tx.execute(
+            "INSERT INTO sync_binding (id, fingerprint) VALUES (1, ?1)
+            ON CONFLICT(id) DO UPDATE SET fingerprint=excluded.fingerprint",
             [fingerprint],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -676,6 +781,143 @@ pub fn default_db_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_settings_persist_without_enabling_on_first_open() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("db");
+        let store = Store::open(&path).unwrap();
+        assert!(!store.sync_enabled().unwrap());
+        store.set_sync_enabled(true).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert!(store.sync_enabled().unwrap());
+        store.set_sync_enabled(false).unwrap();
+        assert!(!Store::open(&path).unwrap().sync_enabled().unwrap());
+    }
+
+    #[test]
+    fn legacy_sync_binding_only_promotes_with_matching_token_and_stays_account_bound() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.bind_sync("legacy-token").unwrap();
+        assert!(store
+            .bind_sync_account("account-one", "different-token")
+            .is_err());
+        store
+            .bind_sync_account("account-one", "legacy-token")
+            .unwrap();
+        store
+            .bind_sync_account("account-one", "rotated-token")
+            .unwrap();
+        assert!(store
+            .bind_sync_account("account-two", "legacy-token")
+            .is_err());
+        assert!(store
+            .bind_sync_account("other-server", "rotated-token")
+            .is_err());
+        store.check_sync_binding("account-one").unwrap();
+    }
+
+    fn sync_entry(target: &str) -> Entry {
+        Entry {
+            id: "snippet:sync-test".into(),
+            kind: EntryKind::Snippet,
+            title: "Sync test".into(),
+            subtitle: String::new(),
+            target: target.into(),
+        }
+    }
+
+    #[test]
+    fn sync_conflicts_and_cursor_commit_together_without_replaying_copies() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let local = sync_entry("local");
+        let remote = sync_entry("remote");
+        store.upsert(&local).unwrap();
+        store
+            .merge_sync_item("snippets", local.kind, &local.id, Some(&remote), 2)
+            .unwrap();
+        assert_eq!(store.get(&local.id).unwrap(), Some(remote.clone()));
+        let pending = store.pending(local.kind).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].entry.as_ref().unwrap().target, "local");
+        assert_eq!(store.cursor("snippets").unwrap(), 2);
+        assert!(store
+            .merge_sync_item("snippets", local.kind, &local.id, Some(&remote), 2)
+            .is_err());
+        assert_eq!(store.pending(local.kind).unwrap().len(), 1);
+        store.delete(&local.id).unwrap();
+        store
+            .merge_sync_item("snippets", local.kind, &local.id, Some(&remote), 3)
+            .unwrap();
+        assert!(store.get(&local.id).unwrap().is_none());
+        let pending = store.pending(local.kind).unwrap();
+        assert!(pending
+            .iter()
+            .any(|v| v.id == local.id && v.entry.is_none() && v.expected_revision == Some(3)));
+        assert!(pending
+            .iter()
+            .any(|v| v.entry.as_ref().is_some_and(|e| e.target == "remote")));
+        let count = store.list().unwrap().len();
+        let mut invalid = remote;
+        invalid.id = "wrong".into();
+        assert!(store
+            .merge_sync_item("snippets", local.kind, &local.id, Some(&invalid), 4)
+            .is_err());
+        assert_eq!(store.cursor("snippets").unwrap(), 3);
+        assert_eq!(store.list().unwrap().len(), count);
+    }
+
+    #[test]
+    fn sync_echo_keeps_a_newer_local_edit_pending() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = sync_entry("uploaded");
+        store.upsert(&entry).unwrap();
+        let sent = store.pending(entry.kind).unwrap().remove(0);
+        let edited = sync_entry("new local edit");
+        store.upsert(&edited).unwrap();
+        store
+            .mark_uploaded(&entry.id, 7, sent.local_version)
+            .unwrap();
+        store
+            .merge_sync_item("snippets", entry.kind, &entry.id, Some(&entry), 7)
+            .unwrap();
+        assert_eq!(store.get(&entry.id).unwrap(), Some(edited));
+        assert_eq!(store.pending(entry.kind).unwrap().len(), 1);
+        assert_eq!(store.cursor("snippets").unwrap(), 7);
+    }
+
+    #[test]
+    fn concurrent_sync_merge_never_loses_a_local_edit() {
+        for _ in 0..12 {
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("db");
+            let store = Store::open(&path).unwrap();
+            let entry = sync_entry("initial");
+            store
+                .apply_remote(&entry.id, entry.kind, Some(&entry), 1)
+                .unwrap();
+            let writer = Store::open(&path).unwrap();
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let other = barrier.clone();
+            let thread = std::thread::spawn(move || {
+                other.wait();
+                writer.upsert(&sync_entry("concurrent local edit")).unwrap();
+            });
+            barrier.wait();
+            let remote = sync_entry("remote");
+            store
+                .merge_sync_item("snippets", entry.kind, &entry.id, Some(&remote), 2)
+                .unwrap();
+            thread.join().unwrap();
+            assert!(store
+                .list()
+                .unwrap()
+                .iter()
+                .any(|e| e.target == "concurrent local edit"));
+            assert!(!store.pending(entry.kind).unwrap().is_empty());
+        }
+    }
 
     #[test]
     fn notes_keep_identity_sync_and_search_body() {

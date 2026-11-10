@@ -1,0 +1,8 @@
+{
+  "controls": "cli-settings",
+  "defaultOffWithoutNetwork": true,
+  "retryIntervalSeconds": 60.603,
+  "realIntervalOfflineRetryWithKeychain": true,
+  "disabledAcrossFullInterval": true,
+  "enabledRestartSync": true
+}

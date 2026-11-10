@@ -145,9 +145,42 @@ fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
+pub fn private_sync(enabled: bool, running: bool, status: &str) -> Value {
+    let mut actions = vec![];
+    if !running {
+        actions.push(json!({"id":"sync-now","title":"Sync Now"}));
+    }
+    actions.push(if enabled {
+        json!({"id":"disable-sync","title":"Disable Background Sync"})
+    } else {
+        json!({"id":"enable-sync","title":"Enable Background Sync"})
+    });
+    json!({"kind":"detail", "xcastSaas":"sync", "markdown":format!(
+        "## Private Sync\n\nBackground sync: **{}**\n\n{}\n\nEnabling uploads your Quicklinks, Snippets and Notes to the configured server and checks every minute while XCast is open. Failures retry on the next interval.\n\nUses your signed-in Keychain session. Configure XCAST_SYNC_URL before launching XCast. Local features work without an account. Disabling stops future runs; a running sync may finish.",
+        if enabled { "Enabled" } else { "Disabled" }, status), "actions":actions})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn private_sync_actions_describe_consent_and_avoid_duplicate_runs() {
+        let disabled = super::private_sync(false, false, "Not attempted");
+        assert_eq!(disabled["actions"][0]["id"], "sync-now");
+        assert_eq!(disabled["actions"][1]["id"], "enable-sync");
+        assert!(disabled["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("Enabling uploads your Quicklinks, Snippets and Notes"));
+        let running = super::private_sync(true, true, "Synchronizing…");
+        assert_eq!(running["actions"].as_array().unwrap().len(), 1);
+        assert_eq!(running["actions"][0]["id"], "disable-sync");
+        assert!(running["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("Synchronizing…"));
+    }
+
     #[test]
     fn ui_never_contains_session_fields() {
         let view = account(

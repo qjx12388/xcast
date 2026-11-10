@@ -297,7 +297,8 @@ pub fn reset_password_stdin() -> Result<()> {
     reset_password(&token)
 }
 
-pub fn logout() -> Result<()> {
+pub fn logout(store: &xcast_core::Store) -> Result<()> {
+    store.set_sync_enabled(false)?;
     session::clear()?;
     println!("Logged out");
     Ok(())

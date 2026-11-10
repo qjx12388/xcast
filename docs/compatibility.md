@@ -63,6 +63,17 @@ signed-catalog verification, database/key persistence across container restarts
 and backup restoration into a separate database passed. No permanent account was
 provisioned. This local service does not establish hosted SaaS readiness.
 
+Private sync now uses Keychain-first authentication, with environment fallback
+only for a missing Keychain item. The **Private Sync** command offers **Sync Now**
+and default-off, persisted background sync while XCast is open, one minute after
+each completion/failure. Logout disables automatic runs. Binding uses the server
+URL and authenticated account ID, with a conservative legacy-token upgrade.
+Concurrent CLI/background runs are excluded; conflict preservation and cursor
+advancement are atomic. All **225 workspace tests** pass. The
+[private-sync evidence](evidence/2026-11-09-private-sync/README.md) distinguishes
+Docker/runtime checks from native controls and visual acceptance, which require
+an unlocked Mac. Device/session management and end-to-end encryption remain open.
+
 The preceding [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
 retains Detail header/back/onPop/Cmd-B and navigation acceptance. Numeric editable
 dates plus a native calendar remain the user-selected behavior. Earlier evidence
@@ -376,7 +387,7 @@ Action shortcuts pass through view snapshots and dispatch from the macOS window 
 Host-side environment metadata is injected on every command, tool, and resource invocation: `environment.raycastVersion` identifies XCast itself, while appearance, text size, and development mode are host-provided values. The current compatibility baseline is Raycast API 2.11.1; XCast does not impersonate Raycast, and `environment.canAccess()` reports XCast capability flags rather than proving macOS authorization.
 
 | Extension Store | S1 schema/validation and strict Ed25519 index verification; native searchable read-only browser for locally registered packages, with metadata and command details | Online catalog, registry, publish, install/update/remove, key provisioning, freshness/rollback policy and license checks |
-| Cloud sync | PostgreSQL change API; explicit desktop CLI sync for Quicklinks and Snippets with local tombstones, revision cursors and conflict copies. Temporary PostgreSQL round-trip checked create, download, conflicting edits and delete. | Repeatable CI acceptance, background sync, devices, encrypted payloads |
+| Cloud sync | PostgreSQL API; Keychain-first manual/opt-in background sync for Quicklinks, Snippets and Notes; account binding, tombstones, atomic conflict/cursor merges and exclusion of overlapping runs. See current private-sync evidence for acceptance. | Unlocked native-control acceptance, repeatable CI acceptance, devices, encrypted payloads |
 | SaaS account and tokens | Self-hosted account provisioning and password CLI; Argon2 password login, temporary lockout, token issue/revoke and account-scoped sync. Password reset revokes existing tokens. Desktop CLI `login` reads a password from stdin and prints a token; `account` uses `XCAST_SYNC_TOKEN`. Tokens are not saved by the client. | Self-registration, account recovery, client sign-in UI and saved session, device management, end-to-end tests |
 | Teams | Create/list teams; owner/admin/member roles; list, add, remove and change members with role checks. Adding a member requires an existing account. Desktop CLI can list teams. | Client team administration, invitations, ownership transfer, richer administration |
 | Billing | Stripe Checkout and Customer Portal endpoints when configured. Checkout requests persist a Stripe idempotency key/session; signed webhooks deduplicate event IDs, reject older events, and use the current Stripe subscription snapshot to resolve same-second delivery; only `active`/`trialing` subscriptions grant pro, while unpaid/async states remain free. Free/pro plan state is stored per team. Desktop CLI can read billing status. | Client Checkout/Portal flow, live Stripe payment acceptance, and provider reconciliation |
@@ -2083,3 +2094,29 @@ The service is local-only. Hosted SaaS and Apple distribution are deferred.
 Private sync still requires `XCAST_SYNC_TOKEN`; sharing/SaaS use Keychain with
 an environment fallback. Extension workers remain untrusted, use Node
 restrictions and request host-mediated actions; no OS sandbox guarantee is added.
+
+## 2026-11-09 — Opt-in background private sync and Keychain authentication
+
+Private sync now shares SaaS/sharing's Keychain-first credentials and falls back
+to `XCAST_SYNC_TOKEN` only when no item exists. **Private Sync** adds a manual run
+and persisted, default-off automatic checks while XCast is open. Each completion
+or failure schedules the next check one minute later. Disabling sync or logging
+out stops future automatic runs; in-flight work may finish.
+
+Server/account-ID binding permits token rotation for the same account and
+refuses another account without changing local data or cursors. Legacy token
+bindings promote only with the original matching token. Cross-process locking,
+consistent pending snapshots and atomic merge/conflict/cursor transactions
+protect synchronization alongside native local edits.
+
+[Delivery evidence](evidence/2026-11-09-private-sync/README.md) records **225
+workspace tests**, Docker-backed Keychain/two-desktop/deletion/error checks and
+actual native scheduler observations through CLI settings, network requests and
+SQLite. The scheduler uses the production interval and covers disabling across
+a full interval plus opted-in restart. The full native-control attempt stopped
+at the locked-session preflight; visible controls and screenshots remain
+unaccepted. The rebuilt development bundle and ad-hoc signature pass. The bridge
+is unchanged and its suite was not repeated. Device/session management,
+end-to-end encryption and production distribution remain open. Extension
+permissions are unchanged: untrusted Node workers and host-mediated actions,
+without an OS sandbox guarantee.
