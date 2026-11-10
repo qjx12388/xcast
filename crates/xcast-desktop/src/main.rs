@@ -41,6 +41,7 @@ use xcast_core::{
 };
 mod browser_bridge;
 mod clipboard;
+mod crypto;
 mod currency;
 mod date_picker;
 mod deeplink;
@@ -2827,6 +2828,15 @@ impl Launcher {
     }
 
     fn request_private_sync(&mut self, cx: &mut Context<Self>) {
+        self.request_private_sync_operation("sync", None, cx);
+    }
+
+    fn request_private_sync_operation(
+        &mut self,
+        operation: &'static str,
+        recovery: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if self.sync_pending {
             return;
         }
@@ -2836,7 +2846,17 @@ impl Launcher {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let path = default_db_path();
-            let result = Store::open(&path).and_then(|store| sync::run(&store, &path));
+            let result = Store::open(&path).and_then(|store| {
+                if operation == "sync" {
+                    sync::run(&store, &path)
+                } else {
+                    sync::encryption(&store, &path, operation, recovery.as_deref())?;
+                    if operation == "import" {
+                        sync::run(&store, &path)?;
+                    }
+                    Ok(())
+                }
+            });
             let _ = tx.send(result);
         });
         cx.spawn(async move |this, cx| loop {
@@ -4523,9 +4543,25 @@ impl Launcher {
                         .and_then(|v| v["id"].as_str())
                         .unwrap_or("")
                         .to_owned();
+                    self.action_panel_open = false;
+                    self.action_selection = 0;
+                    self.action_query.clear();
+                    cx.notify();
                     if view["xcastSaas"] == "sync" {
                         match action.as_str() {
                             "sync-now" => self.request_private_sync(cx),
+                            "encryption-settings" => {
+                                let key_id = self.store.encryption_key_id()?;
+                                self.set_mode(
+                                    Mode::ExtensionView {
+                                        title: "Private Sync Encryption".into(),
+                                        view: crate::saas_ui::encryption(key_id.as_deref()),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                            }
                             "enable-sync" | "disable-sync" => {
                                 let enabled = action == "enable-sync";
                                 self.store.set_sync_enabled(enabled)?;
@@ -4536,6 +4572,117 @@ impl Launcher {
                             }
                             _ => {}
                         }
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "encryption" {
+                        match action.as_str() {
+                            "enable-encryption-form" | "import-key-form" => {
+                                let import = action == "import-key-form";
+                                let fields = if import {
+                                    serde_json::json!([{"id":"recovery","kind":"password","title":"Recovery Key","value":""}])
+                                } else {
+                                    serde_json::json!([{"kind":"description","title":"Enable E2EE permanently","text":"Existing server data will be encrypted. Older clients must upgrade. Export and privately back up the recovery key with xcast-desktop encryption export. Password reset cannot recover it. Local data, sharing and AI remain outside E2EE."}])
+                                };
+                                self.set_mode(Mode::ExtensionView {title:"Private Sync Encryption".into(),view:serde_json::json!({"kind":"form","xcastSaas":"encryption","fields":fields,"actions":[{"id":if import {"import-key"} else {"enable-encryption"},"title":if import {"Import and Sync"} else {"Enable E2EE"}},{"id":"back-sync","title":"Cancel"}]})},"","Recovery Key",cx);
+                            }
+                            "enable-encryption" | "import-key" => {
+                                let recovery =
+                                    view["fields"][0]["value"].as_str().map(str::to_owned);
+                                self.open_private_sync(cx)?;
+                                self.request_private_sync_operation(
+                                    if action == "import-key" {
+                                        "import"
+                                    } else {
+                                        "enable"
+                                    },
+                                    recovery,
+                                    cx,
+                                );
+                            }
+                            "back-sync" => self.open_private_sync(cx)?,
+                            _ => {}
+                        }
+                        return Ok(());
+                    }
+                    if action == "sessions" {
+                        self.open_saas_resource(
+                            "Device Sessions",
+                            vec!["v1".into(), "sessions".into()],
+                            "sessions",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "sessions" && action == "rename-session" {
+                        self.set_mode(Mode::ExtensionView{title:"Rename This Device".into(),view:serde_json::json!({"kind":"form","xcastSaas":"session-rename","fields":[{"id":"name","kind":"textfield","title":"Device Name","value":""}],"actions":[{"id":"save-session-name","title":"Save Device Name"},{"id":"sessions","title":"Cancel"}]})},"","Device Name",cx);
+                        return Ok(());
+                    }
+                    if (view["xcastSaas"] == "sessions"
+                        && (action == "revoke-others" || action.starts_with("revoke-session:")))
+                        || (view["xcastSaas"] == "session-rename" && action == "save-session-name")
+                    {
+                        let name = view["fields"][0]["value"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        self.status = Some("Updating sessions…".into());
+                        std::thread::spawn(move || {
+                            let result = (|| {
+                                let (method, parts, body) = if action == "save-session-name" {
+                                    (
+                                        reqwest::Method::PATCH,
+                                        vec!["v1", "sessions", "current"],
+                                        Some(serde_json::json!({"device_name":name})),
+                                    )
+                                } else {
+                                    (
+                                        reqwest::Method::DELETE,
+                                        vec![
+                                            "v1",
+                                            "sessions",
+                                            action
+                                                .strip_prefix("revoke-session:")
+                                                .unwrap_or("others"),
+                                        ],
+                                        None,
+                                    )
+                                };
+                                crate::saas::mutate_json(method, &parts, body)?;
+                                crate::saas::get_json(&["v1", "sessions"])
+                            })();
+                            let _ = tx.send(result);
+                        });
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(result) => {
+                                    let _ = this.update(cx, |l, cx| match result {
+                                        Ok(value) => {
+                                            l.set_mode(
+                                                Mode::ExtensionView {
+                                                    title: "Device Sessions".into(),
+                                                    view: crate::saas_ui::sessions(&value),
+                                                },
+                                                "",
+                                                "Escape to return",
+                                                cx,
+                                            );
+                                            l.status = None;
+                                        }
+                                        Err(e) => {
+                                            l.status = Some(e.to_string());
+                                            cx.notify();
+                                        }
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
                         return Ok(());
                     }
                     if view["xcastSaas"] == "account" && action == "login" {
@@ -4648,18 +4795,43 @@ impl Launcher {
                         .detach();
                         return Ok(());
                     }
-                    if view["xcastSaas"] == "account" && action == "logout" {
-                        crate::saas::logout(&self.store)?;
-                        self.set_mode(
-                            Mode::ExtensionView {
-                                title: "SaaS account".into(),
-                                view: crate::saas_ui::account_login(),
-                            },
-                            "",
-                            "Email",
-                            cx,
-                        );
-                        self.status = Some("Logged out".into());
+                    if action == "logout" {
+                        self.store.set_sync_enabled(false)?;
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        self.status = Some("Signing out…".into());
+                        std::thread::spawn(move || {
+                            let result = Store::open(&default_db_path())
+                                .and_then(|store| crate::saas::logout(&store));
+                            let _ = tx.send(result);
+                        });
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(result) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: "SaaS Account".into(),
+                                                view: crate::saas_ui::account_login(),
+                                            },
+                                            "",
+                                            "Email",
+                                            cx,
+                                        );
+                                        l.status = Some(match result {
+                                            Ok(()) => "Logged out".into(),
+                                            Err(e) => e.to_string(),
+                                        });
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
                         return Ok(());
                     }
                     if view["xcastSaas"] == "teams" && action == "create-team" {
@@ -5515,6 +5687,11 @@ impl Launcher {
         }
         let saas_entries = [
             (
+                "xcast:device-sessions",
+                "Device Sessions",
+                "Named login sessions, expiry and revocation",
+            ),
+            (
                 "xcast:private-sync",
                 "Private Sync",
                 "Sync Quicklinks, Snippets and Notes; background sync is opt-in",
@@ -5756,6 +5933,7 @@ impl Launcher {
                 Ok(Ok(value)) => {
                     let view = match kind {
                         "account" => crate::saas_ui::account(value),
+                        "sessions" => crate::saas_ui::sessions(&value),
                         "teams" => crate::saas_ui::teams(&value),
                         "sharing" => crate::saas_ui::sharing_teams(&value),
                         "shared" => crate::saas_ui::shared(&team, &value),
@@ -5812,6 +5990,15 @@ impl Launcher {
     ) -> Result<()> {
         if entry.id == "xcast:private-sync" {
             return self.open_private_sync(cx);
+        }
+        if entry.id == "xcast:device-sessions" {
+            self.open_saas_resource(
+                "Device Sessions",
+                vec!["v1".into(), "sessions".into()],
+                "sessions",
+                cx,
+            );
+            return Ok(());
         }
         if entry.id == "xcast:saas-account" {
             self.open_saas_resource(
@@ -9000,6 +9187,12 @@ fn main() -> Result<()> {
                 println!("Background private sync: {} (runs while XCast is open)", if store.sync_enabled()? { "enabled" } else { "disabled" });
                 return Ok(());
             }
+            "encryption" if args.len() == 2 => {
+                let mut recovery=String::new();
+                if args[1] == "import" { std::io::Read::read_to_string(&mut std::io::stdin(), &mut recovery)?; }
+                return sync::encryption(&store,&default_db_path(),&args[1],Some(&recovery));
+            }
+            "sessions" => return saas::sessions(&args[1..]),
             "sharing" => return sharing::run(&store, &args[1..]),
             "login" if args.len() == 2 => return saas::login(&args[1]),
             "register" if args.len() == 2 => return saas::register(&args[1]),

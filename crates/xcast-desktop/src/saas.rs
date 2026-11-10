@@ -109,7 +109,7 @@ pub(crate) fn base_url() -> Result<Url> {
     Ok(url)
 }
 
-fn endpoint(base: &Url, segments: &[&str]) -> Result<Url> {
+pub(crate) fn endpoint(base: &Url, segments: &[&str]) -> Result<Url> {
     let mut url = base.clone();
     url.path_segments_mut()
         .map_err(|_| anyhow::anyhow!("invalid SaaS URL"))?
@@ -299,8 +299,12 @@ pub fn reset_password_stdin() -> Result<()> {
 
 pub fn logout(store: &xcast_core::Store) -> Result<()> {
     store.set_sync_enabled(false)?;
+    let remote = mutate_json(reqwest::Method::DELETE, &["v1", "tokens", "current"], None);
     session::clear()?;
-    println!("Logged out");
+    if remote.is_err() {
+        bail!("Logged out locally; remote session revocation failed. Revoke it from another signed-in device. Environment tokens must also be unset.");
+    }
+    println!("Logged out; current server session revoked. Unset XCAST_SYNC_TOKEN if configured.");
     Ok(())
 }
 
@@ -402,6 +406,28 @@ pub fn chat(team: &str) -> Result<()> {
 
 pub fn entitlements(team: &str) -> Result<()> {
     get(&["v1", "teams", team, "entitlements"])
+}
+
+pub fn sessions(args: &[String]) -> Result<()> {
+    match args {
+        [op] if op == "list" => return get(&["v1", "sessions"]),
+        [op, name] if op == "rename" => {
+            mutate_json(
+                reqwest::Method::PATCH,
+                &["v1", "sessions", "current"],
+                Some(json!({"device_name":name})),
+            )?;
+        }
+        [op, id] if op == "revoke" => {
+            let id = uuid::Uuid::parse_str(id)?.to_string();
+            mutate_json(reqwest::Method::DELETE, &["v1", "sessions", &id], None)?;
+        }
+        [op] if op == "revoke-others" => {
+            mutate_json(reqwest::Method::DELETE, &["v1", "sessions", "others"], None)?;
+        }
+        _ => bail!("usage: xcast-desktop sessions list|rename NAME|revoke UUID|revoke-others"),
+    }
+    Ok(())
 }
 
 #[cfg(test)]

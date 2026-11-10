@@ -1,6 +1,8 @@
+use crate::crypto::Key;
 use anyhow::{bail, Context, Result};
 use reqwest::{blocking::Client, Url};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, OpenOptions},
@@ -13,6 +15,12 @@ use uuid::Uuid;
 use xcast_core::{Entry, EntryKind, Store};
 
 #[derive(Deserialize)]
+struct Encryption {
+    key_id: Option<String>,
+    verifier: Option<Value>,
+}
+
+#[derive(Deserialize)]
 struct Changes {
     items: Vec<RemoteItem>,
     next_cursor: i64,
@@ -21,14 +29,14 @@ struct Changes {
 #[derive(Deserialize)]
 struct RemoteItem {
     item_id: String,
-    payload: Option<Entry>,
+    payload: Option<Value>,
     deleted: bool,
     revision: i64,
 }
 
 #[derive(Serialize)]
-struct PutItem<'a> {
-    payload: Option<&'a Entry>,
+struct PutItem {
+    payload: Option<Value>,
     deleted: bool,
     expected_revision: Option<i64>,
 }
@@ -101,6 +109,37 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
         Sha256::digest(format!("{base}\n{}", account.id).as_bytes())
     );
     store.bind_sync_account(&fingerprint, &legacy)?;
+    let account = account.id.to_string();
+    let scope = format!("{base}\n{account}");
+    let config: Encryption = client
+        .get(crate::saas::endpoint(base, &["v1", "sync-encryption"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let key = match config.key_id {
+        Some(id) => {
+            let key = Key::load(&scope)?;
+            if key.id() != id {
+                bail!("private sync recovery key mismatch; import the correct key");
+            }
+            key.verify(
+                &account,
+                config
+                    .verifier
+                    .as_ref()
+                    .context("encryption verifier missing")?,
+            )?;
+            store.pin_encryption_key(&id)?;
+            Some(key)
+        }
+        None => {
+            if store.encryption_key_id()?.is_some() {
+                bail!("server attempted private sync encryption downgrade");
+            }
+            None
+        }
+    };
     for (collection, kind) in [
         ("quicklinks", EntryKind::Quicklink),
         ("snippets", EntryKind::Snippet),
@@ -120,12 +159,15 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
                 if item.revision <= cursor {
                     bail!("server returned a non-increasing revision");
                 }
-                let entry = if item.deleted {
+                let (id, payload) = decode_item(key.as_ref(), &account, collection, &item)?;
+                let entry: Option<Entry> = if item.deleted {
                     None
                 } else {
-                    Some(item.payload.as_ref().context("remote payload missing")?)
+                    Some(serde_json::from_value(
+                        payload.context("remote payload missing")?,
+                    )?)
                 };
-                store.merge_sync_item(collection, kind, &item.item_id, entry, item.revision)?;
+                store.merge_sync_item(collection, kind, &id, entry.as_ref(), item.revision)?;
                 cursor = item.revision;
             }
             if count < 500 {
@@ -136,19 +178,33 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
             }
         }
         for change in store.pending(kind)? {
+            let deleted = change.entry.is_none();
+            let plain = change
+                .entry
+                .as_ref()
+                .map(serde_json::to_value)
+                .transpose()?;
+            let (remote_id, payload) = encode_item(
+                key.as_ref(),
+                &account,
+                collection,
+                &change.id,
+                deleted,
+                plain,
+            )?;
             let response = client
-                .put(endpoint(base, collection, Some(&change.id))?)
+                .put(endpoint(base, collection, Some(&remote_id))?)
                 .bearer_auth(token)
                 .json(&PutItem {
-                    payload: change.entry.as_ref(),
-                    deleted: change.entry.is_none(),
+                    payload,
+                    deleted,
                     expected_revision: change.expected_revision,
                 })
                 .send()?
                 .error_for_status()
                 .with_context(|| format!("upload {} failed; local data is retained", change.id))?;
             let uploaded: RemoteItem = response.json()?;
-            if uploaded.item_id != change.id
+            if uploaded.item_id != remote_id
                 || uploaded.revision <= change.expected_revision.unwrap_or(0)
             {
                 bail!("server returned an invalid upload acknowledgment");
@@ -160,9 +216,265 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
     Ok(())
 }
 
+fn encode_item(
+    key: Option<&Key>,
+    account: &str,
+    collection: &str,
+    id: &str,
+    deleted: bool,
+    payload: Option<Value>,
+) -> Result<(String, Option<Value>)> {
+    match key {
+        None => Ok((id.to_owned(), payload)),
+        Some(key) => {
+            let remote_id = key.remote_id(account, collection, id);
+            let envelope = key.seal(
+                account,
+                collection,
+                &remote_id,
+                deleted,
+                &json!({"id":id,"payload":payload}),
+            )?;
+            Ok((remote_id, Some(envelope)))
+        }
+    }
+}
+fn decode_item(
+    key: Option<&Key>,
+    account: &str,
+    collection: &str,
+    item: &RemoteItem,
+) -> Result<(String, Option<Value>)> {
+    if let Some(key) = key {
+        let value = key.open(
+            account,
+            collection,
+            &item.item_id,
+            item.deleted,
+            item.payload.as_ref().context("encrypted payload missing")?,
+        )?;
+        let id = value["id"].as_str().context("encrypted identity missing")?;
+        if key.remote_id(account, collection, id) != item.item_id {
+            bail!("encrypted identity mismatch");
+        }
+        Ok((
+            id.to_owned(),
+            if item.deleted {
+                None
+            } else {
+                Some(value["payload"].clone())
+            },
+        ))
+    } else {
+        if item.item_id.starts_with("enc:") {
+            bail!("unexpected encrypted item; local data retained");
+        }
+        Ok((item.item_id.clone(), item.payload.clone()))
+    }
+}
+
+/// Enable is one-way; keys are persisted before any server migration, so a crash is recoverable.
+pub fn encryption(
+    store: &Store,
+    path: &Path,
+    operation: &str,
+    recovery: Option<&str>,
+) -> Result<()> {
+    let _lock = lock(path)?;
+    let base = crate::saas::base_url()?;
+    let token = crate::saas::token()?;
+    let client = Client::builder()
+        .timeout(Duration::from_secs(60))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let account_value: Value = client
+        .get(crate::saas::endpoint(&base, &["v1", "account"])?)
+        .bearer_auth(&token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let account =
+        Uuid::parse_str(account_value["id"].as_str().context("invalid account")?)?.to_string();
+    let fingerprint = format!(
+        "account-v1:{:x}",
+        Sha256::digest(format!("{base}\n{account}").as_bytes())
+    );
+    let legacy = format!(
+        "{:x}",
+        Sha256::digest(format!("{base}\n{token}").as_bytes())
+    );
+    store.bind_sync_account(&fingerprint, &legacy)?;
+    let scope = format!("{base}\n{account}");
+    let url = crate::saas::endpoint(&base, &["v1", "sync-encryption"])?;
+    let config: Encryption = client
+        .get(url.clone())
+        .bearer_auth(&token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if let Some(pin) = store.encryption_key_id()? {
+        if config.key_id.as_deref() != Some(&pin) {
+            bail!("server encryption configuration changed; local data retained");
+        }
+    }
+    match operation {
+        "status" => {
+            println!(
+                "Private sync encryption: {}",
+                if config.key_id.is_some() {
+                    "enabled"
+                } else {
+                    "disabled"
+                }
+            );
+            if let Some(id) = config.key_id {
+                println!("Key ID: {id}");
+                let key = Key::load(&scope)?;
+                key.verify(
+                    &account,
+                    config.verifier.as_ref().context("verifier missing")?,
+                )?;
+                println!("Recovery key: available and verified in Keychain");
+            }
+        }
+        "export" => {
+            let key = Key::load(&scope)?;
+            if config.key_id.is_some() {
+                key.verify(
+                    &account,
+                    config.verifier.as_ref().context("verifier missing")?,
+                )?;
+            }
+            println!("{}", key.export());
+        }
+        "import" => {
+            let key = Key::parse(recovery.context("recovery key must be supplied on stdin")?)?;
+            if config.key_id.as_deref() != Some(&key.id()) {
+                bail!("recovery key does not match this account");
+            }
+            key.verify(
+                &account,
+                config.verifier.as_ref().context("verifier missing")?,
+            )?;
+            key.store(&scope)?;
+            store.pin_encryption_key(&key.id())?;
+            println!("Recovery key imported into Keychain");
+        }
+        "enable" => {
+            if config.key_id.is_some() {
+                synchronize(store, &base, &token)?;
+                return Ok(());
+            }
+            let key = match Key::load(&scope) {
+                Ok(key) => key,
+                Err(e) if crate::session::is_not_found(&e) => {
+                    let key = Key::generate()?;
+                    key.store(&scope)?;
+                    key
+                }
+                Err(e) => return Err(e),
+            };
+            let mut snapshot = vec![];
+            for collection in ["settings", "quicklinks", "snippets", "notes"] {
+                let mut cursor = 0;
+                loop {
+                    let changes: Changes = client
+                        .get(endpoint(&base, collection, None)?)
+                        .query(&[("after", cursor)])
+                        .bearer_auth(&token)
+                        .send()?
+                        .error_for_status()?
+                        .json()?;
+                    let count = changes.items.len();
+                    for item in changes.items {
+                        if item.revision <= cursor {
+                            bail!("invalid migration revision");
+                        }
+                        cursor = item.revision;
+                        let (encrypted_id, payload) = encode_item(
+                            Some(&key),
+                            &account,
+                            collection,
+                            &item.item_id,
+                            item.deleted,
+                            item.payload,
+                        )?;
+                        snapshot.push(json!({"collection":collection,"item_id":item.item_id,"expected_revision":item.revision,
+                            "encrypted_id":encrypted_id,"payload":payload,"deleted":item.deleted}));
+                    }
+                    if count < 500 {
+                        break;
+                    }
+                    if cursor != changes.next_cursor {
+                        bail!("invalid migration cursor");
+                    }
+                }
+            }
+            let body = serde_json::to_vec(
+                &json!({"key_id":key.id(),"verifier":key.verifier(&account)?,"items":snapshot}),
+            )?;
+            if body.len() > 64 * 1024 * 1024 {
+                bail!("encryption upgrade exceeds 64 MiB; server data was not changed");
+            }
+            client
+                .put(url)
+                .bearer_auth(&token)
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body)
+                .send()?
+                .error_for_status()
+                .context("encryption upgrade failed; no partial migration, retry after syncing")?;
+            store.pin_encryption_key(&key.id())?;
+            synchronize(store, &base, &token)?;
+            println!("E2EE enabled. Back up your recovery key using `encryption export` to a private file.");
+        }
+        _ => bail!(
+            "usage: xcast-desktop encryption enable|status|export|import (import reads stdin)"
+        ),
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encrypted_wire_retains_original_identity_for_deletes_and_rejects_plaintext() {
+        let key = Key::generate().unwrap();
+        for deleted in [false, true] {
+            let (id, payload) = encode_item(
+                Some(&key),
+                "account",
+                "notes",
+                "note:private title",
+                deleted,
+                if deleted {
+                    None
+                } else {
+                    Some(json!({"text":"private body"}))
+                },
+            )
+            .unwrap();
+            let item = RemoteItem {
+                item_id: id,
+                payload,
+                deleted,
+                revision: 1,
+            };
+            let (local, plain) = decode_item(Some(&key), "account", "notes", &item).unwrap();
+            assert_eq!(local, "note:private title");
+            assert_eq!(plain.is_none(), deleted);
+            assert!(decode_item(None, "account", "notes", &item).is_err());
+            let plain_item = RemoteItem {
+                item_id: local,
+                payload: plain,
+                deleted,
+                revision: 1,
+            };
+            assert!(decode_item(Some(&key), "account", "notes", &plain_item).is_err());
+        }
+    }
 
     #[test]
     fn sync_lock_rejects_overlap_and_releases_on_drop() {

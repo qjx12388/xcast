@@ -1,0 +1,8 @@
+{
+  "controls": "native-window",
+  "nativeMaskedImportAndSync": true,
+  "nativeRenameAndRefresh": true,
+  "nativeRevokeSession": true,
+  "nativeRevokeOthers": true,
+  "nativeLogout": true
+}

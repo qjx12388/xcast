@@ -71,8 +71,12 @@ URL and authenticated account ID, with a conservative legacy-token upgrade.
 Concurrent CLI/background runs are excluded; conflict preservation and cursor
 advancement are atomic. All **225 workspace tests** pass. The
 [private-sync evidence](evidence/2026-11-09-private-sync/README.md) distinguishes
-Docker/runtime checks from native controls and visual acceptance, which require
-an unlocked Mac. Device/session management and end-to-end encryption remain open.
+Docker/runtime checks from its earlier locked-console gate. The current
+[sync-security evidence](evidence/2026-11-09-sync-security/README.md) closes native
+control/screenshot acceptance, adds opt-in E2EE with recovery and named expiring
+sessions with rename/revocation/logout, and records **230 workspace** and
+**250 unchanged bridge** tests. Local SQLite, sharing and AI remain outside E2EE;
+keys stay in Keychain. Production distribution remains deferred.
 
 The preceding [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
 retains Detail header/back/onPop/Cmd-B and navigation acceptance. Numeric editable
@@ -387,8 +391,8 @@ Action shortcuts pass through view snapshots and dispatch from the macOS window 
 Host-side environment metadata is injected on every command, tool, and resource invocation: `environment.raycastVersion` identifies XCast itself, while appearance, text size, and development mode are host-provided values. The current compatibility baseline is Raycast API 2.11.1; XCast does not impersonate Raycast, and `environment.canAccess()` reports XCast capability flags rather than proving macOS authorization.
 
 | Extension Store | S1 schema/validation and strict Ed25519 index verification; native searchable read-only browser for locally registered packages, with metadata and command details | Online catalog, registry, publish, install/update/remove, key provisioning, freshness/rollback policy and license checks |
-| Cloud sync | PostgreSQL API; Keychain-first manual/opt-in background sync for Quicklinks, Snippets and Notes; account binding, tombstones, atomic conflict/cursor merges and exclusion of overlapping runs. See current private-sync evidence for acceptance. | Unlocked native-control acceptance, repeatable CI acceptance, devices, encrypted payloads |
-| SaaS account and tokens | Self-hosted account provisioning and password CLI; Argon2 password login, temporary lockout, token issue/revoke and account-scoped sync. Password reset revokes existing tokens. Desktop CLI `login` reads a password from stdin and prints a token; `account` uses `XCAST_SYNC_TOKEN`. Tokens are not saved by the client. | Self-registration, account recovery, client sign-in UI and saved session, device management, end-to-end tests |
+| Cloud sync | PostgreSQL API; Keychain-first manual/opt-in background sync for Quicklinks, Snippets and Notes; account binding, tombstones, atomic conflict/cursor merges and exclusion of overlapping runs. Opt-in E2EE protects contents and original IDs, with atomic migration and recovery import; native controls/screenshots accepted locally. | Repeatable CI acceptance, key rotation, production distribution |
+| SaaS account and tokens | Self-hosted provisioning, registration/recovery APIs and native sign-in; Argon2 password login and temporary lockout. CLI login reads stdin and stores the session in Keychain without printing it. Named login sessions have last-use/90-day expiry, current marker, rename and individual/all-other revocation in CLI/native UI. Logout clears Keychain and attempts remote revocation; password reset revokes tokens. | Live email delivery, hardware identity/attestation, production distribution |
 | Teams | Create/list teams; owner/admin/member roles; list, add, remove and change members with role checks. Adding a member requires an existing account. Desktop CLI can list teams. | Client team administration, invitations, ownership transfer, richer administration |
 | Billing | Stripe Checkout and Customer Portal endpoints when configured. Checkout requests persist a Stripe idempotency key/session; signed webhooks deduplicate event IDs, reject older events, and use the current Stripe subscription snapshot to resolve same-second delivery; only `active`/`trialing` subscriptions grant pro, while unpaid/async states remain free. Free/pro plan state is stored per team. Desktop CLI can read billing status. | Client Checkout/Portal flow, live Stripe payment acceptance, and provider reconciliation |
 | AI | Team-scoped OpenAI-compatible chat proxy with configured endpoint/model, optional API key, and atomic monthly request quotas (free 20, pro 1000). Provider failures release quota. Desktop CLI can submit one prompt from stdin. Extension `AI.ask` accepts OpenAI-compatible SSE chunks from a configured host provider and emits `data` events; local-provider streaming was accepted in a macOS window. | SaaS AI streaming, model controls, client AI UI, external provider acceptance testing |
@@ -2120,3 +2124,35 @@ is unchanged and its suite was not repeated. Device/session management,
 end-to-end encryption and production distribution remain open. Extension
 permissions are unchanged: untrusted Node workers and host-mediated actions,
 without an OS sandbox guarantee.
+
+
+### 2026-11-09 — Local sync controls, E2EE and device sessions
+
+The [current evidence](evidence/2026-11-09-sync-security/README.md) supersedes the
+preceding locked-session result. Native Private Sync controls and screenshots
+passed on the unlocked Mac: default-off launch without network, real 60-second
+offline retry/recovery, a full disabled interval and enabled restart. A shared
+SaaS action-dispatch fix now closes/resets the action panel after invocation.
+
+Opt-in, one-way E2EE encrypts private synced contents and original IDs with
+ChaCha20-Poly1305 and separate derived HMAC identities. Keychain stores the random
+recovery key scoped to server/account. Atomic full-snapshot migration refuses
+stale/partial upgrades; encrypted tombstones retain recoverable IDs. Missing or
+wrong keys retain local edits/cursors, verified import rebases revisions, identical
+rebased records avoid duplicate conflicts, and pinned clients refuse downgrade.
+Native encryption settings offer enable confirmation and masked recovery import.
+The server enforces strict encrypted envelopes after upgrade.
+
+Device Sessions lists named logins, current/creation/last-use/90-day expiry and
+revocation state. CLI/native controls rename the current login, revoke one or all
+others, refresh and log out. Authentication rejects expired/revoked tokens;
+account-scoped revocation cannot affect another account. Logout disables automatic
+sync, attempts remote revoke and clears local Keychain auth even offline.
+
+E2EE does not cover local SQLite, sharing or AI. The server sees account,
+collection, ciphertext size, timing and deletion flags. Old backups/WAL may retain
+plaintext. Losing all recovery copies is irreversible, including after password
+reset; key rotation/disable are absent. Sessions are logins, not attested devices;
+revocation cannot erase downloaded content/keys or cancel authorized in-flight
+requests. Extension permission boundaries remain unchanged: untrusted workers
+and host-mediated access, not an OS sandbox guarantee. Local use needs no account.

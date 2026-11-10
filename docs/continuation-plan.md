@@ -40,10 +40,15 @@ while XCast is open. It checks one minute after each completion/failure. Logout
 disables future automatic runs. Account-ID binding permits new tokens for the
 same account; legacy token binding upgrades conservatively. Atomic conflict/cursor
 merges and cross-process exclusion protect concurrent edits.
-See [private-sync delivery](evidence/2026-11-09-private-sync/README.md) for current
-acceptance and the remaining native-control check.
+The [sync-security delivery](evidence/2026-11-09-sync-security/README.md) supersedes
+the earlier locked-console gate with native controls and screenshots, including
+the real one-minute retry, disabled interval and enabled restart.
 
-Device/session management and end-to-end encryption remain open product work.
+Opt-in E2EE now encrypts synced private contents and original IDs, including
+atomic migration and recovery-key import. Named expiring login sessions support
+rename, individual/all-other revocation and remote logout. Keys stay in Keychain;
+local SQLite, sharing and AI are outside E2EE. Recovery backup is essential;
+there is no disable or key rotation control.
 Hosted multi-tenant operation, public HTTPS,
 email delivery and live Stripe/AI-provider operation remain outside this local
 deployment acceptance.
@@ -53,7 +58,8 @@ deployment acceptance.
 The accepted development bundle passes ad-hoc signature verification. It requires
 this checkout and Node on PATH for extensions. The Docker server image was built
 and verified in the running local stack. The private-sync phase rebuilt the
-development bundle and passed all 225 workspace tests; the bridge is unchanged.
+development bundle and passed all 230 workspace tests; the unchanged bridge
+suite passed 250/250.
 
 [Production packaging](macos-release.md) exists, but Developer ID signing,
 notarization, Gatekeeper distribution and clean-Mac execution are unverified and
@@ -65,7 +71,8 @@ account to use the local app or service.
 The [domain continuation archive](evidence/2026-11-09-domain-completion/README.md)
 retains the Raycast reference, XCast native observations/screenshots and sanitized
 local-service results. The [private-sync evidence](evidence/2026-11-09-private-sync/README.md)
-records this phase's checks. README and self-hosting instructions describe
+records the preceding checks; [sync-security evidence](evidence/2026-11-09-sync-security/README.md)
+records the current checks. README and self-hosting instructions describe
 Keychain-first sync, opt-in controls, legacy account binding and backup/restore.
 Credentials, signing seeds, database dumps and runtime SQLite files are excluded.
 

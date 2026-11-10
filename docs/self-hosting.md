@@ -86,8 +86,75 @@ again to the same account can use a new token. Older token-bound databases
 upgrade only when the original token still matches. A mismatch retains local
 data and refuses sync: use the original token for that upgrade or a separate
 `XCAST_DATA_DIR` for another server/account. Do not delete the binding to bypass
-the check. Sync has conflict copies and retry retention, but no end-to-end
-encryption or device/session management. Keep local SQLite backups.
+the check. Sync has conflict copies and retry retention. Keep local SQLite backups.
+
+## Private sync encryption and sessions
+
+Sign in and open **Private Sync → Encryption Settings → Enable E2EE…**.
+Read and confirm the one-way upgrade. It atomically encrypts the full existing
+server snapshot (including tombstones), then rebases local revisions and syncs.
+An outdated or incomplete snapshot fails without changing server data; sync and
+retry. The upgrade request is limited to 64 MiB. Upgrade all clients first:
+plaintext writes are rejected after enablement. There is no disable or key
+rotation control in this version.
+
+The random 32-byte recovery key stays in macOS Keychain, scoped to server URL
+and account. Contents use ChaCha20-Poly1305 with random nonces and authenticated
+account/collection/item/deletion context; original IDs use a separate derived
+HMAC key. The server stores ciphertext and opaque IDs, never the recovery key.
+Back up the recovery key privately before relying on encrypted sync:
+
+```sh
+# Set XCAST_SYNC_URL for all commands, or use your usual launcher environment.
+xcast-desktop encryption enable
+xcast-desktop encryption status
+# Export explicitly writes the secret to stdout; redirect only to a private file.
+(umask 077; xcast-desktop encryption export > /private/path/xcast-recovery.key)
+# On each new device, sign in, then use the masked Import Recovery Key… form, or:
+xcast-desktop encryption import < /private/path/xcast-recovery.key
+xcast-desktop sync
+```
+
+Missing/wrong keys fail without discarding local edits or advancing cursors.
+The local database pins the verified key and rejects a plaintext downgrade.
+The key is persisted before migration, allowing recovery after interruption.
+Losing all copies makes synced data unrecoverable; a password reset cannot help.
+The key export requires an authenticated server connection in this version.
+
+Local SQLite, team sharing and AI remain outside E2EE. The server still sees
+account, collection, ciphertext size, timing and deletion flags. Existing server
+backups and PostgreSQL WAL may retain plaintext from before the upgrade.
+Keychain does not protect against malicious desktop code running as your user;
+extensions remain untrusted and the existing worker/host permission boundary
+still applies. This is not an OS sandbox guarantee.
+
+Open **Device Sessions** directly, or through **SaaS Account**. It lists named
+logins, current session, creation/last-use times and expiry. Rename this device,
+revoke an individual login, revoke all other logins, refresh, or log out.
+Sessions represent logins, not hardware attestation. All tokens expire 90 days
+after creation; existing tokens receive 90 days from migration. Sign in again
+after expiry. Password changes/reset revoke existing tokens.
+
+```sh
+xcast-desktop sessions list
+xcast-desktop sessions rename 'My Mac'
+xcast-desktop sessions revoke SESSION_UUID
+xcast-desktop sessions revoke-others
+xcast-desktop logout
+```
+
+The API exposes `GET /v1/sessions`, `PATCH /v1/sessions/current` with
+`{"device_name":"My Mac"}`, and `DELETE /v1/sessions/{id}` or
+`DELETE /v1/sessions/others`. Names must be nonempty, at most 100 UTF-8 bytes
+and contain no control characters. Login also accepts optional `device_name`.
+Encryption configuration/upgrade use `GET/PUT /v1/sync-encryption`.
+
+Revocation rejects future authentication; requests already authorized may finish.
+It cannot remove downloaded/exported data or recovery keys. Logout disables
+background sync, tries remote revocation and clears the local Keychain session
+even if offline. If remote revocation fails, revoke that login from another
+signed-in device. Unset `XCAST_SYNC_TOKEN` separately if configured. Local keys
+and library remain available; local features require no account.
 
 ## Share extensions
 
@@ -225,3 +292,15 @@ Keychain item and desktop directories. They leave the existing service running.
 `--scheduler-only` observes the running native app through requests and SQLite
 using CLI settings; it does not accept native controls or visuals. Both scheduler
 modes wait for the real one-minute retry and a full disabled interval.
+
+For E2EE and sessions against the local service, run:
+
+```sh
+python3 scripts/acceptance/sync-security.py --output /tmp/xcast-sync-security
+# Serially, unlocked Mac; includes native enable/import/session screenshots:
+python3 scripts/acceptance/sync-security.py --output /tmp/xcast-sync-security-native --native
+```
+
+These checks remove only their own disposable accounts, Keychain keys and local
+data directories. Recovery keys stay in process memory and stdin; evidence does
+not include tokens, recovery keys or databases.

@@ -82,7 +82,11 @@ cargo run -p xcast-desktop -- sync status
 cargo run -p xcast-desktop -- sync disable
 ```
 
-Device/session management and end-to-end encryption remain open. Native account, teams, billing and AI screens are implemented. Billing and AI need their respective provider configuration. Keep a backup of the local SQLite database while this development protocol is evolving.
+**Encryption Settings** in Private Sync offers one-way E2EE enablement and masked recovery-key import. Contents and original item IDs are encrypted before upload; keys stay in Keychain. Back up the key privately with `xcast-desktop encryption export`. Password reset cannot recover it. Local SQLite, team sharing and AI remain outside E2EE; the server still sees collection, sizes, timing and deletion status. Old backups may retain plaintext. See [encryption and session setup](docs/self-hosting.md#private-sync-encryption-and-sessions).
+
+**Device Sessions** lists named logins, current session, last use and 90-day expiry; rename this device, revoke a session or revoke all others. Logout disables background sync, revokes the current server token and clears the local Keychain session. Offline logout still clears the local session but reports failed remote revocation. Revocation cannot erase downloaded data or recovery keys.
+
+Native account, teams, billing and AI screens are implemented. Billing and AI need their respective provider configuration. Keep a backup of the local SQLite database while this development protocol is evolving.
 The desktop CLI also exposes the self-hosted SaaS endpoints. Set `XCAST_SYNC_URL` to the server URL. `login EMAIL` reads the password from standard input, saves the session in Keychain, and prints a success message without exposing the token. `account`, `teams`, `billing TEAM_ID`, and `ai TEAM_ID` (prompt from standard input) use Keychain first and fall back to `XCAST_SYNC_TOKEN` when no session exists. The billing CLI command shows plan state; the native UI offers Checkout and Customer Portal actions.
 
 ```sh

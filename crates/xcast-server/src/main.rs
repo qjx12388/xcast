@@ -18,6 +18,7 @@ use std::time::Duration;
 use uuid::Uuid;
 mod auth;
 mod saas;
+mod security;
 mod sharing;
 mod store;
 
@@ -67,7 +68,7 @@ struct PutItem {
 async fn account_id(headers: &HeaderMap, db: &PgPool) -> Result<Uuid, ApiError> {
     let hash = bearer_hash(headers)?;
     sqlx::query_scalar::<_, Uuid>(
-        "SELECT account_id FROM api_tokens WHERE token_hash=$1 AND revoked_at IS NULL",
+        "UPDATE api_tokens SET last_used_at=now() WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() RETURNING account_id",
     )
     .bind(hash)
     .fetch_optional(db)
@@ -212,6 +213,17 @@ async fn put_item(
         .execute(&mut *tx)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    let key_id: Option<String> =
+        sqlx::query_scalar("SELECT key_id FROM sync_encryption WHERE account_id=$1")
+            .bind(account)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
+    if let Some(ref key_id) = key_id {
+        if !security::valid_encrypted_item(&item_id, body.payload.as_ref(), key_id) {
+            return Err(error(StatusCode::BAD_REQUEST, "encrypted payload required"));
+        }
+    }
     let current: Option<i64> = sqlx::query_scalar(
         "SELECT revision FROM sync_items WHERE account_id=$1 AND collection=$2 AND item_id=$3",
     )
@@ -228,7 +240,11 @@ async fn put_item(
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
-    let payload = if body.deleted { None } else { body.payload };
+    let payload = if body.deleted && key_id.is_none() {
+        None
+    } else {
+        body.payload
+    };
     sqlx::query(
         "INSERT INTO sync_items (account_id, collection, item_id, payload, deleted, revision)
          VALUES ($1,$2,$3,$4,$5,$6)
@@ -394,6 +410,22 @@ async fn main() -> Result<()> {
         .route("/v1/teams/{team}/portal", post(saas::billing_portal))
         .route("/v1/billing/stripe/webhook", post(saas::stripe_webhook))
         .route("/v1/teams/{team}/ai/chat", post(saas::ai_chat))
+        .route("/v1/sessions", get(security::sessions))
+        .route(
+            "/v1/sessions/current",
+            axum::routing::patch(security::rename),
+        )
+        .route(
+            "/v1/sessions/others",
+            axum::routing::delete(security::revoke_others),
+        )
+        .route("/v1/sessions/{id}", axum::routing::delete(security::revoke))
+        .route(
+            "/v1/sync-encryption",
+            get(security::encryption)
+                .put(security::upgrade)
+                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
         .route("/v1/tokens", post(issue_token))
         .route(
             "/v1/tokens/current",

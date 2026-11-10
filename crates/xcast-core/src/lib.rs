@@ -137,6 +137,9 @@ impl Store {
                id INTEGER PRIMARY KEY CHECK(id=1),
                fingerprint TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS sync_encryption (
+               id INTEGER PRIMARY KEY CHECK(id=1), key_id TEXT NOT NULL
+             );
              CREATE TABLE IF NOT EXISTS sync_settings (
                id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL
              );
@@ -574,7 +577,7 @@ impl Store {
         }
         // Validate before preserving either side of a conflict.
         self.apply_remote_entry(&tx, id, kind, entry, revision)?;
-        if pending {
+        if pending && local.as_ref() != entry {
             if let Some(mut copy) = local.or_else(|| entry.cloned()) {
                 copy.id = format!("conflict:{}", uuid::Uuid::new_v4());
                 copy.title.push_str(" (conflict copy)");
@@ -585,6 +588,34 @@ impl Store {
             Self::delete_entry(&tx, id)?;
         }
         self.set_cursor(collection, revision)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn encryption_key_id(&self) -> Result<Option<String>> {
+        Ok(self
+            .db
+            .query_row("SELECT key_id FROM sync_encryption WHERE id=1", [], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    /// Reset protocol revisions atomically once when remote item identities change.
+    pub fn pin_encryption_key(&self, key_id: &str) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        if let Some(current) = self.encryption_key_id()? {
+            if current != key_id {
+                bail!("private sync encryption key changed; local data retained");
+            }
+        } else {
+            tx.execute(
+                "INSERT INTO sync_encryption(id,key_id) VALUES(1,?1)",
+                [key_id],
+            )?;
+            tx.execute("UPDATE sync_items SET revision=NULL,pending=1", [])?;
+            tx.execute("DELETE FROM sync_cursors", [])?;
+        }
         tx.commit()?;
         Ok(())
     }
@@ -781,6 +812,40 @@ pub fn default_db_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encryption_rebase_preserves_edits_and_does_not_duplicate_identical_records() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = sync_entry("identical");
+        store
+            .apply_remote(&entry.id, entry.kind, Some(&entry), 1)
+            .unwrap();
+        store.set_cursor("snippets", 1).unwrap();
+        store.pin_encryption_key("first").unwrap();
+        assert_eq!(store.cursor("snippets").unwrap(), 0);
+        assert_eq!(store.revision(&entry.id).unwrap(), None);
+        assert!(store.is_pending(&entry.id).unwrap());
+        store
+            .merge_sync_item("snippets", entry.kind, &entry.id, Some(&entry), 2)
+            .unwrap();
+        assert_eq!(store.list().unwrap(), vec![entry.clone()]);
+        assert!(!store.is_pending(&entry.id).unwrap());
+        store.pin_encryption_key("first").unwrap();
+        assert_eq!(store.cursor("snippets").unwrap(), 2);
+        assert!(store.pin_encryption_key("different").is_err());
+        assert_eq!(store.encryption_key_id().unwrap().as_deref(), Some("first"));
+        let mut local = entry.clone();
+        local.target = "local edit".into();
+        store.upsert(&local).unwrap();
+        store
+            .merge_sync_item("snippets", entry.kind, &entry.id, Some(&entry), 3)
+            .unwrap();
+        let entries = store.list().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert!(entries
+            .iter()
+            .any(|e| e.title.ends_with("(conflict copy)") && e.target == "local edit"));
+    }
 
     #[test]
     fn sync_settings_persist_without_enabling_on_first_open() {

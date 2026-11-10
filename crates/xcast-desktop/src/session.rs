@@ -6,7 +6,7 @@ const ACCOUNT: &str = "session";
 
 // Tests and isolated acceptance harnesses may use a separate Keychain item.
 // Production keeps the stable service name for existing sessions.
-fn service() -> String {
+pub(crate) fn service() -> String {
     env::var("XCAST_SAAS_KEYCHAIN_SERVICE").unwrap_or_else(|_| SERVICE.to_owned())
 }
 

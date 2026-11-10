@@ -27,3 +27,5 @@ xcast-core = { path = "../xcast-core" }
 ed25519-dalek = "3.0.0"
 semver = "1"
 tempfile = "3"
+
+base64 = "0.22"

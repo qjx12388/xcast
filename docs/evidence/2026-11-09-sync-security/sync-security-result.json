@@ -1,0 +1,23 @@
+{
+  "staleUpgradeIsAtomic": true,
+  "encryptedContentsAndOpaqueIdentifiers": true,
+  "plaintextWritesAndDeletesRejected": true,
+  "missingWrongAndRecoveredKeyRetainLocalEdits": true,
+  "encryptedCreateEditDeleteAndConflictRoundtrip": true,
+  "crashRebaseAndDowngradeProtection": true,
+  "sessionNamesCurrentExpiryIsolationAndRevocation": true,
+  "logoutDisablesSyncAndRevokesRemoteSession": true,
+  "nativeEnable": {
+    "controls": "native-window",
+    "nativeEnableAndVerifiedKey": true
+  },
+  "native": {
+    "controls": "native-window",
+    "nativeMaskedImportAndSync": true,
+    "nativeRenameAndRefresh": true,
+    "nativeRevokeSession": true,
+    "nativeRevokeOthers": true,
+    "nativeLogout": true
+  },
+  "ownedFixturesRemoved": true
+}

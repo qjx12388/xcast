@@ -23,6 +23,7 @@ const DB_ERROR: &str = "database error";
 pub struct LoginRequest {
     email: String,
     password: String,
+    device_name: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -35,6 +36,10 @@ pub async fn login(
     State(state): State<AppState>,
     Json(body): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, ApiError> {
+    let name = body.device_name.as_deref().unwrap_or("XCast Desktop");
+    if !crate::security::valid_name(name) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid device name"));
+    }
     let email = body.email.trim().to_lowercase();
     if email.is_empty() || email.len() > 320 || body.password.len() > 1024 {
         return Err(error(StatusCode::BAD_REQUEST, "invalid login input"));
@@ -91,9 +96,10 @@ pub async fn login(
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let hash = hex::encode(Sha256::digest(token.as_bytes()));
-    sqlx::query("INSERT INTO api_tokens(token_hash,account_id) VALUES($1,$2)")
+    sqlx::query("INSERT INTO api_tokens(token_hash,account_id,device_name) VALUES($1,$2,$3)")
         .bind(hash)
         .bind(account_id)
+        .bind(name.trim())
         .execute(&state.db)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
