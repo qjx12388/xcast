@@ -95,8 +95,13 @@ def main():
                 capture("root-command", ["Shared Items", "Share Quicklinks and Snippets"])
                 key(36)
                 capture("teams", ["Sharing acceptance", "Shared Items"])
-                key(36)
-                capture("catalog", ["Shared Docs", "Shared Greeting", "Import local copy"])
+                before_team_sync = local_entries()
+                action("Sync tracked imports")
+                capture("team-revocation-sync", ["Revocation sync:", "edited copies kept"])
+                assert local_entries() == before_team_sync, "sync removed an active share"
+                key(53)
+                action("Shared Items")
+                capture("catalog", ["Shared Docs", "Shared Greeting", "Import tracked copy"])
                 original_shares = shares()
                 action("Share local item")
                 capture("publish-form", ["Item to share with every team member", "Share copy with team"])
@@ -104,9 +109,9 @@ def main():
                 wait_for(lambda: len(shares()) == len(original_shares) + 1, "publish snapshot")
                 capture("published", ["Copy shared with team"])
                 key(36, "{command down, shift down}")
-                capture("refreshed", ["Shared Docs", "Import local copy"])
+                capture("refreshed", ["Shared Docs", "Import tracked copy"])
                 text("example.invalid")
-                capture("filtered", ["Shared Docs", "https://example.invalid/{query}", "Import local copy"])
+                capture("filtered", ["Shared Docs", "https://example.invalid/{query}", "Import tracked copy"])
                 assert "local.invalid" not in (output / "filtered.txt").read_text()
                 before = local_entries()
                 key(36)
@@ -121,16 +126,22 @@ def main():
                 key(0, "command down")
                 text("Original local text")
                 capture("member-share", ["Shared Greeting", "Original local text"])
+                key(36)
+                wait_for(lambda: len(local_entries()) == len(after) + 1, "import member-owned tracked copy")
                 count = len(shares())
                 action("Remove shared copy")
                 wait_for(lambda: len(shares()) == count - 1, "remove snapshot")
                 capture("removed", ["Shared copy removed"])
                 assert all(entry in local_entries() for entry in after)
+                key(53)
+                action("Sync tracked imports")
+                capture("revocation-sync", ["Revocation sync: 1 removed", "0 edited copies kept"])
+                assert local_entries() == after
             (output / "result.json").write_text(json.dumps({"status": "passed", "checks": [
                 "team selection", "catalog search", "explicit publish", "refresh", "explicit import",
-                "local originals preserved", "remove shared snapshot", "local copies retained"],
+                "local originals preserved", "remove shared snapshot", "tracked copy revoked on explicit sync"],
                 "binary_sha256": hashlib.sha256(BINARY.read_bytes()).hexdigest()}, indent=2) + "\n")
-            print("PASS native sharing: team, search, publish, import, remove, local preservation")
+            print("PASS native sharing: team, search, publish, tracked import, remove, revocation sync, local preservation")
         finally:
             if gui and gui.poll() is None:
                 gui.terminate()

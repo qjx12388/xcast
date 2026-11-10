@@ -91,7 +91,7 @@ fn read_bounded_line<R: Read>(reader: &mut R, line: &mut String) -> Result<usize
     Ok(line.len())
 }
 
-fn base_url() -> Result<Url> {
+pub(crate) fn base_url() -> Result<Url> {
     let url = Url::parse(&std::env::var("XCAST_SYNC_URL").context("XCAST_SYNC_URL is required")?)?;
     let host = url.host_str().unwrap_or_default();
     if url.scheme() != "https"
@@ -125,7 +125,7 @@ fn client() -> Result<Client> {
         .build()?)
 }
 
-fn token() -> Result<String> {
+pub(crate) fn token() -> Result<String> {
     match session::load() {
         Ok(token) => Ok(token),
         Err(error) if session::is_not_found(&error) => std::env::var("XCAST_SYNC_TOKEN")
@@ -311,9 +311,13 @@ pub fn get(segments: &[&str]) -> Result<()> {
 
 /// Fetches a SaaS resource for launcher views with credentials redacted.
 pub fn get_json(segments: &[&str]) -> Result<Value> {
+    get_json_with(&base_url()?, &token()?, segments)
+}
+
+pub(crate) fn get_json_with(base: &Url, token: &str, segments: &[&str]) -> Result<Value> {
     let response = client()?
-        .get(endpoint(&base_url()?, segments)?)
-        .bearer_auth(token()?)
+        .get(endpoint(base, segments)?)
+        .bearer_auth(token)
         .send()?
         .error_for_status()?;
     let mut value: Value = response.json()?;

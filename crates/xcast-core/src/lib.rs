@@ -17,7 +17,7 @@ pub use extension_store::{
     extract_store_package, verify_store_index, StoreIndex, StorePackageManifest,
     MAX_STORE_ARCHIVE_BYTES,
 };
-pub use sharing::validate_shared_entry;
+pub use sharing::{validate_shared_entry, RevocationResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Entry {
@@ -159,6 +159,7 @@ impl Store {
         let store = Self { db };
         store.init_clipboard()?;
         store.init_text_expansion()?;
+        store.init_sharing()?;
         #[cfg(unix)]
         if path != Path::new(":memory:") {
             use std::os::unix::fs::PermissionsExt;
@@ -180,7 +181,13 @@ impl Store {
             bail!("note body exceeds 1 MiB");
         }
         let tx = self.db.unchecked_transaction()?;
-        tx.execute(
+        Self::upsert_entry(&tx, entry)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn upsert_entry(db: &Connection, entry: &Entry) -> Result<()> {
+        db.execute(
             "INSERT INTO entries (id, kind, title, subtitle, target, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, unixepoch())
              ON CONFLICT(id) DO UPDATE SET
@@ -198,14 +205,13 @@ impl Store {
             entry.kind,
             EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
         ) {
-            tx.execute(
+            db.execute(
                 "INSERT INTO sync_items (id, kind, pending, deleted) VALUES (?1, ?2, 1, 0)
                  ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, pending=1, deleted=0,
                    local_version=sync_items.local_version+1",
                 params![entry.id, entry.kind.as_str()],
             )?;
         }
-        tx.commit()?;
         Ok(())
     }
 

@@ -4561,6 +4561,45 @@ impl Launcher {
                         );
                         return Ok(());
                     }
+                    if action == "sync-shared" {
+                        if self.sharing_pending {
+                            self.status = Some("A sharing request is in progress…".into());
+                            return Ok(());
+                        }
+                        let sources = self.store.shared_import_sources()?;
+                        self.sharing_pending = true;
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let _ = tx.send(crate::sharing::prepare_sync(sources));
+                        });
+                        self.status = Some("Checking revoked shares…".into());
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(result) => {
+                                    let _ = this.update(cx, |launcher, cx| {
+                                        launcher.sharing_pending = false;
+                                        launcher.status = Some(match result.and_then(|plan| crate::sharing::apply_sync(&launcher.store, plan)) {
+                                            Ok(result) => format!("Revocation sync: {} removed · {} edited copies kept", result.removed, result.preserved),
+                                            Err(error) => error.to_string(),
+                                        });
+                                        launcher.refresh();
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                                Err(_) => {
+                                    let _ = this.update(cx, |launcher, cx| {
+                                        launcher.sharing_pending = false;
+                                        launcher.status = Some("Sharing request stopped unexpectedly".into());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                            }
+                        }).detach();
+                        return Ok(());
+                    }
                     if view["xcastSaas"] == "shared" && action == "share-new" {
                         let team = view["xcastTeam"].as_str().context("team missing")?;
                         let form = crate::saas_ui::share_form(team, &self.store.list()?);
@@ -4617,7 +4656,7 @@ impl Launcher {
                                 )
                                 .map(|_| None)
                             } else {
-                                crate::sharing::fetch(&request_team, &share_id).map(Some)
+                                crate::sharing::fetch_tracked(&request_team, &share_id).map(Some)
                             };
                             let _ = tx.send(result);
                         });
@@ -4630,11 +4669,8 @@ impl Launcher {
                                         launcher.status = Some(
                                             match result.and_then(|entry| {
                                                 entry
-                                                    .map(|entry| {
-                                                        crate::sharing::save_copy(
-                                                            &launcher.store,
-                                                            entry,
-                                                        )
+                                                    .map(|(entry, source)| {
+                                                        launcher.store.import_shared(&source, &team, entry)
                                                     })
                                                     .transpose()
                                             }) {
@@ -8916,7 +8952,7 @@ fn main() -> Result<()> {
                 return Ok(());
             }
             _ => bail!(
-                "usage: xcast-desktop [add-link NAME URL | add-snippet NAME TEXT | snippet-keyword ID KEYWORD | text-expansion status|enable|disable|exclude [BUNDLE_ID ...] | add-note TITLE BODY | search QUERY | list | delete ID | sync | sharing publish TEAM_ID LOCAL_ID | sharing list TEAM_ID | sharing import TEAM_ID SHARE_ID | sharing remove TEAM_ID SHARE_ID | login EMAIL < PASSWORD | logout | account | teams | billing TEAM_ID | entitlements TEAM_ID | ai TEAM_ID < PROMPT | diagnostics | script-commands-add FOLDER | extension-add DIRECTORY | extension-run DIRECTORY COMMAND | extension-tool DIRECTORY TOOL JSON | extension-schedule enable|disable DIRECTORY COMMAND]"
+                "usage: xcast-desktop [add-link NAME URL | add-snippet NAME TEXT | snippet-keyword ID KEYWORD | text-expansion status|enable|disable|exclude [BUNDLE_ID ...] | add-note TITLE BODY | search QUERY | list | delete ID | sync | sharing publish TEAM_ID LOCAL_ID | sharing list TEAM_ID | sharing import TEAM_ID SHARE_ID | sharing remove TEAM_ID SHARE_ID | sharing sync | login EMAIL < PASSWORD | logout | account | teams | billing TEAM_ID | entitlements TEAM_ID | ai TEAM_ID < PROMPT | diagnostics | script-commands-add FOLDER | extension-add DIRECTORY | extension-run DIRECTORY COMMAND | extension-tool DIRECTORY TOOL JSON | extension-schedule enable|disable DIRECTORY COMMAND]"
             ),
         }
     }

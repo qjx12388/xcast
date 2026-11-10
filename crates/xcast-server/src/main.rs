@@ -370,11 +370,15 @@ async fn main() -> Result<()> {
         .route("/v1/teams", get(saas::list_teams).post(saas::create_team))
         .route(
             "/v1/teams/{team}/shared",
-            get(sharing::list).post(sharing::publish),
+            get(sharing::list)
+                .post(sharing::publish)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
         )
         .route(
             "/v1/teams/{team}/shared/{item}",
-            get(sharing::get).delete(sharing::remove),
+            get(sharing::get)
+                .delete(sharing::remove)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
         )
         .route(
             "/v1/teams/{team}/members",

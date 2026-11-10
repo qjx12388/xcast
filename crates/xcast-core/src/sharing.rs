@@ -1,5 +1,92 @@
-use crate::{Entry, EntryKind};
+use crate::{Entry, EntryKind, Store};
 use anyhow::{bail, Result};
+use rusqlite::params;
+use serde::Serialize;
+
+#[derive(Default, Serialize)]
+pub struct RevocationResult {
+    pub removed: usize,
+    pub preserved: usize,
+}
+
+impl Store {
+    pub(crate) fn init_sharing(&self) -> Result<()> {
+        self.db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS shared_imports (
+                local_id TEXT PRIMARY KEY, source TEXT NOT NULL, team TEXT NOT NULL,
+                remote_id TEXT NOT NULL, snapshot TEXT NOT NULL
+             );
+             CREATE TRIGGER IF NOT EXISTS delete_shared_import AFTER DELETE ON entries
+             BEGIN DELETE FROM shared_imports WHERE local_id=OLD.id; END;",
+        )?;
+        Ok(())
+    }
+
+    pub fn import_shared(&self, source: &str, team: &str, mut entry: Entry) -> Result<Entry> {
+        validate_shared_entry(&entry)?;
+        let remote_id = entry.id.clone();
+        let prefix = if entry.kind == EntryKind::Quicklink {
+            "link"
+        } else {
+            "snippet"
+        };
+        entry.id = format!("{prefix}:{}", uuid::Uuid::new_v4());
+        entry.title.push_str(" (shared copy)");
+        let tx = self.db.unchecked_transaction()?;
+        Self::upsert_entry(&tx, &entry)?;
+        tx.execute(
+            "INSERT INTO shared_imports(local_id,source,team,remote_id,snapshot) VALUES(?1,?2,?3,?4,?5)",
+            params![entry.id, source, team, remote_id, serde_json::to_string(&entry)?],
+        )?;
+        tx.commit()?;
+        Ok(entry)
+    }
+
+    pub fn shared_import_sources(&self) -> Result<Vec<(String, String)>> {
+        Ok(self
+            .db
+            .prepare("SELECT DISTINCT source,team FROM shared_imports")?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Apply an authoritative catalog; callers must not treat transport/auth failures as empty.
+    pub fn reconcile_shared_imports(
+        &self,
+        source: &str,
+        team: &str,
+        active: &[String],
+    ) -> Result<RevocationResult> {
+        let tx = self.db.unchecked_transaction()?;
+        let imports = tx.prepare("SELECT local_id,remote_id,snapshot FROM shared_imports WHERE source=?1 AND team=?2")?
+            .query_map(params![source, team], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut result = RevocationResult::default();
+        for (local, remote, snapshot) in imports {
+            if active.contains(&remote) {
+                continue;
+            }
+            let snapshot: Entry = serde_json::from_str(&snapshot)?;
+            let current = self.get(&local)?;
+            // Local customization belongs to the recipient, including metadata and expansion keywords.
+            if current.as_ref() == Some(&snapshot)
+                && self.quicklink_metadata(&local)?.is_none()
+                && self.snippet_keyword(&local)?.is_none()
+            {
+                tx.execute("INSERT INTO sync_items(id,kind,pending,deleted) VALUES(?1,?2,1,1)
+                    ON CONFLICT(id) DO UPDATE SET pending=1,deleted=1,local_version=sync_items.local_version+1",
+                    params![local, snapshot.kind.as_str()])?;
+                tx.execute("DELETE FROM entries WHERE id=?1", [&local])?;
+                result.removed += 1;
+            } else if current.is_some() {
+                result.preserved += 1;
+            }
+            tx.execute("DELETE FROM shared_imports WHERE local_id=?1", [&local])?;
+        }
+        tx.commit()?;
+        Ok(result)
+    }
+}
 
 pub fn validate_shared_entry(entry: &Entry) -> Result<()> {
     if !matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
@@ -27,6 +114,113 @@ pub fn validate_shared_entry(entry: &Entry) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn revocation_removes_only_unchanged_imports_in_the_matching_scope() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let remote = Entry {
+            id: "remote".into(),
+            kind: EntryKind::Snippet,
+            title: "Greeting".into(),
+            subtitle: "".into(),
+            target: "hello".into(),
+        };
+        let first = store
+            .import_shared("server/account", "team", remote.clone())
+            .unwrap();
+        let second = store
+            .import_shared("server/account", "team", remote.clone())
+            .unwrap();
+        let mut edited = store
+            .import_shared("server/account", "team", remote.clone())
+            .unwrap();
+        edited.target = "my text".into();
+        store.upsert(&edited).unwrap();
+        let keyword = store
+            .import_shared("server/account", "team", remote.clone())
+            .unwrap();
+        store.set_snippet_keyword(&keyword.id, ";hello").unwrap();
+        let other_account = store
+            .import_shared("server/other-account", "team", remote.clone())
+            .unwrap();
+        let other_team = store
+            .import_shared("server/account", "other-team", remote.clone())
+            .unwrap();
+        store.upsert(&remote).unwrap(); // An older independent copy has no provenance.
+        assert_eq!(
+            store
+                .reconcile_shared_imports("server/account", "team", &["remote".into()])
+                .unwrap()
+                .removed,
+            0
+        );
+        let result = store
+            .reconcile_shared_imports("server/account", "team", &[])
+            .unwrap();
+        assert_eq!((result.removed, result.preserved), (2, 2));
+        for entry in [&first, &second] {
+            assert!(store.get(&entry.id).unwrap().is_none());
+            let pending = store.pending(EntryKind::Snippet).unwrap();
+            assert!(pending
+                .iter()
+                .any(|change| change.id == entry.id && change.entry.is_none()));
+        }
+        for entry in [&edited, &keyword, &other_account, &other_team, &remote] {
+            assert_eq!(store.get(&entry.id).unwrap().as_ref(), Some(entry));
+        }
+        assert_eq!(
+            store.snippet_keyword(&keyword.id).unwrap().as_deref(),
+            Some(";hello")
+        );
+        assert_eq!(
+            store
+                .reconcile_shared_imports("server/account", "team", &[])
+                .unwrap()
+                .preserved,
+            0
+        );
+    }
+
+    #[test]
+    fn tracked_imports_persist_and_preserve_quicklink_customizations() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("store.db");
+        let entry;
+        {
+            let store = Store::open(&path).unwrap();
+            entry = store
+                .import_shared(
+                    "server/account",
+                    "team",
+                    Entry {
+                        id: "remote".into(),
+                        kind: EntryKind::Quicklink,
+                        title: "Docs".into(),
+                        subtitle: "".into(),
+                        target: "https://example.com".into(),
+                    },
+                )
+                .unwrap();
+            store
+                .set_quicklink_metadata(&entry.id, None, Some("Safari"))
+                .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        assert_eq!(
+            store.shared_import_sources().unwrap(),
+            vec![("server/account".into(), "team".into())]
+        );
+        let result = store
+            .reconcile_shared_imports("server/account", "team", &[])
+            .unwrap();
+        assert_eq!((result.removed, result.preserved), (0, 1));
+        assert_eq!(store.get(&entry.id).unwrap(), Some(entry.clone()));
+        let copy = store
+            .import_shared("server/account", "team", entry)
+            .unwrap();
+        store.delete(&copy.id).unwrap();
+        assert!(store.shared_import_sources().unwrap().is_empty());
+    }
 
     #[test]
     fn sharing_rejects_executable_kinds_urls_and_oversized_items() {

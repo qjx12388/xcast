@@ -1,0 +1,10 @@
+Item to share with
+every team member
+Shared Docs • Quicklink
+Revocation
+Removing a share blocks future imports. Sync tracked imports removes unchanged
+tracked copies; edited and older independent copies remain.
+Share Quicklink or Snippet
+Share copy with team
+Actions
+96 K

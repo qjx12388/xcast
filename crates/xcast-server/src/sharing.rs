@@ -1,13 +1,23 @@
 use crate::{account_id, error, saas, ApiError, AppState};
 use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    extract::{Path, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    middleware::Next,
+    response::Response,
     Json,
 };
 use serde::Serialize;
 use sqlx::Row;
 use uuid::Uuid;
 use xcast_core::{validate_shared_entry, Entry};
+
+pub async fn private_response(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
 
 #[derive(Serialize)]
 pub struct SharedItem {

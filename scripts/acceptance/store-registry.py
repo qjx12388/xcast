@@ -56,9 +56,13 @@ def json_request(base, path, token=None, method="GET", data=None):
                                  data=None if data is None else json.dumps(data).encode())
     try:
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=10) as response:
+            if "/shared" in path:
+                assert response.headers.get("Cache-Control") == "no-store"
             body = response.read()
             return response.status, json.loads(body) if body else None
     except urllib.error.HTTPError as exc:
+        if "/shared" in path:
+            assert exc.headers.get("Cache-Control") == "no-store"
         return exc.code, exc.read().decode()
 
 
@@ -109,6 +113,22 @@ def check_sharing(base, first, second, desktop, env, temp, native_output=None):
     # Native removal may already have removed this member-owned snapshot.
     assert json_request(base, path + "/" + published["id"], first, "DELETE")[0] in (204, 404)
     run(str(desktop), "sharing", "remove", team["id"], remote_snippet["id"], env=isolated)
+    before_sync = json.loads(run(str(desktop), "list", env=isolated))
+    # Different accounts and failed authentication cannot revoke this account's imports.
+    assert json.loads(run(str(desktop), "sharing", "sync", env={**isolated, "XCAST_SYNC_TOKEN": first}))["removed"] == 0
+    denied = subprocess.run([str(desktop), "sharing", "sync"], env={**isolated, "XCAST_SYNC_TOKEN": "invalid"}, capture_output=True)
+    assert denied.returncode != 0
+    offline = subprocess.run([str(desktop), "sharing", "sync"], env={**isolated, "XCAST_SYNC_URL": "http://127.0.0.1:1"}, capture_output=True)
+    assert offline.returncode != 0
+    assert json.loads(run(str(desktop), "list", env=isolated)) == before_sync
+    # UUID casing accepted by the server must not appear to be lost membership.
+    case_copy = json.loads(run(str(desktop), "sharing", "import", team["id"].upper(), shared["id"].upper(), env=isolated))
+    result = json.loads(run(str(desktop), "sharing", "sync", env=isolated))
+    assert result == {"removed": 2, "preserved": 0}, result
+    entries = json.loads(run(str(desktop), "list", env=isolated))
+    assert case_copy in entries
+    assert all(entry in entries for entry in originals)
+    assert not any(entry["target"] == snippet["target"] for entry in entries)
     status, _ = json_request(base, f'/v1/teams/{team["id"]}/members/{member["account_id"]}', first, "DELETE")
     assert status == 204
     for method, suffix, data in (("GET", "", None), ("GET", "/" + shared["id"], None), ("POST", "", link)):
@@ -118,6 +138,12 @@ def check_sharing(base, first, second, desktop, env, temp, native_output=None):
     assert denied.returncode != 0
     remaining = json.loads(run(str(desktop), "list", env=isolated))
     assert all(entry in remaining for entry in entries), "revocation removed local copies"
+    result = json.loads(run(str(desktop), "sharing", "sync", env=isolated))
+    assert result["removed"] >= 1 and result["preserved"] == 0, result
+    # Launching the native UI also indexes applications in this isolated database.
+    local_items = [entry for entry in json.loads(run(str(desktop), "list", env=isolated))
+                   if entry["kind"] in ("quicklink", "snippet")]
+    assert local_items == originals, local_items
     assert json_request(base, path + "/" + shared["id"], first, "DELETE")[0] == 204
     assert json_request(base, path + "/" + shared["id"], first)[0] == 404
     status, retained = json_request(base, path, first, "POST", {**snippet, "title": "Persistent snapshot"})
@@ -130,7 +156,7 @@ def check_sharing(base, first, second, desktop, env, temp, native_output=None):
         assert json_request(base, bounded_path, first, "POST", link)[0] == 201
     assert json_request(base, bounded_path, first, "POST", link)[0] == 409
     assert len(json_request(base, bounded_path, first)[1]) == 500
-    print("PASS sharing: membership, validation, snapshots, CLI publish/import/remove, independent local copies, revocation")
+    print("PASS sharing: membership, validation, snapshots, CLI publish/import/remove, tracked revocation, account isolation, auth/offline safety, no-store")
     return path + "/" + retained["id"], retained["entry"]
 
 

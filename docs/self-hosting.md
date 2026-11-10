@@ -73,18 +73,35 @@ request host-mediated actions; this is not an OS sandbox.
 Search **Shared Items**, select a team, then use **Share local item…** and
 **Share copy with team**. The form names the audience: every member of that team.
 Use **Back to shared items** or **Refresh shared items** to reload. Choose a row
-and **Import local copy** to save it locally. **Remove shared copy** removes the
+and **Import tracked copy** to save it locally. **Remove shared copy** removes the
 server snapshot if you are its publisher or a team owner/admin.
 
 Create teams and manage members through **SaaS Teams**. Only team members can
 list, fetch or publish snapshots. Ordinary members cannot remove other people's
-shares. Removing membership blocks subsequent access; already imported copies
-remain with the recipient. Owners/admins should only add trusted recipients.
+shares. Removing membership blocks subsequent access. Owners/admins should only
+add trusted recipients.
+
+After a share is removed or team membership is revoked, recipients can choose
+**Sync tracked imports** from **Shared Items** (including its team selection
+screen when no teams remain). It checks all imports for the current server and
+account, then removes unchanged copies of unavailable shares. Copies with edited
+content, a snippet keyword, or custom Quicklink metadata are kept and detached
+from tracking; the result reports how many copies were removed or preserved.
+Network errors, failed login, and invalid server responses do not trigger cleanup.
+Sync checks every relevant team before changing local data.
+
+Tracking applies to new imports and persists on the importing device. Older
+independent imports remain untouched. Cleanup is explicit, so offline devices
+retain their imports until they connect and sync. Tracking is cooperative cleanup,
+not a way to erase exported text, backups, or copies saved elsewhere. Tracking
+metadata is local; other devices' independently imported copies need their own sync.
+Normal private account sync may propagate deletion of the same local entry ID.
 
 These are explicit snapshots, separate from private account sync. Publishing
 does not upload the whole local library. Import assigns a fresh ID and appends
 ` (shared copy)` to the title, preserving existing entries and leaving snippet
-keywords unassigned. Later edits are independent; publish again to share changes.
+keywords unassigned. Later edits are independent and preserved during revocation
+cleanup; publish again to share changes.
 Only Quicklinks and Snippets are accepted. Shared Quicklinks allow `http://`,
 `https://` and `mailto:`; imports never execute them. Custom icons and preferred
 applications are not included. Each team may retain 500 snapshots, each with a
@@ -98,12 +115,14 @@ target/debug/xcast-desktop sharing publish TEAM_ID LOCAL_ID
 target/debug/xcast-desktop sharing list TEAM_ID
 target/debug/xcast-desktop sharing import TEAM_ID SHARE_ID
 target/debug/xcast-desktop sharing remove TEAM_ID SHARE_ID
+target/debug/xcast-desktop sharing sync
 ```
 
 The API uses `GET/POST /v1/teams/{team}/shared` and
 `GET/DELETE /v1/teams/{team}/shared/{item}`. POST accepts an `Entry` with `kind`,
 `id`, `title`, `subtitle`, and `target`; the server replaces its ID. Sharing is
-not end-to-end encrypted: the server operator can read stored items.
+not end-to-end encrypted: the server operator can read stored items. Sharing
+responses, including errors, send `Cache-Control: no-store`.
 
 ## Backup and remote access
 

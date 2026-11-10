@@ -46,21 +46,24 @@ pub fn teams(value: &Value) -> Value {
 
 pub fn sharing_teams(value: &Value) -> Value {
     let mut view = teams(value);
+    let sync = json!({"id":"sync-shared","title":"Sync tracked imports"});
     for item in view["items"].as_array_mut().into_iter().flatten() {
         let action = item["actions"].as_array_mut().unwrap().remove(2);
         item["actions"].as_array_mut().unwrap().insert(0, action);
+        item["actions"].as_array_mut().unwrap().push(sync.clone());
     }
+    view["actions"].as_array_mut().unwrap().push(sync);
     view
 }
 
 pub fn shared(team: &str, value: &Value) -> Value {
     let items = value.as_array().into_iter().flatten().map(|item| {
         json!({"title":item["entry"]["title"],"subtitle":item["entry"]["target"],
-          "actions":[{"id":format!("import-shared:{}",item["id"].as_str().unwrap_or_default()),"title":"Import local copy"},{"id":"share-new","title":"Share local item…"},{"id":format!("shared:{team}"),"title":"Refresh shared items"},{"id":format!("remove-shared:{}",item["id"].as_str().unwrap_or_default()),"title":"Remove shared copy"}]})
+          "actions":[{"id":format!("import-shared:{}",item["id"].as_str().unwrap_or_default()),"title":"Import tracked copy"},{"id":"share-new","title":"Share local item…"},{"id":format!("shared:{team}"),"title":"Refresh shared items"},{"id":format!("remove-shared:{}",item["id"].as_str().unwrap_or_default()),"title":"Remove shared copy"},{"id":"sync-shared","title":"Sync tracked imports"}]})
     }).collect::<Vec<_>>();
     json!({"kind":"list","xcastSaas":"shared","xcastTeam":team,"items":items,
       "empty":"No shared items. Share a Quicklink or Snippet with this team.",
-      "actions":[{"id":"share-new","title":"Share local item…"},{"id":format!("shared:{team}"),"title":"Refresh shared items"}]})
+      "actions":[{"id":"share-new","title":"Share local item…"},{"id":format!("shared:{team}"),"title":"Refresh shared items"},{"id":"sync-shared","title":"Sync tracked imports"}]})
 }
 
 pub fn filter(view: &mut Value, query: &str) {
@@ -100,7 +103,8 @@ pub fn share_form(team: &str, entries: &[xcast_core::Entry]) -> Value {
         .and_then(|v| v["value"].as_str())
         .unwrap_or("");
     json!({"kind":"form","xcastSaas":"share-form","xcastTeam":team,
-      "fields":[{"id":"entry","kind":"dropdown","title":"Item to share with every team member","value":first,"options":options}],
+      "fields":[{"id":"entry","kind":"dropdown","title":"Item to share with every team member","value":first,"options":options},
+        {"kind":"description","title":"Revocation","text":"Removing a share blocks future imports. Sync tracked imports removes unchanged tracked copies; edited and older independent copies remain."}],
       "actions":[{"id":"publish-shared","title":"Share copy with team"},{"id":format!("shared:{team}"),"title":"Back to shared items"}]})
 }
 
@@ -160,6 +164,13 @@ mod tests {
     fn sharing_actions_choose_team_and_require_explicit_import_or_publish() {
         let teams = sharing_teams(&json!([{"id":"t1","name":"Home","role":"owner"}]));
         assert_eq!(teams["items"][0]["actions"][0]["id"], "shared:t1");
+        assert_eq!(teams["items"][0]["actions"][4]["id"], "sync-shared");
+        assert_eq!(sharing_teams(&json!([]))["actions"][1]["id"], "sync-shared");
+        assert!(teams["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|action| action["id"] == "sync-shared"));
         let list = shared(
             "t1",
             &json!([{"id":"s1","entry":{"title":"Docs","target":"https://example.com"}}]),

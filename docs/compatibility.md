@@ -2004,9 +2004,11 @@ local IDs and preserve existing entries; snippets receive no expansion keyword.
 Publishing sends only the selected item's snapshot. The CLI supports the same
 operations. The API accepts only Quicklinks/Snippets, validates size and URL
 schemes, requires team membership, limits each team to 500 snapshots, and permits
-removal only by the publisher or team owner/admin. Already imported copies
-survive remote removal and membership revocation. The server operator can read
-shared content; this is not end-to-end encryption.
+removal only by the publisher or team owner/admin. New imports are tracked;
+explicit **Sync tracked imports** cleans up unchanged imports after remote
+removal or membership revocation. Older independent and locally edited copies
+remain. The server operator can read shared content; this is not end-to-end
+encryption.
 
 Native screenshot review exposed an unfiltered host-rendered list despite text
 in its search bar. Host SaaS lists now filter from their original snapshot,
@@ -2022,3 +2024,29 @@ builds and its ad-hoc signature verifies. The earlier Store native acceptance
 remains recorded in its own evidence directory; its scenarios were not repeated
 for this sharing change. Unrelated Phase B compatibility gaps remain deferred.
 Delivery is local only; no remote deployment, push or GitHub Actions run.
+
+## 2026-11-09 — Shared import revocation
+
+New Quicklink/Snippet imports retain local provenance for the server, verified
+account, team, source item and imported snapshot. **Sync tracked imports** (or
+`xcast-desktop sharing sync`) checks memberships and catalogs, then removes
+unchanged copies whose source share or team access has disappeared. It is
+available from team selection even when no teams remain. Edited content,
+Quicklink metadata and snippet keywords preserve the copy and detach its
+tracking. Older independent imports remain untouched. Deletions create private
+sync tombstones; provenance itself stays on the importing device.
+
+Each request sequence pins its server and credentials. Network, authentication,
+HTTP and malformed-response failures abort before local cleanup; a successful
+membership listing is required to establish lost membership. Sharing API
+responses send `Cache-Control: no-store`. UUID spelling differences do not imply
+lost membership.
+
+[Revocation acceptance](evidence/2026-11-09-sharing-revocation/README.md) records
+core **37/37**, desktop **176/176**, server **4/4**, Docker registry/sharing and
+native publish/import/remove/sync checks. The development bundle builds and its
+ad-hoc signature verifies; all-target Clippy passes with existing warnings.
+The bridge is unchanged and its tests were not repeated. Cleanup is explicit:
+offline, older independent, edited and exported copies cannot be forcibly
+recalled. Apple distribution signing, remote deployment, push and Actions remain
+outside the selected local-use scope.
