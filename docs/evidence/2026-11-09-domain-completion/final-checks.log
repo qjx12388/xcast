@@ -1,0 +1,52 @@
+$ docker compose config --quiet
+
+
+exit=0
+
+$ docker compose ps
+NAME               IMAGE                COMMAND                  SERVICE    CREATED         STATUS                   PORTS
+xcast-postgres-1   postgres:17-alpine   "docker-entrypoint.s…"   postgres   9 minutes ago   Up 5 minutes (healthy)   127.0.0.1:5432->5432/tcp
+xcast-server-1     xcast-server         "xcast-server"           server     9 minutes ago   Up 5 minutes (healthy)   127.0.0.1:8787->8787/tcp
+
+exit=0
+
+$ curl --fail --silent http://127.0.0.1:8787/health
+ok
+
+exit=0
+
+$ docker inspect --format {{.Name}} restart={{.HostConfig.RestartPolicy.Name}} health={{.State.Health.Status}} xcast-server-1 xcast-postgres-1
+/xcast-server-1 restart=unless-stopped health=healthy
+/xcast-postgres-1 restart=unless-stopped health=healthy
+
+exit=0
+
+$ docker compose exec -T postgres psql -U xcast -d xcast -Atc SELECT 'migrations=' || count(*) FROM _sqlx_migrations WHERE success; SELECT 'accounts=' || count(*) FROM accounts; SELECT 'shares=' || count(*) FROM shared_items; SELECT 'restore_databases=' || count(*) FROM pg_database WHERE datname LIKE 'xcast_restore_%';
+migrations=4
+accounts=0
+shares=0
+restore_databases=0
+
+exit=0
+
+$ codesign --verify --deep --strict target/debug/bundle/XCast.app
+
+
+exit=0
+
+$ sw_vers
+ProductName:		macOS
+ProductVersion:		27.2
+BuildVersion:		26B123
+
+exit=0
+
+$ git diff --check
+
+
+exit=0
+
+Python syntax passed: scripts/acceptance/menu-bar-extra-window.py
+Python syntax passed: docs/evidence/2026-11-09-domain-completion/local-service-check.py
+Accepted existing desktop executable SHA-256: a07b509757d362912210c965f18f67a4df814b9e328d9e42a9938fb57ff64ce6
+Local documentation links and private file permissions passed.

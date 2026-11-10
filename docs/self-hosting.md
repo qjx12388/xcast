@@ -9,7 +9,8 @@ membership. Apple distribution signing and notarization are optional future work
 Create `.env` from `.env.example` if you do not already have one. Set
 `POSTGRES_PASSWORD` to a long random **hex** string (for example, generate one with
 `openssl rand -hex 32`). Hex avoids special-character escaping in the database URL.
-Do not commit `.env`. Generate the registry signing seed once:
+Do not commit `.env`; protect it with `chmod 600 .env`. Generate the registry
+signing seed once:
 
 ```sh
 mkdir -p secrets
@@ -28,11 +29,14 @@ another host path. Never put the seed in the image or share it with clients.
 
 The default ports bind to loopback only: API `8787`, PostgreSQL `5432`.
 `XCAST_PORT` and `XCAST_POSTGRES_PORT` override the host ports. The database lives
-in the Compose `postgres_data` volume; migrations run at server startup. The
-existing `docker compose up -d postgres` workflow remains available for native
+in the Compose `postgres_data` volume; migrations run at server startup. The API
+and PostgreSQL both use `restart: unless-stopped`, so they restart when Docker
+starts unless explicitly stopped. Docker must itself be running. The existing
+`docker compose up -d postgres` workflow remains available for native
 server development. Docker downloads public Rust dependencies during image builds.
 
-Create accounts with the operator command; each prints its bearer token once:
+Create accounts with the operator command, which prints the bearer token once.
+The second command prints only the registry's public verification key:
 
 ```sh
 docker compose exec server xcast-server provision person@example.com
@@ -41,14 +45,20 @@ docker compose exec server xcast-server store-public-key
 
 Store the token privately. Provisioning is sufficient for a private server and
 does not require email delivery, Stripe or an AI provider. Existing account
-registration/login also remains available. Sharing and private sync use
-`XCAST_SYNC_URL` and the signed-in Keychain session, falling back to
-`XCAST_SYNC_TOKEN` when no session exists. Restart XCast with these variables in
-its process environment; the desktop does not read `.env` automatically:
+registration/login also remains available. Sharing and the SaaS account/team
+commands use `XCAST_SYNC_URL` and the signed-in Keychain session, falling back to
+`XCAST_SYNC_TOKEN` when no session exists. The native **SaaS Account** screen and
+CLI `login EMAIL` save the login session in Keychain. The separate manual private
+`sync` command currently requires `XCAST_SYNC_TOKEN` directly; it does not load
+the Keychain session. Restart XCast with these variables in its process
+environment; the desktop does not read `.env` automatically:
 
 ```sh
 export XCAST_SYNC_URL=http://127.0.0.1:8787
-# Set XCAST_SYNC_TOKEN privately to the provisioned token.
+export XCAST_STORE_URL=http://127.0.0.1:8787
+export XCAST_STORE_PUBLIC_KEY="$(docker compose exec -T server xcast-server store-public-key)"
+# For provisioned-token authentication or manual private sync, set
+# XCAST_SYNC_TOKEN privately; otherwise sign in through SaaS Account.
 scripts/bundle-macos.sh
 target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop
 ```
@@ -126,11 +136,36 @@ responses, including errors, send `Cache-Control: no-store`.
 
 ## Backup and remote access
 
-Back up PostgreSQL and the signing seed together. Keep the seed off public storage:
+Back up PostgreSQL and the signing seed together. Keep the seed off public storage.
+From the repository root, create a private timestamped pair:
 
 ```sh
-docker compose exec -T postgres pg_dump -U xcast -d xcast -Fc > xcast.dump
+mkdir -p secrets/backups
+chmod 700 secrets/backups
+backup_stamp=$(date +%Y%m%d%H%M%S)
+(umask 077; docker compose exec -T postgres pg_dump -U xcast -d xcast -Fc > "secrets/backups/$backup_stamp.dump")
+cp secrets/store-signing-key.hex "secrets/backups/$backup_stamp-store-signing-key.hex"
+chmod 600 "secrets/backups/$backup_stamp-store-signing-key.hex"
 ```
+
+If you configured another signing-key path, copy that file instead. A backup on
+the same disk is only a local recovery copy; retain a private copy elsewhere for
+disk failure. Check restoration in a new database before using a backup:
+
+```sh
+restore_db=xcast_restore_$(date +%Y%m%d%H%M%S)
+docker compose exec -T postgres createdb -U xcast "$restore_db" &&
+  docker compose exec -T postgres pg_restore --exit-on-error --no-owner -U xcast -d "$restore_db" < "secrets/backups/$backup_stamp.dump"
+docker compose exec -T postgres psql -U xcast -d "$restore_db" -c 'SELECT version, success FROM _sqlx_migrations ORDER BY version'
+# After verifying the restored data, delete only this check database:
+docker compose exec -T postgres dropdb -U xcast "$restore_db"
+```
+
+The [2026-11-09 local acceptance](evidence/2026-11-09-domain-completion/README.md)
+verified authenticated sharing, two-desktop private sync, signed-catalog trust,
+both-container restart persistence, and restoration into a separate database.
+The local service remains running; no permanent user account was provisioned.
+Its initial private backup pair is under ignored `secrets/backups/`.
 
 Use `docker compose stop` to stop the service. `docker compose down` retains the
 named volume; **`docker compose down -v` deletes the database**. Do not regenerate

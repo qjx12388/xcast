@@ -1,0 +1,19 @@
+{
+  "statusTitleAndHelp": true,
+  "primaryAndAlternateCallbacks": true,
+  "initialAndReplacementTemplateImages": true,
+  "nativeItemImagesAndTooltipProperties": true,
+  "itemTooltipOCR": true,
+  "tooltipFailures": [],
+  "sectionDisabledShortcutAndSubmenu": true,
+  "shortcutCallback": true,
+  "separatorOnlySections": true,
+  "disabledItemClickGuards": true,
+  "snapshot": {
+    "loading": true,
+    "toggles": 11,
+    "eventType": "left-click",
+    "sectionClicks": 2,
+    "nestedClicks": 1
+  }
+}

@@ -49,10 +49,19 @@ unstarted. Delivery continues through local commits only.
 [Store integration evidence](evidence/2026-11-09-store-online/README.md) records
 **34 core, 171 desktop and 4 server** workspace tests, **250 bridge** tests,
 and disposable PostgreSQL publishing plus desktop CLI catalog/search/install/
-update/remove acceptance. Native confirmation acceptance is still pending: an
-initial run exposed a window-borrow bug, fixed by deferring prompt creation; the
-Mac locked before the corrected UI could be rerun. Actual Developer ID signing,
-notarization and clean-Mac execution remain unverified.
+update/remove acceptance. Subsequent [unlocked native acceptance](evidence/2026-11-09-store-native-acceptance/README.md)
+passed online install/update/remove confirmations and offline/local management,
+closing the earlier locked-console gate. The latest
+[sharing-revocation delivery](evidence/2026-11-09-sharing-revocation/README.md)
+records **217 workspace tests** and Docker/native acceptance. Actual Developer ID
+signing, notarization and clean-Mac execution remain unverified.
+
+[Domain continuation acceptance](evidence/2026-11-09-domain-completion/README.md)
+adds actual Raycast comparison for separator-only MenuBarExtra sections and a
+running local Docker service at `http://127.0.0.1:8787`. Two-desktop private sync,
+signed-catalog verification, database/key persistence across container restarts
+and backup restoration into a separate database passed. No permanent account was
+provisioned. This local service does not establish hosted SaaS readiness.
 
 The preceding [unlocked native evidence](evidence/2026-11-08-phase-b-unlocked/README.md)
 retains Detail header/back/onPop/Cmd-B and navigation acceptance. Numeric editable
@@ -2050,3 +2059,27 @@ The bridge is unchanged and its tests were not repeated. Cleanup is explicit:
 offline, older independent, edited and exported copies cannot be forcibly
 recalled. Apple distribution signing, remote deployment, push and Actions remain
 outside the selected local-use scope.
+
+## 2026-11-09 — Separator sections and persistent local Docker acceptance
+
+Actual Raycast preserves explicit leading/trailing/adjacent separators in
+separator-only MenuBarExtra sections. XCast matches; no production rendering
+change was needed. The extended native suite asserts the exact menu topology
+and passes callbacks, Cmd-Shift-J, disabled guards, template images and tooltips.
+[Reference/native evidence](evidence/2026-11-09-domain-completion/README.md)
+retains fixtures, observations, screenshots and OCR. This closes this named
+combination only; full visual parity and other Phase B limits remain deferred.
+
+The requested local Compose service is running on `127.0.0.1:8787`, with private
+PostgreSQL, a persistent volume and stable signing seed. Both containers use
+`restart: unless-stopped`. Authenticated sharing, two-desktop private sync,
+desktop signed-catalog verification, both-container restart persistence and
+backup restoration into a separate database passed. Owned fixture data was
+removed; no permanent user account was created. Secrets/backups remain private
+and ignored. The current ad-hoc desktop bundle passes signature verification;
+no desktop or bridge implementation changed. Local use remains account-free.
+
+The service is local-only. Hosted SaaS and Apple distribution are deferred.
+Private sync still requires `XCAST_SYNC_TOKEN`; sharing/SaaS use Keychain with
+an environment fallback. Extension workers remain untrusted, use Node
+restrictions and request host-mediated actions; no OS sandbox guarantee is added.

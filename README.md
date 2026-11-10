@@ -54,24 +54,29 @@ Adding a Quicklink or Snippet with the same name updates it. `list` shows IDs fo
 
 ## Local sync API development
 
-Copy `.env.example` to `.env`, replace the password, then run `docker compose up -d postgres`. Export `DATABASE_URL` from the same configuration and start `cargo run -p xcast-server`. `xcast-server provision EMAIL` creates an account and prints a bearer token once. Keep it private. The API is bound to localhost by default and must be placed behind TLS before remote use.
+For the complete local Docker API and PostgreSQL service, follow
+[local Mac use and Docker sharing](docs/self-hosting.md). For native API development,
+copy `.env.example` to `.env`, replace the password, then run `docker compose up -d postgres`.
+Export `DATABASE_URL` from the same configuration and start `cargo run -p xcast-server`.
+`xcast-server provision EMAIL` creates an account and prints a bearer token once.
+Keep it private. The API is bound to localhost by default and must be placed behind TLS before remote use.
 
 `GET /v1/sync/{collection}?after=REVISION` returns up to 500 changes and a cursor. `PUT /v1/sync/{collection}/{item_id}` accepts `{ "payload": {...}, "deleted": false, "expected_revision": null }`; update `expected_revision` with the last server revision on later writes. Collections: `settings`, `quicklinks`, `snippets`, `notes`.
 
-With a bearer token, `GET /v1/account` returns the account ID and email, `POST /v1/tokens` issues another token, and `DELETE /v1/tokens/current` revokes the calling token. Provision an account, then set its password using `xcast-server set-password EMAIL` on a terminal. `--password-stdin` accepts two newline-separated copies for non-interactive setup. Setting or changing the password revokes all existing tokens. `POST /v1/login` accepts JSON `{ "email": "...", "password": "..." }` and returns a bearer token; repeated failures temporarily lock the email. The desktop CLI can call this login endpoint, but there is no account sign-in UI or saved session yet.
+With a bearer token, `GET /v1/account` returns the account ID and email, `POST /v1/tokens` issues another token, and `DELETE /v1/tokens/current` revokes the calling token. Provision an account, then set its password using `xcast-server set-password EMAIL` on a terminal. `--password-stdin` accepts two newline-separated copies for non-interactive setup. Setting or changing the password revokes all existing tokens. `POST /v1/login` accepts JSON `{ "email": "...", "password": "..." }` and returns a bearer token; repeated failures temporarily lock the email. The native **SaaS Account** screen and desktop CLI login save the session in macOS Keychain.
 
 Authenticated team endpoints are `GET/POST /v1/teams`, `GET/POST /v1/teams/{team}/members`, `PATCH/DELETE /v1/teams/{team}/members/{account_id}`, and `GET /v1/teams/{team}/billing`. Members must already have provisioned accounts. Owners can promote or demote members; owners and admins can add allowed roles and manage billing. Configure the Stripe variables in `.env.example` to enable `POST /v1/teams/{team}/checkout`, `POST /v1/teams/{team}/portal`, and the signed webhook at `POST /v1/billing/stripe/webhook`. Payment requires your own Stripe account and live configuration; no live payment has been validated here.
 
 Configure `XCAST_AI_ENDPOINT` and `XCAST_AI_MODEL` to enable `POST /v1/teams/{team}/ai/chat` with JSON `{ "messages": [{ "role": "user", "content": "Hello" }] }`. The endpoint must use HTTPS or local loopback; `XCAST_AI_API_KEY` is optional for a self-hosted compatible provider. Team usage is limited to 20 requests per month on free and 1000 on pro. Provider failures release the reserved request.
 
-The desktop CLI can explicitly synchronize Quicklinks and Snippets with this API. Local changes, deletions, revisions and cursors are kept in SQLite. A conflicting remote update leaves a local conflict copy; a conflicting local deletion preserves a copy of the remote item before retrying the deletion. The local database binds to one server URL and token fingerprint to avoid mixing accounts. The token is read from the environment and is never stored in SQLite. Use HTTPS for a remote server; HTTP is accepted only on localhost.
+The desktop CLI can explicitly synchronize Quicklinks, Snippets and Notes with this API. Local changes, deletions, revisions and cursors are kept in SQLite. A conflicting remote update leaves a local conflict copy; a conflicting local deletion preserves a copy of the remote item before retrying the deletion. The local database binds to one server URL and token fingerprint to avoid mixing accounts. Private sync currently requires `XCAST_SYNC_TOKEN` in the environment, independently of Keychain login; the token is never stored in SQLite. Use HTTPS for a remote server; HTTP is accepted only on localhost.
 
 ```sh
 XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKEN cargo run -p xcast-desktop -- sync
 ```
 
-Synchronization is manual. There is no desktop sign-in window, background sync, device management, end-to-end encryption, or graphical billing/AI interface yet. Keep a backup of the local SQLite database while this development protocol is evolving.
-The desktop CLI also exposes the self-hosted SaaS endpoints. Set `XCAST_SYNC_URL` to the server URL. `login EMAIL` reads the password from standard input and prints a new bearer token; keep stdout private and set `XCAST_SYNC_TOKEN` yourself for later calls. `account`, `teams`, `billing TEAM_ID`, and `ai TEAM_ID` (prompt from standard input) use that token. These commands do not save credentials. The billing command shows plan state; it does not open Stripe Checkout or Customer Portal.
+Synchronization is manual; background sync, device management and end-to-end encryption remain open. Native account, teams, billing and AI screens are implemented. Billing and AI need their respective provider configuration. Keep a backup of the local SQLite database while this development protocol is evolving.
+The desktop CLI also exposes the self-hosted SaaS endpoints. Set `XCAST_SYNC_URL` to the server URL. `login EMAIL` reads the password from standard input, saves the session in Keychain, and prints a success message without exposing the token. `account`, `teams`, `billing TEAM_ID`, and `ai TEAM_ID` (prompt from standard input) use Keychain first and fall back to `XCAST_SYNC_TOKEN` when no session exists. The billing CLI command shows plan state; the native UI offers Checkout and Customer Portal actions.
 
 ```sh
 XCAST_SYNC_URL=http://127.0.0.1:8787 cargo run -p xcast-desktop -- login you@example.com < password.txt

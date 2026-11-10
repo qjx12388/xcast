@@ -1,0 +1,17 @@
+{
+  "authenticatedAccount": true,
+  "sharingAndUnauthenticatedRejection": true,
+  "twoDesktopSyncRoundtrip": true,
+  "desktopSignedCatalogVerification": true,
+  "databaseAndSigningKeySurviveRestart": true,
+  "backupRestoreIntoSeparateDatabase": true,
+  "ownedFixtureCleanup": true,
+  "initialPrivateBackup": true,
+  "publicKey": "b8c8a1b473081fe33f03a7b079264a52d3ab4e907783d04dab5eff9cc14d5280",
+  "api": "http://127.0.0.1:8787",
+  "postgres": "127.0.0.1:5432",
+  "volume": "xcast_postgres_data",
+  "credentialsArchived": false,
+  "persistentAccountsCreated": false,
+  "backupPath": "secrets/backups/initial-db7ff27cfa4745a4a2deed191b341875.dump"
+}

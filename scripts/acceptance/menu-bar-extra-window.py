@@ -89,6 +89,14 @@ export default function Command() {
       React.createElement(MenuBarExtra.Separator),
       React.createElement(MenuBarExtra.Item, {title: 'Nested Disabled', disabled: true,
         onAction: () => setNestedClicks(value => value + 100)})),
+    React.createElement(MenuBarExtra.Submenu, {title: 'Separator Sections'},
+      React.createElement(MenuBarExtra.Section, null, React.createElement(MenuBarExtra.Separator)),
+      React.createElement(MenuBarExtra.Item, {title: 'First'}),
+      React.createElement(MenuBarExtra.Section, null, React.createElement(MenuBarExtra.Separator)),
+      React.createElement(MenuBarExtra.Item, {title: 'Second'}),
+      React.createElement(MenuBarExtra.Section, {title: 'Separator Heading'}, React.createElement(MenuBarExtra.Separator)),
+      React.createElement(MenuBarExtra.Item, {title: 'Last'}),
+      React.createElement(MenuBarExtra.Section, null, React.createElement(MenuBarExtra.Separator))),
     React.createElement(MenuBarExtra.Section));
 }
 '''.replace('READY_ICON', json.dumps('data:image/png;base64,' + base64.b64encode(
@@ -174,9 +182,10 @@ def native_menu_combinations():
         if state.get('pid') != gui.pid:
             continue
         items = {item['title']: item for item in state['items']}
-        if not all(title in items for title in ['Combination Section', 'Section Action', 'Disabled Action', 'Nested Menu']):
+        if not all(title in items for title in ['Combination Section', 'Section Action', 'Disabled Action', 'Nested Menu', 'Separator Sections']):
             continue
         nested = items['Nested Menu']['items']
+        separators = items['Separator Sections']['items']
         section = items['Section Action']
         heading_index = next(index for index, item in enumerate(state['items'])
                              if item['title'] == 'Combination Section')
@@ -192,7 +201,12 @@ def native_menu_combinations():
                 and any(item['separator'] for item in state['items'])
                 and len(nested) == 3 and nested[0]['title'] == 'Nested Action'
                 and nested[0]['enabled'] and nested[0]['hasImage']
-                and nested[1]['separator'] and not nested[2]['enabled'])
+                and nested[1]['separator'] and not nested[2]['enabled']
+                # Raycast preserves explicit separators, including leading,
+                # trailing and adjacent section-boundary separators.
+                and [('separator' if item['separator'] else item['title']) for item in separators]
+                    == ['separator', 'First', 'separator', 'separator', 'Second',
+                        'separator', 'Separator Heading', 'separator', 'Last', 'separator', 'separator'])
     return False
 
 
@@ -226,7 +240,9 @@ end tell'''
     image = ARTIFACTS / f'{label}.png'
     subprocess.run([str(WINDOW_HELPER), 'capture-owned', str(gui.pid), str(backdrop.pid), str(image), rectangle], check=True)
     text = subprocess.check_output([str(OCR), '--read', str(image)], text=True)
-    expected = ['Nested Action', 'Nested Disabled'] if submenu else ['Combination Section', 'Section Action', 'Disabled Action', 'Nested Menu']
+    expected = (['First', 'Second', 'Separator Heading', 'Last'] if submenu == 'Separator Sections'
+                else ['Nested Action', 'Nested Disabled'] if submenu
+                else ['Combination Section', 'Section Action', 'Disabled Action', 'Nested Menu'])
     assert all(value.lower() in text.lower() for value in expected), text
     (ARTIFACTS / f'{label}.ocr.txt').write_text(text)
     reset_modifiers()
@@ -538,6 +554,7 @@ try:
     wait_for(native_menu_combinations, "native section/disabled/shortcut/submenu combinations")
     capture_menu('combination-menu')
     capture_menu('combination-submenu', 'Nested Menu')
+    capture_menu('separator-sections', 'Separator Sections')
     click_status_menu('Section Action')
     wait_for(lambda: snapshot().get('sectionClicks') == 1, 'section callback')
     click_status_menu('Nested Action', submenu='Nested Menu')
@@ -562,6 +579,7 @@ try:
         "initialAndReplacementTemplateImages": True, "nativeItemImagesAndTooltipProperties": True,
         "itemTooltipOCR": not tooltip_failures, "tooltipFailures": tooltip_failures,
         "sectionDisabledShortcutAndSubmenu": True, "shortcutCallback": True,
+        "separatorOnlySections": True,
         "disabledItemClickGuards": True, "snapshot": snapshot(),
     }, indent=2))
     if tooltip_failures:

@@ -1,0 +1,9 @@
+Toggle loading	missing value	missing value	AXMenuItem	missing value	missing value
+Toggle quietly	missing value	missing value	AXMenuItem	missing value	missing value
+Status 0	missing value	missing value	AXMenuItem	missing value	missing value
+missing value	missing value	missing value	AXMenuItem	missing value	missing value
+Combination Section	missing value	missing value	AXMenuItem	missing value	missing value
+Section Action	missing value	missing value	AXMenuItem	missing value	missing value
+Disabled Action	missing value	missing value	AXMenuItem	missing value	missing value
+Nested Menu	missing value	missing value	AXMenuItem	missing value	missing value
+Separator Sections	missing value	missing value	AXMenuItem	missing value	missing value
