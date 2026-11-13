@@ -8,7 +8,10 @@ use anyhow::{Context, Result};
 use std::{
     collections::HashMap,
     path::Path,
-    sync::mpsc::{self, SyncSender},
+    sync::{
+        mpsc::{self, SyncSender},
+        Arc,
+    },
     thread,
     time::Instant,
 };
@@ -17,13 +20,13 @@ use zbus::zvariant::OwnedValue;
 const OBJECT_PATH: &str = "/cc/corrin/xcast";
 const INTERFACE: &str = "org.freedesktop.Application";
 
-pub(crate) struct PlatformPrimary {
+pub(crate) struct PlatformPrimary<Dbus = zbus::blocking::Connection> {
     _local: unix::LocalPrimary,
-    _dbus: Option<zbus::blocking::Connection>,
+    _dbus: Option<Dbus>,
 }
 
-pub(crate) enum PlatformClaim {
-    Primary(PlatformPrimary),
+pub(crate) enum PlatformClaim<Dbus = zbus::blocking::Connection> {
+    Primary(PlatformPrimary<Dbus>),
     Forwarded,
 }
 
@@ -46,21 +49,26 @@ impl Activation {
 /// D-Bus; a secondary forwards activation over D-Bus first, then the Unix
 /// socket, retrying the whole claim once against one shared deadline.
 pub(crate) fn claim(data_dir: &Path, events: SyncSender<()>) -> Result<PlatformClaim> {
+    claim_with(data_dir, events, serve_dbus)
+}
+
+fn claim_with<Dbus: Send + 'static>(
+    data_dir: &Path,
+    events: SyncSender<()>,
+    serve: impl Fn(&Path, SyncSender<()>) -> Result<Dbus> + Send + Sync + 'static,
+) -> Result<PlatformClaim<Dbus>> {
+    let serve = Arc::new(serve);
     let deadline = Instant::now() + ACTIVATION_DEADLINE;
     let mut retried = false;
     loop {
         match unix::claim_local(data_dir, events.clone())? {
             LocalClaim::Primary(local) => {
-                let dbus = match serve_dbus(data_dir, events.clone()) {
-                    Ok(connection) => Some(connection),
-                    Err(error) => {
-                        eprintln!(
-                            "xcast: D-Bus activation unavailable ({error:#}); \
-                             continuing with the local lock and socket only"
-                        );
-                        None
-                    }
-                };
+                let dbus = bounded_setup(deadline, {
+                    let serve = Arc::clone(&serve);
+                    let data_dir = data_dir.to_path_buf();
+                    let events = events.clone();
+                    move || serve(&data_dir, events)
+                });
                 return Ok(PlatformClaim::Primary(PlatformPrimary {
                     _local: local,
                     _dbus: dbus,
@@ -74,6 +82,48 @@ pub(crate) fn claim(data_dir: &Path, events: SyncSender<()>) -> Result<PlatformC
                 }
                 Err(error) => return Err(error),
             },
+        }
+    }
+}
+
+/// Runs blocking D-Bus setup on one worker thread so a stuck bus daemon
+/// cannot stall local GUI startup past the shared activation deadline; any
+/// failure or timeout leaves the flock+socket primary fully operational.
+/// On timeout the worker may linger detached until the daemon answers; the
+/// connection it eventually builds is dropped when the send fails.
+fn bounded_setup<Dbus: Send + 'static>(
+    deadline: Instant,
+    setup: impl FnOnce() -> Result<Dbus> + Send + 'static,
+) -> Option<Dbus> {
+    let (result, receiver) = mpsc::sync_channel::<Result<Dbus, String>>(1);
+    thread::spawn(move || {
+        let _ = result.send(setup().map_err(|error| format!("{error:#}")));
+    });
+    let wait = match remaining(deadline) {
+        Ok(wait) => wait,
+        Err(_) => {
+            eprintln!(
+                "xcast: D-Bus setup exceeded the activation deadline; \
+                 continuing with the local lock and socket only"
+            );
+            return None;
+        }
+    };
+    match receiver.recv_timeout(wait) {
+        Ok(Ok(connection)) => Some(connection),
+        Ok(Err(error)) => {
+            eprintln!(
+                "xcast: D-Bus activation unavailable ({error}); \
+                 continuing with the local lock and socket only"
+            );
+            None
+        }
+        Err(_) => {
+            eprintln!(
+                "xcast: D-Bus setup exceeded the activation deadline; \
+                 continuing with the local lock and socket only"
+            );
+            None
         }
     }
 }
@@ -138,6 +188,7 @@ fn dbus_activate(name: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     #[test]
     fn dbus_name_is_profile_specific() {
@@ -184,5 +235,44 @@ mod tests {
         );
         assert!(result.is_ok());
         assert_eq!(unix_calls.get(), 0);
+    }
+
+    #[test]
+    fn dbus_setup_timeout_keeps_local_primary() {
+        let dir = tempfile::tempdir().unwrap();
+        let (events, _receiver) = mpsc::sync_channel(16);
+        let started = Instant::now();
+        let claim = claim_with(dir.path(), events, |_data_dir, _events| -> Result<&'static str> {
+            // A stuck daemon never answers; the deadline must still free startup.
+            thread::sleep(Duration::from_secs(30));
+            Ok("connected")
+        })
+        .unwrap();
+        assert!(started.elapsed() < ACTIVATION_DEADLINE);
+        match claim {
+            PlatformClaim::Primary(primary) => assert!(primary._dbus.is_none()),
+            PlatformClaim::Forwarded => panic!("first claim was forwarded"),
+        }
+        // The local flock+socket primary still owns the profile.
+        let (events, _receiver) = mpsc::sync_channel(16);
+        assert!(matches!(
+            unix::claim_local(dir.path(), events).unwrap(),
+            LocalClaim::Secondary
+        ));
+    }
+
+    #[test]
+    fn dbus_setup_success_keeps_connection() {
+        let dir = tempfile::tempdir().unwrap();
+        let (events, _receiver) = mpsc::sync_channel(16);
+        let claim =
+            claim_with(dir.path(), events, |_data_dir, _events| -> Result<&'static str> {
+                Ok("connected")
+            })
+            .unwrap();
+        match claim {
+            PlatformClaim::Primary(primary) => assert_eq!(primary._dbus, Some("connected")),
+            PlatformClaim::Forwarded => panic!("first claim was forwarded"),
+        }
     }
 }
