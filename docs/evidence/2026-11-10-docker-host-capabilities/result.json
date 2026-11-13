@@ -1,0 +1,24 @@
+{
+  "result": "passed",
+  "checks": [
+    "native managed Docker installation and discovery",
+    "unselected host path denied",
+    "selected file read denied",
+    "selected file read approved with fixture length and first 32 bytes",
+    "file read asks again",
+    "clipboard read denied",
+    "clipboard read approved for fixture",
+    "clipboard read asks again",
+    "insecure URL rejected before prompt",
+    "HTTPS open denied",
+    "HTTPS open approved",
+    "closing session cancels pending permission"
+  ],
+  "executable_sha256": "b9c92d8ba36d397ce2c48b30ecd9bf2efa73db120c64728fea379b0d3bb5ddde",
+  "cleanup": {
+    "runtime_id": "61a162a1-7195-4b2d-8409-88d3f8dce70d",
+    "labelled_containers": 0,
+    "labelled_volumes": 0,
+    "clipboard_restored_all_items_types_and_bytes": true
+  }
+}

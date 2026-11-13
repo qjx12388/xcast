@@ -1,0 +1,15 @@
+{
+  "passed": true,
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "previous_pids": [],
+  "running_pids": [
+    79802
+  ],
+  "executable_sha256": "3814991afb4f59caa3b64987754fb823a5607ca11392da8fa3ef3dbf650d8353",
+  "icon_sha256": "0f128e9b096f974002517c8ccf042ad7ef3d36a113291ff2e7f413de382bfbfc",
+  "representations": 10,
+  "system_file_icon": true,
+  "running_application_icon": true,
+  "signature": "ad-hoc; deep strict verification passed",
+  "existing_data": "retained"
+}

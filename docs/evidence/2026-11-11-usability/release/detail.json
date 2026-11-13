@@ -1,0 +1,217 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      525,
+      347,
+      750,
+      475
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Interface Gallery",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "empty",
+    "label": "No results",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      393,
+      748,
+      340
+    ],
+    "help": "",
+    "id": "detail",
+    "label": "# A calmer workspace\n\nSearch your apps, run a command, or pick up where you left off.\n\n`\u2318 K` opens the action panel.\n\n[Read the guide](https://example.com/guide)",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1005,
+      393,
+      269,
+      340
+    ],
+    "help": "",
+    "id": "metadata",
+    "label": "label, Status, Ready, raycast-green, /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-images-9b35db10-2b2a-45db-9c3b-afc8cabda782/tint-v2-acfc6e743c8c18d6fcf4e35a3a9f497e30a8e4274dcf4f4ca63ad225a82d08d0.png, label, Workspace, Personal, separator, tags, Tags, Design, Product, Design, Product, link, Documentation, View guide",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      542,
+      521,
+      92,
+      20
+    ],
+    "help": "",
+    "id": "detail-control:link:3:0",
+    "label": "Read the guide",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1143,
+      510,
+      107,
+      20
+    ],
+    "help": "",
+    "id": "detail-control:metadata:4",
+    "label": "Documentation: View guide",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1027,
+      785.5,
+      130,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      542,
+      355,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1170,
+      786,
+      88,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "heading",
+    "role": "FocusedUIElement"
+  }
+]

@@ -1,0 +1,10 @@
+{"elapsed_seconds": 0.3, "connected": false, "upgrading": true, "ax_rows": 9, "docker_status": "ok", "container_states": [{"role": "current", "state": "running"}]}
+{"elapsed_seconds": 20.4, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "copy", "state": "running"}, {"role": "current", "state": "exited"}]}
+{"elapsed_seconds": 40.4, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "copy", "state": "running"}, {"role": "current", "state": "exited"}]}
+{"elapsed_seconds": 60.7, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "copy", "state": "running"}, {"role": "current", "state": "exited"}]}
+{"elapsed_seconds": 80.7, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "current", "state": "running"}, {"role": "previous", "state": "exited"}]}
+{"elapsed_seconds": 100.7, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "current", "state": "running"}, {"role": "previous", "state": "exited"}]}
+{"elapsed_seconds": 120.8, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "current", "state": "running"}, {"role": "previous", "state": "exited"}]}
+{"elapsed_seconds": 140.9, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "current", "state": "running"}, {"role": "previous", "state": "exited"}]}
+{"elapsed_seconds": 161.1, "connected": false, "upgrading": true, "ax_rows": 8, "docker_status": "ok", "container_states": [{"role": "current", "state": "running"}, {"role": "previous", "state": "exited"}]}
+{"timeout_observation": {"current_image_is_target": true, "current_volume_changed": true}}

@@ -1,0 +1,19 @@
+storage: /verdaccio/storage
+auth:
+  htpasswd:
+    file: /verdaccio/storage/htpasswd
+    max_users: 20
+uplinks:
+  npmjs:
+    url: https://registry.npmjs.org/
+packages:
+  '@xcast/*':
+    access: $all
+    publish: $authenticated
+    unpublish: $authenticated
+  '**':
+    access: $all
+    publish: $authenticated
+    proxy: npmjs
+log: {type: stdout, format: pretty, level: warn}
+listen: 0.0.0.0:4873

@@ -1,0 +1,310 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      525,
+      347,
+      750,
+      475
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "XCast Settings",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      572,
+      364.5,
+      686,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "XCast Settings",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      412,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:0",
+    "label": "General",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "Appearance \u00b7 window behavior. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      450,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:1",
+    "label": "Launcher Shortcut",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Global shortcut. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      488,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:2",
+    "label": "Clipboard History",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Capture \u00b7 retention \u00b7 application exclusions. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      526,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:3",
+    "label": "Text Expansion",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Permissions \u00b7 application exclusions. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      564,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:4",
+    "label": "Docker Extensions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Connections \u00b7 containers \u00b7 permissions. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      602,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:5",
+    "label": "Automatic Updates",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Signed updates \u00b7 installation preferences. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      640,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:6",
+    "label": "Private Sync",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Optional account sync \u00b7 local features work offline. . "
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      746.5,
+      748,
+      30.5
+    ],
+    "help": "",
+    "id": "status",
+    "label": "Preferences saved on this Mac",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1041,
+      785.5,
+      225,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      542,
+      364.5,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1170,
+      786,
+      88,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

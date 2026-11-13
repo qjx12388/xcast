@@ -21,6 +21,13 @@ static CLIENT: OnceLock<Mutex<Option<mpsc::Sender<Request>>>> = OnceLock::new();
 static NEXT_CLIENT_ID: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_CLIENT_ID: AtomicU64 = AtomicU64::new(0);
 
+fn install_client(sender: mpsc::Sender<Request>, id: u64) {
+    if let Ok(mut client) = CLIENT.get().unwrap().lock() {
+        *client = Some(sender);
+        ACTIVE_CLIENT_ID.store(id, Ordering::Release);
+    }
+}
+
 pub fn start(data: &Path) -> Result<()> {
     fs::create_dir_all(data)?;
     fs::set_permissions(data, fs::Permissions::from_mode(0o700))?;
@@ -38,10 +45,7 @@ pub fn start(data: &Path) -> Result<()> {
         for stream in listener.incoming().flatten() {
             let (tx, rx) = mpsc::channel();
             let id = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
-            if let Ok(mut client) = CLIENT.get().unwrap().lock() {
-                *client = Some(tx);
-                ACTIVE_CLIENT_ID.store(id, Ordering::Release);
-            }
+            install_client(tx, id);
             thread::spawn(move || serve(stream, rx, id));
         }
     });
@@ -190,15 +194,13 @@ mod tests {
         let (old_socket, old_peer) = UnixStream::pair().unwrap();
         let (old_tx, old_rx) = mpsc::channel();
         let old_id = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
-        *CLIENT.get().unwrap().lock().unwrap() = Some(old_tx);
-        ACTIVE_CLIENT_ID.store(old_id, Ordering::Release);
+        install_client(old_tx, old_id);
         let old_thread = thread::spawn(move || serve(old_socket, old_rx, old_id));
 
         let (new_socket, mut new_peer) = UnixStream::pair().unwrap();
         let (new_tx, new_rx) = mpsc::channel();
         let new_id = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
-        *CLIENT.get().unwrap().lock().unwrap() = Some(new_tx);
-        ACTIVE_CLIENT_ID.store(new_id, Ordering::Release);
+        install_client(new_tx, new_id);
         let new_thread = thread::spawn(move || serve(new_socket, new_rx, new_id));
 
         drop(old_peer);

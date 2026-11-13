@@ -1,0 +1,354 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "XCast 设置",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      952,
+      501,
+      686,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "XCast 设置",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      548,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:0",
+    "label": "通用",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "语言 · 外观 · 窗口行为. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      586,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:1",
+    "label": "云服务",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "自托管账号 · 同步 · 签名扩展目录. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      624,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:2",
+    "label": "启动器快捷键",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "全局快捷键. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      662,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:3",
+    "label": "剪贴板历史",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "采集 · 保留期限 · 排除应用. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      700,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:4",
+    "label": "文本扩展",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "权限 · 排除应用. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      738,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:5",
+    "label": "Docker 扩展",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "连接 · 容器 · 权限. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      776,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:6",
+    "label": "自动更新",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "签名更新 · 安装偏好. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      814,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:7",
+    "label": "私有同步",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "可选账号同步 · 本地功能支持离线. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      852,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:8",
+    "label": "命令设置",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "别名 · 全局快捷键 · 本地偏好. . "
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      883,
+      748,
+      31
+    ],
+    "help": "",
+    "id": "status",
+    "label": "偏好已保存在此 Mac 上",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1476,
+      923,
+      170,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "继续或运行所选操作",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      501,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "返回或关闭",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1569,
+      923,
+      69,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "显示或隐藏操作，Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

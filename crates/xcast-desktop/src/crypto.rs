@@ -143,6 +143,24 @@ impl Key {
         }
         Ok(())
     }
+    pub fn local_history(scope: &str, create: bool) -> Result<Self> {
+        use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+        let path = std::path::Path::new(scope).with_extension("key-lock");
+        std::fs::create_dir_all(path.parent().context("AI history directory unavailable")?)?;
+        let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(path)?;
+        anyhow::ensure!(unsafe { libc::flock(lock.as_raw_fd(),libc::LOCK_EX) } == 0,"AI history key lock failed");
+        let account = format!("ai-history-key:{}", hex(digest::digest(&digest::SHA256, scope.as_bytes()).as_ref()));
+        match security_framework::passwords::get_generic_password(&crate::session::service(), &account) {
+            Ok(bytes) => Ok(Self(bytes.try_into().map_err(|_| anyhow::anyhow!("Invalid AI history key"))?)),
+            Err(error) if error.code() == -25300 && create => {
+                let key = Self::generate()?;
+                security_framework::passwords::set_generic_password(&crate::session::service(), &account, &key.0)
+                    .context("AI history key storage failed; history was not written")?;
+                Ok(key)
+            },
+            Err(_) => bail!("AI history Keychain key unavailable; unlock Keychain and restart XCast"),
+        }
+    }
     fn keychain_account(scope: &str) -> String {
         format!(
             "private-sync-key:{}",

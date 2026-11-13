@@ -1,0 +1,863 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      560,
+      365,
+      680,
+      441
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      561,
+      366,
+      678,
+      63
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Search",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      577,
+      382.5,
+      646,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "Search",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      465.5,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Calculator.app",
+    "label": "Calculator",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      541,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Activity Monitor.app",
+    "label": "Activity Monitor",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      581,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/AdsPower Global.app",
+    "label": "AdsPower Global",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      621,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/AirPort Utility.app",
+    "label": "AirPort Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      661,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Amphetamine.app",
+    "label": "Amphetamine",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      701,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Android Studio.app",
+    "label": "Android Studio",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      741,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Antigravity.app",
+    "label": "Antigravity",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      781,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/App Store.app",
+    "label": "App Store",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      821,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Apps.app",
+    "label": "Apps",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      896.5,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:automatic-updates",
+    "label": "Automatic Updates",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Check for signed updates and manage automatic installation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      936,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:extension-store",
+    "label": "Browse Extension Store",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Discover, install and manage extensions"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      976,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:calculator-history",
+    "label": "Calculator History",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Recent results \u00b7 copy and manage calculations"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1016,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:clipboard-history",
+    "label": "Clipboard History",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Local history \u00b7 copy, paste, pin and manage retention"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1056,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:diagnostics",
+    "label": "Developer Diagnostics",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Extension exceptions and memory snapshots"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1096,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:developer-tools",
+    "label": "Developer Tools",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Run installed Raycast AI tools with confirmation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1136,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:device-sessions",
+    "label": "Device Sessions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Named login sessions, expiry and revocation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1176,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:docker-diagnostics",
+    "label": "Docker Diagnostics",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Check Docker and find recovery steps"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1216,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:docker-extensions",
+    "label": "Docker Extensions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Connect to an independent extension runtime"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1256,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:oauth-accounts",
+    "label": "Extension Authorizations",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Connections \u00b7 disconnect \u00b7 retry revocation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1296,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:launcher-shortcut",
+    "label": "Launcher Shortcut",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Change the global shortcut immediately"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1336,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:mcp-servers",
+    "label": "MCP Servers",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Manage installed MCP server configurations"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1376,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:private-sync",
+    "label": "Private Sync",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Sync Quicklinks, Snippets, Notes, favorites and aliases; background sync is opt-in"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1416,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:docker-refresh",
+    "label": "Refresh Docker Extensions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Discover commands from your configured runtime"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1456,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-ai",
+    "label": "SaaS AI",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Ask team AI"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1496,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-account",
+    "label": "SaaS Account",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Account, session and sign out"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1536,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-billing",
+    "label": "SaaS Billing",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Plan, usage and entitlements"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1576,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-teams",
+    "label": "SaaS Teams",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Teams and members"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1616,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:search-files",
+    "label": "Search Files",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Search Spotlight \u00b7 filenames or indexed contents"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1656,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:sharing",
+    "label": "Shared Items",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Share Quicklinks and Snippets with a team"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1696,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:text-expansion",
+    "label": "Text Expansion",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Snippet keywords \u00b7 permissions and excluded applications"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1736,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:window-behavior",
+    "label": "Window Behavior",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Default pop to root: Immediate"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      569,
+      1776,
+      662,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:settings",
+    "label": "XCast Settings",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Preferences \u00b7 appearance \u00b7 shortcuts \u00b7 \u2318,"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      573,
+      769.5,
+      464,
+      28
+    ],
+    "help": "",
+    "id": "settings",
+    "label": "XCast Settings, Command comma",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1045,
+      768.5,
+      73,
+      30
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1127,
+      769.5,
+      100,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

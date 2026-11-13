@@ -1,0 +1,40 @@
+2972-  type: 'test'
+2973-  ...
+2974-# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+2975-# Subtest: FilePicker focus and blur expose binary paths as Buffer
+2976:not ok 235 - FilePicker focus and blur expose binary paths as Buffer
+2977-  ---
+2978-  duration_ms: 2.0575
+2979-  type: 'test'
+2980-  location: '/Users/corrin/codexProjects/xcast/extensions/bridge/worker.test.mjs:2604:1'
+2981-  failureType: 'testCodeFailure'
+2982-  error: |-
+2983-    Expected values to be strictly deep-equal:
+2984-    + actual - expected
+2985-    
+2986-      [
+2987-        {
+2988-          target: {
+2989-            id: 'files',
+2990-    +       value: []
+2991-    -       value: [
+2992-    -         Buffer(6) [Uint8Array] [
+2993-    -           47,
+2994-    -           116,
+2995-    -           109,
+2996-    -           112,
+2997-    -           47,
+2998-    -           255
+2999-    -         ]
+3000-    -       ]
+3001-          },
+3002-          type: 'focus'
+3003-        },
+3004-        {
+3005-          target: {
+3006-    
+3007-  code: 'ERR_ASSERTION'
+3008-  name: 'AssertionError'
+3009-  expected:
+3010-    0:
+3011-      type: 'focus'

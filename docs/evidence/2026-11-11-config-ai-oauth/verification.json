@@ -1,0 +1,24 @@
+{
+  "rust_workspace": {
+    "passed": 326,
+    "core": 54,
+    "desktop": 264,
+    "server": 8
+  },
+  "javascript": {
+    "passed": 265
+  },
+  "final_desktop_rerun": {
+    "passed": 264
+  },
+  "docker_matrix": {
+    "groups_passed": 6,
+    "dispatches": 7,
+    "undeclared_operations_denied": 5
+  },
+  "standalone_release_built": true,
+  "strict_ad_hoc_signature_verified": true,
+  "native_file_ai_result": "result.json",
+  "native_docker_oauth_result": "oauth-result.json",
+  "executable_sha256": "44c325146517f95741c3025de462c50b54123f98fd0a93ef2c15e3ee023c69f8"
+}

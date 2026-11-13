@@ -2,6 +2,7 @@ FROM rust:1.99.1-bookworm AS build
 WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates ./crates
+COPY vendor ./vendor
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/app/target \
     CARGO_NET_RETRY=5 cargo build --locked --release -p xcast-server \

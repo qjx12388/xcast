@@ -1,0 +1,15 @@
+   Compiling xcast-server v0.1.0 (/Users/corrin/codexProjects/xcast/crates/xcast-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.15s
+     Running unittests src/main.rs (target/debug/deps/xcast_server-1be56937686501fc)
+
+running 7 tests
+test store_operations::tests::moderation_requires_independent_operator_and_valid_transition ... ok
+test saas::tests::only_active_and_trialing_grant_pro ... ok
+test saas::tests::same_second_events_use_provider_snapshot_not_event_id_order ... ok
+test auth::tests::reset_tokens_are_unstored_and_unpredictable_length ... ok
+test auth::tests::credentials_are_normalized_and_bounded ... ok
+test security::tests::names_and_envelopes_are_bounded_and_strict ... ok
+test store_operations::tests::profile_and_reasons_reject_unsafe_values ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

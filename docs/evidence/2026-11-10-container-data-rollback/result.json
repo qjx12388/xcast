@@ -1,0 +1,16 @@
+{
+  "result": "passed",
+  "checks": [
+    "native install, persistent retry and discovery",
+    "native upgrade clones version 1 data into a distinct volume",
+    "cancel rollback preserves current container and data",
+    "native rollback restores version 1 bytes and removes version 2 changes",
+    "failed upgrade modifies only its snapshot and restores original container and bytes"
+  ],
+  "executable_sha256": "d39a89ce70ce89e2f5e01173130e6bf6d4ad90a7c372d54aa5e967c822314866",
+  "cleanup": {
+    "runtime_id": "cd1540f1-a5ea-46ca-9808-7305f9ada9f4",
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  }
+}

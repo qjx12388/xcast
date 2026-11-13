@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 #[cfg(unix)]
+use std::os::fd::AsRawFd;
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 #[cfg(unix)]
 use std::os::unix::process::ExitStatusExt;
@@ -265,45 +267,86 @@ fn execute_with_cancel(
         .with_context(|| format!("failed to spawn {file}"))?;
     let stdout_pipe = child.stdout.take().context("missing stdout pipe")?;
     let stderr_pipe = child.stderr.take().context("missing stderr pipe")?;
+    #[cfg(unix)]
+    for fd in [
+        Some(stdout_pipe.as_raw_fd()),
+        Some(stderr_pipe.as_raw_fd()),
+        child.stdin.as_ref().map(AsRawFd::as_raw_fd),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            let error = std::io::Error::last_os_error();
+            kill_process_group(&child);
+            let _ = child.wait();
+            return Err(error.into());
+        }
+    }
     let overflow = Arc::new(AtomicBool::new(false));
+    let finished = Arc::new(AtomicBool::new(false));
     let stdout_reader = thread::spawn({
         let overflow = overflow.clone();
-        move || read_capped(stdout_pipe, &overflow)
+        let finished = finished.clone();
+        move || read_capped(stdout_pipe, &overflow, &finished)
     });
     let stderr_reader = thread::spawn({
         let overflow = overflow.clone();
-        move || read_capped(stderr_pipe, &overflow)
+        let finished = finished.clone();
+        move || read_capped(stderr_pipe, &overflow, &finished)
     });
-    if let Some(input) = payload["input"].as_str() {
+    let stdin_writer = if let Some(input) = payload["input"].as_str() {
         if let Some(mut stdin) = child.stdin.take() {
             let bytes = input.as_bytes().to_vec();
-            thread::spawn(move || {
-                let _ = stdin.write_all(&bytes);
-            });
+            let finished = finished.clone();
+            Some(thread::spawn(move || {
+                let mut offset = 0;
+                while offset < bytes.len() && !finished.load(Ordering::Acquire) {
+                    match stdin.write(&bytes[offset..]) {
+                        Ok(0) => break,
+                        Ok(count) => offset += count,
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(_) => break,
+                    }
+                }
+            }))
+        } else {
+            None
         }
-    }
+    } else {
+        None
+    };
     let timeout = payload["timeout"].as_u64().unwrap_or(10000).min(120000);
     let started = Instant::now();
     let mut timed_out = false;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
+    let status = (|| -> Result<_> {
+        loop {
+            if let Some(status) = child.try_wait()? {
+                break Ok(status);
+            }
+            let was_cancelled = cancelled
+                .as_ref()
+                .is_some_and(|flag| !flag.load(std::sync::atomic::Ordering::Acquire));
+            let output_overflowed = overflow.load(Ordering::Acquire);
+            let exceeded = timeout > 0 && started.elapsed() >= Duration::from_millis(timeout);
+            if was_cancelled || exceeded || output_overflowed {
+                timed_out = exceeded;
+                kill_process_group(&child);
+                break Ok(child.wait()?);
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        let was_cancelled = cancelled
-            .as_ref()
-            .is_some_and(|flag| !flag.load(std::sync::atomic::Ordering::Acquire));
-        let output_overflowed = overflow.load(Ordering::Acquire);
-        let exceeded = timeout > 0 && started.elapsed() >= Duration::from_millis(timeout);
-        if was_cancelled || exceeded || output_overflowed {
-            timed_out = exceeded;
-            kill_process_group(&child);
-            break child.wait()?;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    };
-    // A successful parent can still leave descendants holding stdout/stderr.
-    // End the private process group before joining bounded readers.
+    })();
+    // Detached sessions can retain pipes after the parent exits; never wait for their EOF.
     kill_process_group(&child);
+    finished.store(true, Ordering::Release);
+    if let Some(writer) = stdin_writer {
+        let _ = writer.join();
+    }
     let stdout = match stdout_reader
         .join()
         .map_err(|_| anyhow::anyhow!("stdout reader failed"))?
@@ -324,6 +367,7 @@ fn execute_with_cancel(
             return Err(error);
         }
     };
+    let status = status?;
     let encoding = payload["encoding"].as_str().unwrap_or("utf8");
     let text = |bytes: &[u8]| -> Value {
         if encoding == "buffer" {
@@ -371,13 +415,29 @@ fn kill_process_group(child: &std::process::Child) {
     }
 }
 
-fn read_capped(mut input: impl std::io::Read, overflow: &AtomicBool) -> Result<Vec<u8>> {
+fn read_capped(
+    mut input: impl std::io::Read,
+    overflow: &AtomicBool,
+    finished: &AtomicBool,
+) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     let mut chunk = [0u8; 8192];
     loop {
-        let count = input
-            .read(&mut chunk)
-            .context("failed reading process output")?;
+        let count = match input.read(&mut chunk) {
+            Ok(count) => count,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                if finished.load(Ordering::Acquire) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Err(error) => {
+                overflow.store(true, Ordering::Release);
+                return Err(error.into());
+            }
+        };
         if count == 0 {
             break;
         }
@@ -436,6 +496,22 @@ mod tests {
         .unwrap();
         assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(value["timedOut"], true);
+    }
+
+    #[test]
+    fn detached_pipe_holders_do_not_hold_broker_threads() {
+        // The child exits on its own so the failing regression also leaves no permanent process.
+        for parent in ["time.sleep(.1)", "time.sleep(3)"] {
+            let script = format!("import os,time\nif os.fork()==0:\n os.setsid()\n time.sleep(2)\n os._exit(0)\n{parent}\n");
+            let started = Instant::now();
+            let value = execute(
+                &json!({"file":"/usr/bin/python3", "arguments":["-c",script],
+                "input":"x".repeat(MAX_OUTPUT), "timeout":500}),
+            )
+            .unwrap();
+            assert!(started.elapsed() < Duration::from_millis(1500));
+            assert_eq!(value["timedOut"], parent == "time.sleep(3)");
+        }
     }
 
     #[test]

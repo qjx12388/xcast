@@ -1,0 +1,135 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      450,
+      285,
+      900,
+      601
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Docker 診斷",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      451,
+      331,
+      898,
+      36
+    ],
+    "help": "",
+    "id": "detail",
+    "label": "Docker 已就緒。可以安裝容器或管理現有連線。",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1139,
+      849.5,
+      112,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "繼續或運行所選操作",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      467,
+      293,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "返回或關閉",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1264,
+      850,
+      69,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "顯示或隱藏操作，Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "heading",
+    "role": "FocusedUIElement"
+  }
+]

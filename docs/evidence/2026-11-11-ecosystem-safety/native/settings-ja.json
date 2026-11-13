@@ -1,0 +1,354 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      525,
+      347,
+      750,
+      475
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "XCast 設定",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      572,
+      364.5,
+      686,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "XCast 設定",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      412,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:0",
+    "label": "一般",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "言語 · 外観 · ウィンドウの動作. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      450,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:1",
+    "label": "クラウドサービス",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "セルフホストのアカウント · 同期 · 署名済み拡張カタログ. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      488,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:2",
+    "label": "ランチャーのショートカット",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "グローバルショートカット. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      526,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:3",
+    "label": "クリップボード履歴",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "記録 · 保存期間 · 除外アプリ. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      564,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:4",
+    "label": "テキスト展開",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "権限 · 除外アプリ. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      602,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:5",
+    "label": "Docker 拡張機能",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "接続 · コンテナ · 権限. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      640,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:6",
+    "label": "自動アップデート",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "署名付きアップデート · インストール設定. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      678,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:7",
+    "label": "プライベート同期",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "任意のアカウント同期 · ローカル機能はオフラインで利用可能. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      716,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:8",
+    "label": "コマンド設定",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "別名 · グローバルショートカット · ローカル設定. . "
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      746.5,
+      748,
+      30.5
+    ],
+    "help": "",
+    "id": "status",
+    "label": "設定をこの Mac に保存しました",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1052,
+      785.5,
+      214,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "続行または選択したアクションを実行",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      542,
+      364.5,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "戻る・閉じる",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1156,
+      786,
+      102,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "アクションを表示・非表示、Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

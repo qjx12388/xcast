@@ -1,0 +1,156 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      560,
+      365,
+      680,
+      441
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "計算履歴",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      607,
+      382.5,
+      616,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "計算履歴",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      561,
+      430,
+      678,
+      331
+    ],
+    "help": "",
+    "id": "empty",
+    "label": "計算結果をコピーするとここに保存されます。履歴はこの Mac にのみ保存されます。",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      985,
+      769.5,
+      123,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "続行または選択したアクションを実行",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      382.5,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "戻る・閉じる",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1121,
+      770,
+      102,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "アクションを表示・非表示、Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

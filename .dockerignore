@@ -8,3 +8,7 @@ crates/**/target
 crates/**/.env*
 crates/**/node_modules
 crates/**/*.sqlite*
+
+!vendor/
+!vendor/**
+vendor/**/target

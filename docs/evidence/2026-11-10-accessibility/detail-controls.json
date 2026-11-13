@@ -1,0 +1,452 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      2176,
+      48,
+      360,
+      118
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXSystemDialog",
+    "title": "XCast Notification",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      2192,
+      60,
+      328,
+      102
+    ],
+    "help": "",
+    "id": "message",
+    "label": "Accessible toast. Action available",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      2192,
+      128,
+      115,
+      34
+    ],
+    "help": "",
+    "id": "primary",
+    "label": "Toast primary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      2315,
+      128,
+      136,
+      34
+    ],
+    "help": "",
+    "id": "secondary",
+    "label": "Toast secondary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Accessibility Acceptance",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "empty",
+    "label": "No results",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      -2825,
+      750,
+      3699
+    ],
+    "help": "",
+    "id": "detail",
+    "label": "# Accessible detail\n\nLong content is readable. [First link](https://first.test) and [Second link](https://second.test).\n\n| Link |\n| --- |\n| [Table link](https://table.test) |\n\nParagraph 0 of accessible long content.\n\nParagraph 1 of accessible long content.\n\nParagraph 2 of accessible long content.\n\nParagraph 3 of accessible long content.\n\nParagraph 4 of accessible long content.\n\nParagraph 5 of accessible long content.\n\nParagraph 6 of accessible long content.\n\nParagraph 7 of accessible long content.\n\nParagraph 8 of accessible long content.\n\nParagraph 9 of accessible long content.\n\nParagraph 10 of accessible long content.\n\nParagraph 11 of accessible long content.\n\nParagraph 12 of accessible long content.\n\nParagraph 13 of accessible long content.\n\nParagraph 14 of accessible long content.\n\nParagraph 15 of accessible long content.\n\nParagraph 16 of accessible long content.\n\nParagraph 17 of accessible long content.\n\nParagraph 18 of accessible long content.\n\nParagraph 19 of accessible long content.\n\nParagraph 20 of accessible long content.\n\nParagraph 21 of accessible long content.\n\nParagraph 22 of accessible long content.\n\nParagraph 23 of accessible long content.\n\nParagraph 24 of accessible long content.\n\nParagraph 25 of accessible long content.\n\nParagraph 26 of accessible long content.\n\nParagraph 27 of accessible long content.\n\nParagraph 28 of accessible long content.\n\nParagraph 29 of accessible long content.\n\nParagraph 30 of accessible long content.\n\nParagraph 31 of accessible long content.\n\nParagraph 32 of accessible long content.\n\nParagraph 33 of accessible long content.\n\nParagraph 34 of accessible long content.\n\nParagraph 35 of accessible long content.\n\nParagraph 36 of accessible long content.\n\nParagraph 37 of accessible long content.\n\nParagraph 38 of accessible long content.\n\nParagraph 39 of accessible long content.\n\nParagraph 40 of accessible long content.\n\nParagraph 41 of accessible long content.\n\nParagraph 42 of accessible long content.\n\nParagraph 43 of accessible long content.\n\nParagraph 44 of accessible long content.\n\nParagraph 45 of accessible long content.\n\nParagraph 46 of accessible long content.\n\nParagraph 47 of accessible long content.\n\nParagraph 48 of accessible long content.\n\nParagraph 49 of accessible long content.\n\nParagraph 50 of accessible long content.\n\nParagraph 51 of accessible long content.\n\nParagraph 52 of accessible long content.\n\nParagraph 53 of accessible long content.\n\nParagraph 54 of accessible long content.\n\nParagraph 55 of accessible long content.\n\nParagraph 56 of accessible long content.\n\nParagraph 57 of accessible long content.\n\nParagraph 58 of accessible long content.\n\nParagraph 59 of accessible long content.\n\nParagraph 60 of accessible long content.\n\nParagraph 61 of accessible long content.\n\nParagraph 62 of accessible long content.\n\nParagraph 63 of accessible long content.\n\nParagraph 64 of accessible long content.\n\nParagraph 65 of accessible long content.\n\nParagraph 66 of accessible long content.\n\nParagraph 67 of accessible long content.\n\nParagraph 68 of accessible long content.\n\nParagraph 69 of accessible long content.\n\nParagraph 70 of accessible long content.\n\nParagraph 71 of accessible long content.\n\nParagraph 72 of accessible long content.\n\nParagraph 73 of accessible long content.\n\nParagraph 74 of accessible long content.\n\nParagraph 75 of accessible long content.\n\nParagraph 76 of accessible long content.\n\nParagraph 77 of accessible long content.\n\nParagraph 78 of accessible long content.\n\nParagraph 79 of accessible long content.\n\n[End link](https://end.test)\n\nEnd of long content.",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      -2825,
+      750,
+      3699
+    ],
+    "help": "",
+    "id": "metadata",
+    "label": "link, Website, Metadata link, tags, Actions, Metadata action, Metadata action, 1",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1109,
+      -2757,
+      61,
+      26
+    ],
+    "help": "",
+    "id": "detail-control:link:1:0",
+    "label": "First link",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1206,
+      -2757,
+      84,
+      26
+    ],
+    "help": "",
+    "id": "detail-control:link:1:1",
+    "label": "Second link",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      929,
+      -2672,
+      68,
+      26
+    ],
+    "help": "",
+    "id": "detail-control:table:3:0:0",
+    "label": "Table link",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      722,
+      57,
+      26
+    ],
+    "help": "",
+    "id": "detail-control:link:84:0",
+    "label": "End link",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1148,
+      803,
+      483,
+      18
+    ],
+    "help": "",
+    "id": "detail-control:metadata:0",
+    "label": "Website: Metadata link",
+    "role": "AXLink",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      1530,
+      830,
+      101,
+      20
+    ],
+    "help": "",
+    "id": "detail-control:tag:1:0",
+    "label": "Metadata action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "toast",
+    "label": "Accessible toast. Action available",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      873,
+      115,
+      34
+    ],
+    "help": "",
+    "id": "toast:primary",
+    "label": "Toast primary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1044,
+      873,
+      136,
+      34
+    ],
+    "help": "",
+    "id": "toast:secondary",
+    "label": "Toast secondary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1444,
+      916,
+      202,
+      34
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      491,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1546,
+      919,
+      88,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "detail-control:tag:1:0",
+    "role": "FocusedUIElement"
+  }
+]

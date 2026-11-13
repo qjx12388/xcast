@@ -1,0 +1,13 @@
+{
+  "build_profile": "release",
+  "fixture_entries": 10000,
+  "samples": 20,
+  "empty_store_cli_startup_ms": 1120.6881670004805,
+  "search_cli_process_ms": {
+    "min": 17.8784160016221,
+    "median": 19.123146001220448,
+    "p95": 20.152249999227934,
+    "max": 20.26658300019335
+  },
+  "binary_sha256": "e36676b0891d24709c8d053f56ee93cf5a78309c48ed50e9cf5f551c7ad9f18b"
+}

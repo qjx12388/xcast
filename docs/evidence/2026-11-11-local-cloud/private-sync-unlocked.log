@@ -1,0 +1,14 @@
+{
+  "keychainOnlyPrivateSync": true,
+  "sameAccountNewLogin": true,
+  "twoDesktopRoundtripAndEnvironmentFallback": true,
+  "keychainPrecedesEnvironment": true,
+  "differentAccountRetainsLibraryAndCursors": true,
+  "offlineRetainsChangesAndRetrySucceeds": true,
+  "crossProcessSyncExclusion": true,
+  "matchingLegacyTokenUpgrade": true,
+  "unauthorizedDoesNotBindOrClearPending": true,
+  "logoutDisablesBackgroundSync": true,
+  "backgroundOptInPersists": true,
+  "ownedFixturesRemoved": true
+}

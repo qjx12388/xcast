@@ -14,14 +14,15 @@ import tempfile
 import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
-BINARY = ROOT / 'target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop'
+BINARY = Path(os.environ.get('XCAST_ACCEPTANCE_BINARY', ROOT / 'target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop'))
 spec = importlib.util.spec_from_file_location('registry', Path(__file__).with_name('store-registry.py'))
 registry = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(registry)
 
 
 def run(*args, env=None, data=None, success=True):
-    result = subprocess.run([str(a) for a in args], env=env, input=data, capture_output=True, text=True)
+    result = subprocess.run([str(a) for a in args], env=env, input=data, capture_output=True, text=True,
+                            timeout=120)
     assert (result.returncode == 0) == success, f'{Path(str(args[0])).name} {args[1:2]} returned {result.returncode}'
     return result.stdout if success else result.stderr
 
@@ -102,10 +103,7 @@ def main():
             # A present Keychain item takes priority over a deliberately invalid fallback.
             cli('sync', env={**env, 'XCAST_SYNC_TOKEN': 'invalid-fallback'})
             results['keychainPrecedesEnvironment'] = True
-            run('security', 'add-generic-password', '-U', '-s', service, '-a', 'session', '-w', '')
-            assert 'invalid SaaS session token' in cli('sync', env={**env, 'XCAST_SYNC_TOKEN': token}, success=False)
-            results['invalidKeychainDoesNotFallBack'] = True
-            cli('login', first_email, data=first_password + '\n')
+            # Malformed Keychain records are covered by session's isolated host-process test.
             db = temp / 'first/xcast.sqlite'
             def state():
                 with sqlite3.connect(db) as connection:
@@ -120,7 +118,11 @@ def main():
             cli('sync')
             cli('add-snippet', 'Offline retained fixture', 'Still local')
             before = state()
-            cli('sync', env={**env, 'XCAST_SYNC_URL': 'http://127.0.0.1:1'}, success=False)
+            # Keep the credential's origin; an unreachable proxy simulates network failure.
+            offline = {**env, 'HTTP_PROXY': 'http://127.0.0.1:1', 'http_proxy': 'http://127.0.0.1:1',
+                       'ALL_PROXY': 'http://127.0.0.1:1', 'all_proxy': 'http://127.0.0.1:1',
+                       'NO_PROXY': '', 'no_proxy': ''}
+            assert 'error sending request' in cli('sync', env=offline, success=False)
             assert state() == before
             cli('sync')
             results['offlineRetainsChangesAndRetrySucceeds'] = True
@@ -165,11 +167,14 @@ def main():
                 results[label] = json.loads((output / label / 'result.json').read_text())
     finally:
         # Never inspect or remove the user's normal Keychain session or unrelated accounts.
-        subprocess.run(['security', 'delete-generic-password', '-s', service, '-a', 'session'], capture_output=True)
-        for account in reversed(accounts):
-            sql(f"DELETE FROM accounts WHERE id='{uuid.UUID(account)}'")
-        for account in accounts:
-            assert sql(f"SELECT count(*) FROM accounts WHERE id='{uuid.UUID(account)}'") == '0'
+        try:
+            subprocess.run(['security', 'delete-generic-password', '-s', service, '-a', 'session'],
+                           capture_output=True, timeout=30)
+        finally:
+            for account in reversed(accounts):
+                sql(f"DELETE FROM accounts WHERE id='{uuid.UUID(account)}'")
+            for account in accounts:
+                assert sql(f"SELECT count(*) FROM accounts WHERE id='{uuid.UUID(account)}'") == '0'
     results['ownedFixturesRemoved'] = True
     (output / 'result.json').write_text(json.dumps(results, indent=2) + '\n')
     print(json.dumps(results, indent=2))

@@ -35,10 +35,10 @@ pub struct SnippetExpansion {
 }
 
 fn validate_expansion(text: &str) -> Result<()> {
-    if text.is_empty() || text.encode_utf16().count() > 16_384 || !parse_arguments(text)?.is_empty()
-    {
-        bail!("automatic expansion needs 1–16384 UTF-16 units of plain text without argument placeholders");
+    if text.is_empty() || text.encode_utf16().count() > 16_384 {
+        bail!("automatic expansion needs 1–16384 UTF-16 units");
     }
+    parse_arguments(text)?;
     Ok(())
 }
 
@@ -72,6 +72,28 @@ impl Store {
             .optional()?)
     }
 
+    pub fn snippet_expansion_enabled(&self, id: &str) -> Result<Option<bool>> {
+        Ok(self
+            .db
+            .query_row(
+                "SELECT enabled FROM snippet_keywords WHERE id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_snippet_expansion_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        if self.db.execute(
+            "UPDATE snippet_keywords SET enabled=?2 WHERE id=?1",
+            params![id, enabled],
+        )? == 0
+        {
+            bail!("assign a snippet keyword first");
+        }
+        Ok(())
+    }
+
     pub fn set_snippet_keyword(&self, id: &str, keyword: &str) -> Result<()> {
         let entry = self
             .list()?
@@ -86,13 +108,15 @@ impl Store {
                 .execute("DELETE FROM snippet_keywords WHERE id=?1", [id])?;
             return Ok(());
         }
-        if !(2..=64).contains(&keyword.len()) || !keyword.bytes().all(|c| c.is_ascii_graphic()) {
-            bail!("keyword must contain 2–64 visible ASCII characters without spaces");
+        if !(2..=64).contains(&keyword.chars().count())
+            || keyword.chars().any(|c| c.is_whitespace() || c.is_control())
+        {
+            bail!("keyword must contain 2–64 visible characters without spaces");
         }
         validate_expansion(&entry.target)?;
         self.db.execute(
             "INSERT INTO snippet_keywords(id,keyword) VALUES(?1,?2)
-             ON CONFLICT(id) DO UPDATE SET keyword=excluded.keyword,enabled=1",
+             ON CONFLICT(id) DO UPDATE SET keyword=excluded.keyword",
             params![id, keyword],
         )?;
         Ok(())
@@ -143,7 +167,7 @@ impl Store {
         let mut result = Vec::new();
         for record in records {
             let record = record?;
-            // Synced or edited snippets can become templates or exceed the native limit.
+            // Synced or edited snippets can become malformed or exceed the native limit.
             if validate_expansion(&record.text).is_ok() {
                 result.push(record);
                 if result.len() > 1000 {
@@ -192,16 +216,35 @@ mod tests {
     fn unsafe_or_ambiguous_expansions_are_rejected() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         snippet(&store, "s", "literal");
-        for keyword in ["a", "a b", "a\nb", "中文"] {
+        for keyword in ["a", "a b", "a\nb"] {
             assert!(store.set_snippet_keyword("s", keyword).is_err());
         }
         assert!(store.set_snippet_keyword("s", &"x".repeat(65)).is_err());
+        store.set_snippet_keyword("s", "中文").unwrap();
         store.set_snippet_keyword("s", ";ok").unwrap();
         snippet(&store, "s", "{argument name=\"name\"}");
+        assert_eq!(store.snippet_expansions().unwrap().len(), 1);
+        assert!(store.set_snippet_keyword("s", ";ok").is_ok());
+        snippet(&store, "s", "{argument name=bad}");
         assert!(store.snippet_expansions().unwrap().is_empty());
         assert!(store.set_snippet_keyword("s", ";bad").is_err());
         snippet(&store, "s", &"😀".repeat(8193));
         assert!(store.snippet_expansions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn snippet_enable_is_local_and_survives_keyword_edits() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        snippet(&store, "s", "hello");
+        assert_eq!(store.snippet_expansion_enabled("s").unwrap(), None);
+        assert!(store.set_snippet_expansion_enabled("s", false).is_err());
+        store.set_snippet_keyword("s", "中文").unwrap();
+        assert_eq!(store.snippet_expansion_enabled("s").unwrap(), Some(true));
+        store.set_snippet_expansion_enabled("s", false).unwrap();
+        store.set_snippet_keyword("s", "你好").unwrap();
+        assert!(store.snippet_expansions().unwrap().is_empty());
+        store.set_snippet_expansion_enabled("s", true).unwrap();
+        assert_eq!(store.snippet_expansions().unwrap()[0].keyword, "你好");
     }
     #[test]
     fn expansion_settings_are_opt_in_and_persist() {
@@ -243,11 +286,11 @@ mod tests {
                 .unwrap();
         }
         assert!(store.snippet_expansions().is_err());
-        // An edit/sync can turn existing keyword entries into argument templates.
+        // An edit/sync can turn existing keyword entries into malformed templates.
         store
             .db
             .execute(
-                "UPDATE entries SET target='{argument}' WHERE id != 's1001'",
+                "UPDATE entries SET target='{argument' WHERE id != 's1001'",
                 [],
             )
             .unwrap();

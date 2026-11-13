@@ -21,6 +21,8 @@ mod saas;
 mod security;
 mod sharing;
 mod store;
+mod store_operations;
+mod oci;
 
 #[derive(Clone)]
 struct AppState {
@@ -354,8 +356,17 @@ async fn main() -> Result<()> {
         println!("Password set for {email}");
         return Ok(());
     }
+    if args.first().map(String::as_str) == Some("store-operator") {
+        anyhow::ensure!(
+            args.len() == 3 && matches!(args[2].as_str(), "grant" | "revoke"),
+            "usage: xcast-server store-operator EMAIL grant|revoke"
+        );
+        store_operations::set_operator(&db, &args[1], args[2] == "grant").await?;
+        println!("Store operator role {} for {}", args[2], args[1]);
+        return Ok(());
+    }
     if !args.is_empty() {
-        anyhow::bail!("usage: xcast-server [provision EMAIL | set-password EMAIL]");
+        anyhow::bail!("usage: xcast-server [provision EMAIL | set-password EMAIL | store-operator EMAIL grant|revoke]");
     }
     let state = AppState {
         db,
@@ -365,11 +376,28 @@ async fn main() -> Result<()> {
             .build()?,
     };
     let app = Router::new()
+        .route("/v2", axum::routing::any(oci::gateway))
+        .route("/v2/", axum::routing::any(oci::gateway))
+        .route("/v2/{*path}", axum::routing::any(oci::gateway))
         .route("/health", get(|| async { "ok" }))
+        .route("/store", get(store_operations::page))
+        .route("/store/", get(store_operations::page))
+        .route("/store/{asset}", get(store_operations::web))
+        .nest("/v1/store/portal", store_operations::routes())
+        .route(
+            "/v1/store/publishers/{id}",
+            get(store_operations::publisher)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
+        )
         .route("/v1/store/index", get(store::index))
+        .route("/v1/store/safety", get(store_operations::safety))
+        .route(
+            "/v1/store/containers/{name}/versions/{version}",
+            post(store::publish_container).layer(axum::extract::DefaultBodyLimit::max(8192)),
+        )
         .route(
             "/v1/store/extensions/{name}/versions/{version}/tarball",
-            get(store::download),
+            get(store::download).layer(axum::middleware::from_fn(sharing::private_response)),
         )
         .route(
             "/v1/store/extensions/{name}/versions/{version}",
@@ -410,6 +438,7 @@ async fn main() -> Result<()> {
         .route("/v1/teams/{team}/portal", post(saas::billing_portal))
         .route("/v1/billing/stripe/webhook", post(saas::stripe_webhook))
         .route("/v1/teams/{team}/ai/chat", post(saas::ai_chat))
+        .route("/v1/ai/models", get(saas::ai_models))
         .route("/v1/sessions", get(security::sessions))
         .route(
             "/v1/sessions/current",

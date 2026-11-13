@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "pages": [
+    "root",
+    "application",
+    "empty",
+    "list",
+    "actions",
+    "grid",
+    "detail",
+    "form"
+  ],
+  "form_edit": true,
+  "checkbox": true,
+  "note_save": true,
+  "empty_search": true,
+  "application_search": true,
+  "window_geometry": true,
+  "default_order": true
+}

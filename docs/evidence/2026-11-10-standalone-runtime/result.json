@@ -1,0 +1,20 @@
+{
+  "bundle_tree_sha256": "7ad7eec8f31dd35f7d8ee8d44b9d7d967b3f366b2a7cc20deb3c201c939f0830",
+  "desktop_sha256": "147718a75e07a78c03e14d367320aa13faab38d1647db64d1eb2bfc859b637de",
+  "info_plist_sha256": "196fd4e8c9eb9c5cd23eb136be45bd9f78df61324c94ea69b6550d52c78653b4",
+  "inherited_xcast_variables_removed": true,
+  "source_signature_verified": true,
+  "editor_ready": true,
+  "editor_raised": true,
+  "editor_frontmost": true,
+  "editor_empty_text": true,
+  "editor_empty_selection": true,
+  "selection_query_exit_code": 0,
+  "test_exit_code": 0,
+  "test_stdout": "standalone copied bundle: signature, isolated extension and GUI process PASS",
+  "test_stderr": "",
+  "temporary_children_removed": true,
+  "test_processes_remaining": 0,
+  "temporary_parent_removed": true,
+  "bundle_tree_unchanged": true
+}

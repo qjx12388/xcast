@@ -143,6 +143,21 @@ fn history_content(item: &ClipboardItem) -> Value {
 
 fn write_item_content(item: &ClipboardItem) -> Result<Value> {
     let mut content = item.content();
+    if !item.file_paths.is_empty() {
+        let urls = item
+            .file_paths
+            .iter()
+            .map(|file| {
+                let path = history_path(file)?;
+                if !path.is_absolute() || !path.exists() {
+                    bail!("clipboard file no longer exists");
+                }
+                Ok(crate::extension::path_file_url(&path))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        content.as_object_mut().unwrap().remove("files");
+        content["fileUrls"] = urls.into();
+    }
     if let Some(file) = &item.file_path {
         let path = history_path(file)?;
         if !path.is_absolute() || !path.exists() {
@@ -183,11 +198,30 @@ pub fn read(store: &Store, payload: &Value) -> Result<Value> {
             .filter(|s| !s.is_empty())
             .map(str::to_owned),
         html: current["html"].as_str().map(str::to_owned),
-        file_path: current
-            .get("file")
-            .map(crate::extension::decode_path)
+        file_path: if current.get("fileUrls").is_none() {
+            current
+                .get("file")
+                .map(crate::extension::decode_path)
+                .transpose()?
+                .map(|path| history_path_string(&path))
+        } else {
+            None
+        },
+        file_paths: current["fileUrls"]
+            .as_array()
+            .map(|urls| {
+                urls.iter()
+                    .map(|url| {
+                        let url = url.as_str().context("invalid clipboard URL")?;
+                        Ok(history_path_string(&crate::extension::path_from_file_url(
+                            url,
+                        )?))
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
             .transpose()?
-            .map(|path| history_path_string(&path)),
+            .unwrap_or_default(),
+        png_base64: current["pngBase64"].as_str().map(str::to_owned),
         ..Default::default()
     };
     Ok(store
@@ -320,6 +354,11 @@ fn watch_child(
                         if let Some(file) = &item.file_path {
                             item.file_path = Some(history_path_string(&history_path(file)?));
                         }
+                        item.file_paths = item
+                            .file_paths
+                            .iter()
+                            .map(|file| history_path(file).map(|p| history_path_string(&p)))
+                            .collect::<Result<_>>()?;
                         let now = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)?
                             .as_secs() as i64;
@@ -351,6 +390,105 @@ mod binary_path_tests {
     use std::os::unix::ffi::OsStringExt;
 
     #[test]
+    fn read_text_is_bounded_and_ignores_other_pasteboard_types() -> Result<()> {
+        // Only the unique test board is written; the general pasteboard is never opened.
+        let source = include_str!("clipboard.jxa");
+        let marker = "const board = $.NSPasteboard.generalPasteboard;";
+        assert_eq!(source.matches(marker).count(), 1);
+        let script = source.replace(marker, r#"
+          const board = $.NSPasteboard.pasteboardWithUniqueName;
+          const item = $.NSPasteboardItem.alloc.init;
+          if (request.fixtureText !== undefined) item.setStringForType($(request.fixtureText), $.NSPasteboardTypeString);
+          if (request.fixtureMarker) item.setStringForType($(''), $(request.fixtureMarker));
+          item.setStringForType($('<b>private html</b>'), $('public.html'));
+          item.setStringForType($('file:///private/file'), $('public.file-url'));
+          item.setDataForType($.NSData.dataWithBytesLength(Ref(), 0), $('public.png'));
+          board.clearContents;
+          board.writeObjects($([item]));
+        "#);
+        let read_fixture = |text: Option<&str>,
+                            marker: Option<&str>,
+                            respect_privacy: bool|
+         -> Result<std::process::Output> {
+            let mut child = Command::new("/usr/bin/osascript")
+                .args(["-l", "JavaScript", "-e", &script])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            let mut input = json!({"method": "read_text", "respect_privacy": respect_privacy});
+            if let Some(text) = text {
+                input["fixtureText"] = json!(text);
+            }
+            if let Some(marker) = marker {
+                input["fixtureMarker"] = json!(marker);
+            }
+            child
+                .stdin
+                .take()
+                .context("test stdin")?
+                .write_all(serde_json::to_string(&input)?.as_bytes())?;
+            Ok(child.wait_with_output()?)
+        };
+        let missing = read_fixture(None, None, true)?;
+        assert!(!missing.status.success());
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("does not contain text"));
+        let default_missing = read_fixture(None, None, false)?;
+        assert!(default_missing.status.success());
+        assert_eq!(serde_json::from_slice::<Value>(&default_missing.stdout)?, json!({"text": ""}));
+        for text in [Some("hello 🌍"), Some("")] {
+            let output = read_fixture(text, None, true)?;
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let value: Value = serde_json::from_slice(&output.stdout)?;
+            assert_eq!(value, json!({"text": text.unwrap_or("")}));
+        }
+        let boundary = "é".repeat(64 * 1024);
+        let output = read_fixture(Some(&boundary), None, true)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout)?["text"],
+            boundary
+        );
+        let output = read_fixture(Some(&(boundary + "a")), None, true)?;
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("128 KiB"));
+        for marker in [
+            "org.nspasteboard.ConcealedType",
+            "org.nspasteboard.TransientType",
+            "org.nspasteboard.AutoGeneratedType",
+            "org.nspasteboard.RestoredType",
+            "de.petermaurer.TransientPasteboardType",
+            "com.typeit4me.clipping",
+            "com.agilebits.onepassword",
+        ] {
+            let blocked = read_fixture(Some("private text"), Some(marker), true)?;
+            assert!(!blocked.status.success(), "marker {marker}");
+            assert!(String::from_utf8_lossy(&blocked.stderr).contains("privacy marker"));
+            let allowed = read_fixture(Some("private text"), Some(marker), false)?;
+            assert!(
+                allowed.status.success(),
+                "marker {marker}: {}",
+                String::from_utf8_lossy(&allowed.stderr)
+            );
+            assert_eq!(
+                serde_json::from_slice::<Value>(&allowed.stdout)?,
+                json!({"text": "private text"})
+            );
+        }
+        // Modern AppKit rejects the legacy identifier containing spaces on write.
+        assert!(source.contains("'Pasteboard generator type'"));
+        Ok(())
+    }
+
+    #[test]
     fn history_restore_writes_file_url() -> Result<()> {
         let path = std::env::temp_dir();
         let item = ClipboardItem {
@@ -376,6 +514,27 @@ mod binary_path_tests {
         };
         assert_eq!(history_content(&item)["file"], json!({"base64":"L3RtcC//"}));
         assert_eq!(history_path_string(Path::new("/tmp/normal")), "/tmp/normal");
+        Ok(())
+    }
+
+    #[test]
+    fn restore_multiple_files_and_png() -> Result<()> {
+        let first = std::env::temp_dir();
+        let second = std::env::current_dir()?;
+        let item = ClipboardItem {
+            file_paths: vec![history_path_string(&first), history_path_string(&second)],
+            png_base64: Some("iVBORw0KGgo=".into()),
+            ..Default::default()
+        };
+        let content = write_item_content(&item)?;
+        assert_eq!(
+            content["fileUrls"],
+            json!([
+                crate::extension::path_file_url(&first),
+                crate::extension::path_file_url(&second)
+            ])
+        );
+        assert_eq!(content["pngBase64"], "iVBORw0KGgo=");
         Ok(())
     }
 }

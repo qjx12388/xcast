@@ -1,0 +1,2 @@
+sandbox_extension_issue_file_to_process failed for /tmp/xcast-update-06wjk0j6/installed/XCast.app: 1 (Operation not permitted)
+2026-11-09 21:56:47.832 xcast-desktop[4154:1656036] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit

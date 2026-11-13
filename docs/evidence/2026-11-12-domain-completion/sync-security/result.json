@@ -1,0 +1,13 @@
+{
+  "launcherSettingsRoundtripOfflineFieldMergeAndLocalShortcuts": true,
+  "staleUpgradeIsAtomic": true,
+  "encryptedContentsAndOpaqueIdentifiers": true,
+  "plaintextWritesAndDeletesRejected": true,
+  "encryptedLauncherSettingsRoundtrip": true,
+  "missingWrongAndRecoveredKeyRetainLocalEdits": true,
+  "encryptedCreateEditDeleteAndConflictRoundtrip": true,
+  "crashRebaseAndDowngradeProtection": true,
+  "sessionNamesCurrentExpiryIsolationAndRevocation": true,
+  "logoutDisablesSyncAndRevokesRemoteSession": true,
+  "ownedFixturesRemoved": true
+}

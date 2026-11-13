@@ -1,0 +1,7 @@
+# Docker host capabilities: native acceptance
+
+The native debug bundle with SHA-256 `b9c92d8ba36d397ce2c48b30ecd9bf2efa73db120c64728fea379b0d3bb5ddde` connected to a freshly installed Docker runtime using the example extension image `xcast-capabilities-example-test:latest`. See `result.json` for the observed checks. The included screenshot shows the real native HTTPS prompt; the address is a deliberately invalid fixture.
+
+The selected test file contained 33 bytes. The example extension reports the length and the first 32 bytes, both of which matched the fixture; this run did not verify the last byte or an end-to-end file digest. Clipboard access used a unique nonsensitive marker. Before testing, the full existing pasteboard was backed up privately; afterward every item, type, and byte was restored and compared. No user clipboard content is included in this evidence. The test runtime's labeled containers and volumes were removed and verified absent.
+
+The permission window is a nonzero-layer osascript window whose external accessibility tree was unavailable. Button positions were calibrated against a window-only screenshot and its Core Graphics bounds on this display. The acceptance script checks the screenshot dimensions before clicking; this does not guarantee button positions across themes, OS versions, or displays, so recalibrate before reuse in a different environment. Earlier attempts that failed to detect the window were automation-probe failures, not evidence of product failure.

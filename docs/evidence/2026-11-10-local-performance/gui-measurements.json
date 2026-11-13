@@ -1,0 +1,62 @@
+{
+  "platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+  "machine": "arm64",
+  "cpu": "Apple M2 Max",
+  "logical_cpus": 12,
+  "memory_bytes": 34359738368,
+  "binary": "/Users/corrin/codexProjects/xcast/target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop",
+  "binary_sha256": "ade81682a4c900a94f287d8dcaa1a40b6ac205b0a780df6a65be5f260c486b0f",
+  "fixture_entries": 10000,
+  "total_entries_after_test": 10147,
+  "gui_process_samples": 10,
+  "search_samples": 20,
+  "fresh_gui_process_to_ax_input_ms": {
+    "min": 314.00595833110856,
+    "median": 326.2547499980428,
+    "p95": 348.17316666885745,
+    "max": 348.17316666885745
+  },
+  "ax_set_to_expected_result_ms": {
+    "min": 190.84445833141217,
+    "median": 254.78352083518985,
+    "p95": 277.51895833353046,
+    "max": 278.5505833380739
+  },
+  "measurements": {
+    "startup_ms": [
+      334.57037499465514,
+      338.47670833347365,
+      324.1557500005001,
+      314.00595833110856,
+      319.24462499591755,
+      328.35374999558553,
+      329.26279166713357,
+      321.1855000045034,
+      320.94949999736855,
+      348.17316666885745
+    ],
+    "search_ms": [
+      254.17708333407063,
+      277.51895833353046,
+      218.5098750051111,
+      273.33637500123587,
+      209.86624999932246,
+      272.3356666683685,
+      191.07704166526673,
+      274.1435416683089,
+      210.03066666889936,
+      257.75033333775355,
+      190.84445833141217,
+      278.5505833380739,
+      200.57304167130496,
+      273.919166669657,
+      218.36895833257586,
+      255.38995833630906,
+      206.9715833349619,
+      268.0130000007921,
+      215.74445832811762,
+      274.1627499999595
+    ]
+  },
+  "scope": "Debug GUI, isolated synthetic application/file entries, fresh processes with OS caches not cleared; AX observation includes automation overhead and is not physical keyboard latency. Clipboard watching disabled; osascript and IP networking denied."
+}

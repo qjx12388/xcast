@@ -1,0 +1,242 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      560,
+      365,
+      750,
+      475
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "通用设置",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      577,
+      411,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "外观",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "跟随系统"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      467,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:1",
+    "label": "返回搜索",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "立即"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      523,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:2",
+    "label": "语言",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "简体中文"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      579,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "窗口大小",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "标准"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      561,
+      635,
+      748,
+      87
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "个性化设置",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "保存后外观立即生效。“跟随系统”使用 macOS 外观，动画遵循系统“减少动态效果”设置。"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      561,
+      722,
+      748,
+      64.5
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "默认保存在本地",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "这些偏好仅保存在此 Mac 上，无需账号。"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1102,
+      803.5,
+      109,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "继续或运行所选操作",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      373,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "返回或关闭",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1224,
+      804,
+      69,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "显示或隐藏操作，Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "field:0",
+    "role": "FocusedUIElement"
+  }
+]

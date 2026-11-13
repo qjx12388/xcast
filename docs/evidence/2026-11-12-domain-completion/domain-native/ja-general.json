@@ -1,0 +1,242 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      450,
+      285,
+      680,
+      440
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "一般設定",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      467,
+      331,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "外観",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "システム"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      467,
+      387,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:1",
+    "label": "検索に戻る",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "すぐに"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      467,
+      443,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:2",
+    "label": "言語",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "日本語"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      467,
+      499,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "ウィンドウサイズ",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "コンパクト"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      451,
+      555,
+      678,
+      87
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "自分に合わせて設定",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "保存後すぐに外観が変わります。「システム」は macOS に従います。アニメーションは「視差効果を減らす」設定に従います。"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      451,
+      642,
+      678,
+      64.5
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "既定でローカルに保存",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "これらの設定はこの Mac に保存されます。アカウントは不要です。"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      877,
+      688.5,
+      121,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "続行または選択したアクションを実行",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      467,
+      293,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "戻る・閉じる",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1011,
+      689,
+      102,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "アクションを表示・非表示、Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "field:0",
+    "role": "FocusedUIElement"
+  }
+]

@@ -1,0 +1,135 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      525,
+      347,
+      750,
+      475
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "File Search",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      526,
+      393,
+      748,
+      128
+    ],
+    "help": "",
+    "id": "detail",
+    "label": "Search Directories\n\n/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-config-ai-1cooaa3s\n\nChoose up to 16 directories. Environment overrides take precedence. Spotlight must index these directories. Search returns up to 1000 results; narrow the query when this limit is reached.",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      949,
+      785.5,
+      208,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      542,
+      355,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1170,
+      786,
+      88,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "heading",
+    "role": "FocusedUIElement"
+  }
+]

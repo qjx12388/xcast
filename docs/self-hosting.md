@@ -4,7 +4,60 @@ The current delivery target is a local Mac app with a Docker API and PostgreSQL
 for sharing. Local launcher features need no account or paid Apple Developer
 membership. Apple distribution signing and notarization are optional future work.
 
+## Developer and operator console
+
+The same Docker server serves `/store` (default: <http://127.0.0.1:8787/store>).
+It supports English, 简体中文, 繁體中文, 日本語 and following the browser language.
+Developers submit archive/OCI releases and edit public profiles; a separate store
+operator reviews submissions, handles reports and inspects the audit log.
+New uploads await approval. Existing published versions survive migration with
+an explicit “migrated without human review” reason; no account receives an
+operator role automatically.
+
+Grant/revoke an **existing** dedicated operator account from the local terminal:
+
+```sh
+docker compose exec server xcast-server store-operator ops@example.com grant
+# Remove the role when access is no longer needed:
+docker compose exec server xcast-server store-operator ops@example.com revoke
+```
+
+Do not assign reviewers to their own submissions: self-approval is forbidden.
+The [operations guide](ecosystem-operations.md) covers account setup, approval,
+incident handling, API usage, backups and the limits of withdrawal.
+
 ## Start the service
+
+For the local Docker setup, run:
+
+```sh
+python3 scripts/local-cloud.py --connect
+```
+
+The helper creates missing secrets once, preserves existing credentials and the
+signing seed, builds/starts Compose, checks API health, and writes the public
+connection to `target/local-cloud-connection.json` and the desktop data directory's
+`cloud.json`. It never deletes database or registry volumes. Without `--connect`,
+it only writes the connection artifact. Restart XCast, or enter those two values
+in **XCast Settings → Cloud Services**. The native form accepts HTTPS origins or
+loopback HTTP, and validates the catalog key. Leave both fields empty to disconnect.
+Environment variables override the saved values. Tokens stay in macOS Keychain;
+connecting does not upload local data or enable background sync.
+
+The Compose OCI gateway is at `localhost:5002` by default, with persistent
+`registry_data`. Both API and OCI ports route through `xcast-server`; the raw
+registry has no host port. `XCAST_REGISTRY_PORT` changes the host port; also set
+`XCAST_OCI_PUBLIC_REGISTRY` to its public host:port before publishing images.
+Publishers log in as `xcast` with an API session and push only to
+`publishers/<account UUID>/<slug>`. Anonymous access is limited to approved,
+non-disabled manifest/config/layer digests. Reviewers have authenticated read
+access. See [publishing](extension-registry.md) and [safety operations](ecosystem-operations.md).
+For remote deployment, proxy the gateway through HTTPS and keep PostgreSQL and
+the raw registry private. Never proxy the raw registry directly. A native server
+uses `XCAST_OCI_UPSTREAM` for its private registry origin; Compose sets this to
+`http://registry:5000`. This remains a local deployment, without public TLS.
+
+The following manual setup remains available:
 
 Create `.env` from `.env.example` if you do not already have one. Set
 `POSTGRES_PASSWORD` to a long random **hex** string (for example, generate one with
@@ -51,7 +104,7 @@ commands use `XCAST_SYNC_URL` and the signed-in Keychain session, falling back t
 CLI `login EMAIL` save the login session in Keychain. Private sync uses the same
 Keychain-first credentials; environment fallback occurs only for a missing item,
 not for locked, unavailable or invalid Keychain sessions.
-Restart XCast with these variables in its process
+Alternatively, restart XCast with these variables in its process
 environment; the desktop does not read `.env` automatically:
 
 ```sh
@@ -72,7 +125,7 @@ granted again after rebuilding. See [macOS release modes](macos-release.md).
 
 Sign in through **SaaS Account**, then open **Private Sync**. **Sync Now** runs
 once; **Enable Background Sync** opts in to uploading/downloading Quicklinks,
-Snippets and Notes. Background sync defaults off and runs only while XCast is
+Snippets, Notes, favorites and command aliases. Background sync defaults off and runs only while XCast is
 open, initially when enabled and one minute after each completion or failure.
 The screen shows the latest result. Disabling sync or logging out stops future
 automatic runs; an in-flight run may finish. Local features need no account.
@@ -88,6 +141,29 @@ data and refuses sync: use the original token for that upgrade or a separate
 `XCAST_DATA_DIR` for another server/account. Do not delete the binding to bypass
 the check. Sync has conflict copies and retry retention. Keep local SQLite backups.
 
+## AI provider and model selection
+
+Set `XCAST_AI_ENDPOINT` to your OpenAI-compatible chat-completions endpoint,
+`XCAST_AI_API_KEY` to its private provider key and `XCAST_AI_MODEL` to the default
+model in the private `.env` file. Optional `XCAST_AI_MODELS` is a comma-separated
+list of additional allowed model IDs. Compose forwards these settings to the
+server; recreate only that service after changing them:
+
+```sh
+docker compose up -d --no-deps server
+```
+
+Authenticated `GET /v1/ai/models` returns the ordered, deduplicated allowlist
+(default first). Unknown models are rejected before quota or provider requests.
+Without a configured model/provider, AI reports unavailable; the server does
+not invent a provider or key. Account/team entitlements still apply. Model IDs
+must exist at your provider; the allowlist is not a provider capability probe.
+The native new-conversation form selects from this list and saves the selected
+model with the conversation. Follow-up and retry retain it. Retry replaces the
+last turn; stop discards late chunks without promising to stop provider billing.
+Local history is independently encrypted in Keychain-backed storage; AI prompts
+are still sent to the server/provider and are outside private-sync E2EE.
+
 ## Private sync encryption and sessions
 
 Sign in and open **Private Sync → Encryption Settings → Enable E2EE…**.
@@ -102,14 +178,19 @@ The random 32-byte recovery key stays in macOS Keychain, scoped to server URL
 and account. Contents use ChaCha20-Poly1305 with random nonces and authenticated
 account/collection/item/deletion context; original IDs use a separate derived
 HMAC key. The server stores ciphertext and opaque IDs, never the recovery key.
-Back up the recovery key privately before relying on encrypted sync:
+Back up the recovery key privately before relying on encrypted sync. In the native
+app, choose **Private Sync → Encryption Settings → Export Recovery Key…** and
+select a new file. Export creates a private mode-0600 file and refuses to overwrite
+an existing file or symlink. The exported file contains the recovery secret;
+keep a private copy independent of this Mac.
 
 ```sh
 # Set XCAST_SYNC_URL for all commands, or use your usual launcher environment.
 xcast-desktop encryption enable
 xcast-desktop encryption status
-# Export explicitly writes the secret to stdout; redirect only to a private file.
-(umask 077; xcast-desktop encryption export > /private/path/xcast-recovery.key)
+# Creates a new private file; refuses existing files/symlinks.
+xcast-desktop encryption export-file /private/path/xcast-recovery.key
+# The legacy `encryption export` command writes the secret to stdout.
 # On each new device, sign in, then use the masked Import Recovery Key… form, or:
 xcast-desktop encryption import < /private/path/xcast-recovery.key
 xcast-desktop sync
@@ -120,6 +201,17 @@ The local database pins the verified key and rejects a plaintext downgrade.
 The key is persisted before migration, allowing recovery after interruption.
 Losing all copies makes synced data unrecoverable; a password reset cannot help.
 The key export requires an authenticated server connection in this version.
+
+Favorites and command aliases now sync through the private `settings` collection,
+using stable launcher entry IDs. Per-field local edits survive remote merges;
+an edit made during an upload stays pending until the next sync. Alias collisions
+fail without advancing the cursor or partially applying the page: resolve the
+local conflicting alias and retry. Reset values are synced as defaults. Devices
+need matching entry IDs; application paths can differ between Macs. Hotkeys,
+usage counts, window size, calculation history and AI history stay on this Mac.
+Existing favorites/aliases are queued once on upgrade. With E2EE enabled, these
+preferences use the same ciphertext and opaque-ID protection as other private
+records; before enabling E2EE they are ordinary server-visible private records.
 
 Local SQLite, team sharing and AI remain outside E2EE. The server still sees
 account, collection, ciphertext size, timing and deletion flags. Existing server
@@ -158,8 +250,8 @@ and library remain available; local features require no account.
 
 ## Share extensions
 
-Follow [the registry guide](extension-registry.md) to configure `XCAST_STORE_URL`,
-pin the public key with `XCAST_STORE_PUBLIC_KEY`, and publish using
+Follow [the registry guide](extension-registry.md) to connect through native Cloud
+Services or configure `XCAST_STORE_URL` and `XCAST_STORE_PUBLIC_KEY`, then publish using
 `XCAST_STORE_TOKEN`. **Browse Extension Store** provides catalog search, install,
 update and removal. Catalog/download access is anonymous; publishing requires a
 token, package ownership and an immutable increasing version. The private seed

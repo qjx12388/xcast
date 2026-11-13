@@ -1,0 +1,9 @@
+{
+  "registry": "http://127.0.0.1:4873",
+  "package": "/Users/corrin/codexProjects/xcast/target/local-sdk/xcast-sdk-0.1.0.tgz",
+  "integrity": "sha512-FQkfr6caCzGuxHG+KxTV2/gFTJR70ARMWo4qciPrFhQi99Req89SdsR7cKpICKTwmnaT4i9/bib3Sj0n+KV2Cg==",
+  "clean_install": true,
+  "typecheck": true,
+  "host_worker": true,
+  "docker_worker": true
+}

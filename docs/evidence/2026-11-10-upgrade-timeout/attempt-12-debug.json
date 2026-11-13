@@ -1,0 +1,30 @@
+[
+  {
+    "time_ms": 1794380851620,
+    "stage": "worker-start"
+  },
+  {
+    "time_ms": 1794380917991,
+    "stage": "upgrade-return-ok"
+  },
+  {
+    "time_ms": 1794380917991,
+    "stage": "worker-before-send"
+  },
+  {
+    "time_ms": 1794380917991,
+    "stage": "worker-send-ok"
+  },
+  {
+    "time_ms": 1794380918012,
+    "stage": "ui-received"
+  },
+  {
+    "time_ms": 1794380918012,
+    "stage": "ui-update-enter"
+  },
+  {
+    "time_ms": 1794380918012,
+    "stage": "ui-update-end"
+  }
+]

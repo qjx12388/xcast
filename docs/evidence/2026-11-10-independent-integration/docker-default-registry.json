@@ -1,0 +1,20 @@
+{
+  "result": "passed",
+  "image_id": "sha256:8a3bbc930cfd84730540251fadd214b12f46f4a7f17ecb1f7c8a78a95e7d9132",
+  "build": "default npm registry; --no-cache; no registry build arguments",
+  "checks": [
+    "unauthenticated discovery rejected",
+    "authenticated Docker demo discovery",
+    "non-root process",
+    "persistent data volume writable",
+    "session created",
+    "extension worker rendered native view data",
+    "action accepted",
+    "clipboard host request returned without writing local clipboard",
+    "host response completes action",
+    "session deleted",
+    "deleted session unavailable"
+  ],
+  "clipboard": "No local clipboard API used; host response simulated.",
+  "cleanup": "container, volume and private environment file removed"
+}

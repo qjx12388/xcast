@@ -1,0 +1,7 @@
+{
+  "app": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "binarySHA256": "618d7c3e441485065b5333bc14cdbd55b6c7bd330d821e9b86ee804b99d579e3",
+  "macOS": "27.2.1",
+  "architecture": "arm64",
+  "signature": "local ad-hoc"
+}

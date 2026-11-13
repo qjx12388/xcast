@@ -1,10 +1,562 @@
 # Compatibility status
 
-## Current authoritative status (2026-11-09)
+## Product direction
+
+XCast is an independent local launcher. Raycast SDK compatibility and running
+Raycast extensions are not requirements. Third-party XCast extensions are to
+run inside Docker and connect to the native desktop client; a separate Docker
+account API is not an extension runtime. Local features must work without an
+account. The [roadmap](roadmap.md) and [remaining tasks](remaining-tasks.md)
+track this direction. Prior comparison and SDK notes below are retained as
+historical evidence, not release gates. New Docker support and its actual
+permission boundary is documented below. Native and real Docker acceptance
+are recorded in the [integration evidence](evidence/2026-11-10-independent-integration/README.md).
+
+### 2026-11-12 — Complete launcher application list
+
+Empty search retains every indexed application. Favorites and recently used
+items remain first; unused apps appear alphabetically under Applications.
+The previous eight-suggestion cap no longer drops applications, and name searches
+no longer stop at 64 results. Applications, Suggestions and the existing sections
+follow the saved English, 简体中文, 繁體中文 or 日本語 language.
+
+The launcher scans `/Applications`, `/System/Applications`,
+`/System/Library/CoreServices/Applications` and `~/Applications`, including deeply
+nested folders. It does not descend into app bundles or directory symlinks.
+Background refresh adds installed apps and removes confirmed missing bundles.
+Bundles elsewhere on disk are outside this scan; this is not a whole-disk app
+inventory. See [native acceptance](evidence/2026-11-12-all-applications/README.md).
+
+### 2026-11-12 — Scoped domain completion
+
+General Settings saves Compact (680×440), Standard (750×475) or Spacious
+(900×600) window sizes and applies them immediately and after restart. Form
+controls grow with the window; long launcher titles expose their full text in
+tooltips. Native acceptance covers compact/dark, standard/light and spacious/dark
+settings, search, actions, list/grid/detail and forms. This is three presets,
+not arbitrary theme/layout customization or multi-display endurance acceptance.
+
+Search normalizes Unicode NFKC and case, ranks whole tokens and multiword token
+prefixes, accepts bounded Damerau typos and deduplicates repeated app/file/extension
+targets. A 10,000-entry synthetic relevance test covers reversed words, typos,
+fullwidth/decomposed text, duplicates and nonsense; it does not establish real
+library latency on every Mac. Existing alias, pinyin, usage and favorite ranking
+remain. Calculator History saves the latest 100 copied calculations locally,
+supports recopy/reorder, single delete and clear, and stays outside private sync.
+
+The AI server exposes an authenticated model allowlist from `XCAST_AI_MODEL` and
+`XCAST_AI_MODELS`. The native conversation form selects a model; saved follow-up
+and retry retain it. Unknown models fail before quota/provider calls. Retry
+replaces the last turn instead of duplicating context; stop discards late chunks
+and clears the pending status. Acceptance uses an owned SSE provider, not a
+commercial provider or multimodal/tool-calling workflow. The local Docker server
+has no provider configured; ordinary local tools remain account-free.
+
+Docker Diagnostics checks CLI/daemon readiness under an eight-second deadline,
+with retry, Docker Desktop, installation and connections actions. The independent
+SDK [GitHub Repository Search](../extensions/examples/github-search/README.md)
+is an account-free Docker example with bounded public search, loading/error/retry,
+open and copy actions. Real GitHub/container protocol acceptance does not certify
+all third-party packages or real publisher adoption. SDK source is bundled,
+not published to npm. Host capability consent is not OS sandboxing: extension
+processes retain their container/Node filesystem and network access.
+
+Private sync now includes favorites/aliases with per-field pending changes and
+compare-and-swap acknowledgement. Hotkeys and usage counts stay local. Alias
+collisions roll back the page/cursor and require resolving the conflicting alias
+before retrying. E2EE protects settings contents and identifiers when enabled;
+matching launcher IDs are required between devices, and app paths may differ.
+Window sizes, calculator history and AI history are not synced.
+
+New native controls/messages are translated into English, 简体中文, 繁體中文 and
+日本語; catalog checks preserve template placeholders. Native four-language
+acceptance verifies saved language/size, immediate application, restart and the
+General/Calculator/Docker pages. Extension-authored text and raw diagnostics
+may retain their source language; human proofreading is still separate.
+
+See the [scoped plan](domain-completion-2026-11-12.md) and
+[verification evidence](evidence/2026-11-12-domain-completion/README.md).
+Physical keyboard/IME, human VoiceOver, clean-Mac acceptance and notarization
+are explicitly deferred by the user. Public hosting/operations and full Raycast
+parity are not established by this delivery.
+
+### 2026-11-11 — Private AI history and host OAuth broker
+
+AI history now uses authenticated encryption with an independent random Keychain
+key; it is separate from private-sync recovery keys. Valid legacy plaintext is
+atomically migrated without a plaintext backup; invalid data or unavailable keys
+fail closed and preserve the original file. Conversation actions allow disabling
+saving (persisted across restart) and clearing all saved/current history. Disabling
+saving retains existing encrypted history until cleared. File deletion cannot
+erase filesystem snapshots, prior backups or provider copies. Prompts still go to
+the selected team/server AI; this is local-at-rest encryption, not AI E2EE.
+
+Docker `OAuth.HostClient` keeps codes/verifiers/tokens in the host, limits requests
+to declared scopes/origins/path prefixes/methods, blocks redirects/private IPs,
+pins resolved addresses, and refreshes once after a 401. The approved API server is
+a trusted token recipient; literal echo detection cannot contain a malicious
+provider. Native **Extension Authorizations** supports disconnect and durable
+revocation retries. Local blocking precedes networking, and stale refresh cannot
+restore a disconnected grant. Raw-token APIs require separate `oauth.raw-tokens`
+permission and high-risk consent. This intentionally tightens old Docker callers;
+local account-free features remain usable. See [authoring and limits](docker-extensions.md#declared-host-oauth)
+and [verified evidence](evidence/2026-11-11-private-history-oauth-broker/README.md).
+
+### 2026-11-11 — Search settings, AI conversations and declared Docker OAuth
+
+Settings → File Search saves up to 16 existing directories, offers a native
+directory picker, reset to Home and Spotlight indexing diagnostics.
+`XCAST_FILE_SEARCH_ROOTS` still overrides saved directories. This uses Spotlight
+and existing macOS file permissions, with at most 1,000 results per search.
+
+SaaS AI now streams responses, retains local conversations and supports follow-up,
+stop and deletion. History is bounded to 20 conversations, 40 messages each,
+50,000 bytes per message and a 4 MiB file; older conversations may be evicted.
+Only the selected conversation is sent to its original server/team. History is
+encrypted locally with mode 0600 and an independent Keychain key, outside sync/E2EE; stopping discards late chunks
+but cannot promise that the provider stops processing. A corrupt history file
+is preserved and blocks new history writes until repaired or moved.
+
+Private Sync → Encryption Settings → Export Recovery Key… writes a new mode-0600
+file through a native save panel; existing files and symlinks are not overwritten.
+The CLI equivalent is `encryption export-file PATH`.
+
+Docker extensions may request host OAuth only with `oauth` permission and
+manifest-declared `xcastOAuth` providers. The native session prompt identifies
+the connection, extension, client, endpoints, scopes and API rules. Tokens stay
+in the host unless separately approved through `oauth.raw-tokens`. Only declared endpoints/client IDs and
+prepared loopback PKCE callbacks are accepted. Keychain namespaces bind runtime
+identity/credential, extension ID and the full provider declaration. This does
+not add a general host network grant or establish real-provider compatibility.
+See the [authoring guide](docker-extensions.md#declared-host-oauth) and
+[verification and limits](evidence/2026-11-11-config-ai-oauth/README.md).
+
+### 2026-11-11 — Usability and navigation
+
+Returning from a built-in page restores the root search query and selected entry
+by ID. Command Settings retains its filter and selected row after opening,
+saving or backing out of command preferences. The header back button shares the
+Escape navigation path and is available on Clipboard History and file search.
+Settings search accepts multiple words across titles, descriptions and explicit
+English/Chinese/Japanese keyword aliases, independently of the displayed language.
+
+Extension primary actions now respond to mouse clicks as well as AX activation;
+AX submission executes the action even while a multiline field is focused.
+Actionless views and empty action-filter results expose no unavailable primary
+action. The Actions panel sits above the footer so its search field cannot cover
+the footer buttons; those buttons remain clickable while the panel is open.
+Account, team and billing pages show readable summaries, with allowlisted account
+fields and real entitlement usage, instead of raw account/billing JSON or team IDs.
+Long metadata values use an ellipsis within their column; their full text remains
+available through the tooltip and accessibility tree.
+
+Native mouse/AX acceptance, appearance captures, package tests and the local
+Release replacement are recorded in the [usability evidence](evidence/2026-11-11-usability/README.md).
+The Release fixture passed on rerun, and a navigation loop passed 25 rounds;
+initial intermittent command-preferences navigation failures remain unexplained
+and are retained in that evidence.
+These changes require no account for local features and do not alter extension
+permissions. They do not establish full Raycast parity, physical-keyboard/IME
+acceptance or a complete human VoiceOver review.
+
+### 2026-11-11 — Third-party ecosystem operations
+
+The Docker server now serves a four-language developer/operator console at
+`/store`. Archive and digest-pinned OCI submissions begin pending, require an
+independent operator's approval, and enter the signed catalog at their highest
+approved SemVer. Developers manage public profiles and withdraw their releases;
+operators approve/reject, take down/restore, resolve private reports and inspect
+a paginated audit log. Reasons and optimistic revisions are mandatory for decisions.
+Each publisher has 20 pending slots; reporters have 100 open slots. Concurrent
+approval/report decisions and quota submissions have real PostgreSQL acceptance.
+
+The 007 migration preserves existing public versions as approved with an explicit
+legacy reason and grants no operator roles. Public archives now use `no-store`
+and return 404 after withdrawal. Previously cached content, installed code, signed
+indexes accepted within 24 hours, and direct OCI digest pulls cannot be revoked
+by this console. Taking down one version may reveal an older approved version;
+package-wide suspension is not implemented. Operators must inspect code/images;
+there is no automated scan, OCI mirroring, or security certification. Native Node
+and Docker runtime permissions are unchanged. Local features still need no account.
+
+Server tests, isolated API/migration/concurrency checks, full Docker restart/key
+persistence, browser developer-to-operator flows, four languages, responsive
+light/dark captures and dialog keyboard focus checks are recorded in the
+[operations evidence](evidence/2026-11-11-ecosystem-operations/README.md).
+The SDK remains repository source; public hosting and actual external developer
+onboarding/continuous operations are still deployment and human work.
+
+### 2026-11-11 — Languages and local Docker cloud
+
+Settings now offers System, English, 简体中文, 繁體中文 and 日本語. The saved
+language applies to native host controls, built-in search labels, settings,
+Store/account views and authorization prompts. Localized built-ins are searchable
+without changing their stable identifiers. User content, application names and
+extension-authored text remain intact; raw provider/server/OS diagnostics may
+remain in their source language. Translation catalog validation checks nonempty
+values and preserved placeholders; native acceptance covers all four languages,
+search and restart persistence. Human linguistic review remains open.
+
+**Cloud Services** saves a non-secret server URL and catalog verification key;
+HTTPS origins or loopback HTTP are accepted. Explicit environment settings take
+priority. Login tokens remain in Keychain, bound to their server. Connecting alone
+does not upload a library or enable automatic sync; local use needs no account.
+`scripts/local-cloud.py --connect` starts the local Docker API, PostgreSQL and
+persistent OCI registry, preserving existing secrets and data.
+After local Keychain unlock, private-sync acceptance passed on the installed
+production executable: two-desktop changes/deletion, Keychain credential priority,
+account isolation, network-failure retention/retry, concurrent-run exclusion and
+logout/opt-in persistence. All 312 workspace tests pass, including real Keychain
+checks and an isolated malformed-session/fallback regression. See the
+[current evidence](evidence/2026-11-11-local-cloud/README.md).
+
+Authenticated publishers can publish digest-pinned container manifests to the
+signed catalog. Native Store discovery, install, command execution, update and
+restart persistence passed against real OCI images. Updates use the existing
+volume-copy/rollback mechanism. The local registry binds to loopback and has no
+registry authentication. Remote TLS/authentication, hosted operations and third-party adoption remain
+separate work; local moderation is covered by the subsequent operations pass above; this is a working local publishing
+loop, not an already populated public marketplace. The SDK remains bundled source.
+Container workers are untrusted. They share their container with the gateway;
+host access follows XCast's existing explicit authorization boundary, not an
+additional sandbox guarantee. See the [local-cloud evidence](evidence/2026-11-11-local-cloud/README.md),
+[self-hosting guide](self-hosting.md) and [publishing guide](extension-registry.md).
+
+The native interface now shares a neutral dark palette and compact typography
+across search, action panels, extension lists, grids, details and forms. Search
+shows native application/file icons asynchronously and places installed tools
+ahead of configuration commands for an empty query. Grid symbols use Retina
+rasterization and a 64-point preview; form checkboxes display their labels.
+The note footer's Save Note button and its accessibility action both persist
+edits. Desktop build, 238 package tests and eight native window captures with
+search, note-save and form checks are recorded in the
+[interface evidence](evidence/2026-11-11-interface-polish/README.md).
+This is a visual refinement, not a claim of pixel parity with Raycast; keyboard,
+IME and full screen-reader traversal were not revalidated in this pass.
+
+The next interaction pass adds a shared **⌘K** action panel to main search,
+including filtering, persistent favorites, Show in Finder and item-specific edit,
+delete and snippet-keyword actions. Empty-query results group Favorites,
+Suggestions and Commands; suggestions sort by recent use, then launch count.
+All favorites and built-in commands remain available, with up to eight suggestions;
+nonempty queries return up to 64 matches. Usage and favorites are local SQLite
+records, excluded from sync, and require no account. Successful action dispatch
+records use, not proof that an external application completed its work.
+Snippet-keyword assignment now uses **⌘⇧K** to leave ⌘K available for actions.
+Standalone Detail metadata uses a right sidebar, and search/extension views share
+a compact footer. The [interaction evidence](evidence/2026-11-11-launcher-interactions/README.md)
+records 50 core and 239 desktop tests, nine native captures, favorite restart and
+launch-recording checks. These changes do not establish full Raycast parity;
+keyboard/IME and human VoiceOver testing remain outside this pass.
+
+The preferences pass adds **XCast Settings** from the footer, search and **⌘,**.
+General saves local System/Dark/Light appearance and return-to-search behavior;
+the hub links existing shortcut, clipboard, expansion, Docker, update and sync
+settings. Shared native surfaces, text, keycaps, toasts and built-in SVG symbols
+follow the palette. Metadata and accessory defaults follow appearance while
+explicit extension colors remain authored. The action panel fades in over 120 ms
+unless macOS Reduce Motion is enabled. Empty search results have no open/actions
+controls. Local features continue to require no account.
+
+The shared editor adds Option word movement/deletion, Command line
+movement/deletion, Shift selection and bounded undo/redo. Password fields do not
+retain edit history; replacing a field resets it, and marked composition shares
+its initial snapshot. These paths have unit coverage; this pass does not establish
+physical-keyboard or real IME acceptance. The
+[preferences evidence](evidence/2026-11-11-preferences/README.md) records the
+scope, native captures and remaining limits. Extension permissions and runtime
+boundaries are unchanged.
+
+The next local completion pass adds cached title/subtitle/note search terms,
+Chinese full-pinyin and initial matching, English word initials and multiword
+matching. Exact aliases and titles rank before prefix, substring and fuzzy
+matches; favorites and usage break relevance ties. A changed root query resets
+selection and scrolling to the first result. Arithmetic such as `2+3*4` works
+without `=`; plain numeric application names remain searchable. This is a
+deterministic local ranking, not personalized semantic search or polyphonic
+Chinese disambiguation.
+
+**Configure Alias & Shortcut** in root actions and **Command Settings** in
+Settings save local per-command aliases and global shortcuts. Aliases are
+case-insensitively unique; shortcut conflicts retain the prior binding. Launcher
+and command bindings update immediately, with registration rollback if saving
+fails. The settings list also exposes stale saved command preferences for
+cleanup. Aliases, shortcuts and usage are local, excluded from account sync.
+
+Local-extension OAuth loopback requests now reserve their listener before
+building the authorization URL. Default requests use an ephemeral port;
+explicit `http://127.0.0.1:<port>/callback` redirects fail before opening a browser
+if occupied. Reservations belong to one session, expire after 120 seconds,
+are consumed once and are capped at eight. The provider must accept the chosen
+redirect; providers requiring a fixed registered port still need explicit
+configuration. Existing PKCE, state and callback-route validation remain.
+Docker extensions now have a separate declared-provider host OAuth path,
+documented [above](#2026-11-11--search-settings-ai-conversations-and-declared-docker-oauth).
+
+`node scripts/create-extension.mjs my-tools` scaffolds a permission-free
+`@xcast/sdk` List extension; see the [authoring guide](docker-extensions.md).
+The SDK remains bundled source, not a published npm package. The
+[completion evidence](evidence/2026-11-11-gap-completion/README.md) records
+tests, real-Docker scaffold execution and native acceptance. These scoped
+changes do not establish complete Raycast feature or experience parity.
+
+Interactive text templates preserve an editor's CR/LF normalization of Return
+while still checking the exact keyword, target field, full text and selection.
+The CR/LF regression passes the helper self-test, all 284 workspace tests and
+native retesting in the [template evidence](evidence/2026-11-10-text-templates/README.md).
+
+The Docker extension runtime and desktop client use an independent HTTP/JSON
+protocol with a bearer token. The supplied Compose example runs one built-in
+extension per container with resource limits, without a Docker socket or host
+directory mount. The extension and gateway share a container; this is not a
+strong process isolation boundary between them, and the container has network
+access. A manifest permission is only a request: the native client defaults to
+denying host operations. Declared `clipboard.write` requires an explicit local
+per-session prompt; declared `browser.open` requires a separate confirmation for
+each absolute HTTPS address. The confirmation displays connection identity and
+the full address in a scrollable area. Only the initial URL is validated;
+browser redirects and private-network destinations remain possible. Declared
+`files.read` is limited to regular files selected in that session's native picker,
+512 KiB per read and 64 paths; declared `clipboard.read` returns only current
+plain text up to 128 KiB. Both require a separate native confirmation for every
+read and cancel with the session. Selected files use retained read-only handles,
+so replacing a path does not authorize a different file. In-place edits remain
+visible; directory-write races are not a promised strong boundary. Native
+Docker acceptance passed file/clipboard denial, allowance and repeat prompts,
+HTTPS denial/allowance and session-close cancellation; see the
+[scoped evidence](evidence/2026-11-10-docker-host-capabilities/README.md).
+Other host capabilities remain
+denied. The token may be stored locally in
+plaintext with mode 0600. The account service is separate. See
+[Docker extensions](docker-extensions.md) for configuration and limits.
+The client supports multiple separately configured Docker runtime connections,
+with per-connection catalog refresh and removal. The extension window displays
+the clipboard permission decision and can end the active session locally.
+The final bundle passed single-connection discovery/view, permission denial and
+allow, session close/cancel, and disconnect recovery. Two actual containers with
+same-name commands remained distinct in native search; per-connection failure
+preserved the other catalog. Native edit/refresh/remove also passed while
+preserving the other connection. A no-cache image build using the default npm
+registry and authenticated container lifecycle checks also passed. A separate
+container check verified default ten-minute idle session and worker cleanup
+without changing timeout settings.
+Editing or removing a connection from a different process does not revoke an
+already running session; end that session to discard its in-memory grant.
+
+Native **Docker Extensions** also manages local containers built for the XCast
+protocol: install a named image, upgrade to another version and roll back to the
+retained previous container and its data. It generates tokens, binds only loopback,
+stops the current container and copies its data to a separate volume before
+starting an upgrade, then checks authenticated discovery before accepting the
+new version. Failed upgrades restart the original container with its original
+volume. Rollback requires confirmation and restores the previous volume; newer
+writes remain in the newer version's separate volume. Legacy shared-volume
+rollback is rejected because past data cannot be reconstructed. Docker must be
+installed locally; external connections and the manual Compose workflow remain
+available. See [the container guide](docker-extensions.md#native-container-management)
+for the actual host/Docker permission boundary.
+The earlier rebuilt bundle passed native install, persistent retry, discovery, upgrade,
+rollback and failed-upgrade recovery against a real Docker daemon; a synthetic
+data-volume marker survived each transition. Docker daemon unavailability
+temporarily withholds connection edit/remove controls to protect managed tokens.
+The subsequent [data rollback acceptance](evidence/2026-11-10-container-data-rollback/README.md)
+passed on the rebuilt standalone bundle: upgrade copied v1 data to a distinct
+volume; cancelling rollback preserved v2 writes; confirmed rollback restored v1
+bytes and excluded v2-only files. A bad upgrade wrote into its copy before
+exiting, and the original container recovered with its original bytes. All 265
+workspace tests passed. Manual Compose still requires independent data backups.
+
+The subsequent [container recovery acceptance](evidence/2026-11-10-container-recovery/README.md)
+passed on the standalone bundle with 269 workspace tests. Native **Restart or
+Recover Container** restored stopped and interrupted-name instances. Failed
+recovery of a bad current version preserved both backup containers and the
+original data; confirmed rollback then restored the old service and authenticated
+discovery. Conflicting names require manual inspection. No data volume is deleted
+by these recovery operations.
+
+Native **Manage Retained Data…** lists only owned data volumes unused by any
+container. Permanent deletion requires confirmation and repeats ownership and
+reference checks; it removes only the selected volume without force or pruning.
+Snapshot helpers now have a 15-minute timeout; ordinary Docker commands retain
+60 seconds. [Native acceptance](evidence/2026-11-10-retained-volume-slow-copy/README.md)
+passed a 66.82-second controlled copy with equal data hashes, reference filtering,
+cancelled deletion and deletion of only the selected orphan. An earlier upgrade
+wait exceeded 180 seconds without an identified cause. A subsequent
+[diagnostic reproduction](evidence/2026-11-10-upgrade-timeout/README.md) also timed
+out with the target image and new volume active, while the UI showed Upgrading.
+Multiple later attempts passed; the failed wait remains unresolved. A separate
+readiness-budget defect is repaired: Docker status queries and authenticated
+catalog requests now share the remaining 20-second verification budget, including
+response-body waits. Slow-Docker and stalled-body regression tests pass; cleanup
+and synchronous scheduling may add small overhead. Copying, upgrade recovery and
+the complete upgrade have their own existing time limits. This does not establish
+the historical UI timeout's cause. Arbitrary large-volume
+performance remains unproven. HTTPS confirmation passed the scoped native
+acceptance linked above.
+
+The multi-file clipboard writer now materializes standard file URL representations
+before its short-lived JXA process exits. A general-pasteboard product reproduction
+and native Swift comparison isolated the second-URL loss; the repaired writer
+preserved both standard URLs across processes while retaining privacy markers.
+The final standalone bundle also passed native PNG and two-file history paste
+into an actual target, with both standard file URLs present, and configured source
+exclusion. Search was set through the native input control to avoid the current
+IME consuming its spaces; the real global shortcut still captured the paste target.
+Clipboard acceptance now makes a private durable backup before writing, restores
+only data it can identify as owned, and verifies item/type/byte equality. The
+earliest lost pre-test state is unavailable; a later backup cannot recover it.
+See [the repair evidence](evidence/2026-11-10-container-clipboard-repair/README.md)
+for build checks and scoped native results. The original 249/250 Bridge failure
+is now identified as a FilePicker test's initial-autofocus event expectation.
+The existing correction passes; restoring the old steps reproduces the failure
+in isolation, and the current full suite passes 250/250. See the
+[recovered evidence](evidence/2026-11-10-bridge-recovered/README.md).
+Future failures have full-log capture with timeout cleanup.
+
+Automatic snippet expansion now renders argument forms and `{clipboard}` in
+addition to date/time tokens. Values are inserted once as literals; rendered
+output is bounded to 16,384 UTF-16 units. Clipboard templates use only current
+plain text, respect privacy markers and leave the clipboard unchanged. These
+paths retain the keyword until the host responds and require the same writable
+AX field, original text and selection before replacing it. Escape, changed text,
+unsafe input or loss of the target cancels; unsupported fields have no blind
+backspace fallback. Native calls are checked separately, not atomically. Core
+and host protocol tests pass, as does scoped native acceptance for Space/Return/Tab,
+cancellation, changed targets, secure fields and exact clipboard restoration.
+Physical keyboard and marked IME remain unverified. See
+[Text Expansion](text-expansion.md) for the exact permission boundary.
+The broader [native regression](evidence/2026-11-10-native-regressions/README.md)
+passes offline search/recovery, script arguments/refresh, Pinyin composition in
+search/actions/forms and default accessibility checks. The ordinary-expansion
+full rerun and five maximum-body repeats pass; an initial 15-second maximum-body
+timeout's exact cause remains unconfirmed. A controlled startup configuration
+race was subsequently reproduced and repaired: unchanged configuration is no
+longer resent while the helper is starting, avoiding cancellation of an active
+insertion. Real configuration changes still cancel insertion. The sender
+regression passes. A second controlled failure identified matcher resets during
+temporary AX query failures while replaying consecutive expansions. Matching state
+is now retained while paused until the same field is verified; real focus changes
+and the five-second deadline still cancel and clear it. The helper regression and
+same controlled native scenario pass. The rebuilt bundle passes all 14 native
+ordinary-expansion cases and five further maximum-body repeats. A separate missing final buffered character
+remains unconfirmed; see [diagnosis evidence](evidence/2026-11-10-expansion-timeout/README.md).
+The acceptance runner now waits for the helper's initial active configuration and
+the owned editor's focused text field before typing, instead of helper PID alone.
+This does not acknowledge later configuration revisions or establish the earlier
+empty-output or missing-character cause.
+An earlier probe-free bundle passed 14/14 ordinary-expansion checks after an
+earlier unexplained Tab failure. Optional owned-editor diagnostics now record
+secure-input booleans per received event and every 100 ms, without key values.
+A temporary helper passed 30 alternating Tab/Space trials with no true secure-input
+samples; the packaged helper is covered by the separate full suite. The earlier
+Tab failure lacked input-time secure-state records and remains unconfirmed. See
+[final validation](evidence/2026-11-10-expansion-timeout/final-bundle-validation.json).
+
+A later controlled busy-editor reproduction identified a separate loss path:
+an AppKit editor stalled for 1.5 seconds while consuming the first long body,
+and the former one-second AX deadline discarded the buffered next expansion.
+The deadline is now five seconds; input remains paused until the same safe field
+is verified. The diagnostic scenario passed three times after the change.
+The host also queues configuration and interactive replies through one bounded,
+ordered writer rather than synchronously writing the helper pipe on the UI thread.
+Queue saturation/disconnection stops the helper; asynchronous write errors are
+detected by the next reconciliation or response. This does not establish the
+historical empty-output, missing-character, Tab or Upgrading causes. The acceptance
+runner now verifies actual editor foreground and secure-input state before typing;
+AX field focus alone was insufficient in a no-XCast control. See
+[current recovery evidence](evidence/2026-11-11-expansion-recovery/README.md).
+
+The `--standalone` local bundle includes Node, bridge dependencies and four
+native helpers and is ad-hoc signed; an earlier copied bundle ran with Node removed from
+PATH. Its bundled Node/bridge execution, persistence and GUI process liveness
+passed; helper execution and window visibility were not established. The source
+checkout was still present. Clean-Mac execution, Gatekeeper,
+Developer ID and notarization have not been verified. The latest rebuilt bundle
+passes [static preflight](evidence/2026-11-10-standalone-preflight/README.md) and
+the [runtime retest](evidence/2026-11-10-standalone-runtime/README.md), including
+bundled Node/Bridge execution in the same process, isolated extension storage
+and GUI process liveness. An unusually deep test data directory exceeded the
+UNIX socket path limit; a short private temporary directory passed.
+
+The current release build also passed [GUI performance measurements](evidence/2026-11-10-release-performance/README.md)
+with 10 launches and 20 searches per group. Median startup/search was
+277.92/128.10 ms with 10,000 synthetic entries and 267.21/147.20 ms with a
+148-entry real-library copy. These measurements include AX automation overhead;
+operating-system caches were not cleared. The real sample does not establish
+large-library performance.
+
+The launcher now exposes **Launcher Shortcut** and a `launcher-shortcut` CLI;
+saved changes apply after restart. Application discovery runs in the background,
+refreshes every 60 seconds and removes confirmed missing indexed apps; the
+`applications-refresh` CLI requests a refresh. Real-session shortcut activation,
+restart persistence, conflict warning and Alt-Space fallback passed on the
+rebuilt bundle. A local `global-hotkey` 0.9.0 patch uses macOS exclusive
+registration because ordinary registration can succeed without delivering the
+occupied shortcut. Background index startup and periodic addition/removal also
+passed; see the [integration evidence](evidence/2026-11-10-independent-integration/README.md).
+
+## Current authoritative status (2026-11-10)
 
 This summary is authoritative for the current implementation. The dated notes
 below are an implementation log and may describe an earlier state; they do not
 override this summary or constitute a claim of complete Raycast SDK parity.
+
+The earlier text-template build passed **284 workspace tests** (49 core,
+230 desktop, 5 server) and scoped native acceptance recorded in the
+[template evidence](evidence/2026-11-10-text-templates/README.md).
+Earlier release checks are recorded in [release evidence](evidence/2026-11-10-release-checks/README.md).
+Automatic updates use pinned Sparkle 2.10.1, immutable build-time feed/key,
+signed feed/archive enforcement and default-off persisted settings. Disposable
+native acceptance passed installation/relaunch, tampering rejection and failure
+recovery; see [automatic updates](automatic-updates.md). A normal local bundle
+requires no update feed or account.
+
+The launcher now publishes AX semantics from the existing 150 ms main loop,
+independently of rendering, using the shared mode label. Semantics-only snapshots
+preserve geometry when unchanged; changed snapshots remove disappeared nodes and
+clear old geometry until a render repopulates it. Render snapshots always rebuild
+geometry, while notification behavior retains its existing default. The native
+assertion harness failed its retained-frame check on the old implementation and
+passes on the new one. A strict occlusion regression failed on the old bundle
+because AX remained stale for ten seconds after authenticated upgrade readiness;
+the [preceding bundle](evidence/2026-11-10-upgrade-timeout/attempt-28.json) passed
+the strict occlusion regression in 69.350 seconds. The current bundle adds a
+same-batch AX focus/set fix, passed a previously failing regression, strict signature
+verification and 291 serial workspace tests (49 core, 237 desktop, 5 server); see
+[build evidence](evidence/2026-11-10-upgrade-timeout/final-batch-build-validation.json).
+A pure AX test reproduced the issue on the old bundle. After unlocking, debug and
+the final bundle each passed ten pure AX focus/value batches, including persisted
+field values. Human VoiceOver acceptance remains pending. A [snapshot parsing microbenchmark](evidence/2026-11-10-upgrade-timeout/snapshot-parse-benchmark.md)
+does not measure the end-to-end large-view update cost. Current system secure input is enabled, so final 15-case keyboard
+and post-fix template GUI checks remain pending; the default accessibility-window
+check exited at its secure-input preflight without injecting keys or yielding a new
+GUI acceptance result. Earlier native results describe their historical builds.
+
+The [native accessibility bridge](accessibility.md) now publishes launcher and
+notification semantics, precise navigation/hit bounds, secure text and selection,
+form traversal, editable notes/arguments and separate Detail/metadata/preview
+controls. [Native acceptance](evidence/2026-11-10-accessibility/README.md) includes
+real VoiceOver cursor traversal and actions, forward/reverse keyboard navigation,
+filtered actions, native chooser cancellation, long/empty/loading/error content
+and notification focus/teardown. This is scoped automated acceptance on this Mac,
+not a blanket accessibility certification or an exhaustive human listening audit.
+
+The [formal source security review](security-review-2026-11-10.md) fixed unbounded
+host work/session creation, blocked worker writes, broker shutdown held by escaped
+descendants, process registry cancellation/identity races and missing host approvals
+for Launch Services and Trash. Extensions now need native confirmation to open
+local files, applications, custom URL handlers or an explicit application, and to
+move paths to Trash. Default-handler HTTP(S) opens without embedded credentials
+remain prompt-free. These deliberate permission differences apply to SDK actions
+as well as direct host API calls. The preceding [integration evidence](evidence/2026-11-10-independent-integration/README.md)
+records **258 workspace tests** (46 core, 207 desktop, 5 server), **250 bridge
+tests**, **9 runtime tests**, and an ad-hoc signed standalone bundle.
+Extensions still require publisher
+trust: broad Seatbelt reads, host HTTP/private-network access and user-approved
+process execution remain material capabilities. Signatures authenticate registry
+metadata, not code safety. Complete escaped-descendant containment, independent
+penetration testing, Developer ID/notarization and clean-Mac distribution remain
+unaccepted. Earlier counts below describe preceding deliveries.
 
 The latest [measured-alignment/USB evidence](evidence/2026-11-08-phase-b-metadata-usb/README.md)
 records Markdown heading/divider, DatePicker radius and ActionPanel row/keycap
@@ -314,6 +866,19 @@ the Keychain directly; only the desktop host mediator can read or write these
 items. This change has bridge and Rust unit coverage, but no GUI or interactive
 Keychain-consent acceptance was run in this cycle.
 
+## 2026-11-11 — OAuth loopback callback timing
+
+Accepted OAuth loopback sockets explicitly return to blocking mode with bounded
+read/write timeouts. On macOS this prevents inherited nonblocking mode from
+rejecting a valid callback whose HTTP bytes arrive after accept. The host reads
+the complete CRLF-terminated HTTP header block within a 16 KiB request bound
+before replying, preventing resets caused by closing with unread headers.
+Callback state,
+PKCE and redirect validation remain enforced, including the registered
+`http://127.0.0.1:18443/callback` URI. Regression tests bind ephemeral listeners
+without opening a browser or changing process environment, allowing concurrent
+test processes without competing for the registered production port.
+
 ## 2026-11-06 — OAuth callback binding
 
 OAuth PKCE callbacks now require the registered extension package name when the
@@ -378,7 +943,7 @@ Reference: installed Raycast for macOS 2.10.1.0, plus official [manual](https://
 | Area | Current state | Next acceptance gate |
 | --- | --- | --- |
 | Native launcher window | GPUI window, native text input, selection and composition support, keyboard search, Option+Space focus shortcut, and Escape to hide the root search window | Hands-on visual, shortcut, IME, VoiceOver and multi-display tests |
-| Application search | App bundles within three directory levels under system and user Applications folders, SQLite ranking | Background indexing, latency test |
+| Application search | All app bundles under system/user Applications folders and system CoreServices/Applications, including deep subfolders; full empty-query list and uncapped matching results | Bundles outside these roots, broader latency acceptance |
 | Quicklinks and Snippets | CLI and in-window create/edit/delete, search and open/copy; named argument prompts with URL-safe Quicklink substitution; opt-in local system-wide Snippet keywords; extension-prefilled creation and keyword settings have real-window acceptance | Dynamic placeholders, synced/per-snippet keyword controls, broader editor and IME acceptance; see dated subset and limits |
 | Calculator | Local arithmetic search with `=` prefix; Return copies a finite result | GUI interaction test, advanced units and conversions |
 | File search, clipboard history, notes, window management | Local Notes, Spotlight search, opt-in clipboard history and partial native window operations; see dated evidence | Remaining Raycast behavior and broader native acceptance |
@@ -400,7 +965,7 @@ Host-side environment metadata is injected on every command, tool, and resource 
 
 “Full compatibility” remains a final target. The current shim covers the pinned public `@raycast/api` 2.11.1 runtime names, with the behavioral and acceptance limits in the authoritative summary above; this does not establish that arbitrary Raycast extensions will work. Each release must publish the exact API baseline, test samples, passing behavior and known differences. XCast cloud services are independent of Raycast services.
 
-The SDK now exposes `getApplications()`, `getApplications(path)`, `getDefaultApplication(path)`, `getFrontmostApplication()`, `getSelectedFinderItems()`, `getSelectedText()`, and `trash(path)`. The unfiltered application list uses the same shallow `/Applications`, `/System/Applications`, and user Applications scan as launcher search; it may omit apps installed elsewhere and returns only `name` and `path`. File-specific application queries use macOS NSWorkspace and include a bundle identifier when available. Frontmost app and Finder selection queries use macOS automation; Finder selection rejects when Finder is not frontmost. `trash()` moves one or more absolute paths to the system Trash through macOS Foundation. `Action.Trash` and the deprecated `TrashAction` alias invoke it and call `onTrash` after host success. These calls cross the extension sandbox only through the host protocol. Local protocol tests, host queries for `/etc/hosts`, and a real temporary-file Trash operation passed; Finder selection has not yet been exercised with Finder frontmost in a real extension session. Browser extension APIs and many other SDK features are still missing. AI support and its limits are described below.
+The SDK now exposes `getApplications()`, `getApplications(path)`, `getDefaultApplication(path)`, `getFrontmostApplication()`, `getSelectedFinderItems()`, `getSelectedText()`, and `trash(path)`. The unfiltered SDK application list now queries the macOS application registry through the bundled helper and returns `name`, `path`, and a bundle identifier when available. This registry helper uses a private macOS API and has a different discovery boundary from the launcher directory scan described above. File-specific application queries use macOS NSWorkspace and include a bundle identifier when available. Frontmost app and Finder selection queries use macOS automation; Finder selection rejects when Finder is not frontmost. `trash()` moves one or more absolute paths to the system Trash through macOS Foundation. `Action.Trash` and the deprecated `TrashAction` alias invoke it and call `onTrash` after host success. These calls cross the extension sandbox only through the host protocol. Local protocol tests, host queries for `/etc/hosts`, and a real temporary-file Trash operation passed; Finder selection has not yet been exercised with Finder frontmost in a real extension session. Browser extension APIs and many other SDK features are still missing. AI support and its limits are described below.
 
 On macOS, extension processes use `sandbox-exec` with network denied and writes restricted to per-extension storage. Node's permission model restricts reads to the extension, bridge and storage directories and denies child processes and native addons. The OS profile still permits broad file reads, so file read isolation depends on Node's permission model; this is not a complete security boundary against a malicious runtime escape. The implementation has been tested locally on macOS only. Inspect extension source and dependencies before installation.
 
@@ -578,7 +1143,7 @@ References: [Raycast Clipboard](https://developers.raycast.com/api-reference/cli
 
 Reference: [Raycast Snippets](https://manual.raycast.com/snippets).
 
-Select a Snippet and press ⌘K to set a unique, case-sensitive visible-ASCII
+Select a Snippet and press ⌘⇧K to set a unique, case-sensitive visible-ASCII
 keyword of 2–64 characters. Text Expansion settings provide explicit permission
 requests, Enable/retry, Pause and editable app exclusions. Observation is off by
 default and requires at least one eligible snippet. Keywords and settings stay
@@ -593,7 +1158,7 @@ It receives configuration through stdin, never uses the clipboard, and keeps the
 current token, pending body and up to 256 subsequent keyboard events in memory.
 Bodies are capped at 16,384 UTF-16 units and inserted asynchronously in chunks of
 at most 4,096 units without splitting surrogate pairs. A temporary AX failure
-pauses insertion pending confirmation of the same safe field; a one-second
+pauses insertion pending confirmation of the same safe field; a five-second
 failure, focus change or cancellation discards pending input. Already inserted
 text cannot be rolled back. Secure-field detection is best effort. Browser
 password fields, IME, remapped keys and custom editors are not generally accepted.
@@ -2156,3 +2721,117 @@ reset; key rotation/disable are absent. Sessions are logins, not attested device
 revocation cannot erase downloaded content/keys or cancel authorized in-flight
 requests. Extension permission boundaries remain unchanged: untrusted workers
 and host-mediated access, not an OS sandbox guarantee. Local use needs no account.
+
+
+### 2026-11-11 — Store safety and OCI distribution policy
+
+Store operators can disable a version or suspend a publisher/package across all
+current and future versions, with mandatory reasons, revision conflict checks,
+independent restoration and audit. This is separate from withdrawal. The signed
+safety feed binds desktop receipts to the store origin/key and retains monotonic
+revision/time checks. Store launch/update/rollback/recovery and active worker/
+container monitoring enforce restrictions; stopped containers retain volumes and
+are not restarted automatically on restoration. A denied rollback checks the
+retained version before stopping the current container. Terminal worker failures
+clear the interactive view and controls while displaying the reason.
+Valid offline snapshots last up
+to 24 hours; manual local tools remain usable without an account.
+
+Compose routes both public API/OCI ports through the server gateway and exposes
+no raw registry port. Publisher-scoped authenticated push/review and approved-only
+anonymous manifest/config/layer reads prevent known-digest download bypasses.
+Different versions of one package require different image digests. Existing raw
+`/xcast/...` repositories need publisher-namespace migration; legacy Store installs
+need signed receipts, and arbitrary external legacy runtime provenance may require
+reinstallation from the catalog.
+
+See [safety evidence](evidence/2026-11-11-ecosystem-safety/README.md) for real Docker,
+browser and native acceptance. Refresh is periodic (60 seconds; GUI checks every
+five seconds), not immediate. Downloaded copies, old clients and host users running
+images manually cannot be revoked. In-flight external requests cannot be recalled.
+The existing Docker/Node permission boundary remains; this is not an OS sandbox
+or security certification. Public TLS hosting, notarization and human/hardware
+accessibility acceptance remain separate.
+
+
+### 2026-11-11 — Native navigation publication timing
+
+AX publication now waits for GPUI input observers to synchronize form values and
+filtered lists. Visible windows publish semantics with rendered geometry; periodic
+semantic publication remains available for hidden/minimized windows. This fixes
+reproduced cases where an immediate Save was rejected against a stale scene, or
+a newly exposed Back button had no rendered bounds. Scene validation is unchanged:
+old index-based actions still expire when content/filter/selection changes.
+
+The old standalone Release fails the native timing regression; the corrected
+Release passed 100 rapid mixed mouse/AX navigation rounds, hidden edit/save plus
+10 visible rounds, the native publication contract, and the original full
+interface fixture. Desktop build, 257 tests and standalone packaging passed.
+See [timing evidence](evidence/2026-11-11-navigation-timing/README.md). The original
+wrong-hub incident lacks a complete event trace, so these reproduced races are
+not asserted to be its unique cause. Physical keyboard, IME, human VoiceOver and
+notarization remain separate. Local use and extension permission boundaries are
+unchanged.
+
+
+### 2026-11-12 — Local operations, independent SDK and configurable AI
+
+Local Docker rehearsal now supports repeatable publisher/reviewer/user workflows,
+including report, withdrawal, restoration and managed safety disable/restore.
+Verdaccio hosts `@xcast/sdk@0.1.0`; clean external installation, main-entry type
+checking, React hooks and offline container rendering are verified. Scaffolded
+extensions can pin the SDK and lockfile. Utils runtime exports remain untyped;
+this is not complete Raycast API parity or public npm publication.
+
+Account-free AI Commands use a user-edited, private local configuration, supporting
+OpenAI Chat Completions and Anthropic Messages streaming protocols. No endpoint
+or model is preconfigured, and no automatic provider checks occur. Both protocol
+fixtures run only on loopback; real service acceptance is deliberately left to the
+user. Commands support explicit input previews, follow-ups, retry, cancellation,
+encrypted history and selected text attachments. Tools are opt-in, bounded, and
+limited to calculation and shared-document search. No arbitrary shell/network/file
+write tools are exposed. Citation markers are model-generated and not factual
+verification; retrieval uses lexical chunks, not embeddings. Network cancellation
+may leave the background HTTP read alive until its timeout.
+
+See [local setup](local-ecosystem.md), [AI configuration](local-ai.md) and
+[validation evidence](evidence/2026-11-12-local-ecosystem-ai/README.md).
+Existing extension process permissions are unchanged and are not an OS sandbox.
+
+### 2026-11-12 — Application icons before first launch
+
+Application icons now read `CFBundleIconFile` resources directly, accepting both
+names with and without an extension. NSWorkspace remains the fallback for asset
+catalogs and other file types. Disk cache keys include bundle/plist/icon resource
+metadata and bypass the former path-only cache; exact generic application fallback
+icons are not persisted. Search rows publish each resolved icon immediately.
+
+The existing 60-second application scan also invalidates changed in-memory icons
+and retries failed lookups. Cold-cache native acceptance verified Sublime Text and
+IntelliJ IDEA, plus a never-launched fixture whose icon changes without restarting
+XCast. The original user incident for those two real applications could not be
+replayed against their already populated macOS caches. The stale-placeholder bug
+was reproduced with an isolated fixture before the fix. All 276 desktop tests,
+standalone Release packaging and strict deep signature verification passed.
+See [application icon evidence](evidence/2026-11-12-application-icons/README.md).
+
+XCast's own macOS bundle now also declares and embeds its original application
+icon in every packaging mode. Previously the bundle had neither an icon resource
+nor `CFBundleIconFile`, so fixing lookup caches alone could not provide its icon.
+The packaged ICNS contains all ten standard 1x/2x representations. See
+[XCast icon evidence](evidence/2026-11-12-xcast-app-icon/README.md).
+
+### 2026-11-12 — Native Dock/Finder window lifecycle
+
+Native application, Edit and Window menus now expose Close, Minimize, Hide, Show
+Main Window and Quit. Closing hides the launcher and retains its view; Dock/Finder
+reopen restores the existing window, draft and focus, including after minimizing.
+Cmd-W/M/H/Q are reserved ahead of extension actions. Saved language changes refresh
+the native menus in English, Simplified Chinese, Traditional Chinese and Japanese.
+Quit requests extension closure and stops native helpers.
+
+Local acceptance covers 60 search/form recovery cycles, repeated Finder opens,
+menu/Dock Quit and actual Dock/Finder icon captures. Desktop tests passed 277/277.
+See [Dock/Finder evidence](evidence/2026-11-12-dock-finder/README.md) for scope and
+screenshots. Hardware keyboard/IME, human VoiceOver, clean-Mac and notarization
+acceptance remain deferred; this does not establish full Raycast parity.

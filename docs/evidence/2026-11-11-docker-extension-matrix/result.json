@@ -1,0 +1,16 @@
+{
+  "result": "passed",
+  "checks": [
+    "install rejects explicit port 0",
+    "all seven controls individually reach the real container via host dispatch",
+    "five undeclared host operations rejected through actual host dispatch",
+    "existing runtime rejects different image",
+    "missing /bin/sh during clone fails and restores old running container and data",
+    "concurrent install, upgrade and rollback block on cross-process flock and leave a running owned container"
+  ],
+  "error": null,
+  "cleanup": {
+    "labelled_containers_removed": true,
+    "labelled_volumes_removed": true
+  }
+}

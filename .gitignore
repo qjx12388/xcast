@@ -1,4 +1,6 @@
 /target/
+/.codegraph/
+/output/
 /.env
 /secrets/
 .env.*
@@ -10,3 +12,6 @@ __pycache__/
 *.sqlite-shm
 *.sqlite-wal
 .DS_Store
+extensions/sdk/dist/
+extensions/sdk/LICENSE
+*.tgz

@@ -1,0 +1,6 @@
+[DEBUG-nav] action="press" id="settings" event_scene="13954879715764162034" current_scene=13954879715764162034 selected=0 heading=root command_parent=false settings_parent=false
+[DEBUG-nav] action="press" id="item:8" event_scene="1481278659031028177" current_scene=1481278659031028177 selected=0 heading=XCast Settings command_parent=false settings_parent=false
+[DEBUG-nav] action="set" id="input" event_scene="12312321427904694081" current_scene=12312321427904694081 selected=0 heading=Command Settings command_parent=false settings_parent=true
+[DEBUG-nav] action="press" id="item:0" event_scene="17688763994859314261" current_scene=17688763994859314261 selected=0 heading=Command Settings command_parent=false settings_parent=true
+[DEBUG-nav] action="set" id="field:0" event_scene="13993515803117238436" current_scene=13993515803117238436 selected=0 heading=Calculator command_parent=true settings_parent=true
+[DEBUG-nav] action="press" id="submit" event_scene="13993515803117238436" current_scene=17606881847448707432 selected=0 heading=Calculator command_parent=true settings_parent=true

@@ -1,0 +1,11 @@
+{
+  "result": "failed",
+  "checks": [],
+  "error": "slow upgrade",
+  "executable_sha256": "e58def9358fa81a29d72dfe2d84d962a0cf4c586c33cd557963d8d3f195f42a1",
+  "cleanup": {
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  },
+  "note": "Uninstrumented reproduction; still Upgrading after 242 seconds although authenticated catalog was ready. No root cause inferred."
+}

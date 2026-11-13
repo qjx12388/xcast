@@ -1,0 +1,10 @@
+{
+  "result": "passed",
+  "checks": [
+    "slow copy exceeds 60 seconds and preserves data hash",
+    "cancel deletion preserves all fixture volumes",
+    "delete removes only selected unreferenced volume; referenced volumes excluded"
+  ],
+  "executable_sha256": "43f20f64fe7a6a8843df67a72c798743fc971f64ad60f6ac7236ce5ae25708ea",
+  "slow_copy_elapsed_seconds": 66.7268775420016
+}

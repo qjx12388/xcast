@@ -1,0 +1,30 @@
+{
+  "workspace_tests": {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "passed": 290,
+    "package_passed": [
+      49,
+      236,
+      5,
+      0
+    ]
+  },
+  "standalone_bundle": {
+    "command": "scripts/bundle-macos.sh",
+    "strict_signature_verification": "passed",
+    "executable_sha256": "af634e70ae9124c4b5f2ec5869ee9c9ee4b26cb5c8c852db8c55acc48f581024"
+  },
+  "native_occlusion_regression": "attempt-28.json",
+  "notes": [
+    "Existing compiler warnings remain.",
+    "No temporary product upgrade/UI probes remain."
+  ],
+  "keyboard_acceptance": {
+    "command": "python3 scripts/acceptance/accessibility-window.py",
+    "result": "blocked-before-input",
+    "secure_input": true,
+    "accessibility_trusted": true,
+    "screen_locked": false,
+    "note": "User cannot restart iTerm2 now; no further assistance requested."
+  }
+}

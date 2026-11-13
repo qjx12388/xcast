@@ -1,0 +1,1 @@
+PASS: native cloud validation and persistence without environment URL, zh-CN settings, search and restart, zh-TW settings, search and restart, ja settings, search and restart, en settings, search and restart, follow system preference, signed OCI digest native install and command rendering, signed real OCI update and restart persistence

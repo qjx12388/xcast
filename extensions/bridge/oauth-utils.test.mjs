@@ -83,7 +83,7 @@ test('OAuthService refreshes expired tokens, uses configured encoding/parser, an
     tokenRefreshResponseParser: value => ({ access_token: value.nested.token, expires_in: 3600 }) });
   assert.equal(await service.authorize(), 'parsed-refresh');
   const request = fixture.calls.find(call => call.method === 'oauth_refresh_tokens').payload;
-  assert.deepEqual(request, { endpoint: 'https://provider.example/refresh', clientId: 'owned-client',
+  assert.deepEqual(request, { providerName: 'Fixture', providerId: 'work', endpoint: 'https://provider.example/refresh', clientId: 'owned-client',
     refreshToken: 'original-refresh', bodyEncoding: 'json', rawResponse: true });
   assert.equal(fixture.stored().refreshToken, 'original-refresh');
   assert.equal(fixture.stored().idToken, 'original-id');

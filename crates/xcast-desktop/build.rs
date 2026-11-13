@@ -36,6 +36,23 @@ fn main() {
         clipboard_status.success(),
         "clipboard watcher failed to compile"
     );
+    println!("cargo:rerun-if-changed=src/accessibility.m");
+    let ax_object = target.join("accessibility.o");
+    assert!(Command::new("/usr/bin/clang")
+        .args(["-c", "src/accessibility.m", "-o"])
+        .arg(&ax_object)
+        .status()
+        .expect("Objective-C compiler")
+        .success());
+    assert!(Command::new("/usr/bin/ar")
+        .arg("rcs")
+        .arg(target.join("libxcast_ax.a"))
+        .arg(&ax_object)
+        .status()
+        .expect("archiver")
+        .success());
+    println!("cargo:rustc-link-search=native={}", target.display());
+    println!("cargo:rustc-link-lib=static=xcast_ax");
     let space_object = target.join("space_move.o");
     let space_status = Command::new("/usr/bin/clang")
         .args(["-c", "src/space_move.m", "-o"])

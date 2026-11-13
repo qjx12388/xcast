@@ -1,0 +1,2 @@
+2026-11-12T17:10:43.003910Z  INFO sqlx::postgres::notice: relation "_sqlx_migrations" already exists, skipping
+2026-11-12T17:10:43.010053Z  INFO xcast_server: xcast server listening addr=127.0.0.1:58129

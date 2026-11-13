@@ -1,0 +1,4 @@
+XCast application menu titles: []
+Traceback (most recent call last):
+  File "<stdin>", line 5, in <module>
+AssertionError: XCast has no standard Quit application menu

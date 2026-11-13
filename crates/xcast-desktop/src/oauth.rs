@@ -21,7 +21,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub const LOOPBACK: &str = "http://127.0.0.1:18443/callback";
 const MAX_CALLBACK: u64 = 16_384;
 type Reply = std::result::Result<String, String>;
 struct Entry {
@@ -70,8 +69,9 @@ pub fn redirect(value: &str) -> Result<Url> {
         return Ok(url);
     }
     let url = endpoint(value)?;
-    if url.scheme() == "http" && value != LOOPBACK {
-        bail!("OAuth loopback redirect must be {LOOPBACK}");
+    if url.scheme() == "http" && (url.host_str() != Some("127.0.0.1")
+        || url.port().is_none_or(|port| port == 0) || url.path() != "/callback" || url.query().is_some()) {
+        bail!("OAuth loopback redirect must use http://127.0.0.1:<port>/callback");
     }
     Ok(url)
 }
@@ -88,19 +88,55 @@ fn one(url: &Url, key: &str) -> Result<Option<String>> {
     Ok(values.into_iter().next())
 }
 
+fn validate_state(state: &str) -> Result<()> {
+    anyhow::ensure!((16..=256).contains(&state.len()) && state.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)), "invalid OAuth state");
+    Ok(())
+}
+
+/// Owned by one extension session; reservations cannot be consumed by another extension.
+#[derive(Default)]
+pub struct LoopbackReservations(HashMap<String, (TcpListener, Instant)>);
+impl LoopbackReservations {
+    pub fn prune(&mut self) { self.0.retain(|_, (_, until)| Instant::now() < *until); }
+
+    pub fn prepare(&mut self, payload: &Value) -> Result<Value> {
+        self.prune();
+        let state = payload["state"].as_str().context("OAuth state required")?;
+        validate_state(state)?;
+        anyhow::ensure!(!self.0.contains_key(state), "OAuth state already reserved");
+        anyhow::ensure!(self.0.len() < 8, "Too many pending OAuth requests");
+        let port = if let Some(uri) = payload["redirectURI"].as_str() {
+            let url = redirect(uri)?;
+            anyhow::ensure!(url.scheme() == "http", "OAuth reservation requires a loopback redirect");
+            url.port().context("OAuth callback port required")?
+        } else { 0 };
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+            .with_context(|| format!("OAuth callback port {port} unavailable; close the conflicting service or configure another registered redirect"))?;
+        let uri = format!("http://{}/callback", listener.local_addr()?);
+        self.0.insert(state.to_owned(), (listener, Instant::now() + Duration::from_secs(120)));
+        Ok(json!({"redirectURI":uri}))
+    }
+
+    pub fn take(&mut self, payload: &Value) -> Result<Option<TcpListener>> {
+        self.prune();
+        let state = payload["state"].as_str().context("OAuth state required")?;
+        if let Some((listener, _)) = self.0.remove(state) {
+            anyhow::ensure!(payload["redirectURI"].as_str() == Some(format!("http://{}/callback", listener.local_addr()?).as_str()), "OAuth reserved redirect mismatch");
+            Ok(Some(listener))
+        } else {
+            anyhow::ensure!(payload["loopbackPrepared"] != true, "OAuth callback reservation expired; start authorization again");
+            Ok(None)
+        }
+    }
+}
+
 struct Registration {
     state: String,
     receiver: mpsc::Receiver<Reply>,
 }
 impl Registration {
     fn new(state: &str, redirect: Url) -> Result<Self> {
-        if !(16..=256).contains(&state.len())
-            || !state
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        {
-            bail!("invalid OAuth state");
-        }
+        validate_state(state)?;
         let (sender, receiver) = mpsc::channel();
         let mut map = pending().lock().unwrap();
         if map.contains_key(state) {
@@ -197,6 +233,10 @@ pub fn authorize(payload: &Value) -> Result<Value> {
 }
 
 pub fn authorize_with_cancel(payload: &Value, cancelled: &AtomicBool) -> Result<Value> {
+    authorize_reserved(payload, cancelled, None)
+}
+
+pub fn authorize_reserved(payload: &Value, cancelled: &AtomicBool, reserved: Option<TcpListener>) -> Result<Value> {
     let url = endpoint(payload["url"].as_str().context("OAuth URL required")?)?;
     let redirect = redirect(
         payload["redirectURI"]
@@ -232,19 +272,30 @@ pub fn authorize_with_cancel(payload: &Value, cancelled: &AtomicBool) -> Result<
         }
     }
     let registration = Registration::new(state, redirect.clone())?;
-    let listener = if redirect.as_str() == LOOPBACK {
-        let listener = TcpListener::bind("127.0.0.1:18443")
-            .context("OAuth callback port 18443 unavailable")?;
-        listener.set_nonblocking(true)?;
+    let listener = if redirect.scheme() == "http" {
+        let listener = if let Some(listener) = reserved { listener } else {
+            TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, redirect.port().context("OAuth callback port required")?))
+                .context("OAuth callback port unavailable; choose another registered redirect")?
+        };
+        anyhow::ensure!(redirect.as_str() == format!("http://{}/callback", listener.local_addr()?), "OAuth listener redirect mismatch");
         Some(listener)
-    } else {
-        None
-    };
+    } else { anyhow::ensure!(reserved.is_none(), "Unexpected OAuth callback reservation"); None };
     if std::env::var("XCAST_OAUTH_TEST_NO_BROWSER").as_deref() != Ok("1") {
         Command::new("/usr/bin/open")
             .arg(url.as_str())
             .spawn()
             .context("open OAuth provider")?;
+    }
+    wait_for_callback(registration, listener, cancelled)
+}
+
+fn wait_for_callback(
+    registration: Registration,
+    listener: Option<TcpListener>,
+    cancelled: &AtomicBool,
+) -> Result<Value> {
+    if let Some(listener) = &listener {
+        listener.set_nonblocking(true)?;
     }
     let until = Instant::now() + Duration::from_secs(120);
     while Instant::now() < until {
@@ -254,17 +305,32 @@ pub fn authorize_with_cancel(payload: &Value, cancelled: &AtomicBool) -> Result<
         if let Some(listener) = &listener {
             match listener.accept() {
                 Ok((mut stream, address)) if address.ip().is_loopback() => {
-                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    // Accepted sockets inherit O_NONBLOCK on macOS.
+                    stream.set_nonblocking(false)?;
+                    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                    stream.set_write_timeout(Some(Duration::from_secs(2)))?;
                     let mut first = String::new();
-                    let read = BufReader::new(&stream)
-                        .take(MAX_CALLBACK + 1)
-                        .read_line(&mut first);
-                    let accepted = if read.is_ok() && first.len() as u64 <= MAX_CALLBACK {
+                    // Drain bounded headers before replying; unread bytes can reset the connection.
+                    let read = (|| -> std::io::Result<bool> {
+                        let mut reader = BufReader::new(&stream).take(MAX_CALLBACK + 1);
+                        reader.read_line(&mut first)?;
+                        let mut line = String::new();
+                        loop {
+                            line.clear();
+                            if reader.read_line(&mut line)? == 0 {
+                                return Ok(false);
+                            }
+                            if line == "\r\n" {
+                                return Ok(reader.limit() > 0);
+                            }
+                        }
+                    })();
+                    let accepted = if read.unwrap_or(false) {
                         match first.split_whitespace().collect::<Vec<_>>().as_slice() {
                             ["GET", path, "HTTP/1.1" | "HTTP/1.0"]
                                 if path.starts_with("/callback?") =>
                             {
-                                deliver(&format!("http://127.0.0.1:18443{path}")).is_ok()
+                                deliver(&format!("http://{}{path}", listener.local_addr()?)).is_ok()
                             }
                             _ => false,
                         }
@@ -370,6 +436,78 @@ mod tests {
 
     fn state() -> String {
         uuid::Uuid::new_v4().simple().to_string()
+    }
+
+    #[test]
+    fn reservations_avoid_conflicts_are_session_scoped_and_expire() -> Result<()> {
+        let mut a = LoopbackReservations::default();
+        let mut b = LoopbackReservations::default();
+        let first = state(); let second = state();
+        let one = a.prepare(&json!({"state":first}))?;
+        let two = b.prepare(&json!({"state":second}))?;
+        assert_ne!(one, two);
+        assert!(b.prepare(&json!({"state":state(), "redirectURI":one["redirectURI"]})).is_err());
+        let payload = json!({"state":first,"redirectURI":one["redirectURI"],"loopbackPrepared":true});
+        assert!(b.take(&payload).is_err());
+        let listener = a.take(&payload)?.unwrap();
+        assert!(a.0.is_empty());
+        assert!(a.take(&payload).is_err());
+        drop(listener);
+        b.0.get_mut(&second).unwrap().1 = Instant::now(); b.prune();
+        assert!(b.0.is_empty());
+        assert!(b.take(&json!({"state":second,"redirectURI":two["redirectURI"],"loopbackPrepared":true})).is_err());
+        for uri in ["http://localhost:123/callback","http://127.0.0.1:1/other","http://127.0.0.1:1/callback?extra=1"] {
+            assert!(a.prepare(&json!({"state":state(),"redirectURI":uri})).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn oauth_callback_checks_state_and_returns_code() -> Result<()> {
+        let state = state();
+        let mut reservations = LoopbackReservations::default();
+        let prepared = reservations.prepare(&json!({"state":state}))?;
+        let listener = reservations.take(&json!({"state":state,"redirectURI":prepared["redirectURI"],"loopbackPrepared":true}))?.unwrap();
+        let address = listener.local_addr()?;
+        let registration = Registration::new(
+            &state,
+            Url::parse(prepared["redirectURI"].as_str().unwrap())?,
+        )?;
+        let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+        let worker_cancelled = cancelled.clone();
+        let worker = thread::spawn(move || {
+            wait_for_callback(registration, Some(listener), &worker_cancelled)
+        });
+        let result = (|| -> Result<()> {
+            for (query, expected) in [
+                ("state=unknown&code=bad".to_owned(), "400 Bad Request"),
+                (format!("state={state}&code=test-code"), "200 OK"),
+            ] {
+                let mut stream = std::net::TcpStream::connect(address)?;
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(5)))?;
+                // Let accept run before sending the HTTP request (Darwin inheritance regression).
+                thread::sleep(Duration::from_millis(100));
+                write!(stream, "GET /callback?{query} HTTP/1.1\r\n")?;
+                stream.set_read_timeout(Some(Duration::from_millis(100)))?;
+                let mut byte = [0];
+                let early = stream.read(&mut byte);
+                anyhow::ensure!(matches!(early, Err(ref error) if matches!(error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut)),
+                    "callback replied before complete HTTP headers: {early:?}");
+                write!(stream, "Host: {address}\r\n\r\n")?;
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                let mut response = String::new();
+                BufReader::new(stream).read_line(&mut response)?;
+                anyhow::ensure!(response.starts_with(&format!("HTTP/1.1 {expected}")), "{response}");
+            }
+            Ok(())
+        })();
+        cancelled.store(true, Ordering::Release);
+        let answer = worker.join().expect("OAuth callback thread");
+        result?;
+        assert_eq!(answer?["authorizationCode"], "test-code");
+        Ok(())
     }
 
     #[test]
@@ -547,6 +685,8 @@ mod tests {
             "raycast://oauth",
             "com.raycast:/oauth",
             "http://public.example/callback",
+            "http://127.0.0.1:0/callback",
+            "http://127.0.0.1:18444/other",
             "https://user:pass@auth.example/callback",
             "https://auth.example/callback#fragment",
         ] {

@@ -1,0 +1,21 @@
+{
+  "build_profile": "release",
+  "fixture_entries": 10000,
+  "total_entries_after_test": 10147,
+  "gui_process_samples": 10,
+  "search_samples": 20,
+  "fresh_gui_process_to_ax_input_ms": {
+    "min": 268.7137916655047,
+    "median": 277.9226041639049,
+    "p95": 299.5760416670237,
+    "max": 299.5760416670237
+  },
+  "ax_set_to_expected_result_ms": {
+    "min": 39.89516667206772,
+    "median": 128.09733333415352,
+    "p95": 210.09416667220648,
+    "max": 309.835916661541
+  },
+  "entries_before_test": 10000,
+  "binary_sha256": "e36676b0891d24709c8d053f56ee93cf5a78309c48ed50e9cf5f551c7ad9f18b"
+}

@@ -1,0 +1,25 @@
+{
+  "result": "passed",
+  "checks": [
+    "native connection settings saved",
+    "discovery",
+    "search and view",
+    "permission status and end control visible",
+    "action denied and clipboard unchanged",
+    "normal close deletes remote session",
+    "pending permission cancelled and session deleted",
+    "disconnect error visible",
+    "reconnect and reopen, then delete session",
+    "interrupted session cleanup observed",
+    "approved unique clipboard write",
+    "original clipboard restored and verified"
+  ],
+  "observations": {
+    "interrupted_session_cleanup": {
+      "delete_status": 200,
+      "meaning": "still present after reconnect; deleted by test",
+      "idle_expiry_verified": false
+    }
+  },
+  "executable_sha256": "32f05770f03d8c7f44316bcd94520efe9dc4071f8b14407bfb8650834bc36e1b"
+}

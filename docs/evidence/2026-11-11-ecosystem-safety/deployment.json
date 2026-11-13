@@ -1,0 +1,53 @@
+{
+  "services": [
+    {
+      "service": "postgres",
+      "state": "running",
+      "health": "healthy",
+      "published_ports": [
+        {
+          "URL": "127.0.0.1",
+          "TargetPort": 5432,
+          "PublishedPort": 5432,
+          "Protocol": "tcp"
+        }
+      ]
+    },
+    {
+      "service": "registry",
+      "state": "running",
+      "health": "",
+      "published_ports": [
+        {
+          "URL": "",
+          "TargetPort": 5000,
+          "PublishedPort": 0,
+          "Protocol": "tcp"
+        }
+      ]
+    },
+    {
+      "service": "server",
+      "state": "running",
+      "health": "healthy",
+      "published_ports": [
+        {
+          "URL": "127.0.0.1",
+          "TargetPort": 8787,
+          "PublishedPort": 5002,
+          "Protocol": "tcp"
+        },
+        {
+          "URL": "127.0.0.1",
+          "TargetPort": 8787,
+          "PublishedPort": 8787,
+          "Protocol": "tcp"
+        }
+      ]
+    }
+  ],
+  "raw_registry_host_ports": {},
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "signature": "ad-hoc; strict deep verification passed",
+  "notarized": false
+}

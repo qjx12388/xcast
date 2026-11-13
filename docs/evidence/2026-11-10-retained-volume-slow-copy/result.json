@@ -1,0 +1,15 @@
+{
+  "result": "passed",
+  "checks": [
+    "slow copy exceeds 60 seconds and preserves data hash",
+    "cancel deletion preserves all fixture volumes",
+    "delete removes only selected unreferenced volume; referenced volumes excluded"
+  ],
+  "executable_sha256": "749859e451ab01da50291d5f5b4007bafe173a5331cfedadfdcc20e5d63ad4c3",
+  "slow_copy_elapsed_seconds": 66.81621866700152,
+  "cleanup": {
+    "runtime_id": "06d1f651-ad38-4b0e-9b01-86686da2de71",
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  }
+}

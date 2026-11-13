@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "rounds": 10,
+  "mouse_back": true,
+  "hidden_setup": true,
+  "binary": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+}

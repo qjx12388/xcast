@@ -1,0 +1,57 @@
+#0 building with "orbstack" instance using docker driver
+
+#1 [internal] load build definition from Dockerfile
+#1 transferring dockerfile: 759B done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/node:22-bookworm-slim
+#2 DONE 0.0s
+
+#3 [internal] load .dockerignore
+#3 transferring context: 2B done
+#3 DONE 0.0s
+
+#4 [ 1/11] FROM docker.io/library/node:22-bookworm-slim
+#4 DONE 0.0s
+
+#5 [internal] load build context
+#5 transferring context: 28.69kB 0.0s done
+#5 DONE 0.0s
+
+#6 [ 4/11] RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
+#6 CACHED
+
+#7 [ 3/11] COPY bridge/package.json bridge/package-lock.json ./
+#7 CACHED
+
+#8 [ 7/11] COPY runtime/ /app/runtime/
+#8 CACHED
+
+#9 [ 6/11] COPY bridge/icons/ ./icons/
+#9 CACHED
+
+#10 [ 5/11] COPY bridge/*.mjs ./
+#10 CACHED
+
+#11 [ 2/11] WORKDIR /app/bridge
+#11 CACHED
+
+#12 [ 8/11] COPY sdk/ /app/sdk/
+#12 CACHED
+
+#13 [ 9/11] COPY examples/github-search/ /app/extension/
+#13 DONE 0.1s
+
+#14 [10/11] RUN node /app/runtime/install-dependencies.mjs /app/extension
+#14 DONE 0.2s
+
+#15 [11/11] RUN mkdir /data && chown -R node:node /app /data
+#15 DONE 0.2s
+
+#16 exporting to image
+#16 exporting layers 0.1s done
+#16 writing image sha256:96870b560e13d933c612a97e13b1d06fcf4db856d16ac970402d3335961a05d7 done
+#16 naming to docker.io/library/xcast-github-search:domain-20261112 done
+#16 DONE 0.1s
+
+View build details: docker-desktop://dashboard/build/orbstack/orbstack/n2lbz2u2fgiivoirqhhztba5t

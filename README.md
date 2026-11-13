@@ -1,11 +1,28 @@
 # XCast
 
-An open-source Rust launcher for macOS, under active development. This repository contains a GPUI search window, SQLite-backed application/Quicklink/Snippet entries, an interactive React extension bridge, and a self-hosted PostgreSQL API. See [compatibility status](docs/compatibility.md) before evaluating Raycast compatibility.
+An open-source Rust launcher for macOS, under active development. This repository contains a GPUI search window, SQLite-backed local entries, an interactive React extension bridge, and an optional self-hosted PostgreSQL API. Raycast is an experience reference; XCast develops its own extension platform. Third-party extensions can run in Docker and connect to the native app through the [XCast SDK and runtime](docs/docker-extensions.md). See [current behavior](docs/compatibility.md) and [remaining work](docs/remaining-tasks.md) for the verified scope.
 
 The current target is local Mac use with Docker-based extension and team item
 sharing. Start with [local use and self-hosting](docs/self-hosting.md). No paid
 Apple Developer account is needed for this mode. See the [roadmap](docs/roadmap.md)
 for deferred distribution and hosted-service work.
+
+## Language and local cloud
+
+**XCast Settings → General → Language** offers English, 简体中文, 繁體中文,
+日本語 and Follow System. The choice persists locally and translates host
+screens, built-in command search and host authorization prompts. Application
+names, user content and extension-authored text keep their original language.
+
+Run `python3 scripts/local-cloud.py --connect` to start the local Docker API,
+PostgreSQL and OCI registry, preserve existing secrets/data, and connect XCast.
+Restart the app or edit **Settings → Cloud Services**. Sign in only for account
+features; background sync remains opt-in. Publishers can push an immutable OCI
+digest and submit it for independent review before signed Store install/update.
+Open [the local developer/operator console](http://127.0.0.1:8787/store) for profiles,
+submissions, review, reports and audit in four languages. See
+[self-hosting](docs/self-hosting.md), [submission](docs/extension-registry.md) and
+[ecosystem operations](docs/ecosystem-operations.md).
 
 ## Build
 
@@ -16,7 +33,7 @@ cargo test --workspace
 cargo run -p xcast-desktop
 ```
 
-The desktop app scans top-level `/Applications` and `/System/Applications` app bundles on startup. It stores local entries in `~/Library/Application Support/XCast/xcast.sqlite`. Set `XCAST_DATA_DIR` to use a separate directory during development.
+The desktop app scans `/Applications`, `/System/Applications` and `~/Applications` in the background on startup and every 60 seconds, including nested app folders to depth three. It stores local entries in `~/Library/Application Support/XCast/xcast.sqlite`. Set `XCAST_DATA_DIR` to use a separate directory during development.
 
 Build a minimal signed development bundle with `scripts/bundle-macos.sh`
 (`--release` is optional). It produces `target/debug/bundle/XCast.app`, with Bundle
@@ -29,15 +46,27 @@ source checkout and Node on PATH for extensions. For a self-contained production
 bundle with Developer ID signing, notarization and Gatekeeper checks, see
 [macOS releases](docs/macos-release.md).
 
+For local use without the source checkout, run `scripts/bundle-macos.sh
+--standalone`. This builds `target/debug/bundle/XCast.app` with Node, the bridge
+and native helpers included. The default ad-hoc signature does not require a paid
+Apple Developer account; the app is not notarized, and macOS may require you to
+approve opening it. `XCAST_NODE_PATH` and `XCAST_NODE_LICENSE_PATH` select a
+portable Node installation and its license if they cannot be detected.
+
 Executable scripts with Raycast metadata can be registered using
 `script-commands-add FOLDER`. See [Script Commands](docs/script-commands.md) for
 arguments, output modes, permissions and compatibility limits.
+
+Press **⌘K** on a search result to open its actions: open/copy, add or remove
+Favorites, and item-specific edit, delete or Show in Finder actions. An empty
+query groups Favorites, Suggestions and Commands. Suggestions use local recent
+usage and launch counts; favorites and usage stay on this Mac without an account.
 
 Search **Clipboard History** to enable local clipboard capture, search previous
 copies, paste, pin or clear items. Capture starts off. See
 [Clipboard history](docs/clipboard-history.md) for retention, shortcuts and privacy.
 
-Select a Snippet and press **⌘K** to assign its keyword, then search **Text
+Select a Snippet and press **⌘⇧K** to assign its keyword, then search **Text
 Expansion** to grant permissions and enable system-wide expansion. It starts off;
 keywords and app exclusions stay local. See [Text Expansion](docs/text-expansion.md)
 for shortcuts, permissions and compatibility limits.
@@ -100,9 +129,15 @@ printf 'Hello' | XCAST_SYNC_URL=http://127.0.0.1:8787 XCAST_SYNC_TOKEN=YOUR_TOKE
 Search **Browse Extension Store** in the launcher to browse, search, install,
 update and remove packages from a signed registry. Set `XCAST_STORE_URL` and the
 trusted `XCAST_STORE_PUBLIC_KEY` when launching XCast. Browsing and installation
-need no account; publishing requires a registry account. The Store also supports
+need no account; submission requires a registry account and public distribution requires operator approval. The Store also supports
 **Add Local Extension…**, folder reveal and local command unregistration when
 offline. Removal preserves saved extension data and local source folders.
+
+Operators can disable installed Store versions or suspend entire packages through
+a signed safety feed. The Docker OCI gateway also blocks public downloads of
+unapproved, withdrawn or disabled images, including known digests and layers.
+Offline Store execution uses a valid safety snapshot for up to 24 hours; local
+manual tools remain accountless. See [safety operations](docs/ecosystem-operations.md).
 
 See [registry setup and publishing](docs/extension-registry.md) for configuration,
 archive limits and API usage. A valid signature authenticates catalog metadata;

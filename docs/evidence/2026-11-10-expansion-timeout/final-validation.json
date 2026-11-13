@@ -1,0 +1,20 @@
+{
+  "workspace_serial": {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "core_passed": 49,
+    "desktop_passed": 231,
+    "server_passed": 5,
+    "failed": 0
+  },
+  "workspace_parallel": {
+    "result": "failed",
+    "failure": "sync::tests::sync_lock_rejects_overlap_and_releases_on_drop",
+    "assertion": "lock(&path).is_ok() after dropping the first lock",
+    "note": "This unrelated failure is not diagnosed or repaired; the serial pass does not explain it."
+  },
+  "standalone_build": "passed",
+  "strict_signature_verification": "passed",
+  "final_desktop_sha256": "43f20f64fe7a6a8843df67a72c798743fc971f64ad60f6ac7236ce5ae25708ea",
+  "helper_sha256": "2ab72f0f683a636569a4a6abef1edd92f5bca1dd1e073013d9482ef2c1f21781",
+  "temporary_product_probe_present": false
+}

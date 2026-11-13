@@ -1,11 +1,11 @@
 // Adapted from the GPUI 0.2.2 text input example (Apache-2.0).
 // GPUI's EntityInputHandler is required for macOS marked-text/IME events.
 use gpui::{
-    actions, div, fill, hsla, point, prelude::*, px, relative, rgb, rgba, size, App, Bounds,
-    ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton,
-    MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ScrollHandle,
-    ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
+    actions, div, fill, point, prelude::*, px, relative, rgba, size, App, Bounds, ClipboardItem,
+    Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle,
+    Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PaintQuad, Pixels, Point, ScrollHandle, ShapedLine, SharedString, Style, TextRun,
+    UTF16Selection, UnderlineStyle, Window,
 };
 use std::ops::Range;
 use unicode_segmentation::*;
@@ -18,6 +18,22 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("right", Right, None),
         KeyBinding::new("shift-left", SelectLeft, None),
         KeyBinding::new("shift-right", SelectRight, None),
+        KeyBinding::new("alt-left", WordLeft, None),
+        KeyBinding::new("alt-right", WordRight, None),
+        KeyBinding::new("alt-shift-left", SelectWordLeft, None),
+        KeyBinding::new("alt-shift-right", SelectWordRight, None),
+        KeyBinding::new("cmd-left", LineStart, None),
+        KeyBinding::new("cmd-right", LineEnd, None),
+        KeyBinding::new("cmd-shift-left", SelectLineStart, None),
+        KeyBinding::new("cmd-shift-right", SelectLineEnd, None),
+        KeyBinding::new("shift-home", SelectHome, None),
+        KeyBinding::new("shift-end", SelectEnd, None),
+        KeyBinding::new("alt-backspace", DeleteWordLeft, None),
+        KeyBinding::new("alt-delete", DeleteWordRight, None),
+        KeyBinding::new("cmd-backspace", DeleteLineStart, None),
+        KeyBinding::new("cmd-delete", DeleteLineEnd, None),
+        KeyBinding::new("cmd-z", Undo, None),
+        KeyBinding::new("cmd-shift-z", Redo, None),
         KeyBinding::new("cmd-a", SelectAll, None),
         KeyBinding::new("cmd-v", Paste, None),
         KeyBinding::new("cmd-c", Copy, None),
@@ -44,6 +60,22 @@ actions!(
         Paste,
         Cut,
         Copy,
+        WordLeft,
+        WordRight,
+        SelectWordLeft,
+        SelectWordRight,
+        LineStart,
+        LineEnd,
+        SelectLineStart,
+        SelectLineEnd,
+        SelectHome,
+        SelectEnd,
+        DeleteWordLeft,
+        DeleteWordRight,
+        DeleteLineStart,
+        DeleteLineEnd,
+        Undo,
+        Redo,
         Quit,
     ]
 );
@@ -57,7 +89,6 @@ pub struct TextInput {
     multiline: bool,
     compact: bool,
     user_edited: bool,
-    extension_search: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -66,6 +97,80 @@ pub struct TextInput {
     last_line_height: Pixels,
     scroll_handle: ScrollHandle,
     is_selecting: bool,
+    history: EditHistory,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EditState {
+    text: SharedString,
+    selection: Range<usize>,
+    reversed: bool,
+}
+
+#[derive(Default)]
+struct EditHistory {
+    undo: Vec<EditState>,
+    redo: Vec<EditState>,
+}
+
+impl EditHistory {
+    fn push(stack: &mut Vec<EditState>, state: EditState) {
+        stack.push(state);
+        // Keep large notes from retaining an unbounded copy for every edit.
+        while stack.len() > 100 || stack.iter().map(|s| s.text.len()).sum::<usize>() > 1024 * 1024 {
+            stack.remove(0);
+        }
+    }
+
+    fn record(&mut self, state: EditState, masked: bool, composing: bool) {
+        if masked || composing {
+            return;
+        }
+        Self::push(&mut self.undo, state);
+        self.redo.clear();
+    }
+
+    fn restore(&mut self, current: EditState, redo: bool) -> Option<EditState> {
+        let (source, target) = if redo {
+            (&mut self.redo, &mut self.undo)
+        } else {
+            (&mut self.undo, &mut self.redo)
+        };
+        let state = source.pop()?;
+        Self::push(target, current);
+        Some(state)
+    }
+}
+
+fn word_boundary(content: &str, offset: usize, forward: bool) -> usize {
+    if forward {
+        content
+            .unicode_word_indices()
+            .map(|(start, word)| start + word.len())
+            .find(|end| *end > offset)
+            .unwrap_or(content.len())
+    } else {
+        content
+            .unicode_word_indices()
+            .map(|(start, _)| start)
+            .take_while(|start| *start < offset)
+            .last()
+            .unwrap_or(0)
+    }
+}
+
+fn line_boundary(content: &str, offset: usize, forward: bool) -> usize {
+    if forward {
+        content[offset..]
+            .find('\n')
+            .map(|end| offset + end)
+            .unwrap_or(content.len())
+    } else {
+        content[..offset]
+            .rfind('\n')
+            .map(|start| start + 1)
+            .unwrap_or(0)
+    }
 }
 
 fn masked_index(content: &str, byte_index: usize) -> usize {
@@ -142,13 +247,12 @@ impl TextInput {
         Self {
             focus_handle: cx.focus_handle(),
             content: "".into(),
-            placeholder: "Search apps and commands".into(),
+            placeholder: crate::i18n::text("Search apps and commands").into(),
             masked: false,
             editable: true,
             multiline: false,
             compact: false,
             user_edited: false,
-            extension_search: false,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -157,6 +261,7 @@ impl TextInput {
             last_line_height: px(30.),
             scroll_handle: ScrollHandle::new(),
             is_selecting: false,
+            history: EditHistory::default(),
         }
     }
 
@@ -164,11 +269,48 @@ impl TextInput {
         self.compact = value;
     }
 
-    pub fn set_extension_search(&mut self, value: bool, cx: &mut Context<Self>) {
-        if self.extension_search != value {
-            self.extension_search = value;
-            cx.notify();
+    pub fn accessible_value(&self) -> String {
+        if self.masked {
+            "•".repeat(self.content.graphemes(true).count())
+        } else {
+            self.content.to_string()
         }
+    }
+
+    pub fn accessible_masked(&self) -> bool {
+        self.masked
+    }
+    pub fn accessible_editable(&self) -> bool {
+        self.editable
+    }
+    pub fn accessible_selection(&self) -> (usize, usize) {
+        let start = self.content[..self.selected_range.start]
+            .encode_utf16()
+            .count();
+        (
+            start,
+            self.content[self.selected_range.clone()]
+                .encode_utf16()
+                .count(),
+        )
+    }
+    pub fn set_accessible_text(&mut self, value: &str, cx: &mut Context<Self>) {
+        if self.editable {
+            self.set_text(value, cx);
+            self.user_edited = true;
+        }
+    }
+    pub fn set_accessible_selection(
+        &mut self,
+        start: usize,
+        length: usize,
+        cx: &mut Context<Self>,
+    ) {
+        self.selected_range = utf16_offset(&self.content, start)
+            ..utf16_offset(&self.content, start.saturating_add(length));
+        self.selection_reversed = false;
+        self.reveal_cursor();
+        cx.notify();
     }
 
     pub fn text(&self) -> &str {
@@ -184,6 +326,8 @@ impl TextInput {
     }
 
     pub fn set_text(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.history = EditHistory::default();
+        self.selection_reversed = false;
         self.user_edited = false;
         self.content = value.to_owned().into();
         self.selected_range = value.len()..value.len();
@@ -199,6 +343,7 @@ impl TextInput {
 
     pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
         if self.masked != masked {
+            self.history = EditHistory::default();
             self.masked = masked;
             cx.notify();
         }
@@ -220,10 +365,13 @@ impl TextInput {
         if !self.multiline || !self.editable {
             return;
         }
+        self.record_edit();
+        self.user_edited = true;
         let range = self.selected_range.clone();
         self.content =
             (self.content[..range.start].to_owned() + "\n" + &self.content[range.end..]).into();
         self.selected_range = range.start + 1..range.start + 1;
+        self.selection_reversed = false;
         self.marked_range = None;
         self.reveal_cursor();
         cx.notify();
@@ -288,17 +436,191 @@ impl TextInput {
     }
 
     fn backspace(&mut self, _: &Backspace, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            self.select_to(self.previous_boundary(self.cursor_offset()), cx)
-        }
-        self.replace_text_in_range(None, "", window, cx)
+        self.delete_to(self.previous_boundary(self.cursor_offset()), window, cx)
     }
 
     fn delete(&mut self, _: &Delete, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
-            self.select_to(self.next_boundary(self.cursor_offset()), cx)
+        self.delete_to(self.next_boundary(self.cursor_offset()), window, cx)
+    }
+
+    fn edit_state(&self) -> EditState {
+        EditState {
+            text: self.content.clone(),
+            selection: self.selected_range.clone(),
+            reversed: self.selection_reversed,
         }
-        self.replace_text_in_range(None, "", window, cx)
+    }
+
+    fn record_edit(&mut self) {
+        // IME interim updates share the snapshot taken before composition began.
+        self.history
+            .record(self.edit_state(), self.masked, self.is_composing());
+    }
+
+    fn restore_edit(&mut self, redo: bool, cx: &mut Context<Self>) {
+        if !self.editable || self.masked || self.is_composing() {
+            return;
+        }
+        if let Some(state) = self.history.restore(self.edit_state(), redo) {
+            self.content = state.text;
+            self.selected_range = state.selection;
+            self.selection_reversed = state.reversed;
+            self.user_edited = true;
+            self.reveal_cursor();
+            cx.notify();
+        }
+    }
+
+    fn undo(&mut self, _: &Undo, _: &mut Window, cx: &mut Context<Self>) {
+        self.restore_edit(false, cx);
+    }
+    fn redo(&mut self, _: &Redo, _: &mut Window, cx: &mut Context<Self>) {
+        self.restore_edit(true, cx);
+    }
+
+    fn delete_to(&mut self, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        let cursor = self.cursor_offset();
+        let range = if self.selected_range.is_empty() {
+            offset.min(cursor)..offset.max(cursor)
+        } else {
+            self.selected_range.clone()
+        };
+        if range.is_empty() {
+            return;
+        }
+        self.replace_text_in_range(Some(self.range_to_utf16(&range)), "", window, cx);
+    }
+
+    fn word_left(&mut self, _: &WordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.move_to(
+            word_boundary(&self.content, self.cursor_offset(), false),
+            cx,
+        );
+    }
+
+    fn word_right(&mut self, _: &WordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.move_to(word_boundary(&self.content, self.cursor_offset(), true), cx);
+    }
+
+    fn select_word_left(&mut self, _: &SelectWordLeft, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.select_to(
+            word_boundary(&self.content, self.cursor_offset(), false),
+            cx,
+        );
+    }
+
+    fn select_word_right(&mut self, _: &SelectWordRight, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.select_to(word_boundary(&self.content, self.cursor_offset(), true), cx);
+    }
+
+    fn line_start(&mut self, _: &LineStart, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.move_to(
+            line_boundary(&self.content, self.cursor_offset(), false),
+            cx,
+        );
+    }
+
+    fn line_end(&mut self, _: &LineEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.move_to(line_boundary(&self.content, self.cursor_offset(), true), cx);
+    }
+
+    fn select_line_start(&mut self, _: &SelectLineStart, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.select_to(
+            line_boundary(&self.content, self.cursor_offset(), false),
+            cx,
+        );
+    }
+
+    fn select_line_end(&mut self, _: &SelectLineEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.select_to(line_boundary(&self.content, self.cursor_offset(), true), cx);
+    }
+
+    fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.select_to(0, cx);
+    }
+
+    fn select_end(&mut self, _: &SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.editable || self.is_composing() {
+            return;
+        }
+        self.select_to(self.content.len(), cx);
+    }
+
+    fn delete_word_left(
+        &mut self,
+        _: &DeleteWordLeft,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.delete_to(
+            word_boundary(&self.content, self.cursor_offset(), false),
+            window,
+            cx,
+        );
+    }
+
+    fn delete_word_right(
+        &mut self,
+        _: &DeleteWordRight,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.delete_to(
+            word_boundary(&self.content, self.cursor_offset(), true),
+            window,
+            cx,
+        );
+    }
+
+    fn delete_line_start(
+        &mut self,
+        _: &DeleteLineStart,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.delete_to(
+            line_boundary(&self.content, self.cursor_offset(), false),
+            window,
+            cx,
+        );
+    }
+
+    fn delete_line_end(&mut self, _: &DeleteLineEnd, window: &mut Window, cx: &mut Context<Self>) {
+        self.delete_to(
+            line_boundary(&self.content, self.cursor_offset(), true),
+            window,
+            cx,
+        );
     }
 
     fn on_mouse_down(
@@ -372,6 +694,7 @@ impl TextInput {
 
     fn move_to(&mut self, offset: usize, cx: &mut Context<Self>) {
         self.selected_range = offset..offset;
+        self.selection_reversed = false;
         self.reveal_cursor();
         cx.notify()
     }
@@ -527,11 +850,13 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
         let range = valid_text_range(&self.content, range);
+        self.record_edit();
 
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
                 .into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        self.selection_reversed = false;
         self.marked_range.take();
         self.reveal_cursor();
         cx.notify();
@@ -555,6 +880,7 @@ impl EntityInputHandler for TextInput {
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
         let range = valid_text_range(&self.content, range);
+        self.record_edit();
 
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..])
@@ -564,6 +890,7 @@ impl EntityInputHandler for TextInput {
         } else {
             self.marked_range = None;
         }
+        self.selection_reversed = false;
         self.selected_range = new_selected_range_utf16
             .as_ref()
             .map(|selected| marked_selection(new_text, range.start, selected))
@@ -694,7 +1021,10 @@ impl Element for TextElement {
         let style = window.text_style();
 
         let (display_text, text_color) = if content.is_empty() {
-            (input.placeholder.clone(), hsla(0.61, 0.12, 0.68, 1.0))
+            (
+                input.placeholder.clone(),
+                super::theme::palette(cx).muted.into(),
+            )
         } else if input.masked {
             (
                 "*".repeat(content.graphemes(true).count()).into(),
@@ -810,7 +1140,7 @@ impl Element for TextElement {
                                 top + line_height,
                             ),
                         ),
-                        rgba(0x3311ff30),
+                        rgba(0x2684ff36),
                     ));
                 }
             }
@@ -891,45 +1221,45 @@ impl Render for TextInput {
             .on_action(cx.listener(Self::paste))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::copy))
+            .on_action(cx.listener(Self::word_left))
+            .on_action(cx.listener(Self::word_right))
+            .on_action(cx.listener(Self::select_word_left))
+            .on_action(cx.listener(Self::select_word_right))
+            .on_action(cx.listener(Self::line_start))
+            .on_action(cx.listener(Self::line_end))
+            .on_action(cx.listener(Self::select_line_start))
+            .on_action(cx.listener(Self::select_line_end))
+            .on_action(cx.listener(Self::select_home))
+            .on_action(cx.listener(Self::select_end))
+            .on_action(cx.listener(Self::delete_word_left))
+            .on_action(cx.listener(Self::delete_word_right))
+            .on_action(cx.listener(Self::delete_line_start))
+            .on_action(cx.listener(Self::delete_line_end))
+            .on_action(cx.listener(Self::undo))
+            .on_action(cx.listener(Self::redo))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .when(!self.compact && !self.extension_search, |element| {
-                element.bg(rgb(0x2a2e38))
-            })
-            .text_color(rgb(0xf2f4f8))
-            .line_height(px(if self.compact || self.extension_search {
+            .text_color(super::theme::palette(cx).text)
+            .line_height(px(if self.compact || !self.multiline {
                 22.
             } else {
                 30.
             }))
-            .text_size(px(if self.compact {
-                13.
-            } else if self.extension_search {
-                18.
-            } else {
-                24.
-            }))
+            .text_size(px(if self.compact { 13. } else { 18. }))
             .child(
                 div()
                     .id("text-input-scroll")
                     .h(if self.multiline {
                         px(30. * 5. + 4. * 2.)
                     } else {
-                        px(if self.compact || self.extension_search {
-                            30.
-                        } else {
-                            38.
-                        })
+                        px(30.)
                     })
                     .w_full()
                     .p(px(4.))
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll_handle)
-                    .when(!self.compact && !self.extension_search, |element| {
-                        element.bg(rgb(0x2a2e38))
-                    })
                     .child(TextElement { input: cx.entity() }),
             )
     }
@@ -938,8 +1268,87 @@ impl Render for TextInput {
 #[cfg(test)]
 mod tests {
     use super::{
-        content_index, line_ranges, marked_selection, masked_index, utf16_offset, valid_text_range,
+        content_index, line_boundary, line_ranges, marked_selection, masked_index, utf16_offset,
+        valid_text_range, word_boundary, EditHistory, EditState,
     };
+
+    fn edit(text: &str, selection: std::ops::Range<usize>) -> EditState {
+        EditState {
+            text: text.to_owned().into(),
+            selection,
+            reversed: false,
+        }
+    }
+
+    #[test]
+    fn word_and_line_navigation_use_unicode_byte_boundaries() {
+        let text = "café, world!\n你好 👩‍💻";
+        assert_eq!(word_boundary(text, 0, true), "café".len());
+        assert_eq!(
+            word_boundary(text, "café, ".len(), true),
+            "café, world".len()
+        );
+        assert_eq!(
+            word_boundary(text, "café, world!".len(), false),
+            "café, ".len()
+        );
+        assert_eq!(
+            line_boundary(text, text.len(), false),
+            "café, world!\n".len()
+        );
+        assert_eq!(line_boundary(text, 0, true), "café, world!".len());
+        assert_eq!(line_boundary(text, text.len(), true), text.len());
+        for offset in text.char_indices().map(|(i, _)| i).chain([text.len()]) {
+            for forward in [false, true] {
+                assert!(text.is_char_boundary(word_boundary(text, offset, forward)));
+                assert!(text.is_char_boundary(line_boundary(text, offset, forward)));
+            }
+        }
+    }
+
+    #[test]
+    fn undo_restores_selection_and_redo_is_invalidated_by_new_edits() {
+        let mut history = EditHistory::default();
+        let before = edit("你好 café", 0..6);
+        let after = edit("Hello café", 5..5);
+        history.record(before.clone(), false, false);
+        assert_eq!(history.restore(after.clone(), false), Some(before));
+        assert_eq!(
+            history.restore(edit("你好 café", 0..6), true),
+            Some(after.clone())
+        );
+        history.restore(after, false).unwrap();
+        history.record(edit("new", 3..3), false, false);
+        assert!(history.restore(edit("newer", 5..5), true).is_none());
+    }
+
+    #[test]
+    fn composition_is_one_edit_and_passwords_are_not_retained() {
+        let mut history = EditHistory::default();
+        let initial = edit("", 0..0);
+        history.record(initial.clone(), false, false);
+        for text in ["n", "ni", "你"] {
+            history.record(edit(text, text.len()..text.len()), false, true);
+        }
+        assert_eq!(history.restore(edit("你", 3..3), false), Some(initial));
+        assert!(history.restore(edit("", 0..0), false).is_none());
+        let mut private = EditHistory::default();
+        private.record(edit("secret", 6..6), true, false);
+        assert!(private.undo.is_empty());
+    }
+
+    #[test]
+    fn undo_history_has_count_and_memory_limits() {
+        let mut history = EditHistory::default();
+        for _ in 0..120 {
+            history.record(edit("small", 0..0), false, false);
+        }
+        assert_eq!(history.undo.len(), 100);
+        history.record(edit(&"a".repeat(1024 * 1024), 0..0), false, false);
+        assert_eq!(history.undo.len(), 1);
+        history.record(edit(&"a".repeat(1024 * 1024 + 1), 0..0), false, false);
+        assert!(history.undo.is_empty());
+    }
 
     #[test]
     fn marked_selection_is_relative_to_replacement_text() {

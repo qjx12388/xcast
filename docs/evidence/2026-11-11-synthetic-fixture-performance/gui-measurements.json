@@ -1,0 +1,34 @@
+{
+  "build_profile": "release",
+  "source_total_entries": 10000,
+  "sample_entries": 10000,
+  "sample_kind_counts": {
+    "application": 1112,
+    "file": 1111,
+    "quicklink": 1111,
+    "snippet": 1111,
+    "note": 1111,
+    "command": 1111,
+    "extension": 1111,
+    "calculator": 1111,
+    "script_command": 1111
+  },
+  "source_sample_truncated": false,
+  "probe_entries_after_test": 2,
+  "sample_entries_after_test": 10000,
+  "total_entries_after_test": 10149,
+  "gui_process_samples": 10,
+  "search_samples": 20,
+  "fresh_gui_process_to_ax_input_ms": {
+    "min": 281.62049999809824,
+    "median": 288.68558332760585,
+    "p95": 316.5394166717306,
+    "max": 316.5394166717306
+  },
+  "ax_set_to_expected_result_ms": {
+    "min": 119.46095833263826,
+    "median": 143.41377083474072,
+    "p95": 164.90941667871084,
+    "max": 173.1489999947371
+  }
+}

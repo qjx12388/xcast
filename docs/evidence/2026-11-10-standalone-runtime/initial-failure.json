@@ -1,0 +1,14 @@
+{
+  "bundle_tree_sha256": "233c8a31076296da35aa3f148bf2634ad520ad4efecbce4a64c201ef5ebfdc5f",
+  "desktop_sha256": "00926f88ef7aad0c0e2b1f19240b6f6743938f65b183c936456084253eabcbf1",
+  "info_plist_sha256": "196fd4e8c9eb9c5cd23eb136be45bd9f78df61324c94ea69b6550d52c78653b4",
+  "inherited_xcast_variables_removed": true,
+  "source_signature_verified": true,
+  "test_exit_code": 1,
+  "test_stdout": "",
+  "test_stderr": "Traceback (most recent call last):\n  File \"/Users/corrin/codexProjects/xcast/scripts/acceptance/standalone-bundle.py\", line 79, in <module>\n    main()\n  File \"/Users/corrin/codexProjects/xcast/scripts/acceptance/standalone-bundle.py\", line 52, in main\n    assert seen, \"bundled node and bridge were not used\"\nAssertionError: bundled node and bridge were not used",
+  "temporary_children_removed": true,
+  "test_processes_remaining": 0,
+  "temporary_parent_removed": true,
+  "bundle_tree_unchanged": true
+}

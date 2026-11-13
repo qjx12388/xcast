@@ -1,0 +1,11 @@
+--- current/worker.test.mjs
++++ historical/worker.test.mjs
+@@ -2609,8 +2609,6 @@
+   try {
+     await session.start();
+     await session.field('files', [{ base64: 'L3RtcC//' }]);
+-    await session.focus('other');
+-    events.length = 0;
+     await session.focus('files');
+     await session.focus('other');
+     const path = Buffer.from([0x2f, 0x74, 0x6d, 0x70, 0x2f, 0xff]);

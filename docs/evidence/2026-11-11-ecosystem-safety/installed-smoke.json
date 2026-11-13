@@ -1,0 +1,9 @@
+{
+  "result": "passed",
+  "pid": 78765,
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "executable_sha256": "c1c4eaa84408d8651835d73dc54ad6824db24cc2c8ab85dc4e21a69b17522aaf",
+  "root_input_accessible": true,
+  "settings_accessible": true,
+  "fixture_data_dir": false
+}

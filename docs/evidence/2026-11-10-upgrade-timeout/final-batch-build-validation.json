@@ -1,0 +1,29 @@
+{
+  "workspace_tests": {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "passed": 291,
+    "package_passed": [
+      49,
+      237,
+      5,
+      0
+    ]
+  },
+  "bundle": {
+    "command": "scripts/bundle-macos.sh --standalone",
+    "result": "passed",
+    "strict_signature_verification": "passed",
+    "executable_sha256": "7f58689c2f520f7d8ef670986180e292b4fb3f561121fa7bafa743ffd0faf061"
+  },
+  "formatting": {
+    "accessibility_rs": "passed rustfmt --edition 2021 --check",
+    "git_diff_check": "passed",
+    "workspace_format": "existing differences remain across other files; no broad formatting rewrite"
+  },
+  "native_regressions": {
+    "occluded_upgrade": "attempt-28.json covers the preceding bundle; occluded upgrade was not repeated on the final focus/edit bundle",
+    "focus_edit_batch": "final standalone bundle passed 10 focus/value batches; see ax-batch-regression.json",
+    "keyboard": "pending system secure-input recovery"
+  },
+  "product_diagnostic_probes": false
+}

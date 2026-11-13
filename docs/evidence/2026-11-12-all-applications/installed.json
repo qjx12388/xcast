@@ -1,0 +1,11 @@
+{
+  "restarted": true,
+  "previous_pid": 97475,
+  "pid": 6396,
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "expected_apps": 159,
+  "listed_apps": 159,
+  "all_expected_apps_visible": true,
+  "fixture_apps_remaining": 0,
+  "executable_sha256": "84a954b65e49ef26654b4b766b1c775d423d8eeca4bbc53fffff5de9836dd266"
+}

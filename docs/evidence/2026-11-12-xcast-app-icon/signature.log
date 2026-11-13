@@ -1,0 +1,12 @@
+--prepared:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-window-management
+--prepared:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-app-registry
+--prepared:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-clipboard-watcher
+--validated:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-window-management
+--validated:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-app-registry
+--validated:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-clipboard-watcher
+--prepared:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-text-expander
+--validated:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-text-expander
+--prepared:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/node
+--validated:/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/node
+/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app: valid on disk
+/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app: satisfies its Designated Requirement

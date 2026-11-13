@@ -4,7 +4,9 @@ import Carbon
 import ScreenCaptureKit
 
 let args = CommandLine.arguments
-if args[1] == "capture-owned" || args[1] == "material-sample" {
+if args[1] == "input-check" {
+    print("AXIsProcessTrusted=\(AXIsProcessTrusted()) postEventAccess=\(CGPreflightPostEventAccess()) secureInput=\(IsSecureEventInputEnabled())")
+} else if args[1] == "capture-owned" || args[1] == "material-sample" {
     // Filter before capture; desktop rectangle screenshots can expose floating windows.
     let sample = args[1] == "material-sample"
     guard args.count >= (sample ? 4 : 5), let targetPID = Int32(args[2]),
@@ -163,12 +165,12 @@ if args[1] == "capture-owned" || args[1] == "material-sample" {
     }
 } else if args[1] == "key-code" {
     let source = CGEventSource(stateID: .hidSystemState)
-    for raw in args.dropFirst(2) {
+    for raw in args.dropFirst(2) where raw != "--session-tap" {
         guard let code = CGKeyCode(raw) else { exit(2) }
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)!
             event.flags = []
-            event.post(tap: .cghidEventTap)
+            event.post(tap: args.contains("--session-tap") ? .cgSessionEventTap : .cghidEventTap)
         }
         usleep(100_000)
     }
@@ -182,7 +184,7 @@ if args[1] == "capture-owned" || args[1] == "material-sample" {
             event.flags = []
             let units = Array(text.utf16)
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
-            event.post(tap: .cghidEventTap)
+            event.post(tap: args.contains("--session-tap") ? .cgSessionEventTap : .cghidEventTap)
         }
         usleep(args.contains("--burst") ? 10_000 : 70_000)
     }
@@ -268,6 +270,27 @@ if args[1] == "capture-owned" || args[1] == "material-sample" {
         window.makeFirstResponder(field)
     }
     observer.save("")
+    if args.contains("--stall-first-body") {
+        var stalled = false
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
+            if !stalled && (event.characters?.utf16.count ?? 0) > 1000 {
+                stalled = true
+                fputs("owned-editor stall begin t=\(ProcessInfo.processInfo.systemUptime)\n", stderr)
+                Thread.sleep(forTimeInterval: 1.5)
+                fputs("owned-editor stall end t=\(ProcessInfo.processInfo.systemUptime)\n", stderr)
+            }
+            return event
+        }
+    }
+    if args.contains("--diagnostic") {
+        NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { event in
+            fputs("owned-editor key event: \(event.type == .keyDown ? "down" : "up") secureInput=\(IsSecureEventInputEnabled()) t=\(ProcessInfo.processInfo.systemUptime)\n", stderr)
+            return event
+        }
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+            fputs("owned-editor active=\(app.isActive) keyWindow=\(window.isKeyWindow) firstResponderIsText=\(window.firstResponder is NSTextView) secureInput=\(IsSecureEventInputEnabled()) t=\(ProcessInfo.processInfo.systemUptime)\n", stderr)
+        }
+    }
     app.activate(ignoringOtherApps: true)
     app.run()
 }

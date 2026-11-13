@@ -23,10 +23,10 @@ pub fn prompt_for_date(
     cx.foreground_executor().spawn(async move {
         unsafe {
             let alert: cocoa::base::id = msg_send![class!(NSAlert), new];
-            let title = NSString::alloc(nil).init_str(if date_only { "Choose Date" } else { "Choose Date and Time" });
+            let title = NSString::alloc(nil).init_str(&crate::i18n::text(if date_only { "Choose Date" } else { "Choose Date and Time" }));
             let _: () = msg_send![alert, setMessageText: title];
-            let _: () = msg_send![alert, addButtonWithTitle: NSString::alloc(nil).init_str("Choose")];
-            let _: () = msg_send![alert, addButtonWithTitle: NSString::alloc(nil).init_str("Cancel")];
+            let _: () = msg_send![alert, addButtonWithTitle: NSString::alloc(nil).init_str(&crate::i18n::text("Choose"))];
+            let _: () = msg_send![alert, addButtonWithTitle: NSString::alloc(nil).init_str(&crate::i18n::text("Cancel"))];
             let picker: cocoa::base::id = msg_send![class!(NSDatePicker), alloc];
             let picker: cocoa::base::id = msg_send![picker, initWithFrame: NSRect { origin: NSPoint { x: 0., y: 176. }, size: NSSize { width: 320., height: 24. } }];
             let calendar: cocoa::base::id = msg_send![class!(NSDatePicker), alloc];

@@ -1,0 +1,5 @@
+running 1 test
+---- text_expansion::tests::response_does_not_block_when_helper_does_not_read stdout ----
+thread 'text_expansion::tests::response_does_not_block_when_helper_does_not_read' (1512799) panicked at crates/xcast-desktop/src/text_expansion.rs:280:9:
+respond blocked on a full helper pipe
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 233 filtered out; finished in 0.51s

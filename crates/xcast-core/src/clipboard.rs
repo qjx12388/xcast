@@ -10,6 +10,7 @@ pub struct ClipboardSettings {
     pub enabled: bool,
     pub max_age_days: u32,
     pub max_count: u32,
+    pub excluded_apps: Vec<String>,
 }
 
 impl Default for ClipboardSettings {
@@ -18,6 +19,7 @@ impl Default for ClipboardSettings {
             enabled: false,
             max_age_days: 30,
             max_count: 500,
+            excluded_apps: Vec::new(),
         }
     }
 }
@@ -31,6 +33,10 @@ pub struct ClipboardItem {
     pub text: Option<String>,
     pub html: Option<String>,
     pub file_path: Option<String>,
+    #[serde(default)]
+    pub file_paths: Vec<String>,
+    #[serde(default)]
+    pub png_base64: Option<String>,
     pub source_app: Option<String>,
     #[serde(default)]
     pub pinned: bool,
@@ -39,10 +45,19 @@ pub struct ClipboardItem {
 impl ClipboardItem {
     pub fn content_hash(&self) -> String {
         // Length-delimited JSON distinguishes text, HTML and file representations.
-        format!(
-            "{:x}",
-            Sha256::digest(serde_json::to_vec(&(&self.text, &self.html, &self.file_path)).unwrap())
-        )
+        let payload = if self.file_paths.is_empty() && self.png_base64.is_none() {
+            serde_json::to_vec(&(&self.text, &self.html, &self.file_path)).unwrap()
+        } else {
+            serde_json::to_vec(&(
+                &self.text,
+                &self.html,
+                &self.file_path,
+                &self.file_paths,
+                &self.png_base64,
+            ))
+            .unwrap()
+        };
+        format!("{:x}", Sha256::digest(payload))
     }
 
     pub fn content(&self) -> serde_json::Value {
@@ -52,6 +67,12 @@ impl ClipboardItem {
         }
         if let Some(file) = &self.file_path {
             value["file"] = file.clone().into();
+        }
+        if !self.file_paths.is_empty() {
+            value["files"] = self.file_paths.clone().into();
+        }
+        if let Some(png) = &self.png_base64 {
+            value["pngBase64"] = png.clone().into();
         }
         value
     }
@@ -69,6 +90,28 @@ impl Store {
                 pinned INTEGER NOT NULL DEFAULT 0, content_hash TEXT NOT NULL UNIQUE
              );",
         )?;
+        let has_payload = self
+            .db
+            .prepare("PRAGMA table_info(clipboard_history)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "payload");
+        if !has_payload {
+            if let Err(error) = self
+                .db
+                .execute("ALTER TABLE clipboard_history ADD COLUMN payload TEXT", [])
+            {
+                let migrated = self
+                    .db
+                    .prepare("PRAGMA table_info(clipboard_history)")?
+                    .query_map([], |row| row.get::<_, String>(1))?
+                    .any(|name| name.as_deref() == Ok("payload"));
+                if !migrated {
+                    return Err(error.into());
+                }
+            }
+        }
         Ok(())
     }
 
@@ -91,6 +134,14 @@ impl Store {
         {
             bail!("clipboard retention must be 1–365 days and 1–10000 items");
         }
+        if settings.excluded_apps.len() > 1000
+            || settings
+                .excluded_apps
+                .iter()
+                .any(|app| app.is_empty() || app.len() > 255 || app.chars().any(char::is_control))
+        {
+            bail!("invalid clipboard application exclusions");
+        }
         self.db.execute(
             "INSERT INTO clipboard_settings VALUES(1, ?1) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
             [serde_json::to_string(settings)?]
@@ -101,7 +152,9 @@ impl Store {
     pub fn capture_clipboard(&self, item: &ClipboardItem, now: i64) -> Result<bool> {
         let length = item.text.as_ref().map_or(0, String::len)
             + item.html.as_ref().map_or(0, String::len)
-            + item.file_path.as_ref().map_or(0, String::len);
+            + item.file_path.as_ref().map_or(0, String::len)
+            + item.file_paths.iter().map(String::len).sum::<usize>()
+            + item.png_base64.as_ref().map_or(0, String::len);
         if length == 0 {
             return Ok(false);
         }
@@ -110,16 +163,22 @@ impl Store {
         }
         let tx = self.db.unchecked_transaction()?;
         // Recheck inside the write transaction: disabling capture must stop in-flight records.
-        if !self.clipboard_settings()?.enabled {
+        let settings = self.clipboard_settings()?;
+        if !settings.enabled
+            || item
+                .source_app
+                .as_ref()
+                .is_some_and(|app| settings.excluded_apps.contains(app))
+        {
             return Ok(false);
         }
         let hash = item.content_hash();
         tx.execute(
-            "INSERT INTO clipboard_history(id,captured_at,text,html,file_path,source_app,content_hash)
-             VALUES(?1,?2,?3,?4,?5,?6,?1)
+            "INSERT INTO clipboard_history(id,captured_at,text,html,file_path,source_app,content_hash,payload)
+             VALUES(?1,?2,?3,?4,?5,?6,?1,?7)
              ON CONFLICT(content_hash) DO UPDATE SET captured_at=excluded.captured_at,source_app=excluded.source_app,
                  rowid=(SELECT coalesce(max(rowid),0)+1 FROM clipboard_history)",
-            params![hash, now, item.text, item.html, item.file_path, item.source_app]
+            params![hash, now, item.text, item.html, item.file_path, item.source_app, serde_json::to_string(&(item.file_paths.clone(), &item.png_base64))?]
         )?;
         self.prune_clipboard(now)?;
         tx.commit()?;
@@ -143,8 +202,8 @@ impl Store {
     pub fn clipboard_history(&self, query: &str, limit: usize) -> Result<Vec<ClipboardItem>> {
         self.prune_clipboard(current_time())?;
         let mut stmt = self.db.prepare(
-            "SELECT id,captured_at,text,html,file_path,source_app,pinned FROM clipboard_history
-             WHERE instr(lower(coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'')),lower(?1))>0
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload FROM clipboard_history
+             WHERE instr(lower(coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'') || ' ' || coalesce(json_extract(payload,'$[0]'),'')),lower(?1))>0
              ORDER BY pinned DESC,captured_at DESC,rowid DESC LIMIT ?2"
         )?;
         let rows = stmt.query_map(params![query, limit.min(10_000) as i64], clipboard_row)?;
@@ -164,7 +223,7 @@ impl Store {
         Ok(self
             .db
             .query_row(
-                "SELECT id,captured_at,text,html,file_path,source_app,pinned FROM clipboard_history
+                "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload FROM clipboard_history
              WHERE content_hash != ?1 ORDER BY captured_at DESC,rowid DESC LIMIT 1 OFFSET ?2",
                 params![current.content_hash(), (offset - 1) as i64],
                 clipboard_row,
@@ -193,12 +252,27 @@ impl Store {
 }
 
 fn clipboard_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClipboardItem> {
+    let payload: Option<String> = r.get(7)?;
+    let (file_paths, png_base64) = payload
+        .map(|value| {
+            serde_json::from_str(&value).map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    7,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })
+        })
+        .transpose()?
+        .unwrap_or_default();
     Ok(ClipboardItem {
         id: r.get(0)?,
         captured_at: r.get(1)?,
         text: r.get(2)?,
         html: r.get(3)?,
         file_path: r.get(4)?,
+        file_paths,
+        png_base64,
         source_app: r.get(5)?,
         pinned: r.get(6)?,
     })
@@ -253,6 +327,7 @@ mod tests {
             enabled: true,
             max_count: 2,
             max_age_days: 1,
+            ..Default::default()
         })?;
         let now = current_time();
         for (i, text) in ["pin", "one", "two", "three"].iter().enumerate() {
@@ -313,6 +388,49 @@ mod tests {
         assert!(store.clipboard_history("first", 10)?[0].pinned);
         store.set_clipboard_settings(&ClipboardSettings::default())?;
         assert!(!store.capture_clipboard(&item("paused"), now)?);
+        Ok(())
+    }
+
+    #[test]
+    fn image_files_and_exclusions_round_trip() -> Result<()> {
+        let store = Store::open(Path::new(":memory:"))?;
+        store.set_clipboard_settings(&ClipboardSettings {
+            enabled: true,
+            excluded_apps: vec!["private.app".into()],
+            ..Default::default()
+        })?;
+        let mut entry = ClipboardItem {
+            file_paths: vec!["/tmp/one".into(), "/tmp/two".into()],
+            png_base64: Some("iVBORw0KGgo=".into()),
+            source_app: Some("private.app".into()),
+            ..Default::default()
+        };
+        assert!(!store.capture_clipboard(&entry, current_time())?);
+        entry.source_app = Some("public.app".into());
+        assert!(store.capture_clipboard(&entry, current_time())?);
+        let restored = store.clipboard_history("two", 10)?.pop().unwrap();
+        assert_eq!(restored.file_paths, entry.file_paths);
+        assert_eq!(restored.png_base64, entry.png_base64);
+        assert_eq!(restored.content_hash(), entry.content_hash());
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_history_migrates_without_losing_pins() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("old.sqlite");
+        let db = rusqlite::Connection::open(&path)?;
+        db.execute_batch("CREATE TABLE clipboard_history (id TEXT PRIMARY KEY, captured_at INTEGER NOT NULL, text TEXT, html TEXT, file_path TEXT, source_app TEXT, pinned INTEGER NOT NULL DEFAULT 0, content_hash TEXT NOT NULL UNIQUE);")?;
+        db.execute(
+            "INSERT INTO clipboard_history VALUES (?1,?2,?3,NULL,NULL,NULL,1,?1)",
+            params![item("old").content_hash(), current_time(), "old"],
+        )?;
+        drop(db);
+        let store = Store::open(&path)?;
+        let old = store.clipboard_history("old", 1)?.pop().unwrap();
+        assert!(old.pinned);
+        assert_eq!(old.content_hash(), item("old").content_hash());
+        assert!(old.file_paths.is_empty() && old.png_base64.is_none());
         Ok(())
     }
     use std::path::Path;

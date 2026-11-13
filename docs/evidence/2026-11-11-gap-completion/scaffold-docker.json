@@ -1,0 +1,31 @@
+{
+  "passed": true,
+  "permissions": [],
+  "catalog": {
+    "extensions": [
+      {
+        "id": "gap-acceptance-tools",
+        "title": "gap-acceptance-tools",
+        "commands": [
+          {
+            "name": "hello",
+            "title": "Hello from gap-acceptance-tools",
+            "mode": "view"
+          }
+        ],
+        "permissions": []
+      }
+    ]
+  },
+  "view": {
+    "kind": "list",
+    "items": [
+      {
+        "id": "auto:0",
+        "title": "Your extension is ready",
+        "subtitle": "Edit dist/hello.js to get started"
+      }
+    ]
+  },
+  "image": "xcast-gap-sdk:20261111"
+}

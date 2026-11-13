@@ -1,0 +1,23 @@
+{
+  "desktop_sha256": "b7358ccaf92a845cf685a6437894cc2c9529b9c44ad067a50678d38828737be3",
+  "helper_sha256": "2ab72f0f683a636569a4a6abef1edd92f5bca1dd1e073013d9482ef2c1f21781",
+  "full_native_passes": [
+    "unobserved fast-input control",
+    "maximum UTF-16 body and Space delimiter",
+    "input buffered during expansion stays ordered",
+    "surrogate boundary and consecutive queued expansions",
+    "keyword suffix does not expand",
+    "Tab delimiter",
+    "Return delimiter",
+    "secure field is excluded",
+    "64-character keyword removal",
+    "Unicode keyword from keyboard events",
+    "individual snippet paused",
+    "keyword edit preserves paused state",
+    "individual snippet re-enabled",
+    "date/time templates use local trigger time"
+  ],
+  "maximum_body_repeat_passes": 5,
+  "repeat_input_control_passes": 5,
+  "scope": "Owned editor on this Mac, session-tap synthetic input; historical zero-output and missing buffered character are not explained."
+}

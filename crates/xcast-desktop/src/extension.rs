@@ -10,13 +10,100 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::{mpsc, OnceLock},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, OnceLock,
+    },
     thread,
     time::{Duration, Instant},
 };
 use xcast_core::{Entry, EntryKind, Store};
 
+#[path = "remote_extensions.rs"]
+pub mod remote_extensions;
+
 const TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_HOST_TASKS: usize = 32;
+const MAX_EXTENSION_SESSIONS: usize = 16;
+static ACTIVE_SESSIONS: AtomicUsize = AtomicUsize::new(0);
+
+struct SessionPermit<'a>(&'a AtomicUsize);
+
+impl<'a> SessionPermit<'a> {
+    fn acquire(active: &'a AtomicUsize) -> Result<Self> {
+        active
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < MAX_EXTENSION_SESSIONS).then_some(count + 1)
+            })
+            .map_err(|_| anyhow::anyhow!("too many active extension sessions"))?;
+        Ok(Self(active))
+    }
+}
+
+impl Drop for SessionPermit<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn host_task_available(tasks: &mut Vec<thread::JoinHandle<()>>) -> bool {
+    tasks.retain(|task| !task.is_finished());
+    tasks.len() < MAX_HOST_TASKS
+}
+
+// A worker may stop reading; even shutdown must not block on its stdin pipe.
+struct WorkerInput<T> {
+    pipe: T,
+    timeout: Duration,
+}
+
+impl<T: Write + std::os::fd::AsRawFd> WorkerInput<T> {
+    fn new(pipe: T, timeout: Duration) -> std::io::Result<Self> {
+        let fd = pipe.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { pipe, timeout })
+    }
+}
+
+impl<T: Write> Write for WorkerInput<T> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.pipe.write(bytes)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.pipe.flush()
+    }
+
+    fn write_all(&mut self, mut bytes: &[u8]) -> std::io::Result<()> {
+        let deadline = Instant::now() + self.timeout;
+        while !bytes.is_empty() {
+            if Instant::now() >= deadline {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "extension stdin timed out",
+                ));
+            }
+            match self.pipe.write(bytes) {
+                Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+                Ok(count) => bytes = &bytes[count..],
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn write_fmt(&mut self, args: std::fmt::Arguments<'_>) -> std::io::Result<()> {
+        // One deadline for the complete JSON line, including partial progress.
+        self.write_all(std::fmt::format(args).as_bytes())
+    }
+}
 
 #[derive(Default)]
 struct QuickLook {
@@ -515,8 +602,10 @@ fn run_inner(
     launch: Option<Value>,
     initial: Option<Value>,
 ) -> Result<()> {
+    let _session = SessionPermit::acquire(&ACTIVE_SESSIONS)?;
     let directory = directory.canonicalize().context("extension directory")?;
     let _store_lock = crate::extension_store::worker_lock(&directory)?;
+    crate::extension_safety::check_archive(&directory)?;
     let bridge = bridge_root().canonicalize().context("extension bridge")?;
     let node = find_node()?;
     let data = env::var_os("XCAST_DATA_DIR")
@@ -591,7 +680,7 @@ fn run_inner(
         )
         .env(
             "XCAST_SYNC_URL",
-            env::var("XCAST_SYNC_URL").unwrap_or_default(),
+            crate::cloud::setting("XCAST_SYNC_URL").unwrap_or_default(),
         )
         .env(
             "XCAST_SAAS_KEYCHAIN_SERVICE",
@@ -636,12 +725,45 @@ fn run_inner(
         }
     });
 
-    let mut stdin = child.stdin.take().context("extension stdin")?;
+    let mut stdin = match WorkerInput::new(
+        child.stdin.take().context("extension stdin")?,
+        Duration::from_secs(1),
+    ) {
+        Ok(stdin) => stdin,
+        Err(error) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error).context("configure extension stdin");
+        }
+    };
     let oauth_cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut oauth_reservations = crate::oauth::LoopbackReservations::default();
     let mut http_requests = crate::extension_http::Requests::default();
     let processes = std::sync::Arc::new(crate::extension_process::Processes::default());
+    let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+    let (safety_done, safety_wait) = mpsc::channel();
+    let safety_thread = if _store_lock.is_some() {
+        let directory = directory.clone();
+        let child = child.clone();
+        let processes = processes.clone();
+        Some(thread::spawn(move || {
+            loop {
+                match safety_wait.recv_timeout(Duration::from_secs(1)) {
+                    Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+                if let Err(error) = crate::extension_safety::check_archive(&directory) {
+                    processes.cancel_all();
+                    // Keep the Child owned until cleanup, so the PID cannot be reused.
+                    let _ = child.lock().unwrap().kill();
+                    return Err(error);
+                }
+            }
+        }))
+    } else { None };
     let mut sql_databases = crate::extension_sql::Databases::default();
     let mut quick_look = QuickLook::default();
+    let mut host_tasks = Vec::new();
     let result = (|| {
         let mut deadline = Instant::now() + TIMEOUT;
         let ready = receive(&rx, deadline)?.0;
@@ -675,8 +797,14 @@ fn run_inner(
         let mut action_deadline = None;
         let mut deferred_controls = std::collections::VecDeque::new();
         let mut approved_launches = Vec::new();
+        let mut safety_check = Instant::now();
         let mut selected_file_paths = HashSet::new();
         loop {
+            if _store_lock.is_some() && safety_check.elapsed() >= Duration::from_secs(1) {
+                crate::extension_safety::check_archive(&directory)?;
+                safety_check = Instant::now();
+            }
+            oauth_reservations.prune();
             if controls.is_some()
                 && ((!started && Instant::now() >= deadline)
                     || action_deadline.is_some_and(|until| Instant::now() >= until))
@@ -715,7 +843,8 @@ fn run_inner(
                     }
                 }
             }
-            let (message, from_host) = if controls.is_some() {
+            let (message, from_host) = if controls.is_some() || _store_lock.is_some() {
+                if controls.is_none() && Instant::now() >= deadline { bail!("extension timed out"); }
                 match rx.recv_timeout(Duration::from_millis(50)) {
                     Ok(output) => parse_bridge_output(output)?,
                     Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -737,7 +866,8 @@ fn run_inner(
                     let confirmation = &message["confirmation"];
                     let title = confirmation["message"]
                         .as_str()
-                        .unwrap_or("Allow extension tool?");
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| crate::i18n::text("Allow extension tool?"));
                     // Raycast's Tool.Confirmation image is an ImageLike value;
                     // the host alert already handles both regular image sources
                     // and file-icon sources through its normal icon resolver.
@@ -766,9 +896,9 @@ fn run_inner(
                     let answer = confirm_alert(
                         &json!({
                             "title": title,
-                            "message": if details.is_empty() { format!("Tool {} requested permission.", message["tool"].as_str().unwrap_or("unknown")) } else { details },
-                            "primaryTitle": "Allow",
-                            "dismissTitle": "Cancel",
+                            "message": if details.is_empty() { crate::i18n::text(&format!("Tool {} requested permission.", message["tool"].as_str().unwrap_or("unknown"))) } else { details },
+                            "primaryTitle":crate::i18n::text("Allow"),
+                            "dismissTitle":crate::i18n::text("Cancel"),
                             "primaryStyle": if confirmation["style"] == "destructive" { "destructive" } else { "default" },
                             "dismissStyle": "cancel",
                             "icon": confirmation_icon
@@ -841,6 +971,25 @@ fn run_inner(
                     }
                 }
                 Some("host_call") => {
+                    crate::extension_safety::check_archive(&directory)?;
+                    if matches!(
+                        message["method"].as_str(),
+                        Some(
+                            "process_exec"
+                                | "apple_script"
+                                | "http_fetch"
+                                | "oauth_authorize"
+                                | "ai_ask"
+                        )
+                    ) && !host_task_available(&mut host_tasks)
+                    {
+                        writeln!(
+                            stdin,
+                            "{}",
+                            json!({"type":"host_result", "call_id":message["call_id"], "ok":false, "error":"too many pending host operations"})
+                        )?;
+                        continue;
+                    }
                     if matches!(
                         message["method"].as_str(),
                         Some("process_exec" | "apple_script")
@@ -848,7 +997,8 @@ fn run_inner(
                         let call_id = message["call_id"].clone();
                         let method = message["method"].as_str().unwrap().to_owned();
                         let payload = message["payload"].clone();
-                        let approved = approve_process(&method, &payload, &storage, &directory);
+                        let approved =
+                            approve_sensitive_operation(&method, &payload, &storage, &directory);
                         if !matches!(approved, Ok(true)) {
                             let error = match approved {
                                 Ok(_) => "Process execution was declined".to_owned(),
@@ -864,7 +1014,7 @@ fn run_inner(
                         }
                         let processes = processes.clone();
                         let tx = ai_tx.clone();
-                        thread::spawn(move || {
+                        host_tasks.push(thread::spawn(move || {
                             let answer = if method == "apple_script" {
                                 processes.start_apple_script(&payload)
                             } else {
@@ -879,7 +1029,7 @@ fn run_inner(
                                 }
                             };
                             let _ = tx.send(BridgeOutput::Host(response));
-                        });
+                        }));
                         deadline = Instant::now() + Duration::from_secs(125);
                         if action_deadline.is_some() {
                             action_deadline = Some(deadline);
@@ -916,10 +1066,10 @@ fn run_inner(
                     if message["method"] == "sql_query" {
                         let result = sql_databases.query(&message["payload"], |path, priming| {
                             let source: Value = serde_json::from_slice(&fs::read(directory.join("package.json"))?)?;
-                            Ok(confirm_alert(&json!({"title":"Allow database read?",
-                                "message":format!("Extension {} wants to read {}.\n{}\nOnly read-only queries are allowed. Access lasts for this command session.",
-                                    source["name"].as_str().unwrap_or("Unknown"), path.display(), priming),
-                                "primaryTitle":"Allow", "dismissTitle":"Cancel", "primaryStyle":"default", "dismissStyle":"cancel"}),
+                            Ok(confirm_alert(&json!({"title":crate::i18n::text("Allow database read?"),
+                                "message":crate::i18n::text(&format!("Extension {} wants to read {}.\n{}\nOnly read-only queries are allowed. Access lasts for this command session.",
+                                    source["name"].as_str().unwrap_or("Unknown"), path.display(), priming)),
+                                "primaryTitle":crate::i18n::text("Allow"), "dismissTitle":crate::i18n::text("Cancel"), "primaryStyle":"default", "dismissStyle":"cancel"}),
                                 &storage, &directory)? == true)
                         });
                         let response = match result {
@@ -949,7 +1099,7 @@ fn run_inner(
                             }
                         };
                         let tx = ai_tx.clone();
-                        thread::spawn(move || {
+                        host_tasks.push(thread::spawn(move || {
                             let answer = if streaming {
                                 request.run_stream(|chunk| {
                                     tx.send(BridgeOutput::Host(json!({"type":"host_chunk", "call_id":call_id, "value":chunk})))
@@ -967,7 +1117,7 @@ fn run_inner(
                                 }
                             };
                             let _ = tx.send(BridgeOutput::Host(result));
-                        });
+                        }));
                         deadline = Instant::now() + Duration::from_secs(20);
                         if action_deadline.is_some() {
                             action_deadline = Some(deadline);
@@ -986,13 +1136,23 @@ fn run_inner(
                         writeln!(stdin, "{response}")?;
                         continue;
                     }
+                    if message["method"] == "oauth_prepare_loopback" {
+                        let answer = oauth_reservations.prepare(&message["payload"]);
+                        let response = match answer {
+                            Ok(value) => json!({"type":"host_result","call_id":message["call_id"],"ok":true,"value":value}),
+                            Err(error) => json!({"type":"host_result","call_id":message["call_id"],"ok":false,"error":error.to_string()}),
+                        };
+                        writeln!(stdin, "{response}")?;
+                        continue;
+                    }
                     if message["method"] == "oauth_authorize" {
                         let call_id = message["call_id"].clone();
                         let payload = message["payload"].clone();
                         let tx = ai_tx.clone();
                         let cancelled = oauth_cancelled.clone();
-                        thread::spawn(move || {
-                            let answer = crate::oauth::authorize_with_cancel(&payload, &cancelled);
+                        let reserved = oauth_reservations.take(&payload);
+                        host_tasks.push(thread::spawn(move || {
+                            let answer = reserved.and_then(|listener| crate::oauth::authorize_reserved(&payload, &cancelled, listener));
                             let response = match answer {
                                 Ok(value) => {
                                     json!({"type":"host_result", "call_id":call_id, "ok":true, "value":value})
@@ -1002,7 +1162,7 @@ fn run_inner(
                                 }
                             };
                             let _ = tx.send(BridgeOutput::Host(response));
-                        });
+                        }));
                         deadline = Instant::now() + Duration::from_secs(125);
                         if action_deadline.is_some() {
                             action_deadline = Some(deadline);
@@ -1014,7 +1174,7 @@ fn run_inner(
                         let call_id = message["call_id"].clone();
                         let payload = message["payload"].clone();
                         let tx = ai_tx.clone();
-                        thread::spawn(move || {
+                        host_tasks.push(thread::spawn(move || {
                             let answer = ai_ask(&payload, |chunk| {
                                 tx.send(BridgeOutput::Host(
                                     json!({"type":"host_chunk", "call_id":call_id, "value":chunk}),
@@ -1031,7 +1191,7 @@ fn run_inner(
                                 }
                             };
                             let _ = tx.send(BridgeOutput::Host(result));
-                        });
+                        }));
                         deadline = Instant::now() + Duration::from_secs(65);
                         if action_deadline.is_some() {
                             action_deadline = Some(deadline);
@@ -1112,8 +1272,12 @@ fn run_inner(
     // Unmount React before terminating the untrusted worker so debounced cache
     // writes can finish. Never execute new host operations during shutdown.
     let _ = close_worker(&mut stdin, &rx, Duration::from_secs(1));
+    let _ = safety_done.send(());
+    let safety_result = safety_thread.map(|watcher| watcher.join().unwrap_or_else(|_| Err(anyhow::anyhow!("store safety monitor failed")))).transpose();
+    let mut child = child.lock().unwrap();
     let _ = child.kill();
     let _ = child.wait();
+    safety_result?;
     result
 }
 
@@ -1323,10 +1487,10 @@ fn launch_command(
             Sha256::digest(directory.to_string_lossy().as_bytes())
         ));
         let approved = confirm_alert(
-            &json!({"title":"Allow command launch?",
-            "message":format!("Extension {} wants to run {} / {} / {}.", source["name"].as_str().unwrap_or("Unknown"),
-                payload["ownerOrAuthorName"].as_str().unwrap_or(""), payload["extensionName"].as_str().unwrap_or(""), name),
-            "primaryTitle":"Allow", "dismissTitle":"Cancel", "primaryStyle":"default", "dismissStyle":"cancel"}),
+            &json!({"title":crate::i18n::text("Allow command launch?"),
+            "message":crate::i18n::text(&format!("Extension {} wants to run {} / {} / {}.", source["name"].as_str().unwrap_or("Unknown"),
+                payload["ownerOrAuthorName"].as_str().unwrap_or(""), payload["extensionName"].as_str().unwrap_or(""), name)),
+            "primaryTitle":crate::i18n::text("Allow"), "dismissTitle":crate::i18n::text("Cancel"), "primaryStyle":"default", "dismissStyle":"cancel"}),
             &storage,
             directory,
         )?;
@@ -1634,29 +1798,30 @@ fn edit_preferences(
         let output = match kind {
             "textfield" | "password" => {
                 let script = if kind == "password" {
-                    "on run argv\nreturn text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) with hidden answer buttons {\"Cancel\", \"Save\"} default button \"Save\")\nend run"
+                    "on run argv\nreturn text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) with hidden answer buttons {item 3 of argv, item 4 of argv} default button (item 4 of argv) cancel button (item 3 of argv))\nend run"
                 } else {
-                    "on run argv\nreturn text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) buttons {\"Cancel\", \"Save\"} default button \"Save\")\nend run"
+                    "on run argv\nreturn text returned of (display dialog (item 1 of argv) default answer (item 2 of argv) buttons {item 3 of argv, item 4 of argv} default button (item 4 of argv) cancel button (item 3 of argv))\nend run"
                 };
                 let value = current.as_str().unwrap_or("");
                 Command::new("/usr/bin/osascript")
                     .arg("-e")
                     .arg(script)
-                    .args([title, value])
+                    .args([title, value, &crate::i18n::text("Cancel"), &crate::i18n::text("Save")])
                     .output()?
             }
             "checkbox" => {
-                let script = "on run argv\nreturn button returned of (display dialog (item 1 of argv) buttons {\"Cancel\", \"Off\", \"On\"} default button (item 2 of argv))\nend run";
+                let script = "on run argv\nreturn button returned of (display dialog (item 1 of argv) buttons {item 3 of argv, item 4 of argv, item 5 of argv} default button (item 2 of argv) cancel button (item 3 of argv))\nend run";
                 Command::new("/usr/bin/osascript")
                     .arg("-e")
                     .arg(script)
                     .args([
-                        title,
+                        title.to_owned(),
                         if current.as_bool().unwrap_or(false) {
-                            "On"
+                            crate::i18n::text("On")
                         } else {
-                            "Off"
+                            crate::i18n::text("Off")
                         },
+                        crate::i18n::text("Cancel"), crate::i18n::text("Off"), crate::i18n::text("On"),
                     ])
                     .output()?
             }
@@ -1671,11 +1836,13 @@ fn edit_preferences(
                 if labels.is_empty() {
                     bail!("dropdown preference has no choices");
                 }
-                let script = "on run argv\nset choices to items 2 thru -1 of argv\nset selected to choose from list choices with title (item 1 of argv) with prompt (item 1 of argv)\nif selected is false then error number -128\nreturn item 1 of selected\nend run";
+                let script = "on run argv\nset choices to items 4 thru -1 of argv\nset selected to choose from list choices with title (item 1 of argv) with prompt (item 1 of argv) OK button name (item 2 of argv) cancel button name (item 3 of argv)\nif selected is false then error number -128\nreturn item 1 of selected\nend run";
                 Command::new("/usr/bin/osascript")
                     .arg("-e")
                     .arg(script)
                     .arg(title)
+                    .arg(crate::i18n::text("Save"))
+                    .arg(crate::i18n::text("Cancel"))
                     .args(&labels)
                     .output()?
             }
@@ -1694,7 +1861,7 @@ fn edit_preferences(
             .trim_end_matches('\n')
             .to_owned();
         let value = match kind {
-            "checkbox" => Value::Bool(answer == "On"),
+            "checkbox" => Value::Bool(answer == crate::i18n::text("On")),
             "dropdown" => declaration["data"]
                 .as_array()
                 .and_then(|items| items.iter().find(|item| item["title"] == answer))
@@ -1766,12 +1933,20 @@ fn save_alert_choice(path: &Path, choice: bool) -> Result<()> {
     result
 }
 
-fn approve_process(
+fn approve_sensitive_operation(
     method: &str,
     payload: &Value,
     storage: &Path,
     directory: &Path,
 ) -> Result<bool> {
+    let allowed = confirm_alert(
+        &sensitive_operation_alert(method, payload, directory)?, storage, directory,
+    )? == true;
+    crate::extension_safety::check_archive(directory)?;
+    Ok(allowed)
+}
+
+fn sensitive_operation_alert(method: &str, payload: &Value, directory: &Path) -> Result<Value> {
     let mut details = serde_json::Map::new();
     for key in [
         "file",
@@ -1783,33 +1958,39 @@ fn approve_process(
         "shell",
         "input",
         "timeout",
+        "target",
+        "application",
+        "paths",
     ] {
         if let Some(value) = payload.get(key) {
             details.insert(key.to_owned(), value.clone());
         }
     }
     let details = serde_json::to_string_pretty(&details)?;
-    let message = format!(
+    let message = crate::i18n::text(&format!(
         "Extension at {} requests {}.\nThis runs as your macOS user, with access beyond the extension sandbox. Approval applies only to this invocation.\n\n{}",
         directory.display(),
-        if method == "apple_script" {
-            "AppleScript execution"
+        if method == "trash" {
+            crate::i18n::text("moving the listed paths to Trash")
+        } else if method == "open" {
+            crate::i18n::text("opening a file, application, or URL handler")
+        } else if method == "apple_script" {
+            crate::i18n::text("AppleScript execution")
         } else {
-            "process execution"
+            crate::i18n::text("process execution")
         },
         details
-    );
+    ));
     if message.len() > 4096 {
         bail!(
             "Execution request is too large to display completely in the approval dialog (4 KiB limit)"
         );
     }
-    Ok(confirm_alert(
-        &json!({"title":"Allow extension execution?", "message":message,
-        "primaryTitle":"Run", "dismissTitle":"Cancel", "primaryStyle":"default", "dismissStyle":"cancel"}),
-        storage,
-        directory,
-    )? == true)
+    Ok(
+        json!({"title": if method == "trash" { crate::i18n::text("Move extension files to Trash?") } else { crate::i18n::text("Allow extension execution?") },
+        "message":message, "primaryTitle":if method == "trash" { crate::i18n::text("Move to Trash") } else { crate::i18n::text("Run") },
+        "dismissTitle":crate::i18n::text("Cancel"), "primaryStyle":if method == "trash" { "destructive" } else { "default" }, "dismissStyle":"cancel"}),
+    )
 }
 
 fn confirm_alert(payload: &Value, storage: &Path, directory: &Path) -> Result<Value> {
@@ -1901,6 +2082,7 @@ fn confirm_alert(payload: &Value, storage: &Path, directory: &Path) -> Result<Va
         .output();
     let _ = fs::remove_dir_all(image_cache);
     let output = output?;
+    crate::extension_safety::check_archive(directory)?;
     if !output.status.success() {
         if String::from_utf8_lossy(&output.stderr).contains("(-128)") {
             return Ok(Value::Bool(false));
@@ -2259,6 +2441,26 @@ fn manage_mcp_server(method: &str, storage: &Path, payload: &Value) -> Result<Va
     }
 }
 
+fn open_requires_approval(payload: &Value) -> Result<bool> {
+    let target = decode_path(&payload["target"])?;
+    if let Some(application) = payload.get("application") {
+        let application = application
+            .as_str()
+            .context("application must be a string")?;
+        if application.is_empty() || application.len() > 4096 || application.contains('\0') {
+            bail!("invalid application");
+        }
+        return Ok(true);
+    }
+    // Launch Services can execute apps and custom URL handlers outside Node's sandbox.
+    Ok(!target.to_str().is_some_and(|target| {
+        (target.starts_with("https://") || target.starts_with("http://"))
+            && reqwest::Url::parse(target).is_ok_and(|url| {
+                url.host_str().is_some() && url.username().is_empty() && url.password().is_none()
+            })
+    }))
+}
+
 fn host_call(
     message: &Value,
     selected_text: Option<&str>,
@@ -2303,9 +2505,9 @@ fn host_call(
                 }
                 _ => {}
             }
-            message.push_str("\nXCast saves this configuration but does not start it. Future tool use may require separate approval.");
+            message.push_str(&crate::i18n::text("\nXCast saves this configuration but does not start it. Future tool use may require separate approval."));
             if confirm_alert(
-                &json!({"title":"Install MCP Server?","message":message,"primaryTitle":"Install","dismissTitle":"Cancel","primaryStyle":"default","dismissStyle":"cancel"}),
+                &json!({"title":crate::i18n::text("Install MCP Server?"),"message":message,"primaryTitle":crate::i18n::text("Install"),"dismissTitle":crate::i18n::text("Cancel"),"primaryStyle":"default","dismissStyle":"cancel"}),
                 storage,
                 directory,
             )? != true
@@ -2395,6 +2597,11 @@ fn host_call(
         }
         Some("clipboard_clear") => clipboard_request(&json!({"method":"clear"})),
         Some("open") => {
+            if open_requires_approval(payload)?
+                && !approve_sensitive_operation("open", payload, storage, directory)?
+            {
+                bail!("Opening target was declined");
+            }
             let target = decode_path(&payload["target"])?;
             let mut command = Command::new("/usr/bin/open");
             if let Some(application) = payload["application"].as_str() {
@@ -2478,150 +2685,71 @@ function run() {
             Ok(Value::Array(paths))
         }
 
-        Some("trash") => {
-            let paths = payload["paths"]
-                .as_array()
-                .context("trash paths required")?;
-            if paths.len() > 100 {
-                bail!("too many trash paths");
-            }
-            let paths = paths
-                .iter()
-                .map(absolute_path)
-                .collect::<Result<Vec<_>>>()?;
-            use objc::{class, msg_send, sel, sel_impl};
-            unsafe {
-                let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
-                let result = (|| -> Result<()> {
-                    let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
-                    for path in &paths {
-                        let url = FileSystemUrl::new(path)?;
-                        let mut moved: cocoa::base::id = std::ptr::null_mut();
-                        let mut error: cocoa::base::id = std::ptr::null_mut();
-                        let success: cocoa::base::BOOL = msg_send![manager, trashItemAtURL:url.0 resultingItemURL:&mut moved error:&mut error];
-                        if success == cocoa::base::NO {
-                            bail!("cannot move item to Trash");
-                        }
-                    }
-                    Ok(())
-                })();
-                let _: () = msg_send![pool, drain];
-                result?;
-            }
-            Ok(Value::Null)
-        }
+        Some("trash") => trash_with_approval(payload, |details| {
+            approve_sensitive_operation("trash", details, storage, directory)
+        }),
         _ => bail!("unsupported extension host method"),
     }
+}
+
+fn trash_with_approval(
+    payload: &Value,
+    approve: impl FnOnce(&Value) -> Result<bool>,
+) -> Result<Value> {
+    let paths = payload["paths"]
+        .as_array()
+        .context("trash paths required")?;
+    if paths.len() > 100 {
+        bail!("too many trash paths");
+    }
+    let paths = paths
+        .iter()
+        .map(absolute_path)
+        .collect::<Result<Vec<_>>>()?;
+    if paths.is_empty() {
+        return Ok(Value::Null);
+    }
+    // File URLs preserve non-UTF-8 bytes and control characters in the approval details.
+    let details =
+        json!({"paths": paths.iter().map(|path| path_file_url(path)).collect::<Vec<_>>()});
+    if !approve(&details)? {
+        bail!("Moving files to Trash was declined");
+    }
+    use objc::{class, msg_send, sel, sel_impl};
+    unsafe {
+        let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+        let result = (|| -> Result<()> {
+            let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
+            for path in &paths {
+                let url = FileSystemUrl::new(path)?;
+                let mut moved: cocoa::base::id = std::ptr::null_mut();
+                let mut error: cocoa::base::id = std::ptr::null_mut();
+                let success: cocoa::base::BOOL = msg_send![manager, trashItemAtURL:url.0 resultingItemURL:&mut moved error:&mut error];
+                if success == cocoa::base::NO {
+                    bail!("cannot move item to Trash");
+                }
+            }
+            Ok(())
+        })();
+        let _: () = msg_send![pool, drain];
+        result?;
+    }
+    Ok(Value::Null)
 }
 
 fn oauth_authorize(payload: &Value) -> Result<Value> {
     crate::oauth::authorize(payload)
 }
 
-fn oauth_tokens(method: &str, payload: &Value, directory: &Path) -> Result<Value> {
-    let provider = payload["providerName"]
-        .as_str()
-        .context("OAuth provider required")?;
-    if provider.is_empty() || provider.len() > 128 {
-        bail!("invalid OAuth provider");
-    }
-    let service = format!(
-        "xcast.oauth.{:x}",
-        Sha256::digest(directory.to_string_lossy().as_bytes())
-    );
-    let account = payload["providerId"].as_str().unwrap_or(provider);
-    if account.is_empty() || account.len() > 128 {
-        bail!("invalid OAuth provider ID");
-    }
-    let previous = match security_framework::passwords::get_generic_password(&service, account) {
-        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)?,
-        Err(error) if error.code() == -25300 => Value::Null,
-        Err(error) => return Err(error).context("OAuth Keychain lookup failed"),
-    };
-    if method == "oauth_get_tokens" {
-        return Ok(previous["tokens"].clone());
-    }
-    if method == "oauth_remove_tokens" {
-        if previous.is_null() {
-            return Ok(Value::Null);
-        }
-        security_framework::passwords::delete_generic_password(&service, account)
-            .context("OAuth token removal failed")?;
-        // Local logout completes before the best-effort provider revocation.
-        let endpoint = previous["revocationEndpoint"].as_str().map(str::to_owned);
-        let token = previous["tokens"]["refreshToken"]
-            .as_str()
-            .or_else(|| previous["tokens"]["accessToken"].as_str())
-            .map(str::to_owned);
-        let client_id = previous["clientId"].as_str().map(str::to_owned);
-        let hint = if previous["tokens"]["refreshToken"].is_string() {
-            "refresh_token"
-        } else {
-            "access_token"
-        };
-        if let (Some(endpoint), Some(token), Some(client_id)) = (endpoint, token, client_id) {
-            thread::spawn(move || {
-                let result = (|| -> Result<()> {
-                    let url = crate::oauth::endpoint(&endpoint)?;
-                    let response = reqwest::blocking::Client::builder()
-                        .timeout(Duration::from_secs(10))
-                        .redirect(reqwest::redirect::Policy::none())
-                        .build()?
-                        .post(url)
-                        .form(&[
-                            ("token", token.as_str()),
-                            ("client_id", client_id.as_str()),
-                            ("token_type_hint", hint),
-                        ])
-                        .send()?;
-                    if !response.status().is_success() {
-                        bail!("provider rejected revocation");
-                    }
-                    Ok(())
-                })();
-                if result.is_err() {
-                    eprintln!("OAuth provider revocation failed after local logout");
-                }
-            });
-        }
-        return Ok(Value::Null);
-    }
-    let tokens = &payload["tokens"];
-    let access = tokens["accessToken"]
-        .as_str()
-        .context("OAuth access token required")?;
-    if access.is_empty() || access.len() > 16384 {
-        bail!("invalid OAuth access token");
-    }
-    let updated_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_millis();
-    let mut tokens = tokens.clone();
-    tokens["updatedAt"] = json!(updated_at);
-    let client_id = payload["clientId"]
-        .as_str()
-        .or_else(|| previous["clientId"].as_str());
-    let revocation = payload["revocationEndpoint"]
-        .as_str()
-        .or_else(|| previous["revocationEndpoint"].as_str());
-    if let Some(endpoint) = revocation {
-        crate::oauth::endpoint(endpoint)?;
-    }
-    let record = json!({"tokens":tokens, "clientId":client_id, "revocationEndpoint":revocation});
-    security_framework::passwords::set_generic_password(
-        &service,
-        account,
-        &serde_json::to_vec(&record)?,
-    )
-    .context("OAuth token storage failed")?;
-    Ok(Value::Null)
+pub(crate) fn oauth_tokens(method: &str, payload: &Value, directory: &Path) -> Result<Value> {
+    crate::oauth_accounts::tokens(method,payload,directory)
 }
 
 fn oauth_exchange_code(payload: &Value) -> Result<Value> {
     oauth_token_request(payload, false)
 }
 
-fn oauth_token_request(payload: &Value, refresh: bool) -> Result<Value> {
+pub(crate) fn oauth_token_request(payload: &Value, refresh: bool) -> Result<Value> {
     let endpoint = payload["endpoint"]
         .as_str()
         .context("OAuth token endpoint required")?;
@@ -2770,7 +2898,7 @@ fn ai_available_for_worker() -> bool {
         env::var("XCAST_TEAM_ID")
             .ok()
             .filter(|value| !value.is_empty()),
-        env::var("XCAST_SYNC_URL"),
+        crate::cloud::setting("XCAST_SYNC_URL"),
     ) {
         // Capability probing must remain side-effect free. In particular, do
         // not synchronously read the Keychain here: a locked item or an ACL
@@ -2841,8 +2969,8 @@ fn ai_ask(payload: &Value, mut on_chunk: impl FnMut(&str) -> Result<()>) -> Resu
     let team = env::var("XCAST_TEAM_ID")
         .ok()
         .filter(|value| !value.is_empty());
-    let (endpoint, bearer) = if let (Some(team), Ok(sync)) = (team, env::var("XCAST_SYNC_URL")) {
-        let token = session::load().context("SaaS session unavailable")?;
+    let (endpoint, bearer) = if let (Some(team), Ok(sync)) = (team, crate::cloud::setting("XCAST_SYNC_URL")) {
+        let token = session::load(&reqwest::Url::parse(&sync)?).context("SaaS session unavailable")?;
         (saas_ai_endpoint(&sync, &team)?, Some(token))
     } else {
         (
@@ -3162,6 +3290,71 @@ fn receive(rx: &mpsc::Receiver<BridgeOutput>, deadline: Instant) -> Result<(Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extension_sessions_are_bounded_and_slots_released() {
+        let active = AtomicUsize::new(0);
+        let mut permits = (0..MAX_EXTENSION_SESSIONS)
+            .map(|_| SessionPermit::acquire(&active).unwrap())
+            .collect::<Vec<_>>();
+        assert!(SessionPermit::acquire(&active).is_err());
+        permits.pop();
+        assert!(SessionPermit::acquire(&active).is_ok());
+        drop(permits);
+        assert_eq!(active.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn asynchronous_host_operations_have_a_session_limit() {
+        let (tx, rx) = mpsc::channel::<()>();
+        let mut tasks = Vec::new();
+        // One channel per task keeps them pending without starting host operations.
+        let mut releases = Vec::new();
+        for _ in 0..MAX_HOST_TASKS {
+            assert!(host_task_available(&mut tasks));
+            let (release, wait) = mpsc::channel::<()>();
+            releases.push(release);
+            let done = tx.clone();
+            tasks.push(thread::spawn(move || {
+                let _ = wait.recv();
+                let _ = done.send(());
+            }));
+        }
+        assert!(!host_task_available(&mut tasks));
+        drop(releases);
+        for _ in 0..MAX_HOST_TASKS {
+            rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+        for task in tasks.drain(..) {
+            task.join().unwrap();
+        }
+        // Reap completed handles and reuse their slots.
+        tasks.push(thread::spawn(|| {}));
+        while !tasks[0].is_finished() {
+            thread::yield_now();
+        }
+        assert!(host_task_available(&mut tasks));
+        assert!(tasks.is_empty());
+    }
+
+    #[test]
+    fn worker_that_stops_reading_cannot_block_host_writes() -> Result<()> {
+        let (pipe, mut reader) = std::os::unix::net::UnixStream::pair()?;
+        let mut input = WorkerInput::new(pipe, Duration::from_millis(100))?;
+        writeln!(input, "ready")?;
+        let mut ready = [0; 6];
+        reader.read_exact(&mut ready)?;
+        assert_eq!(&ready, b"ready\n");
+        let started = Instant::now();
+        let error = writeln!(input, "{}", "x".repeat(4 * 1_048_576)).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // The same bound applies when close_worker tries to use the full pipe.
+        let (_, output) = mpsc::channel();
+        assert!(close_worker(&mut input, &output, Duration::from_millis(100)).is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        Ok(())
+    }
     use std::fs;
     use std::io::Cursor;
     use std::net::TcpListener;
@@ -3174,6 +3367,43 @@ mod tests {
     // integration tests that launch them serialized; otherwise a parallel
     // test run can starve each worker past the bridge's ten-second deadline.
     static EXTENSION_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn launch_services_requires_approval_except_default_web_urls() -> Result<()> {
+        for target in ["https://example.com/path?q=test", "http://localhost:8787/"] {
+            assert!(!open_requires_approval(&json!({"target":target}))?);
+            assert!(open_requires_approval(
+                &json!({"target":target,"application":"Terminal"})
+            )?);
+        }
+        for target in [
+            "/Applications/Calculator.app",
+            "file:///tmp/test.app",
+            "xcast://run/test",
+            "mailto:test@example.com",
+            "https://user:pass@example.com",
+            "https:example.com",
+            "https:\\example.com",
+            "./https://example.com",
+        ] {
+            assert!(
+                open_requires_approval(&json!({"target":target}))?,
+                "{target}"
+            );
+        }
+        assert!(open_requires_approval(
+            &json!({"target":{"base64":"L3RtcC90ZXN0LmFwcA=="}})
+        )?);
+        for payload in [
+            json!({"target":""}),
+            json!({"target":"bad\0target"}),
+            json!({"target":"https://example.com","application":42}),
+            json!({"target":"https://example.com","application":""}),
+        ] {
+            assert!(open_requires_approval(&payload).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn packaged_bridge_is_used_only_when_present() -> Result<()> {
@@ -3803,48 +4033,6 @@ mod tests {
     }
 
     #[test]
-    fn oauth_callback_checks_state_and_returns_code() -> Result<()> {
-        unsafe {
-            env::set_var("XCAST_OAUTH_TEST_NO_BROWSER", "1");
-        }
-        let state = "0123456789abcdef0123456789abcdef";
-        let url = format!(
-            "http://127.0.0.1/authorize?state={state}&redirect_uri=http%3A%2F%2F127.0.0.1%3A18443%2Fcallback"
-        );
-        let challenge = "a".repeat(43);
-        let url = format!(
-            "{url}&client_id=client&response_type=code&code_challenge={challenge}&code_challenge_method=S256"
-        );
-        let worker = thread::spawn(move || {
-            oauth_authorize(
-                &json!({"url":url,"state":state,"clientId":"client","codeChallenge":challenge,
-            "redirectURI":"http://127.0.0.1:18443/callback"}),
-            )
-        });
-        let mut stream = None;
-        for _ in 0..50 {
-            if let Ok(socket) = std::net::TcpStream::connect("127.0.0.1:18443") {
-                stream = Some(socket);
-                break;
-            }
-            thread::sleep(Duration::from_millis(20));
-        }
-        let mut stream = stream.context("OAuth test listener")?;
-        write!(
-            stream,
-            "GET /callback?state={state}&code=test-code HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
-        )?;
-        assert_eq!(
-            worker.join().expect("OAuth thread")?["authorizationCode"],
-            "test-code"
-        );
-        unsafe {
-            env::remove_var("XCAST_OAUTH_TEST_NO_BROWSER");
-        }
-        Ok(())
-    }
-
-    #[test]
     fn ai_capability_requires_a_usable_host_configuration() {
         assert!(ai_configuration_available(
             Some("https://ai.example/v1/chat/completions"),
@@ -4046,21 +4234,59 @@ mod tests {
     }
 
     #[test]
+    fn trash_approval_identifies_extension_paths_and_rejects_truncation() -> Result<()> {
+        let directory = Path::new("/extensions/untrusted");
+        let alert = sensitive_operation_alert(
+            "trash",
+            &json!({"paths":["file:///Users/test/important.txt"]}),
+            directory,
+        )?;
+        let message = alert["message"].as_str().unwrap();
+        assert!(message.contains("/extensions/untrusted"));
+        assert!(message.contains("file:///Users/test/important.txt"));
+        assert!(message.contains("only to this invocation"));
+        assert_eq!(alert["primaryTitle"], crate::i18n::text("Move to Trash"));
+        assert!(alert.get("rememberUserChoice").is_none());
+        assert!(sensitive_operation_alert(
+            "trash",
+            &json!({"paths":["x".repeat(4096)]}),
+            directory
+        )
+        .is_err());
+        assert!(
+            trash_with_approval(&json!({"paths":["/tmp/file", "relative"]}), |_| panic!(
+                "validate all paths first"
+            ))
+            .is_err()
+        );
+        assert!(
+            trash_with_approval(&json!({"paths":vec!["/tmp/file";101]}), |_| panic!(
+                "bound the request first"
+            ))
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
     fn trash_moves_a_file_out_of_its_original_location() -> Result<()> {
         let home = PathBuf::from(env::var_os("HOME").context("HOME is required")?);
         let name = format!("xcast-trash-{}", uuid::Uuid::new_v4());
         let path = home.join("Library/Caches").join(&name);
         let trash_path = home.join(".Trash").join(&name);
         fs::write(&path, "temporary test file")?;
-        let result = host_call(
-            &serde_json::json!({
-                "method": "trash", "payload": { "paths": [path] }
-            }),
-            None,
-            &home,
-            "test",
-            &home,
+        let payload = json!({"paths": [path]});
+        assert!(trash_with_approval(&payload, |_| Ok(false)).is_err());
+        assert!(path.exists(), "declining must leave the file in place");
+        assert!(trash_with_approval(&payload, |_| bail!("approval failed")).is_err());
+        assert!(
+            path.exists(),
+            "approval errors must leave the file in place"
         );
+        let result = trash_with_approval(&payload, |details| {
+            assert_eq!(details["paths"][0], path_file_url(&path));
+            Ok(true)
+        });
         if result.is_err() {
             let _ = fs::remove_file(&path);
         }
@@ -4651,7 +4877,7 @@ mod tests {
             listener.set_nonblocking(true)?;
             let endpoint = format!("http://{}/refresh", listener.local_addr()?);
             let provider = thread::spawn(move || -> Result<()> {
-                let deadline = Instant::now() + Duration::from_secs(20);
+                let deadline = Instant::now() + Duration::from_secs(45);
                 for attempt in 0..2 {
                     let mut stream = loop {
                         match listener.accept() {
@@ -4764,12 +4990,13 @@ mod tests {
                     run_interactive(&directory, "screen", controls_rx, events_tx)
                 });
                 let outcome = (|| -> Result<()> {
-                    let deadline = Instant::now() + Duration::from_secs(15);
+                    let deadline = Instant::now() + Duration::from_secs(40);
                     loop {
                         if Instant::now() >= deadline {
                             bail!("OAuthService view timed out");
                         }
-                        let event = next_view(&events_rx)?;
+                        // Bound the entire flow, including repeated worker and Keychain transactions.
+                        let event = next_view_until(&events_rx, deadline)?;
                         let view = &event["view"];
                         if view["items"][0]["title"] == "READY oauth cleared" {
                             assert!(!restart, "only the first run should clear and re-authorize");
@@ -4807,8 +5034,11 @@ mod tests {
     }
 
     fn next_view(rx: &mpsc::Receiver<Value>) -> Result<Value> {
+        next_view_until(rx, Instant::now() + Duration::from_secs(10))
+    }
+    fn next_view_until(rx: &mpsc::Receiver<Value>, deadline: Instant) -> Result<Value> {
         loop {
-            let event = rx.recv_timeout(Duration::from_secs(10))?;
+            let event = rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))?;
             if event["type"] == "view" {
                 return Ok(event);
             }

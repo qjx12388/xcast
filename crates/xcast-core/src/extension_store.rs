@@ -60,6 +60,50 @@ impl StorePackageManifest {
 pub struct StoreIndex {
     pub generated_at: u64,
     pub packages: Vec<StorePackageManifest>,
+    #[serde(default)]
+    pub containers: Vec<ContainerPackageManifest>,
+}
+
+/// Signed safety state is independent of discovery: ordinary withdrawal does not revoke execution.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoreSafety {
+    pub generated_at: u64,
+    pub revision: u64,
+    pub restrictions: Vec<StoreRestriction>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoreRestriction {
+    pub kind: String,
+    pub name: String,
+    pub publisher_account_id: Uuid,
+    /// None suspends every version, including future submissions.
+    pub version: Option<Version>,
+    pub reason: String,
+}
+
+/// Signed, immutable OCI reference. The registry signs metadata, not code safety.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ContainerPackageManifest {
+    pub name: String,
+    pub publisher_account_id: Uuid,
+    pub version: Version,
+    pub min_xcast_version: Version,
+    pub image: String,
+}
+
+impl ContainerPackageManifest {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.name.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) && self.name.len() <= 128
+            && self.name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "invalid container slug");
+        ensure!(self.image.len() <= 512, "image reference too long");
+        let (repository, digest) = self.image.split_once("@sha256:").ok_or_else(|| anyhow::anyhow!("image must pin a sha256 digest"))?;
+        ensure!(!repository.is_empty() && !repository.starts_with(['-', '/', '.']) && !repository.ends_with(['/', ':', '.', '-'])
+            && repository.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"/._-:".contains(&b))
+            && !repository.contains("..") && !repository.contains("//"), "invalid image repository");
+        ensure!(digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "invalid image digest");
+        Ok(())
+    }
 }
 
 pub const MAX_STORE_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
@@ -206,6 +250,24 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
     use serde_json::json;
+
+    #[test]
+    fn container_catalog_requires_a_slug_and_immutable_image() {
+        let valid = ContainerPackageManifest { name: "demo-1".into(), publisher_account_id: Uuid::nil(),
+            version: Version::new(1,0,0), min_xcast_version: Version::new(0,1,0),
+            image: format!("localhost:5002/demo@sha256:{}", "ab".repeat(32)) };
+        valid.validate().unwrap();
+        for name in ["", "-demo", "Demo", "../demo", "demo/name"] {
+            assert!(ContainerPackageManifest { name:name.into(), ..valid.clone() }.validate().is_err());
+        }
+        for image in ["demo:latest".into(), format!("demo/@sha256:{}", "ab".repeat(32)),
+            format!("demo@sha256:{}", "AB".repeat(32)), format!("../demo@sha256:{}", "ab".repeat(32)),
+            format!("demo@sha256:{}", "ab".repeat(31))] {
+            assert!(ContainerPackageManifest { image, ..valid.clone() }.validate().is_err());
+        }
+        let old = json!({"generated_at":1,"packages":[]});
+        assert!(serde_json::from_value::<StoreIndex>(old).unwrap().containers.is_empty());
+    }
 
     fn archive(entries: &[(&str, &[u8], tar::EntryType)]) -> Vec<u8> {
         let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());

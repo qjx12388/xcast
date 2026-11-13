@@ -1,0 +1,38 @@
+{
+  "result": "not reproduced",
+  "method": "Three rounds; two concurrent npm test processes per round; node --test runner",
+  "runs": [
+    {
+      "log": "/tmp/xcast-bridge-concurrency.Ot61tK/round-1-a.log",
+      "passed": 250,
+      "failed": 0
+    },
+    {
+      "log": "/tmp/xcast-bridge-concurrency.Ot61tK/round-1-b.log",
+      "passed": 250,
+      "failed": 0
+    },
+    {
+      "log": "/tmp/xcast-bridge-concurrency.Ot61tK/round-2-a.log",
+      "passed": 250,
+      "failed": 0
+    },
+    {
+      "log": "/tmp/xcast-bridge-concurrency.Ot61tK/round-2-b.log",
+      "passed": 250,
+      "failed": 0
+    },
+    {
+      "log": "/tmp/xcast-bridge-concurrency.Ot61tK/round-3-a.log",
+      "passed": 250,
+      "failed": 0
+    },
+    {
+      "log": "/tmp/xcast-bridge-concurrency.Ot61tK/round-3-b.log",
+      "passed": 250,
+      "failed": 0
+    }
+  ],
+  "limitation": "Original 249/250 failure diagnostic was not retained. These passes do not identify or fix its cause.",
+  "production_source_changed": false
+}

@@ -1,0 +1,19 @@
+{
+  "mode": "compose",
+  "checks": [
+    "real Docker login and push",
+    "anonymous approved Docker pull",
+    "pending and withdrawn digest and layers blocked",
+    "private layers isolated",
+    "publisher and operator access",
+    "cross-repo mounts and deletion blocked",
+    "safety role and reason validation",
+    "concurrent revision conflict",
+    "signed safety manifest",
+    "version disable and restoration",
+    "package suspension covers future versions",
+    "independent restoration",
+    "desktop archive launch denied",
+    "local features offline"
+  ]
+}

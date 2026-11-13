@@ -1,0 +1,15 @@
+{
+  "result": "passed",
+  "checks": [
+    "occluded completion published; restored input retains geometry and hit target",
+    "slow copy exceeds 60 seconds and preserves data hash",
+    "cancel deletion preserves all fixture volumes",
+    "delete removes only selected unreferenced volume; referenced volumes excluded"
+  ],
+  "executable_sha256": "af634e70ae9124c4b5f2ec5869ee9c9ee4b26cb5c8c852db8c55acc48f581024",
+  "slow_copy_elapsed_seconds": 69.35007729099743,
+  "cleanup": {
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  }
+}

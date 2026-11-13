@@ -1,0 +1,492 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      2176,
+      48,
+      360,
+      118
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXSystemDialog",
+    "title": "XCast Notification",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      2192,
+      60,
+      328,
+      102
+    ],
+    "help": "",
+    "id": "message",
+    "label": "Accessible toast. Action available",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      2192,
+      128,
+      115,
+      34
+    ],
+    "help": "",
+    "id": "primary",
+    "label": "Toast primary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      2315,
+      128,
+      136,
+      34
+    ],
+    "help": "",
+    "id": "secondary",
+    "label": "Toast secondary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Accessibility Acceptance",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      411,
+      750,
+      39
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Instructions available to VoiceOver"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      450,
+      718,
+      56
+    ],
+    "help": ". Example validation message. ",
+    "id": "field:1",
+    "label": "Name",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "AX edited"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      506,
+      750,
+      42
+    ],
+    "help": ". . ",
+    "id": "field:2",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      548,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "Password",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "AXSecureTextField",
+    "title": "",
+    "value": "\u2022\u2022\u2022\u2022"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      604,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "Enabled",
+    "role": "AXCheckBox",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": 1
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      660,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "Region",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "cn"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      716,
+      718,
+      56
+    ],
+    "help": ". . YYYY-MM-DD HH:mm:ss",
+    "id": "field:6",
+    "label": "Date",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1385,
+      727,
+      67,
+      27
+    ],
+    "help": "",
+    "id": "date:6",
+    "label": "Choose Date",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      772,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:7",
+    "label": "Body",
+    "role": "AXTextArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Multiline\ntext"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      921,
+      828,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:8",
+    "label": "Files",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      850,
+      750,
+      23
+    ],
+    "help": "",
+    "id": "status",
+    "label": "Accessible toast \u2014 Action available",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "toast",
+    "label": "Accessible toast. Action available",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      873,
+      115,
+      34
+    ],
+    "help": "",
+    "id": "toast:primary",
+    "label": "Toast primary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1044,
+      873,
+      136,
+      34
+    ],
+    "help": "",
+    "id": "toast:secondary",
+    "label": "Toast secondary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1439,
+      916,
+      207,
+      34
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      491,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1546,
+      919,
+      88,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "field:8",
+    "role": "FocusedUIElement"
+  }
+]

@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/private-sync.py", line 185, in <module>
+    print(json.dumps(results, indent=2))
+    ^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/private-sync.py", line 71, in main
+    cli('add-snippet', 'Keychain sync fixture', 'Owned content')
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/private-sync.py", line 68, in <lambda>
+    env.pop('XCAST_SYNC_TOKEN', None)
+                           ^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/private-sync.py", line 25, in run
+    timeout=120)
+AssertionError: xcast-desktop ('login',) returned -15

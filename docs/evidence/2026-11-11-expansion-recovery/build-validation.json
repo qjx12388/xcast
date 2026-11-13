@@ -1,0 +1,16 @@
+{
+  "build_command": "scripts/bundle-macos.sh --standalone",
+  "build_passed": true,
+  "strict_signature_passed": true,
+  "product_probes": false,
+  "executable_sha256": "e58def9358fa81a29d72dfe2d84d962a0cf4c586c33cd557963d8d3f195f42a1",
+  "helper_sha256": "53ee7002382307114ffd9ec40989b4c6abbf20218a49cf5498fcc4a3f0ba3319",
+  "test_command": "cargo test --workspace -- --test-threads=1",
+  "workspace": {
+    "core": 49,
+    "desktop": 236,
+    "server": 5,
+    "total": 290,
+    "failed": 0
+  }
+}

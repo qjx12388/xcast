@@ -1,0 +1,19 @@
+{
+  "command": "clang -isysroot /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk scripts/acceptance/test-accessibility-publication.m -framework AppKit -framework ApplicationServices -o /tmp/xcast-test-accessibility-publication && /tmp/xcast-test-accessibility-publication",
+  "before": {
+    "exit_code": 134,
+    "failed_assertion": "unchanged semantics must retain entry:0 accessibilityFrame"
+  },
+  "after": {
+    "exit_code": 0,
+    "output": "PASS accessibility publication"
+  },
+  "cases": [
+    "unchanged semantics retain frame and hit bounds",
+    "label, scene and order changes invalidate geometry",
+    "removed node disappears",
+    "render always invalidates layout",
+    "layout callbacks refill frame and hit bounds"
+  ],
+  "toolchain_note": "The installed Xcode 15 linker cannot read the default CommandLineTools macOS27 SDK; explicit installed Xcode SDK used for this fixture."
+}

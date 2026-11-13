@@ -1,0 +1,28 @@
+{
+  "build_profile": "release",
+  "source_total_entries": 148,
+  "sample_entries": 148,
+  "sample_kind_counts": {
+    "extension": 1,
+    "application": 147
+  },
+  "source_sample_truncated": false,
+  "probe_entries_after_test": 2,
+  "sample_entries_after_test": 148,
+  "total_entries_after_test": 150,
+  "gui_process_samples": 10,
+  "search_samples": 20,
+  "fresh_gui_process_to_ax_input_ms": {
+    "min": 258.07866666582413,
+    "median": 267.2115208370087,
+    "p95": 277.1057916688733,
+    "max": 277.1057916688733
+  },
+  "ax_set_to_expected_result_ms": {
+    "min": 34.34525000193389,
+    "median": 147.20256249711383,
+    "p95": 337.74933333916124,
+    "max": 469.9904583321768
+  },
+  "binary_sha256": "e36676b0891d24709c8d053f56ee93cf5a78309c48ed50e9cf5f551c7ad9f18b"
+}

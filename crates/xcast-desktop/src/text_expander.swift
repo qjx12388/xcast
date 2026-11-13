@@ -2,27 +2,53 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import Carbon
 
 struct Expansion: Decodable { let keyword: String; let text: String }
 struct Configuration: Decodable { let enabled: Bool; let excluded_apps: [String]; let snippets: [Expansion] }
 
-// The matcher only retains the current ASCII token; no keystrokes are logged or persisted.
+// The matcher only retains the current token; no keystrokes are logged or persisted.
 struct Matcher {
     var token = ""
     var snippets: [String: String] = [:]
     mutating func reset() { token = "" }
-    mutating func accept(_ text: String, backspace: Bool = false) -> (Int, String)? {
-        if backspace { if !token.isEmpty && token.count <= 64 { token.removeLast() }; return nil }
+    mutating func accept(_ text: String, backspace: Bool = false) -> (Int, String, String)? {
+        if backspace { if !token.isEmpty && token.unicodeScalars.count <= 64 { token.removeLast() }; return nil }
         if text == " " || text == "\t" || text == "\r" || text == "\n" {
             let keyword = token
             reset()
-            return snippets[keyword].map { (keyword.count, $0) }
+            return snippets[keyword].map { (keyword.count, $0, keyword) }
         }
-        guard text.utf8.count == 1, let c = text.utf8.first, c >= 33, c <= 126 else { reset(); return nil }
-        // An overlong word must not match a keyword suffix after truncation.
-        if token.count <= 64 { token += text }
+        guard !text.isEmpty, text.unicodeScalars.allSatisfy({
+            !CharacterSet.whitespacesAndNewlines.contains($0) &&
+                (!CharacterSet.controlCharacters.contains($0) || $0.value == 0x200D)
+        }) else { reset(); return nil }
+        // Keep an overflow sentinel so an overlong word cannot match a suffix.
+        if token.unicodeScalars.count <= 64 { token += text }
         return nil
     }
+}
+
+// Unicode deletion differs between editors; replace a verified AX UTF-16 range instead.
+func requiresExactRange(_ keyword: String) -> Bool { !keyword.utf8.allSatisfy { $0 < 128 } }
+
+func expandDynamic(_ text: String, date: Date = Date()) -> String? {
+    guard text.contains("{date}") || text.contains("{time}") else { return text }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+    let day = formatter.string(from: date)
+    formatter.dateFormat = "HH:mm:ss"
+    let time = formatter.string(from: date)
+    let expanded = text.replacingOccurrences(of: "{date}", with: day)
+        .replacingOccurrences(of: "{time}", with: time)
+    return expanded.utf16.count <= 16_384 ? expanded : nil
+}
+
+func usesKeyboardLayout() -> Bool {
+    guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+          let type = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) else { return false }
+    return CFEqual(unsafeBitCast(type, to: CFString.self), kTISTypeKeyboardLayout)
 }
 
 let marker: Int64 = 0x5843415354455850
@@ -38,6 +64,139 @@ struct Insertion {
 }
 var insertion: Insertion?
 var focusFailureSince: Date?
+struct Interactive {
+    let id: String
+    let pid: pid_t
+    let field: AXUIElement
+    let keyword: String
+    var delimiter: String
+    let deadline: Date
+    var value: String?
+    var range: CFRange?
+}
+var interactive: Interactive?
+
+enum InteractiveReply: Equatable { case ignore, cancel, text(String) }
+func parseReply(_ object: [String: Any], id: String) -> InteractiveReply {
+    guard object["request_id"] as? String == id else { return .ignore }
+    if object["cancel"] as? Bool == true { return .cancel }
+    guard let text = object["text"] as? String, text.utf16.count <= 16_384 else { return .cancel }
+    return .text(text)
+}
+
+func cancelInteractive() {
+    guard let pending = interactive else { return }
+    interactive = nil
+    emit(["request_id": pending.id, "cancelled": true])
+}
+
+func axValue(_ field: AXUIElement) -> (String, CFRange)? {
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &raw) == .success,
+          let value = raw as? String, value.utf8.count <= 1_048_576 else { return nil }
+    raw = nil
+    guard AXUIElementCopyAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, &raw) == .success,
+          let raw = raw, CFGetTypeID(raw) == AXValueGetTypeID() else { return nil }
+    var range = CFRange()
+    guard AXValueGetValue(unsafeBitCast(raw, to: AXValue.self), .cfRange, &range),
+          range.location >= 0, range.length == 0, range.location <= value.utf16.count else { return nil }
+    return (value, range)
+}
+
+func setRange(_ field: AXUIElement, _ range: CFRange) -> Bool {
+    var copy = range
+    guard let value = AXValueCreate(.cfRange, &copy) else { return false }
+    return AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value) == .success
+}
+
+func interactiveSafe(_ pending: Interactive, requireFocus: Bool) -> Bool {
+    guard config.enabled, !IsSecureEventInputEnabled(), usesKeyboardLayout(),
+          AXIsProcessTrusted(), CGPreflightListenEventAccess(), Date() < pending.deadline,
+          let app = NSRunningApplication(processIdentifier: pending.pid), !app.isTerminated,
+          !config.excluded_apps.contains(app.bundleIdentifier ?? "") else { return false }
+    if requireFocus {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pending.pid else { return false }
+        let axApp = AXUIElementCreateApplication(pending.pid)
+        AXUIElementSetMessagingTimeout(axApp, 0.05)
+        var current: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(axApp, kAXFocusedUIElementAttribute as CFString, &current) == .success,
+              let current = current, CFGetTypeID(current) == AXUIElementGetTypeID(), CFEqual(current, pending.field) else { return false }
+    }
+    var role: CFTypeRef?; var subrole: CFTypeRef?
+    let r = AXUIElementCopyAttributeValue(pending.field, kAXRoleAttribute as CFString, &role)
+    let sr = AXUIElementCopyAttributeValue(pending.field, kAXSubroleAttribute as CFString, &subrole)
+    return r == .success && (sr == .success || sr == .attributeUnsupported)
+        && (subrole as? String) != kAXSecureTextFieldSubrole
+        && [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole].contains(role as? String ?? "")
+}
+
+func interactiveDelimiter(_ delimiter: String, keyword: String, value: String, range: CFRange) -> String? {
+    let content = Array(value.utf16)
+    guard range.length == 0, range.location >= 0, range.location <= content.count else { return nil }
+    // AppKit can store a Return event's CR as LF; preserve the field's actual newline.
+    let candidates = [delimiter] + (delimiter == "\r" ? ["\n"] : delimiter == "\n" ? ["\r"] : [])
+    for candidate in candidates {
+        let suffix = Array((keyword + candidate).utf16)
+        if range.location >= suffix.count,
+           Array(content[(range.location - suffix.count)..<range.location]) == suffix { return candidate }
+    }
+    return nil
+}
+
+func beginInteractive(_ keyword: String, _ template: String, event: CGEvent) {
+    guard interactive == nil, !IsSecureEventInputEnabled(), let field = focused,
+          let app = NSWorkspace.shared.frontmostApplication else { return }
+    var length = 0; var units = [UniChar](repeating: 0, count: 4)
+    event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
+    guard length > 0 && length <= units.count else { return }
+    let delimiter = String(utf16CodeUnits: units, count: length)
+    guard [" ", "\t", "\r", "\n"].contains(delimiter) else { return }
+    let id = UUID().uuidString
+    interactive = Interactive(id: id, pid: app.processIdentifier, field: field, keyword: keyword,
+                              delimiter: delimiter, deadline: Date().addingTimeInterval(60))
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+        guard var pending = interactive, pending.id == id,
+              interactiveSafe(pending, requireFocus: true), let (value, range) = axValue(field) else {
+            if interactive?.id == id { cancelInteractive() }; return
+        }
+        guard let observed = interactiveDelimiter(delimiter, keyword: keyword, value: value, range: range) else { cancelInteractive(); return }
+        pending.delimiter = observed
+        pending.value = value; pending.range = range; interactive = pending
+        emit(["request_id": id, "template": template])
+    }
+}
+
+func receiveInteractive(_ object: [String: Any]) {
+    guard let pending = interactive else { return }
+    let id = pending.id
+    let text: String
+    switch parseReply(object, id: id) {
+    case .ignore: return
+    case .cancel: cancelInteractive(); return
+    case .text(let value): text = value
+    }
+    guard pending.value != nil, pending.range != nil, interactiveSafe(pending, requireFocus: false),
+          let front = NSWorkspace.shared.frontmostApplication,
+          front.processIdentifier == pending.pid || front.processIdentifier == getppid(),
+          let app = NSRunningApplication(processIdentifier: pending.pid) else { cancelInteractive(); return }
+    app.activate(options: [.activateIgnoringOtherApps])
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        guard let current = interactive, current.id == id else { return }
+        guard interactiveSafe(current, requireFocus: true),
+              let (value, range) = axValue(current.field), value == current.value,
+              let original = current.range, range.location == original.location, range.length == original.length else { cancelInteractive(); return }
+        var settable = DarwinBoolean(false)
+        guard AXUIElementIsAttributeSettable(current.field, kAXSelectedTextAttribute as CFString, &settable) == .success,
+              settable.boolValue else { cancelInteractive(); return }
+        let count = (current.keyword + current.delimiter).utf16.count
+        guard setRange(current.field, CFRange(location: original.location - count, length: count)) else { cancelInteractive(); return }
+        guard AXUIElementSetAttributeValue(current.field, kAXSelectedTextAttribute as CFString, (text + current.delimiter) as CFString) == .success else {
+            _ = setRange(current.field, original); cancelInteractive(); return
+        }
+        interactive = nil
+        emit(["request_id": id, "completed": true])
+    }
+}
 
 func cancelInsertion() { insertion = nil; matcher.reset(); focusFailureSince = nil }
 
@@ -45,10 +204,10 @@ func cancelInsertion() { insertion = nil; matcher.reset(); focusFailureSince = n
 // Stop posting immediately, then resume only after validating the same field.
 func focusUnavailable() {
     blocked = true
-    matcher.reset()
-    if insertion == nil { focused = nil; return }
+    if insertion == nil { matcher.reset(); focused = nil; return }
     if focusFailureSince == nil { focusFailureSince = Date() }
-    if Date().timeIntervalSince(focusFailureSince!) >= 1 {
+    // Large AppKit edits can block AX for over a second; keep input paused.
+    if Date().timeIntervalSince(focusFailureSince!) >= 5 {
         cancelInsertion(); focused = nil
         emit(["status": "Text Expansion insertion stopped: focused field unavailable"])
     }
@@ -134,7 +293,8 @@ func advanceInsertion() {
     // order. Mouse/focus changes cancel instead of injecting into another field.
     if !pending.deferred.isEmpty {
         let next = pending.deferred.removeFirst()
-        if next.type == .keyDown, let (count, text) = matchKey(next) {
+        if next.type == .keyDown, let (count, text, keyword) = matchKey(next),
+           !requiresExactRange(keyword), !text.contains("{argument"), !text.contains("{clipboard}") {
             replace(count, text, delimiter: next, proxy: nil, deferred: pending.deferred)
             return
         }
@@ -145,7 +305,9 @@ func advanceInsertion() {
     insertion = nil
 }
 
-func matchKey(_ event: CGEvent) -> (Int, String)? {
+func matchKey(_ event: CGEvent) -> (Int, String, String)? {
+    // Input methods compose text after the event tap; raw keys do not describe the field contents.
+    guard usesKeyboardLayout() else { matcher.reset(); return nil }
     guard !event.flags.contains(.maskCommand), !event.flags.contains(.maskControl),
           !event.flags.contains(.maskAlternate), event.getIntegerValueField(.keyboardEventAutorepeat) == 0 else {
         matcher.reset(); return nil
@@ -153,15 +315,23 @@ func matchKey(_ event: CGEvent) -> (Int, String)? {
     if event.getIntegerValueField(.keyboardEventKeycode) == 51 { return matcher.accept("", backspace: true) }
     var length = 0; var units = [UniChar](repeating: 0, count: 64)
     event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
-    return matcher.accept(String(utf16CodeUnits: units, count: min(length, units.count)))
+    guard let (count, text, keyword) = matcher.accept(String(utf16CodeUnits: units, count: min(length, units.count))) else { return nil }
+    if requiresExactRange(keyword) || text.contains("{argument") || text.contains("{clipboard}") { return (count, text, keyword) }
+    guard let expanded = expandDynamic(text) else { return nil }
+    return (count, expanded, keyword)
 }
 
 let callback: CGEventTapCallBack = { proxy, type, event, _ in
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-        cancelInsertion(); if let tap = tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        cancelInteractive(); cancelInsertion(); if let tap = tap { CGEvent.tapEnable(tap: tap, enable: true) }
         return Unmanaged.passUnretained(event)
     }
     if event.getIntegerValueField(.eventSourceUserData) == marker { return Unmanaged.passUnretained(event) }
+    if IsSecureEventInputEnabled() { cancelInteractive(); cancelInsertion(); blocked = true; return Unmanaged.passUnretained(event) }
+    if interactive != nil, NSWorkspace.shared.frontmostApplication?.processIdentifier != getppid(),
+       type == .keyDown || (type != .keyDown && type != .keyUp) {
+        cancelInteractive()
+    }
     guard type == .keyDown || type == .keyUp else { cancelInsertion(); return Unmanaged.passUnretained(event) }
     if insertion != nil {
         // The delimiter down event is first in the replay queue; its original
@@ -175,10 +345,14 @@ let callback: CGEventTapCallBack = { proxy, type, event, _ in
         return Unmanaged.passUnretained(event)
     }
     guard type == .keyDown else { return Unmanaged.passUnretained(event) }
-    guard !blocked, config.enabled else {
+    guard interactive == nil, !blocked, config.enabled else {
         matcher.reset(); return Unmanaged.passUnretained(event)
     }
-    if let (count, expansion) = matchKey(event) {
+    if let (count, expansion, keyword) = matchKey(event) {
+        if requiresExactRange(keyword) || expansion.contains("{argument") || expansion.contains("{clipboard}") {
+            beginInteractive(keyword, expansion, event: event)
+            return Unmanaged.passUnretained(event)
+        }
         replace(count, expansion, delimiter: event, proxy: proxy)
         if insertion != nil { return nil }
     }
@@ -187,6 +361,16 @@ let callback: CGEventTapCallBack = { proxy, type, event, _ in
 
 let args = CommandLine.arguments
 if args.contains("--self-test") {
+    assert(interactiveDelimiter("\r", keyword: ";hi", value: ";hi\n", range: CFRange(location: 4, length: 0)) == "\n")
+    assert(interactiveDelimiter("\n", keyword: ";hi", value: ";hi\r", range: CFRange(location: 4, length: 0)) == "\r")
+    assert(interactiveDelimiter(" ", keyword: ";hi", value: "😀;hi ", range: CFRange(location: 6, length: 0)) == " ")
+    assert(interactiveDelimiter("\r", keyword: ";hi", value: ";hi ", range: CFRange(location: 4, length: 0)) == nil)
+    assert(interactiveDelimiter("\t", keyword: ";hi", value: ";hi\n", range: CFRange(location: 4, length: 0)) == nil)
+    assert(interactiveDelimiter("\r", keyword: ";hi", value: ";hi\n", range: CFRange(location: 4, length: 1)) == nil)
+    assert(parseReply(["request_id": "other", "text": "x"], id: "id") == .ignore)
+    assert(parseReply(["request_id": "id", "cancel": true], id: "id") == .cancel)
+    assert(parseReply(["request_id": "id", "text": "😀"], id: "id") == .text("😀"))
+    assert(parseReply(["request_id": "id", "text": String(repeating: "😀", count: 8193)], id: "id") == .cancel)
     var m = Matcher(snippets: [";hi": "你好 👋", ";long": String(repeating: "😀", count: 30)])
     for c in ";hi" { _ = m.accept(String(c)) }
     assert(m.accept(" ")?.1 == "你好 👋")
@@ -198,15 +382,37 @@ if args.contains("--self-test") {
     for _ in 0..<80 { _ = m.accept("", backspace: true) }
     assert(m.accept(" ") == nil)
     for c in ";hi" { _ = m.accept(String(c)) }; m.reset(); assert(m.accept(" ") == nil)
-    _ = m.accept("中"); assert(m.token.isEmpty)
+    m.snippets["中文"] = "汉字"
+    _ = m.accept("中"); _ = m.accept("文"); assert(m.accept(" ")?.1 == "汉字")
+    m.snippets["éx"] = "composed"
+    _ = m.accept("e"); _ = m.accept("\u{301}"); _ = m.accept("x")
+    assert(m.accept(" ")?.1 == "composed")
+    m.snippets["👩‍💻!"] = "joined"
+    _ = m.accept("👩‍💻"); _ = m.accept("!")
+    assert(m.accept(" ")?.1 == "joined")
+    assert(requiresExactRange("éx") && requiresExactRange("👩‍💻!"))
+    assert(!requiresExactRange(";hi"))
+    assert(interactiveDelimiter(" ", keyword: "e\u{301}x", value: "e\u{301}x ", range: CFRange(location:4,length:0)) == " ")
+    assert(interactiveDelimiter(" ", keyword: "e\u{301}x", value: "éx ", range: CFRange(location:3,length:0)) == nil)
+    let expanded = expandDynamic("{date} {time}", date: Date(timeIntervalSince1970: 0))!
+    assert(expanded.count == 19 && !expanded.contains("{"))
+    assert(expandDynamic(String(repeating: "{date}", count: 2000)) == nil)
     insertion = Insertion(units: [65])
+    matcher = Matcher(snippets: [";max": "fixture"])
+    for c in ";ma" { _ = matcher.accept(String(c)) }
     focusUnavailable()
     assert(blocked && insertion != nil)
     advanceInsertion() // An unverified field must receive no injected events.
     assert(insertion?.offset == 0)
+    _ = matcher.accept("x")
+    assert(matcher.accept(" ")?.1 == "fixture") // Deferred token survives a transient AX failure.
+    _ = matcher.accept(";")
     focusFailureSince = Date(timeIntervalSinceNow: -2)
     focusUnavailable()
-    assert(insertion == nil && focused == nil)
+    assert(blocked && insertion != nil && !matcher.token.isEmpty)
+    focusFailureSince = Date(timeIntervalSinceNow: -6)
+    focusUnavailable()
+    assert(insertion == nil && focused == nil && matcher.token.isEmpty)
     print("PASS: keyword, delimiters, boundary, backspace, overflow, reset, Unicode expansion, AX pause and deadline")
 } else if args.contains("--permissions") {
     emit(permissions())
@@ -229,23 +435,41 @@ if args.contains("--self-test") {
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     CGEvent.tapEnable(tap: activeTap, enable: true)
     NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+        if let pending = interactive, let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier,
+           pid != pending.pid && pid != getppid() { cancelInteractive() }
         blocked = true; focused = nil; cancelInsertion(); refreshFocus()
     }
-    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in refreshFocus() }
+    DistributedNotificationCenter.default().addObserver(forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main) { _ in
+        cancelInteractive(); cancelInsertion()
+    }
+    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { _ in
+        if let pending = interactive {
+            let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if !interactiveSafe(pending, requireFocus: pid == pending.pid) || (pid != pending.pid && pid != getppid()) {
+                cancelInteractive()
+            }
+        }
+        refreshFocus()
+    }
     Timer.scheduledTimer(withTimeInterval: 0.005, repeats: true) { _ in advanceInsertion() }
     // A dedicated stdin reader keeps config parsing out of the event tap callback.
     DispatchQueue.global().async {
         while let line = readLine() {
-            guard line.utf8.count <= 8 * 1_048_576, let data = line.data(using: .utf8),
-                  let value = try? JSONDecoder().decode(Configuration.self, from: data), value.snippets.count <= 1000 else { continue }
+            guard line.utf8.count <= 8 * 1_048_576, let data = line.data(using: .utf8) else { continue }
+            if let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], object["request_id"] != nil {
+                DispatchQueue.main.async { receiveInteractive(object) }
+                continue
+            }
+            guard let value = try? JSONDecoder().decode(Configuration.self, from: data), value.snippets.count <= 1000 else { continue }
             DispatchQueue.main.async {
+                cancelInteractive()
                 config = value
                 matcher.snippets = Dictionary(value.snippets.map { ($0.keyword, $0.text) }, uniquingKeysWith: { _, new in new })
                 cancelInsertion(); refreshFocus()
                 emit(["status": value.enabled ? "Text Expansion active · local only" : "Text Expansion paused"])
             }
         }
-        exit(0) // Parent closed its pipe: never keep observing keys as an orphan.
+        DispatchQueue.main.async { cancelInteractive(); exit(0) } // Never observe keys as an orphan.
     }
     emit(["ready": true])
     CFRunLoopRun()

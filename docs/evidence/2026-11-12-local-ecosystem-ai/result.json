@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "protocols": [
+    "openai",
+    "anthropic"
+  ],
+  "provider": "owned loopback fixture only",
+  "cli_models_attachments": true,
+  "native_dropdown_edit_checkbox": true,
+  "follow_up_and_retry": true,
+  "stop_discards_late_chunk": true,
+  "encrypted_history": true,
+  "executable_sha256": "b1b7094090ba512cada640258ea025e14b27036381a37d10262ae9b6dee57ecb"
+}

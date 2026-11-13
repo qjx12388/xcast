@@ -1,0 +1,259 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "AI Commands",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      529,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "AI Command",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Summarize"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      585,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:1",
+    "label": "Instructions",
+    "role": "AXTextArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "native fixture"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      641,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:2",
+    "label": "Input Preview",
+    "role": "AXTextArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Input preview sample"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      697,
+      748,
+      87
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "AI Configuration",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-local-ai-ud31vmhu/openai/ai-provider.json"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      922,
+      784,
+      716,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "Tool Permission",
+    "role": "AXCheckBox",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": 1
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      840,
+      748,
+      65
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "Attachments",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "No attachments. Choose text files using the action menu."
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      905,
+      748,
+      87
+    ],
+    "help": ". . ",
+    "id": "field:6",
+    "label": "Privacy",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Sending shares this conversation and selected attachment excerpts with the configured provider. API keys stay in the private config file."
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1415,
+      923,
+      122,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      491,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1550,
+      923,
+      88,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "field:4",
+    "role": "FocusedUIElement"
+  }
+]

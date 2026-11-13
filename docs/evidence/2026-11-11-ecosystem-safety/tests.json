@@ -1,0 +1,20 @@
+{
+  "rust": [
+    {
+      "command": "cargo test -p xcast-core -p xcast-desktop -p xcast-server",
+      "passed": 317,
+      "failed": 0
+    },
+    {
+      "command": "cargo test -p xcast-desktop (after final view cleanup)",
+      "passed": 255,
+      "failed": 0
+    }
+  ],
+  "syntax": [
+    "bash -n scripts/bundle-macos.sh",
+    "python3 -m py_compile scripts/acceptance/local-cloud-native.py scripts/acceptance/store-safety.py scripts/acceptance/store-registry.py scripts/local-cloud.py",
+    "node --check scripts/acceptance/store-portal.js"
+  ],
+  "local_cloud_helper": "self-test and actual startup passed"
+}

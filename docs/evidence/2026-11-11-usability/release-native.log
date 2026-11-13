@@ -1,0 +1,19 @@
+AXIsProcessTrusted=true screenLocked=false
+settings
+general
+root
+application
+main-actions
+root
+calculator
+before-command-settings
+alias
+shortcut-conflict
+command-settings
+empty
+list
+actions
+grid
+detail
+form
+form-submitted

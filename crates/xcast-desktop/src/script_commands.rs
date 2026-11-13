@@ -28,15 +28,52 @@ pub enum OutputMode {
     Silent,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Script {
     pub entry: Entry,
     pub fields: Vec<Argument>,
+    pub argument_kinds: Vec<ScriptArgumentKind>,
+    pub needs_confirmation: bool,
+    pub refresh_interval: Option<Duration>,
     encoded: Vec<bool>,
     pub mode: OutputMode,
     cwd: PathBuf,
     network: bool,
     writes: Vec<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScriptOption {
+    pub title: String,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ScriptArgumentKind {
+    Text,
+    Password,
+    Dropdown(Vec<ScriptOption>),
+}
+
+fn refresh_interval(value: &str) -> Result<Duration> {
+    let split = value
+        .find(|c: char| !c.is_ascii_digit())
+        .context("Invalid refreshTime")?;
+    let number: u64 = value[..split].parse().context("Invalid refreshTime")?;
+    let multiplier = match &value[split..] {
+        "s" => 1,
+        "m" => 60,
+        "h" => 3600,
+        "d" => 86400,
+        _ => bail!("Invalid refreshTime unit"),
+    };
+    let seconds = number
+        .checked_mul(multiplier)
+        .context("refreshTime too large")?;
+    if !(10..=2_592_000).contains(&seconds) {
+        bail!("refreshTime must be between 10 seconds and 30 days");
+    }
+    Ok(Duration::from_secs(seconds))
 }
 
 fn identity(path: &Path) -> String {
@@ -81,7 +118,23 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
         let (key, value) = line
             .split_once(char::is_whitespace)
             .context("Metadata requires a value")?;
-        if headers.insert(key, value.trim()).is_some() {
+        let key = match key.strip_prefix("@xcast.") {
+            Some(
+                name @ ("schemaVersion"
+                | "title"
+                | "mode"
+                | "platform"
+                | "needsConfirmation"
+                | "refreshTime"
+                | "argument1"
+                | "argument2"
+                | "argument3"
+                | "packageName"
+                | "currentDirectoryPath"),
+            ) => format!("@raycast.{name}"),
+            _ => key.to_owned(),
+        };
+        if headers.insert(key.clone(), value.trim()).is_some() {
             bail!("Duplicate metadata: {key}");
         }
     }
@@ -111,12 +164,20 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
     {
         bail!("Only macos scripts are supported");
     }
-    if let Some(value) = headers.get("@raycast.needsConfirmation") {
-        if *value != "false" {
-            bail!("needsConfirmation is not supported yet; command was not registered");
-        }
+    let needs_confirmation = match headers.get("@raycast.needsConfirmation").copied() {
+        None | Some("false") => false,
+        Some("true") => true,
+        _ => bail!("needsConfirmation must be true or false"),
+    };
+    let refresh_interval = headers
+        .get("@raycast.refreshTime")
+        .map(|value| refresh_interval(value))
+        .transpose()?;
+    if refresh_interval.is_some() && mode != OutputMode::Inline {
+        bail!("refreshTime is only valid for inline scripts");
     }
     let mut fields = Vec::new();
+    let mut argument_kinds = Vec::new();
     let mut encoded = Vec::new();
     for index in 1..=3 {
         if let Some(value) = headers.get(format!("@raycast.argument{index}").as_str()) {
@@ -124,10 +185,7 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
                 bail!("Script arguments must be consecutive");
             }
             let value: Value = serde_json::from_str(value).context("Invalid argument JSON")?;
-            if value["type"] != "text" || value.get("secure").is_some() {
-                bail!("Only text script arguments are currently supported");
-            }
-            for key in ["optional", "percentEncoded"] {
+            for key in ["optional", "percentEncoded", "secure"] {
                 if value.get(key).is_some_and(|v| !v.is_boolean()) {
                     bail!("{key} must be boolean");
                 }
@@ -135,12 +193,52 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
             let placeholder = value["placeholder"]
                 .as_str()
                 .context("Argument placeholder required")?;
+            if placeholder.is_empty() || placeholder.len() > 1024 {
+                bail!("Invalid argument placeholder");
+            }
+            let kind = match value["type"].as_str() {
+                Some("text") if value["secure"] == true => ScriptArgumentKind::Password,
+                Some("text") => ScriptArgumentKind::Text,
+                Some("password") => ScriptArgumentKind::Password,
+                Some("dropdown") if value["secure"] != true => {
+                    let items = value["data"].as_array().context("Dropdown data required")?;
+                    if items.is_empty() || items.len() > 100 {
+                        bail!("Dropdown requires 1 to 100 options");
+                    }
+                    let mut seen = HashSet::new();
+                    let mut options = Vec::new();
+                    for item in items {
+                        let title = item["title"]
+                            .as_str()
+                            .context("Dropdown option title required")?;
+                        let option = item["value"]
+                            .as_str()
+                            .context("Dropdown option value required")?;
+                        if title.is_empty()
+                            || title.len() > 1024
+                            || option.is_empty()
+                            || option.len() > 16384
+                            || option.contains('\0')
+                            || !seen.insert(option)
+                        {
+                            bail!("Invalid or duplicate dropdown option");
+                        }
+                        options.push(ScriptOption {
+                            title: title.into(),
+                            value: option.into(),
+                        });
+                    }
+                    ScriptArgumentKind::Dropdown(options)
+                }
+                _ => bail!("Unsupported script argument type"),
+            };
             fields.push(Argument {
                 name: format!("Argument {index}"),
                 placeholder: placeholder.into(),
                 default: (value["optional"] == true).then(String::new),
             });
             encoded.push(value["percentEncoded"] == true);
+            argument_kinds.push(kind);
         }
     }
     for key in headers.keys() {
@@ -150,11 +248,13 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
                 "@raycast.argument2",
                 "@raycast.argument3",
             ]
-            .contains(key)
+            .contains(&key.as_str())
         {
             bail!("Only argument1 through argument3 are supported");
         }
-        if key.starts_with("@xcast.") && !["@xcast.network", "@xcast.writePaths"].contains(key) {
+        if key.starts_with("@xcast.")
+            && !["@xcast.network", "@xcast.writePaths"].contains(&key.as_str())
+        {
             bail!("Unknown XCast permission directive: {key}");
         }
     }
@@ -217,6 +317,9 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
             target: path.to_str().context("Script path must be UTF-8")?.into(),
         },
         fields,
+        argument_kinds,
+        needs_confirmation,
+        refresh_interval,
         encoded,
         mode,
         cwd,
@@ -343,6 +446,14 @@ fn profile(script: &Script, storage: &Path) -> String {
 }
 
 impl Script {
+    pub fn automatic_refresh_interval(&self) -> Option<Duration> {
+        if self.mode == OutputMode::Inline && self.fields.is_empty() && !self.needs_confirmation {
+            self.refresh_interval
+        } else {
+            None
+        }
+    }
+
     fn arguments(&self, values: &[String]) -> Result<Vec<String>> {
         if values.len() != self.fields.len() {
             bail!("Script argument count mismatch");
@@ -350,11 +461,17 @@ impl Script {
         self.fields
             .iter()
             .zip(&self.encoded)
+            .zip(&self.argument_kinds)
             .zip(values)
-            .map(|((field, encoded), value)| {
+            .map(|(((field, encoded), kind), value)| {
                 let value = field.resolved_value(value)?;
                 if value.len() > 16384 || value.contains('\0') {
                     bail!("Script argument exceeds limit or contains NUL");
+                }
+                if let ScriptArgumentKind::Dropdown(options) = kind {
+                    if !value.is_empty() && !options.iter().any(|option| option.value == value) {
+                        bail!("Invalid dropdown selection");
+                    }
                 }
                 const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
                     .remove(b'-')
@@ -371,12 +488,28 @@ impl Script {
     }
 }
 
+pub fn argument_form(script: &Script) -> Value {
+    let fields: Vec<Value> = script.fields.iter().zip(&script.argument_kinds).enumerate().map(|(index, (field, kind))| {
+        let (kind, options, initial) = match kind {
+            ScriptArgumentKind::Text => ("textfield", Vec::new(), ""),
+            ScriptArgumentKind::Password => ("password", Vec::new(), ""),
+            ScriptArgumentKind::Dropdown(options) => ("dropdown", options.iter().map(|option| serde_json::json!({"title": option.title, "value": option.value})).collect(), options.first().map(|option| option.value.as_str()).unwrap_or("")),
+        };
+        serde_json::json!({"id": index.to_string(), "kind":kind, "title":field.name, "placeholder":field.placeholder, "value":initial, "options":options})
+    }).collect();
+    serde_json::json!({"kind":"form", "xcastScriptEntry":script.entry, "fields":fields, "actions":[{"id":"run-script", "title":"Run Script"}]})
+}
+
 pub fn run(
     script: Script,
     values: Vec<String>,
     generation: Arc<AtomicU64>,
     expected: u64,
+    confirmed: bool,
 ) -> Result<String> {
+    if script.needs_confirmation && !confirmed {
+        bail!("Script requires confirmation");
+    }
     let storage = xcast_core::default_db_path()
         .with_file_name("script-storage")
         .join(&script.entry.id[7..]);
@@ -575,9 +708,9 @@ mod tests {
             "# @xcast.network yes",
             "# @xcast.writePaths [\"relative\"]",
             "# @xcast.unknown true",
-            "# @raycast.needsConfirmation true",
+            "# @raycast.needsConfirmation maybe",
             "# @raycast.argument4 {}",
-            "# @raycast.argument1 {\"type\":\"password\",\"placeholder\":\"Secret\"}",
+            "# @raycast.argument1 {\"type\":\"dropdown\",\"placeholder\":\"Choice\",\"data\":[]}",
             "# @raycast.argument2 {\"type\":\"text\",\"placeholder\":\"Gap\"}",
             "# @raycast.title Duplicate",
             "# @raycast.platform windows",
@@ -585,6 +718,62 @@ mod tests {
             let path = f.script("invalid.sh", metadata, "echo never");
             assert!(parse(&path, &f.0).is_err(), "{metadata}");
         }
+    }
+
+    #[test]
+    fn confirmation_password_dropdown_and_refresh_are_validated() {
+        let f = Fixture::new();
+        let path = f.script("choices.sh", "# @raycast.needsConfirmation true\n# @raycast.argument1 {\"type\":\"password\",\"placeholder\":\"Secret\"}\n# @raycast.argument2 {\"type\":\"dropdown\",\"placeholder\":\"Choice\",\"data\":[{\"title\":\"One\",\"value\":\"one\"}]}", "echo never");
+        let script = parse(&path, &f.0).unwrap().unwrap();
+        assert_eq!(script.argument_kinds[0], ScriptArgumentKind::Password);
+        let form = argument_form(&script);
+        assert_eq!(form["fields"][0]["kind"], "password");
+        assert_eq!(form["fields"][1]["kind"], "dropdown");
+        assert_eq!(form["fields"][1]["value"], "one");
+        assert_eq!(form["fields"][1]["options"][0]["title"], "One");
+        assert!(script
+            .arguments(&["secret".into(), "other".into()])
+            .is_err());
+        assert_eq!(
+            script.arguments(&["secret".into(), "one".into()]).unwrap(),
+            ["secret", "one"]
+        );
+        assert!(run(
+            script,
+            vec!["secret".into(), "one".into()],
+            Arc::new(AtomicU64::new(1)),
+            1,
+            false
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("confirmation"));
+
+        let path = f.0.join("inline.sh");
+        std::fs::write(&path, "#!/bin/sh\n# @raycast.schemaVersion 1\n# @raycast.title Inline\n# @raycast.mode inline\n# @raycast.refreshTime 5m\necho hi\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut script = parse(&path, &f.0).unwrap().unwrap();
+        assert_eq!(
+            script.automatic_refresh_interval(),
+            Some(Duration::from_secs(300))
+        );
+        script.needs_confirmation = true;
+        assert_eq!(script.automatic_refresh_interval(), None);
+        assert!(refresh_interval("5s").is_err());
+        assert!(refresh_interval("99999999999999999999999d").is_err());
+    }
+
+    #[test]
+    fn native_metadata_aliases_do_not_bypass_permission_validation() {
+        let f = Fixture::new();
+        let path = f.0.join("native.sh");
+        std::fs::write(&path, "#!/bin/sh\n# @xcast.schemaVersion 1\n# @xcast.title Native\n# @xcast.mode compact\n# @xcast.argument1 {\"type\":\"text\",\"secure\":true,\"placeholder\":\"Secret\"}\necho ok\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let script = parse(&path, &f.0).unwrap().unwrap();
+        assert_eq!(script.entry.title, "Native");
+        assert_eq!(script.argument_kinds, [ScriptArgumentKind::Password]);
+        std::fs::write(&path, "#!/bin/sh\n# @xcast.schemaVersion 1\n# @xcast.title Native\n# @xcast.mode compact\n# @xcast.unknown true\n").unwrap();
+        assert!(parse(&path, &f.0).is_err());
     }
 
     #[test]

@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "provider": "owned loopback fixture",
+  "real_docker": true,
+  "native_deny_then_allow": true,
+  "pkce_browser_callback_exchange": true,
+  "host_api_refresh": true,
+  "raw_tokens_denied": true,
+  "request_rules_redirect_echo_denied": true,
+  "disconnect_blocks_use": true,
+  "revocation_retry_survives_restart": true,
+  "refresh_and_access_revoked": true,
+  "executable_sha256": "7847951d78eb05032c222b0080280bb388119ab6b08ae1089e41c028b6e1d0e9"
+}

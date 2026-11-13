@@ -7,19 +7,19 @@ use crate::extension::{encode_path, ExtensionTarget};
 
 pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
     let actions = json!([
-        {"id":"store:add-local", "title":"Add Local Extension…"},
-        {"id":"store:refresh", "title":"Refresh Store"}
+        {"id":"store:add-local", "title":crate::i18n::text("Add Local Extension…")},
+        {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}
     ]);
     let mut items = vec![json!({
-        "id":"store:discover", "title":"Discover", "subtitle":"Browse extensions",
-        "section":0, "sectionTitle":"Extension Store",
+        "id":"store:discover", "title":crate::i18n::text("Discover"), "subtitle":crate::i18n::text("Browse extensions"),
+        "section":0, "sectionTitle":crate::i18n::text("Extension Store"),
         "actions":actions,
         "detail":{
-            "markdown":"# Extension Store\n\nBrowse or add local extensions on this Mac.\n\nOnline catalog status is loading or unavailable. No account required.",
+            "markdown":crate::i18n::text("# Extension Store\n\nBrowse or add local extensions on this Mac.\n\nOnline catalog status is loading or unavailable. No account required."),
             "metadata":[
-                {"title":"Online catalog", "text":"Loading or unavailable"},
-                {"title":"Online install / update", "text":"Loading or unavailable"},
-                {"title":"On this Mac", "text":"Locally registered extensions"}
+                {"title":crate::i18n::text("Online catalog"), "text":crate::i18n::text("Loading or unavailable")},
+                {"title":crate::i18n::text("Online install / update"), "text":crate::i18n::text("Loading or unavailable")},
+                {"title":crate::i18n::text("On this Mac"), "text":crate::i18n::text("Locally registered extensions")}
             ]
         }
     })];
@@ -27,10 +27,9 @@ pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
         Ok(entries) => {
             let mut packages: BTreeMap<PathBuf, Vec<String>> = BTreeMap::new();
             let mut invalid = 0;
-            for entry in entries
-                .into_iter()
-                .filter(|e| e.kind == EntryKind::Extension)
-            {
+            for entry in entries.into_iter().filter(|e| {
+                e.kind == EntryKind::Extension && !e.id.starts_with("remote-extension:")
+            }) {
                 match serde_json::from_str::<ExtensionTarget>(&entry.target) {
                     Ok(target) => packages
                         .entry(target.directory)
@@ -72,49 +71,49 @@ pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
                 };
                 items.push(json!({
                     "id":format!("store:local:{index}"), "title":title,
-                    "subtitle":"Local", "section":1, "sectionTitle":"On this Mac",
+                    "subtitle":crate::i18n::text("Local"), "section":1, "sectionTitle":crate::i18n::text("On this Mac"),
                     "storeDirectory":encode_path(&directory),
                     "actions":[
-                        {"id":"store:show-folder", "title":"Show Extension Folder"},
-                        {"id":"store:remove", "title":"Remove"},
-                        {"id":"store:add-local", "title":"Add Local Extension…"},
-                        {"id":"store:refresh", "title":"Refresh Store"}
+                        {"id":"store:show-folder", "title":crate::i18n::text("Show Extension Folder")},
+                        {"id":"store:remove", "title":crate::i18n::text("Remove")},
+                        {"id":"store:add-local", "title":crate::i18n::text("Add Local Extension…")},
+                        {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}
                     ],
                     "keywords":format!("{} {} {}", text("name"), text("description"), commands.join(" ")),
                     "detail":{
-                        "markdown":"## Local extension\n\nThis local package has not been verified by the Store.",
+                        "markdown":crate::i18n::text("## Local extension\n\nThis local package has not been verified by the Store."),
                         "metadata":[
-                            {"title":"Extension", "text":title},
-                            {"title":"Description", "text":text("description")},
-                            {"title":"Version", "text":text("version")},
-                            {"title":"Publisher (unverified)", "text":text("author")},
-                            {"title":"Commands", "text":commands.join(", ")},
-                            {"title":"Location", "text":directory.to_string_lossy()},
-                            {"title":"Metadata", "text":if manifest.is_some() {"Read from package.json"} else {"Unavailable · package.json missing or invalid"}}
+                            {"title":crate::i18n::text("Extension"), "text":title},
+                            {"title":crate::i18n::text("Description"), "text":text("description")},
+                            {"title":crate::i18n::text("Version"), "text":text("version")},
+                            {"title":crate::i18n::text("Publisher (unverified)"), "text":text("author")},
+                            {"title":crate::i18n::text("Commands"), "text":commands.join(", ")},
+                            {"title":crate::i18n::text("Location"), "text":directory.to_string_lossy()},
+                            {"title":crate::i18n::text("Metadata"), "text":crate::i18n::text(if manifest.is_some() {"Read from package.json"} else {"Unavailable · package.json missing or invalid"})}
                         ]
                     }
                 }));
             }
             if invalid > 0 {
                 items[0]["detail"]["metadata"].as_array_mut().unwrap().push(json!({
-                    "title":"Registration warning", "text":format!("{invalid} command registration(s) could not be read")
+                    "title":crate::i18n::text("Registration warning"), "text":crate::i18n::text(&format!("{invalid} command registration(s) could not be read"))
                 }));
             }
             let count = items.len() - 1;
             items[0]["detail"]["metadata"][2]["text"] =
-                json!(format!("{count} local extension(s)"));
+                json!(crate::i18n::text(&format!("{count} local extension(s)")));
         }
         Err(error) => {
             items[0]["detail"]["metadata"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!({
-                    "title":"Local catalog error", "text":error.to_string()
+                    "title":crate::i18n::text("Local catalog error"), "text":error.to_string()
                 }));
         }
     }
     json!({"kind":"list", "xcastStore":true, "isShowingDetail":true,
-        "items":items, "storeItems":items, "actions":actions, "empty":"No matching local extensions"})
+        "items":items, "storeItems":items, "actions":actions, "empty":crate::i18n::text("No matching local extensions")})
 }
 
 /// Build the Store from a verified catalog and independently loaded managed receipts.
@@ -126,18 +125,33 @@ pub fn online_view(
 ) -> Value {
     let mut result = view(entries);
     let mut items = result["storeItems"].as_array().cloned().unwrap_or_default();
-    let mut metadata = vec![json!({"title":"Account", "text":"Not required"})];
+    let mut metadata = vec![json!({"title":crate::i18n::text("Account"), "text":crate::i18n::text("Not required")})];
     let installed = match installed {
         Ok(installed) => Some(installed),
         Err(error) => {
-            metadata.push(json!({"title":"Installation status error", "text":error.to_string()}));
+            metadata.push(json!({"title":crate::i18n::text("Installation status error"), "text":error.to_string()}));
             None
         }
     };
     let mut catalog_identities = std::collections::HashSet::new();
     match catalog {
         Ok(index) => {
-            metadata.push(json!({"title":"Online catalog", "text":format!("{} extension(s) in signed catalog", index.packages.len())}));
+            metadata.push(json!({"title":crate::i18n::text("Online catalog"), "text":crate::i18n::text(&format!("{} extension(s) in signed catalog", index.packages.len() + index.containers.len()))}));
+            for package in index.containers {
+                let configured = crate::remote_extensions::runtimes().unwrap_or_default().iter()
+                    .any(|r| r.id == crate::remote_extensions::Runtime::catalog_id(&package));
+                items.push(json!({
+                    "id":format!("store:container:{}:{}", package.publisher_account_id, package.name),
+                    "title":package.name, "subtitle":crate::i18n::text("Docker extension"), "section":1, "sectionTitle":crate::i18n::text("Discover"),
+                    "keywords":format!("{} {} {} Docker", package.name, package.publisher_account_id, package.version),
+                    "containerPackage":package,
+                    "actions":[{"id":"store:container-install","title":crate::i18n::text(if configured {"Review Container Update"} else {"Install Container"})},{"id":"store:refresh","title":crate::i18n::text("Refresh Store")}],
+                    "detail":{"markdown":crate::i18n::text("## Docker extension\n\nThe signed catalog pins an immutable image digest. Containers can access the network. Host actions require permission. Docker administrators can read runtime tokens."),
+                    "metadata":[{"title":crate::i18n::text("Image"),"text":package.image},{"title":crate::i18n::text("Version"),"text":package.version.to_string()},
+                    {"title":crate::i18n::text("Publisher account"),"text":package.publisher_account_id.to_string()},
+                    {"title":crate::i18n::text("Minimum XCast version"),"text":package.min_xcast_version.to_string()}]}
+                }));
+            }
             for package in index.packages {
                 catalog_identities.insert((package.publisher_account_id, package.name.clone()));
                 let receipt = installed.as_ref().and_then(|installed| {
@@ -149,7 +163,7 @@ pub fn online_view(
                 let (status, actions, directory) = match (&installed, receipt) {
                     (None, _) => (
                         "Status unavailable",
-                        json!([{"id":"store:refresh", "title":"Refresh Store"}]),
+                        json!([{"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}]),
                         None,
                     ),
                     (_, Some((manifest, directory)))
@@ -158,9 +172,9 @@ pub fn online_view(
                         (
                             "Update available",
                             json!([
-                                {"id":"store:update", "title":"Update"},
-                                {"id":"store:remove", "title":"Remove"},
-                                {"id":"store:refresh", "title":"Refresh Store"}
+                                {"id":"store:update", "title":crate::i18n::text("Update")},
+                                {"id":"store:remove", "title":crate::i18n::text("Remove")},
+                                {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}
                             ]),
                             Some(directory),
                         )
@@ -168,34 +182,34 @@ pub fn online_view(
                     (_, Some((_, directory))) => (
                         "Installed",
                         json!([
-                            {"id":"store:remove", "title":"Remove"},
-                            {"id":"store:refresh", "title":"Refresh Store"}
+                            {"id":"store:remove", "title":crate::i18n::text("Remove")},
+                            {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}
                         ]),
                         Some(directory),
                     ),
                     _ => (
                         "Available",
                         json!([
-                            {"id":"store:install", "title":"Install"},
-                            {"id":"store:refresh", "title":"Refresh Store"}
+                            {"id":"store:install", "title":crate::i18n::text("Install")},
+                            {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}
                         ]),
                         None,
                     ),
                 };
                 let mut item = json!({
                     "id":format!("store:online:{}:{}", package.publisher_account_id, package.name),
-                    "title":package.name, "subtitle":status,
-                    "section":1, "sectionTitle":"Discover",
+                    "title":package.name, "subtitle":crate::i18n::text(status),
+                    "section":1, "sectionTitle":crate::i18n::text("Discover"),
                     "keywords":format!("{} {} {}", package.name, package.publisher_account_id, package.version),
                     "storePackage":package,
                     "actions":actions,
                     "detail":{
-                        "markdown":"## Store extension\n\nThe catalog metadata is signed. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions.",
+                        "markdown":crate::i18n::text("## Store extension\n\nThe catalog metadata is signed. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions."),
                         "metadata":[
-                            {"title":"Status", "text":status},
-                            {"title":"Version", "text":package.version.to_string()},
-                            {"title":"Publisher account", "text":package.publisher_account_id.to_string()},
-                            {"title":"Minimum XCast version", "text":package.min_xcast_version.to_string()}
+                            {"title":crate::i18n::text("Status"), "text":crate::i18n::text(status)},
+                            {"title":crate::i18n::text("Version"), "text":package.version.to_string()},
+                            {"title":crate::i18n::text("Publisher account"), "text":package.publisher_account_id.to_string()},
+                            {"title":crate::i18n::text("Minimum XCast version"), "text":package.min_xcast_version.to_string()}
                         ]
                     }
                 });
@@ -206,7 +220,7 @@ pub fn online_view(
             }
         }
         Err(error) => {
-            metadata.push(json!({"title":"Online catalog error", "text":error.to_string()}))
+            metadata.push(json!({"title":crate::i18n::text("Online catalog error"), "text":error.to_string()}))
         }
     }
     if let Some(installed) = &installed {
@@ -246,14 +260,14 @@ pub fn online_view(
             }
             items.push(json!({
                 "id":format!("store:installed:{}:{}", manifest.publisher_account_id, manifest.name),
-                "title":manifest.name, "subtitle":"Installed",
-                "section":1, "sectionTitle":"Installed from Store",
+                "title":manifest.name, "subtitle":crate::i18n::text("Installed"),
+                "section":1, "sectionTitle":crate::i18n::text("Installed from Store"),
                 "keywords":format!("{} {} {} {keywords}", manifest.name, manifest.publisher_account_id, manifest.version),
                 "storePackage":manifest, "storeDirectory":encode_path(directory),
-                "actions":[{"id":"store:remove", "title":"Remove"}, {"id":"store:refresh", "title":"Refresh Store"}],
+                "actions":[{"id":"store:remove", "title":crate::i18n::text("Remove")}, {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}],
                 "detail":{
-                    "markdown":"## Store extension\n\nCommands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions.",
-                    "metadata":[{"title":"Status", "text":"Installed from Store"}, {"title":"Version", "text":manifest.version.to_string()}]
+                    "markdown":crate::i18n::text("## Store extension\n\nCommands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions."),
+                    "metadata":[{"title":crate::i18n::text("Status"), "text":crate::i18n::text("Installed from Store")}, {"title":crate::i18n::text("Version"), "text":manifest.version.to_string()}]
                 }
             }));
         }
@@ -326,6 +340,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let catalog = || {
             Ok(StoreIndex {
+                containers: Vec::new(),
                 generated_at: 1,
                 packages: vec![package("2.0.0")],
             })
@@ -356,6 +371,7 @@ mod tests {
         let build_metadata = online_view(
             Ok(vec![]),
             Ok(StoreIndex {
+                containers: Vec::new(),
                 generated_at: 1,
                 packages: vec![package("2.0.0+new")],
             }),
@@ -390,6 +406,7 @@ mod tests {
         for online in [true, false] {
             let catalog = if online {
                 Ok(StoreIndex {
+                containers: Vec::new(),
                     generated_at: 1,
                     packages: vec![package("2.0.0")],
                 })
@@ -446,6 +463,7 @@ mod tests {
         let failure = online_view(
             Ok(vec![]),
             Ok(StoreIndex {
+                containers: Vec::new(),
                 generated_at: 1,
                 packages: vec![package("1.0.0")],
             }),

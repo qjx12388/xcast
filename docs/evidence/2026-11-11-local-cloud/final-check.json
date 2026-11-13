@@ -1,0 +1,14 @@
+{
+  "installed_hash_matches": true,
+  "strict_signature": "passed",
+  "services_running": true,
+  "loopback_bindings": true,
+  "http_probes": {
+    "http://127.0.0.1:8787/health": 200,
+    "http://127.0.0.1:5002/v2/": 200
+  },
+  "private_sync_fixture_accounts_remaining": 0,
+  "keychain_checks": "passed after local unlock",
+  "rust_tests_passed": 312,
+  "private_sync": "passed"
+}

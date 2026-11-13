@@ -1,0 +1,332 @@
+[
+  {
+    "name": "sparkle-cache",
+    "command": [
+      "python3",
+      "scripts/acceptance/test-sparkle-cache.py"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.758,
+    "test_summaries": []
+  },
+  {
+    "name": "shell-syntax",
+    "command": [
+      "bash",
+      "-n",
+      "scripts/sparkle.sh"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.008,
+    "test_summaries": []
+  },
+  {
+    "name": "bundle-shell-syntax",
+    "command": [
+      "bash",
+      "-n",
+      "scripts/bundle-macos.sh"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 0.007,
+    "test_summaries": []
+  },
+  {
+    "name": "build-desktop",
+    "command": [
+      "cargo",
+      "build",
+      "-p",
+      "xcast-desktop"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 3.369,
+    "test_summaries": []
+  },
+  {
+    "name": "oauth",
+    "command": [
+      "cargo",
+      "test",
+      "-p",
+      "xcast-desktop",
+      "oauth::tests::"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 4.704,
+    "test_summaries": [
+      "test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 229 filtered out; finished in 0.42s"
+    ]
+  },
+  {
+    "name": "catalog-budget",
+    "command": [
+      "cargo",
+      "test",
+      "-p",
+      "xcast-desktop",
+      "container_runtime::tests::verify_respects_total_budget"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 2.388,
+    "test_summaries": [
+      "test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 235 filtered out; finished in 2.00s"
+    ]
+  },
+  {
+    "name": "workspace",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 15.185,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.94s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-1-1",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.228,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.68s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-1-2",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.262,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.42s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-1-3",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.185,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.52s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-2-1",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.877,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.36s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-2-2",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.708,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.13s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-2-3",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.884,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 24.11s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-3-1",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.016,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.42s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-3-2",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.175,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.24s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-3-3",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 25.122,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.32s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-4-1",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 29.041,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.25s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-4-2",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 28.978,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.08s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-4-3",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 29.099,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.09s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-5-1",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 32.413,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 29.81s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-5-2",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 32.297,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.01s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  },
+  {
+    "name": "concurrent-5-3",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace"
+    ],
+    "exit_code": 0,
+    "elapsed_seconds": 32.24,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 29.79s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ]
+  }
+]

@@ -13,15 +13,31 @@ use std::{
 use xcast_core::{Entry, EntryKind};
 
 const MAX_BYTES: u64 = 1024 * 1024;
-const MAX_RESULTS: usize = 80;
+pub const MAX_RESULTS: usize = 1000;
 
 pub fn roots() -> Result<Vec<PathBuf>> {
+    configured_roots(&settings_path())
+}
+
+fn settings_path() -> PathBuf {
+    crate::default_db_path().with_file_name("file-search.json")
+}
+
+fn configured_roots(settings: &std::path::Path) -> Result<Vec<PathBuf>> {
     let paths: Vec<_> = match std::env::var_os("XCAST_FILE_SEARCH_ROOTS") {
         Some(value) => std::env::split_paths(&value).collect(),
-        None => vec![PathBuf::from(
-            std::env::var_os("HOME").context("Home directory unavailable")?,
-        )],
+        None if settings.exists() => {
+            let mut bytes = Vec::new();
+            std::fs::File::open(settings)?.take(65_537).read_to_end(&mut bytes)?;
+            anyhow::ensure!(bytes.len() <= 65_536, "File search settings exceed size limit");
+            serde_json::from_slice(&bytes).context("Read file search directories")?
+        },
+        None => vec![PathBuf::from(std::env::var_os("HOME").context("Home directory unavailable")?)],
     };
+    validate_roots(paths)
+}
+
+fn validate_roots(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
     if paths.is_empty() || paths.len() > 16 {
         bail!("Configure between 1 and 16 file search roots");
     }
@@ -37,6 +53,43 @@ pub fn roots() -> Result<Vec<PathBuf>> {
             path.canonicalize().context("Resolve file search root")
         })
         .collect()
+}
+
+pub fn save_roots(paths: Vec<PathBuf>) -> Result<()> {
+    let paths = validate_roots(paths)?;
+    let target = settings_path();
+    std::fs::create_dir_all(target.parent().context("Settings directory unavailable")?)?;
+    let temporary = target.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        std::fs::write(&temporary, serde_json::to_vec_pretty(&paths)?)?;
+        std::fs::rename(&temporary, target)?;
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(temporary);
+    result
+}
+
+pub fn diagnostics() -> Result<String> {
+    let roots = roots()?;
+    let mut lines = Vec::new();
+    for root in roots {
+        let mut command = Command::new("/usr/bin/mdutil");
+        command.arg("-s").arg(&root);
+        let bytes = output(command, &AtomicU64::new(0), 0)?;
+        lines.push(format!("{}\n{}", root.display(), String::from_utf8_lossy(&bytes).trim()));
+    }
+    Ok(lines.join("\n\n"))
+}
+
+pub fn settings_view() -> serde_json::Value {
+    let scope = roots().map(|paths| paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_else(|error| error.to_string());
+    serde_json::json!({"kind":"detail", "xcastFileSettings":true,
+        "markdown":format!("{}\n\n{}\n\n{}", crate::i18n::text("Search Directories"), scope,
+            crate::i18n::text("Choose up to 16 directories. Environment overrides take precedence. Spotlight must index these directories. Search returns up to 1000 results; narrow the query when this limit is reached.")),
+        "actions":[{"id":"choose-roots","title":crate::i18n::text("Choose Search Directories…")},
+            {"id":"check-index","title":crate::i18n::text("Check Spotlight Indexing")},
+            {"id":"reset-roots","title":crate::i18n::text("Reset to Home Directory")}]})
 }
 
 fn command(root: &std::path::Path, query: &str) -> Command {
@@ -155,9 +208,7 @@ pub fn search(query: &str, generation: Arc<AtomicU64>, expected: u64) -> Result<
     for root in &roots {
         let bytes = output(command(root, query), &generation, expected)?;
         results.extend(entries(&bytes, &roots));
-        if results.len() >= MAX_RESULTS {
-            break;
-        }
+
     }
     let mut seen = HashSet::new();
     results.retain(|entry| seen.insert(entry.id.clone()));
@@ -168,6 +219,25 @@ pub fn search(query: &str, generation: Arc<AtomicU64>, expected: u64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directories_validate_before_saving_and_results_exceed_old_limit() {
+        assert!(validate_roots(vec![]).is_err());
+        assert!(validate_roots(vec![PathBuf::from("relative")]).is_err());
+        assert!(validate_roots(vec![std::env::temp_dir(); 17]).is_err());
+        let root = std::env::temp_dir().join(format!("xcast-search-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let mut bytes = Vec::new();
+        for i in 0..1010 {
+            let file = root.join(format!("{i}.txt"));
+            std::fs::write(&file, "").unwrap();
+            bytes.extend_from_slice(file.to_str().unwrap().as_bytes());
+            bytes.push(0);
+        }
+        assert_eq!(entries(&bytes, &[root.clone()]).len(), MAX_RESULTS);
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn spotlight_arguments_preserve_literal_queries_and_content_mode() {

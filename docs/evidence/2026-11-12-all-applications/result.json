@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "installed_apps": 159,
+  "fixture_apps": 81,
+  "all_empty_search_apps": 240,
+  "name_search_matches": 80,
+  "deep_folder": true,
+  "last_result_reachable": true,
+  "periodic_add_remove": true,
+  "executable_sha256": "84a954b65e49ef26654b4b766b1c775d423d8eeca4bbc53fffff5de9836dd266",
+  "synthetic_keyboard_events": 0
+}

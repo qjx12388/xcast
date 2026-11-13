@@ -20,17 +20,27 @@ func snapshot() -> [String: Any]? {
     var record: [String: Any] = [:]
     var byteCount = 0
     for (key, type) in [("text", NSPasteboard.PasteboardType.string),
-                        ("html", NSPasteboard.PasteboardType.html),
-                        ("file_path", NSPasteboard.PasteboardType.fileURL)] {
+                        ("html", NSPasteboard.PasteboardType.html)] {
         guard let data = board.data(forType: type) else { continue }
         byteCount += data.count
         guard byteCount <= 1_048_576 else { return nil }
         if let string = String(data: data, encoding: .utf8) {
-            if key == "file_path" {
-                if let url = URL(string: string), url.isFileURL { record[key] = url.absoluteString }
-            } else if !string.isEmpty { record[key] = string }
+            if !string.isEmpty { record[key] = string }
         }
     }
+    let files = (board.pasteboardItems ?? []).compactMap { item -> String? in
+        guard let value = item.string(forType: .fileURL) ?? item.string(forType: NSPasteboard.PasteboardType("dev.xcast.file-url")), let url = URL(string: value), url.isFileURL else { return nil }
+        return url.absoluteString
+    }
+    byteCount += files.reduce(0) { $0 + $1.utf8.count }
+    if files.count == 1 { record["file_path"] = files[0] }
+    else if !files.isEmpty { record["file_paths"] = files }
+    if let png = board.data(forType: .png) {
+        let encoded = png.base64EncodedString()
+        byteCount += encoded.utf8.count
+        record["png_base64"] = encoded
+    }
+    guard byteCount <= 1_000_000 else { return nil }
     guard !record.isEmpty, change == board.changeCount else { return nil }
     if let app = NSWorkspace.shared.frontmostApplication {
         record["source_app"] = app.bundleIdentifier ?? app.localizedName

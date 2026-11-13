@@ -1,0 +1,20 @@
+{
+  "result": "passed",
+  "checks": [
+    "native install, persistent retry and discovery",
+    "restart stopped container preserves original volume and bytes",
+    "recover previous-only container restores name, volume and bytes",
+    "native upgrade clones version 1 data into a distinct volume",
+    "cancel rollback preserves current container and data",
+    "native rollback restores version 1 bytes and removes version 2 changes",
+    "failed upgrade modifies only its snapshot and restores original container and bytes",
+    "failed recovery preserves previous and older backups",
+    "rollback unhealthy current restores previous volume and bytes"
+  ],
+  "executable_sha256": "71eadb5805e09e463e831c66e453f29508abbf404a831feffca37ce6677eaaa3",
+  "cleanup": {
+    "runtime_id": "f08dd605-1849-4375-b3f9-dc1e0eddac2c",
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  }
+}

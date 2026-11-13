@@ -6,8 +6,38 @@ Developer ID certificate or notarization. They depend on this checkout and Node
 on PATH for extensions. The Docker sharing service also needs no Apple account;
 see [self-hosting](self-hosting.md). Public distribution is deferred.
 
+For a local optimized bundle with Node, the bridge and native helpers embedded,
+use `scripts/bundle-macos.sh --release --standalone`. This combines the two flags
+and still uses ad hoc signing without notarization. Supply `XCAST_NODE_PATH` and,
+when needed, `XCAST_NODE_LICENSE_PATH` as described below.
+
 The optional `--production` mode below supports distribution outside the Mac App
 Store. An Apple Account email alone is not a Developer ID certificate.
+
+Every bundle includes the original XCast application icon, declared by
+`CFBundleIconFile` and copied from `packaging/macos/AppIcon.icns` before signing.
+It includes 16, 32, 128, 256 and 512-point representations at both 1x and 2x.
+The standalone acceptance checks the declaration, packaged resource and every
+decoded representation. To regenerate the artwork and its PNG preview locally:
+
+```sh
+swiftc scripts/generate-app-icon.swift -o /tmp/xcast-generate-app-icon
+/tmp/xcast-generate-app-icon /tmp/XCast.iconset
+iconutil -c icns -o packaging/macos/AppIcon.icns /tmp/XCast.iconset
+cp /tmp/XCast.iconset/icon_512x512@2x.png packaging/macos/AppIcon.png
+```
+
+For native Dock/Finder acceptance on an unlocked local Mac with Accessibility
+and screen capture already authorized, run:
+
+```sh
+python3 scripts/acceptance/system-window.py --output output/system-window
+```
+
+This checks the running Dock icon, Finder icon/list/Get Info views, native menus,
+and close/minimize/hide/reopen behavior with isolated data. It temporarily stops
+the original app, restores its running/visibility state, and leaves Dock pins
+unchanged. See [local acceptance evidence](evidence/2026-11-12-dock-finder/README.md).
 
 Production distribution requires an Apple Developer ID Application certificate and
 its private key in the macOS keychain, plus Apple notarization credentials stored
@@ -48,3 +78,24 @@ bundles; they do not claim production notarization. Review the Node distribution
 and bundled npm licenses for the intended distribution. Extension execution
 still uses the restricted worker and host-mediated actions described in
 `docs/compatibility.md`; code signing does not make extensions trustworthy.
+
+## Clean-Mac acceptance still required
+
+Use a separate Mac or clean VM with macOS 14 or newer and the bundle's CPU
+architecture. Do not install this checkout, Rust or Node. Record the app version,
+executable SHA-256, macOS version and architecture with the results.
+
+1. Copy the standalone app to Applications and open it from Finder. For a public
+   release, test the downloaded, quarantined, notarized artifact and Gatekeeper
+   flow; manually opening an ad-hoc local build does not establish that result.
+2. With IP networking unavailable and no account signed in, search applications,
+   create/edit/reopen a local note and use a snippet. Restart the app and verify
+   that the local entries remain. Test requested permissions separately.
+3. Confirm a bundled extension runs without Node on PATH. Docker extensions
+   additionally require a working Docker engine and an explicitly configured
+   runtime connection; follow [the independent extension guide](docker-extensions.md).
+4. If production updates are configured, test the downloaded signed update from
+   the production HTTPS feed, installation/relaunch and preservation of local
+   entries. Record failures without bypassing signature verification.
+
+The local static preflight and copied-bundle tests do not close this checklist.

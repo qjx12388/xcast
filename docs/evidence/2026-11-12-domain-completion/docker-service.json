@@ -1,0 +1,13 @@
+{
+  "passed": true,
+  "endpoints": {
+    "/health": 200,
+    "/store": 200,
+    "/v1/ai/models": 401,
+    "/v1/store/index": 200
+  },
+  "image": "sha256:b0d1619a48e95ad1452e9c697803a798a48567e6a4742b37bc18b9efc2ad513a",
+  "provider_endpoint_configured": false,
+  "default_model_configured": false,
+  "scope": "existing local Docker service; volumes preserved"
+}

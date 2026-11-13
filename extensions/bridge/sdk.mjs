@@ -338,7 +338,7 @@ function oauthURL(value, purpose, redirect = false) {
     throw new TypeError(`OAuth ${purpose} must use HTTPS, loopback, or a supported callback scheme without credentials or fragment`);
   }
   if (redirect) {
-    if (loopback && url.href !== oauthRedirectURIs.loopback) throw new TypeError('OAuth loopback redirect must be http://127.0.0.1:18443/callback');
+    if (loopback && (url.hostname !== '127.0.0.1' || !url.port || url.port === '0' || url.pathname !== '/callback' || url.search)) throw new TypeError('OAuth loopback redirect must use http://127.0.0.1:<port>/callback');
     for (const key of ['state', 'code', 'error', 'packageName', 'package_name']) {
       const values = url.searchParams.getAll(key);
       if (values.length > (key.startsWith('package') ? 1 : 0)) throw new TypeError(`invalid OAuth redirect parameter: ${key}`);
@@ -353,6 +353,20 @@ export const OAuth = Object.freeze({
     return process.env.XCAST_OAUTH_CLIENT_METADATA_URL?.trim() || undefined;
   },
   RedirectMethod: Object.freeze({ Web: 'web', App: 'app', AppURI: 'appURI', ClientIdMetadataDocument: 'clientIdMetadataDocument', Loopback: 'loopback' }),
+  // Host-mediated Docker OAuth. No bearer or refresh token crosses the bridge.
+  HostClient: class HostClient {
+    constructor({ providerId }) {
+      if (typeof providerId !== 'string' || !providerId || providerId.length > 128) throw new TypeError('OAuth provider ID required');
+      this.providerId = providerId;
+    }
+    async connect() { return await hostCall('oauth_connect', { providerId: this.providerId }); }
+    async status() { return await hostCall('oauth_status', { providerId: this.providerId }); }
+    async request({ url, method = 'GET', body } = {}) {
+      if (typeof url !== 'string' || typeof method !== 'string' || (body !== undefined && typeof body !== 'string')) throw new TypeError('OAuth request requires a URL, method and optional string body');
+      return await hostCall('oauth_request', { providerId: this.providerId, url, method, ...(body === undefined ? {} : { body }) });
+    }
+    async disconnect() { return await hostCall('oauth_remove_tokens', { providerId: this.providerId }); }
+  },
   PKCEClient: class PKCEClient {
     constructor(options) {
       if (!options?.providerName || !options?.redirectMethod) throw new TypeError('OAuth provider name and redirect method are required');
@@ -378,11 +392,11 @@ export const OAuth = Object.freeze({
       const configuredRedirect = options.extraParameters?.redirect_uri
         ?? (this.redirectMethod === 'web' ? process.env.XCAST_OAUTH_WEB_REDIRECT : oauthRedirectURIs[this.redirectMethod]);
       if (!configuredRedirect) throw new TypeError('OAuth Web requires an XCast-owned HTTPS relay: configure XCAST_OAUTH_WEB_REDIRECT or extraParameters.redirect_uri; use App/AppURI for native callbacks');
-      const redirect = oauthURL(configuredRedirect, 'redirect URI', true);
+      let redirect = oauthURL(configuredRedirect, 'redirect URI', true);
       if (!options.extraParameters?.redirect_uri && ['app', 'appURI'].includes(this.redirectMethod)) {
         redirect.searchParams.set('package_name', runtime?.manifest?.name ?? 'Extension');
       }
-      const redirectURI = redirect.toString();
+      let redirectURI = redirect.toString();
       if (this.redirectMethod === 'web' && !redirectURI.startsWith('https://')) throw new TypeError('OAuth Web redirect must use HTTPS');
       const url = new URL(endpoint);
       for (const [key, value] of Object.entries(options.extraParameters ?? {})) {
@@ -390,6 +404,14 @@ export const OAuth = Object.freeze({
         if (['state', 'client_id', 'response_type', 'code_challenge', 'code_challenge_method'].includes(key)) throw new TypeError(`OAuth ${key} cannot be overridden`);
         url.searchParams.set(key, value);
       }
+      const loopbackPrepared = redirect.protocol === 'http:';
+      if (loopbackPrepared) {
+        const prepared = await hostCall('oauth_prepare_loopback', { providerName: this.providerName, providerId: this.providerId, clientId, state,
+          ...(options.extraParameters?.redirect_uri ? { redirectURI } : {}) });
+        redirect = oauthURL(prepared.redirectURI, 'prepared redirect URI', true);
+        redirectURI = redirect.toString();
+      }
+      this.loopbackPrepared = loopbackPrepared;
       for (const [key, value] of Object.entries({ response_type: 'code', client_id: clientId, redirect_uri: redirectURI,
         scope: options.scope ?? '', state, code_challenge: codeChallenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
       this.clientId = clientId;
@@ -413,7 +435,7 @@ export const OAuth = Object.freeze({
       }
       this.authorizing = true;
       try {
-        const response = await hostCall('oauth_authorize', { url: parsed.toString(), clientId: this.clientId,
+        const response = await hostCall('oauth_authorize', { providerName: this.providerName, providerId: this.providerId, loopbackPrepared: this.loopbackPrepared, url: parsed.toString(), clientId: this.clientId,
           codeChallenge: this.codeChallenge, state: this.state, redirectURI: this.redirectURI });
         this.authorizationCode = response.authorizationCode;
         return response;
@@ -421,12 +443,12 @@ export const OAuth = Object.freeze({
     }
     async exchangeCode({ endpoint, authorizationCode, extraParameters = {}, bodyEncoding = 'url-encoded', rawResponse = false }) {
       if (!this.clientId || !this.codeVerifier || !authorizationCode || authorizationCode !== this.authorizationCode) throw new TypeError('OAuth authorization code and matching request are required');
-      return await hostCall('oauth_exchange_code', { endpoint, authorizationCode,
+      return await hostCall('oauth_exchange_code', { providerName: this.providerName, providerId: this.providerId, endpoint, authorizationCode,
         clientId: this.clientId, codeVerifier: this.codeVerifier, redirectURI: this.redirectURI, extraParameters, bodyEncoding, rawResponse });
     }
     // XCast host transport for OAuthService; does not grant worker networking.
     async refreshTokens({ endpoint, clientId, refreshToken, bodyEncoding = 'url-encoded', rawResponse = false }) {
-      return await hostCall('oauth_refresh_tokens', { endpoint, clientId, refreshToken, bodyEncoding, rawResponse });
+      return await hostCall('oauth_refresh_tokens', { providerName: this.providerName, providerId: this.providerId, endpoint, clientId, refreshToken, bodyEncoding, rawResponse });
     }
     async setTokens(options) {
       const accessToken = options?.accessToken ?? options?.access_token;

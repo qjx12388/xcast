@@ -1,6 +1,7 @@
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::VecDeque,
     io::{BufRead, BufReader, Write},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
@@ -57,7 +58,10 @@ pub fn request_permissions(data: &Path) -> Result<()> {
 pub struct Expander {
     child: Option<Child>,
     reader: Option<std::thread::JoinHandle<()>>,
-    events: Option<mpsc::Receiver<String>>,
+    writer: Option<std::thread::JoinHandle<()>>,
+    input: Option<mpsc::SyncSender<Vec<u8>>>,
+    events: Option<mpsc::Receiver<Value>>,
+    requests: VecDeque<Value>,
     config: Option<Value>,
     retry_at: Option<Instant>,
     permission_blocked: bool,
@@ -71,7 +75,12 @@ impl Expander {
             let _ = child.kill();
             let _ = child.wait();
         }
+        self.input = None;
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
         self.events = None;
+        self.requests.clear();
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
@@ -82,6 +91,56 @@ impl Expander {
         self.config = None;
         self.permission_blocked = false;
         self.retry_at = None;
+    }
+
+    pub fn take_requests(&mut self) -> Vec<Value> {
+        self.collect_events();
+        self.requests.drain(..).collect()
+    }
+
+    fn collect_events(&mut self) {
+        if let Some(events) = &self.events {
+            while let Ok(message) = events.try_recv() {
+                if let Some(status) = message["status"].as_str() {
+                    self.status = status.to_owned();
+                }
+                if message["request_id"].is_string() { self.requests.push_back(message); }
+            }
+        }
+    }
+
+    pub fn running(&self) -> bool { self.child.is_some() }
+
+    pub fn respond(&mut self, id: &str, text: Option<&str>) -> Result<()> {
+        let response = match text {
+            Some(text) => json!({"request_id":id,"text":text}),
+            None => json!({"request_id":id,"cancel":true}),
+        };
+        let mut bytes = serde_json::to_vec(&response)?;
+        bytes.push(b'\n');
+        if let Err(error) = self.send_input(bytes) {
+            self.stop();
+            self.config = None;
+            self.status = format!("Text Expansion stopped: {error}");
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn send_input(&mut self, bytes: Vec<u8>) -> Result<()> {
+        if self.input.is_none() {
+            let mut stdin = self.child.as_mut().context("text expansion helper stopped")?
+                .stdin.take().context("text expander stdin")?;
+            let (sender, receiver) = mpsc::sync_channel::<Vec<u8>>(8);
+            self.writer = Some(std::thread::spawn(move || {
+                while let Ok(bytes) = receiver.recv() {
+                    if stdin.write_all(&bytes).is_err() { break; }
+                }
+            }));
+            self.input = Some(sender);
+        }
+        self.input.as_ref().unwrap().try_send(bytes)
+            .map_err(|error| anyhow::anyhow!("text expander input unavailable: {error}"))
     }
 
     /// Reconcile local database changes, including edits made by CLI or sync.
@@ -119,7 +178,7 @@ impl Expander {
         if snippets.is_empty() {
             self.stop();
             self.config = Some(next);
-            self.status = "Assign a snippet keyword (⌘K) before enabling expansion".into();
+            self.status = "Assign a snippet keyword (⌘⇧K) before enabling expansion".into();
             return Ok(before != self.status);
         }
         let mut bytes = serde_json::to_vec(&next)?;
@@ -128,11 +187,7 @@ impl Expander {
             bail!("text expansion configuration exceeds 8 MiB");
         }
         bytes.push(b'\n');
-        if let Some(events) = &self.events {
-            while let Ok(message) = events.try_recv() {
-                self.status = message;
-            }
-        }
+        self.collect_events();
         if let Some(child) = &mut self.child {
             if let Some(exit) = child.try_wait()? {
                 self.permission_blocked = exit.code() == Some(2);
@@ -145,6 +200,10 @@ impl Expander {
                 }
             }
         }
+        if self.writer.as_ref().is_some_and(|writer| writer.is_finished()) {
+            bail!("text expander input writer stopped");
+        }
+        let mut started = false;
         if self.child.is_none()
             && !self.permission_blocked
             && self.retry_at.is_none_or(|t| Instant::now() >= t)
@@ -155,40 +214,43 @@ impl Expander {
                 .stderr(Stdio::null())
                 .spawn()?;
             let stdout = child.stdout.take().context("text expander stdout")?;
-            let (sender, events) = mpsc::sync_channel(8);
+            let (sender, events) = mpsc::channel();
             self.reader = Some(std::thread::spawn(move || {
                 for line in BufReader::new(stdout).lines() {
                     let Ok(line) = line else { break };
                     if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                        if let Some(status) = value["status"].as_str() {
-                            // stop() joins this reader; a full status queue must
-                            // never hold the reader alive during Pause/shutdown.
-                            if matches!(
-                                sender.try_send(status.to_owned()),
-                                Err(mpsc::TrySendError::Disconnected(_))
-                            ) {
-                                break;
-                            }
-                        }
+                        // Interactive requests must not be dropped like status updates.
+                        if sender.send(value).is_err() { break; }
                     }
                 }
             }));
             self.events = Some(events);
             self.child = Some(child);
+            started = true;
             self.status = "Starting Text Expansion…".into();
         }
-        if changed || self.config.is_none() || self.status == "Starting Text Expansion…" {
-            if let Some(child) = &mut self.child {
-                child
-                    .stdin
-                    .as_mut()
-                    .context("text expander stdin")?
-                    .write_all(&bytes)?;
+        if changed || self.config.is_none() || started {
+            if self.child.is_some() {
+                self.send_input(bytes)?;
             }
         }
         self.config = Some(next);
         Ok(before != self.status)
     }
+}
+
+pub fn render(template: &str, values: &[String]) -> Result<String> {
+    let clock = Command::new("/bin/date").arg("+%Y-%m-%d\n%H:%M:%S").output()?;
+    if !clock.status.success() { bail!("local date unavailable"); }
+    let clock = std::str::from_utf8(&clock.stdout)?;
+    let mut parts = clock.lines();
+    let date = parts.next().context("local date unavailable")?;
+    let time = parts.next().context("local time unavailable")?;
+    let clipboard = if xcast_core::snippet_template_uses_clipboard(template)? {
+        Some(crate::clipboard::request(&json!({"method":"read_text","respect_privacy":true}))?
+            ["text"].as_str().context("clipboard text unavailable")?.to_owned())
+    } else { None };
+    xcast_core::render_snippet_template(template, values, date, time, clipboard.as_deref())
 }
 impl Drop for Expander {
     fn drop(&mut self) {
@@ -199,6 +261,86 @@ impl Drop for Expander {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn interactive_requests_are_not_lost_and_replies_are_framed() {
+        let (sender, events) = mpsc::channel();
+        let mut expander = Expander::default();
+        expander.events = Some(events);
+        sender.send(json!({"status":"active"})).unwrap();
+        for n in 0..12 {
+            sender.send(json!({"request_id":n.to_string(),"template":"{clipboard}"})).unwrap();
+        }
+        let requests = expander.take_requests();
+        assert_eq!(requests.len(), 12);
+        assert_eq!(requests[11]["request_id"], "11");
+        assert_eq!(expander.status, "active");
+        assert!(expander.take_requests().is_empty());
+        let mut child = Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        expander.child = Some(child);
+        expander.respond("first", Some("hello\n世界")).unwrap();
+        expander.respond("second", None).unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"request_id":"first","text":"hello\n世界"}));
+        line.clear();
+        output.read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"request_id":"second","cancel":true}));
+    }
+
+    #[test]
+    fn response_does_not_block_when_helper_does_not_read() {
+        let child = Command::new("/bin/sleep").arg("30").stdin(Stdio::piped()).spawn().unwrap();
+        let pid = child.id();
+        let (sender, receiver) = mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let mut expander = Expander::default();
+            expander.child = Some(child);
+            let result = expander.respond("blocked", Some(&"x".repeat(1_048_576)));
+            sender.send(result.is_ok()).unwrap();
+        });
+        let result = receiver.recv_timeout(Duration::from_millis(500));
+        let _ = Command::new("/bin/kill").args(["-KILL", &pid.to_string()]).stderr(Stdio::null()).status();
+        thread.join().unwrap();
+        assert!(matches!(result, Ok(true)), "respond failed or blocked on a full helper pipe");
+    }
+
+    #[test]
+    fn full_input_queue_stops_the_unresponsive_helper() {
+        let mut expander = Expander::default();
+        expander.child = Some(Command::new("/bin/sleep").arg("30").stdin(Stdio::piped()).spawn().unwrap());
+        expander.config = Some(json!({"enabled": true}));
+        let start = Instant::now();
+        let payload = "x".repeat(1_048_576);
+        assert!((0..12).any(|_| expander.respond("queued", Some(&payload)).is_err()));
+        assert!(!expander.running() && expander.config.is_none());
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn writer_preserves_large_frames_and_reports_closed_pipe() {
+        let mut child = Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut expander = Expander::default();
+        expander.child = Some(child);
+        let payload = "x".repeat(1_048_576);
+        expander.respond("large", Some(&payload)).unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["text"], payload);
+        drop(output);
+        expander.child.as_mut().unwrap().kill().unwrap();
+        expander.child.as_mut().unwrap().wait().unwrap();
+        expander.respond("closed", Some("write")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !expander.writer.as_ref().unwrap().is_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(expander.writer.as_ref().unwrap().is_finished());
+        assert!(expander.respond("after-error", None).is_err());
+        assert!(!expander.running());
+    }
+
     #[test]
     fn native_keyword_matcher_handles_boundaries_and_unicode() {
         let dir =
@@ -215,6 +357,40 @@ mod tests {
         );
         assert!(String::from_utf8_lossy(&output.stdout).contains("PASS:"));
     }
+    #[test]
+    fn starting_reconcile_sends_only_changed_configuration() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.upsert(&xcast_core::Entry {
+            id: "snippet:fixture".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "fixture".into(), subtitle: String::new(), target: "fixture".into(),
+        }).unwrap();
+        store.set_snippet_keyword("snippet:fixture", ";fixture").unwrap();
+        store.set_text_expansion_settings(&xcast_core::TextExpansionSettings {
+            enabled: true, ..Default::default()
+        }).unwrap();
+        let mut child = Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let mut expander = Expander::default();
+        expander.child = Some(child);
+        expander.status = "Starting Text Expansion…".into();
+        expander.sync(&store, Path::new("/nonexistent-unused")).unwrap();
+        expander.sync(&store, Path::new("/nonexistent-unused")).unwrap();
+        store.set_snippet_keyword("snippet:fixture", ";changed").unwrap();
+        expander.sync(&store, Path::new("/nonexistent-unused")).unwrap();
+        drop(expander.input.take());
+        expander.writer.take().unwrap().join().unwrap();
+        let mut child = expander.child.take().unwrap();
+        assert!(child.wait().unwrap().success());
+        let mut lines = Vec::new();
+        loop {
+            let mut line = String::new();
+            if output.read_line(&mut line).unwrap() == 0 { break; }
+            lines.push(line);
+        }
+        assert_eq!(lines.len(), 2, "one initial and one changed configuration");
+        assert_ne!(lines[0], lines[1]);
+    }
+
     #[test]
     fn no_helper_without_opt_in_and_keyword() {
         let store = Store::open(Path::new(":memory:")).unwrap();

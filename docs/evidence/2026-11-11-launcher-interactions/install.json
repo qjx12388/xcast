@@ -1,0 +1,23 @@
+{
+  "installed_app": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "backup": "/Users/corrin/codexProjects/xcast/target/app-backups/20261111-082830/XCast-before-launcher-interactions.zip",
+  "rollback_bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/.XCast-before-launcher-interactions-20261111-082830.app",
+  "old_binary_sha256": "60c5fe68c654b5796298476603e46653b129a86f124564bdfd1a010df673eb6f",
+  "new_binary_sha256": "70c836ca67be28d0c75236c3d705ecd3b4612221e887816534687094ad95e0b3",
+  "release_build": "PASS",
+  "tests": {
+    "core": 50,
+    "desktop": 239
+  },
+  "standalone_acceptance": "PASS",
+  "native_acceptance": "PASS",
+  "signature": "ad-hoc; deep strict verification PASS",
+  "replaced_at": "2026-11-11T08:28:36.555242-08:00",
+  "pid": 58128,
+  "running_executable": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop",
+  "ax_input_present": true,
+  "window_size_points": [
+    750,
+    475
+  ]
+}

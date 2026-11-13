@@ -1,0 +1,261 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      560,
+      365,
+      680,
+      441
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1169,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Interface Gallery",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      561,
+      411,
+      678,
+      38.5
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Create a focused space for your next project."
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      577,
+      449.5,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:1",
+    "label": "Name",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Weekly design review"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      505.5,
+      646,
+      56
+    ],
+    "help": ". . What are you working on?",
+    "id": "field:2",
+    "label": "Description",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      569.5,
+      646,
+      1
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      578.5,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "Workspace",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Personal"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      634.5,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "Preferences",
+    "role": "AXCheckBox",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": 1
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      690.5,
+      646,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:6",
+    "label": "Notes",
+    "role": "AXTextArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Review typography, spacing, and keyboard navigation."
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      965,
+      769.5,
+      157,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      577,
+      373,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1135,
+      770,
+      88,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "field:1",
+    "role": "FocusedUIElement"
+  }
+]

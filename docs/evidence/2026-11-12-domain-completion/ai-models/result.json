@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "anonymous_rejected": true,
+  "model_list_order_and_dedup": true,
+  "selected_model_forwarded": true,
+  "default_model_forwarded": true,
+  "unknown_model_rejected_before_quota_and_provider": true,
+  "sse_forwarded": true,
+  "provider": "owned loopback fixture",
+  "executable_sha256": "3f7be833ec83bf780843821a2eb0640803ac666d5b826a3b80b3b1e5a70ac4e4"
+}

@@ -1,0 +1,5 @@
+2026-11-11 17:57:56.742 xcast-desktop[77441:3136288] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+Store safety: Store extension disabled: Native safety acceptance incident
+2026-11-11 18:00:06.361 xcast-desktop[77518:3137188] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-11-11 18:00:09.927 xcast-desktop[78655:3154051] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit

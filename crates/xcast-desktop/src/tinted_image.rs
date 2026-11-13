@@ -21,7 +21,7 @@ pub(crate) fn render_rgba(source: &Path, color: [u8; 4], cache: &Path) -> Result
         bail!("tinted image exceeds 2 MiB");
     }
     let digest = Sha256::digest([bytes.as_slice(), &color].concat());
-    let output = cache.join(format!("tint-{digest:x}.png"));
+    let output = cache.join(format!("tint-v2-{digest:x}.png"));
     if output.exists() {
         return Ok(output);
     }
@@ -40,11 +40,14 @@ pub(crate) fn render_rgba(source: &Path, color: [u8; 4], cache: &Path) -> Result
         {
             bail!("tinted SVG dimensions exceed limit");
         }
+        // Rasterize small vector icons for Retina lists and 64-point grid previews.
+        let scale = (128. / width.max(height) as f32).clamp(1., 8.);
+        let (width, height) = ((width as f32 * scale).ceil() as u32, (height as f32 * scale).ceil() as u32);
         let mut pixmap =
             resvg::tiny_skia::Pixmap::new(width, height).context("invalid SVG dimensions")?;
         resvg::render(
             &tree,
-            resvg::tiny_skia::Transform::identity(),
+            resvg::tiny_skia::Transform::from_scale(scale, scale),
             &mut pixmap.as_mut(),
         );
         (
@@ -102,7 +105,20 @@ mod tests {
         let output = render(&source, 0xff8000, &root).unwrap();
         let image = image::open(output).unwrap().to_rgba8();
         assert_eq!(image.get_pixel(0, 0).0, [255, 128, 0, 255]);
-        assert_eq!(image.get_pixel(1, 0).0[3], 0);
+        assert_eq!(image.get_pixel(image.width() - 1, 0).0[3], 0);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rasterizes_small_vector_icons_at_retina_grid_resolution() {
+        let root = std::env::temp_dir().join(format!("xcast-tint-retina-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("icon.svg");
+        fs::write(&source, b"<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect width='16' height='16'/></svg>").unwrap();
+        let output = render(&source, 0x12ab34, &root).unwrap();
+        let image = image::open(output).unwrap().to_rgba8();
+        assert_eq!(image.dimensions(), (128, 128));
+        assert_eq!(image.get_pixel(64, 64).0, [0x12, 0xab, 0x34, 255]);
         fs::remove_dir_all(root).unwrap();
     }
 

@@ -1,0 +1,54 @@
+{
+  "scenario": "two maximum-length expansions; first long event stalls owned AppKit editor for 1.5 seconds",
+  "instrumented_helper": true,
+  "runs": [
+    {
+      "run": "red",
+      "passed": false,
+      "expected_bytes": 65538,
+      "observed_bytes": 32772,
+      "editor_key_events": 31,
+      "secure_input_true_samples": 0,
+      "inactive_samples": 0,
+      "helper_log": "red-helper.log",
+      "editor_log": "red-editor.log"
+    },
+    {
+      "run": "green-1",
+      "passed": true,
+      "expected_bytes": 65538,
+      "observed_bytes": 65538,
+      "editor_key_events": 51,
+      "secure_input_true_samples": 0,
+      "inactive_samples": 0,
+      "helper_log": "green-1-helper.log",
+      "editor_log": "green-1-editor.log"
+    },
+    {
+      "run": "green-2",
+      "passed": true,
+      "expected_bytes": 65538,
+      "observed_bytes": 65538,
+      "editor_key_events": 51,
+      "secure_input_true_samples": 0,
+      "inactive_samples": 0,
+      "helper_log": "green-2-helper.log",
+      "editor_log": "green-2-editor.log"
+    },
+    {
+      "run": "green-3",
+      "passed": true,
+      "expected_bytes": 65538,
+      "observed_bytes": 65538,
+      "editor_key_events": 51,
+      "secure_input_true_samples": 0,
+      "inactive_samples": 0,
+      "helper_log": "green-3-helper.log",
+      "editor_log": "green-3-editor.log"
+    }
+  ],
+  "limits": [
+    "body-post is an injection request, not an editor acknowledgement",
+    "Original historical zero-byte, missing-character, Tab and Upgrading causes are not established by this reproduction"
+  ]
+}

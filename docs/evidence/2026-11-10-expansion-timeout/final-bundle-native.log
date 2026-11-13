@@ -1,0 +1,47 @@
+DIAG label=unobserved fast-input control stage=begin editor_alive=True launcher_alive=False helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=unobserved fast-input control stage=end editor_alive=True launcher_alive=False helper_pids=<REDACTED> bytes=8 key_events=16 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: unobserved fast-input control
+DIAG label=maximum UTF-16 body and Space delimiter stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=maximum UTF-16 body and Space delimiter stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=8192 key_events=17 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=maximum UTF-16 body and Space delimiter stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=32768 key_events=25 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=maximum UTF-16 body and Space delimiter stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=32769 key_events=26 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: maximum UTF-16 body and Space delimiter
+DIAG label=input buffered during expansion stays ordered stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=input buffered during expansion stays ordered stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=8192 key_events=17 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=input buffered during expansion stays ordered stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=32768 key_events=25 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=input buffered during expansion stays ordered stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=32770 key_events=29 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=input buffered during expansion stays ordered stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=32772 key_events=32 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: input buffered during expansion stays ordered
+DIAG label=surrogate boundary and consecutive queued expansions stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=surrogate boundary and consecutive queued expansions stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=8189 key_events=19 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=surrogate boundary and consecutive queued expansions stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=32786 key_events=48 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: surrogate boundary and consecutive queued expansions
+DIAG label=keyword suffix does not expand stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=keyword suffix does not expand stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=6 key_events=12 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: keyword suffix does not expand
+DIAG label=Tab delimiter stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=Tab delimiter stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=12 key_events=20 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: Tab delimiter
+DIAG label=Return delimiter stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=Return delimiter stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=12 key_events=20 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: Return delimiter
+DIAG label=secure field is excluded stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=11 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=true
+DIAG label=secure field is excluded stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=5 key_events=10 secure_input_samples=26 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=true
+PASS: secure field is excluded
+DIAG label=64-character keyword removal stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=64-character keyword removal stage=waiting editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=11 key_events=257 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=64-character keyword removal stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=12 key_events=260 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: 64-character keyword removal
+DIAG label=Unicode keyword from keyboard events stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=Unicode keyword from keyboard events stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=12 key_events=16 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: Unicode keyword from keyboard events
+DIAG label=individual snippet paused stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=individual snippet paused stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=7 key_events=8 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: individual snippet paused
+DIAG label=keyword edit preserves paused state stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=keyword edit preserves paused state stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=7 key_events=8 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: keyword edit preserves paused state
+DIAG label=individual snippet re-enabled stage=begin editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=0 key_events=0 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+DIAG label=individual snippet re-enabled stage=end editor_alive=True launcher_alive=True helper_pids=<REDACTED> bytes=12 key_events=16 secure_input_samples=0 state=owned-editor active=true keyWindow=true firstResponderIsText=true secureInput=false
+PASS: individual snippet re-enabled
+PASS: date/time templates use local trigger time

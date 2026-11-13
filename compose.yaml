@@ -1,4 +1,15 @@
 services:
+  npm:
+    build:
+      context: ./ops/npm
+    profiles: [ecosystem]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${XCAST_NPM_PORT:-4873}:4873"
+    volumes:
+      - ./ops/verdaccio.yaml:/verdaccio/conf/config.yaml:ro
+      - npm_data:/verdaccio/storage
+
   server:
     build: .
     init: true
@@ -9,11 +20,18 @@ services:
     environment:
       DATABASE_URL: postgres://xcast:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/xcast
       XCAST_BIND: 0.0.0.0:8787
+      XCAST_AI_ENDPOINT: ${XCAST_AI_ENDPOINT:-}
+      XCAST_AI_MODEL: ${XCAST_AI_MODEL:-}
+      XCAST_AI_MODELS: ${XCAST_AI_MODELS:-}
+      XCAST_AI_API_KEY: ${XCAST_AI_API_KEY:-}
+      XCAST_OCI_UPSTREAM: http://registry:5000
+      XCAST_OCI_PUBLIC_REGISTRY: ${XCAST_OCI_PUBLIC_REGISTRY:-localhost:5002}
       XCAST_STORE_SIGNING_KEY_FILE: /run/secrets/store-signing-key
     secrets:
       - store-signing-key
     ports:
       - "127.0.0.1:${XCAST_PORT:-8787}:8787"
+      - "127.0.0.1:${XCAST_REGISTRY_PORT:-5002}:8787"
 
   postgres:
     image: postgres:17-alpine
@@ -32,10 +50,19 @@ services:
     ports:
       - "127.0.0.1:${XCAST_POSTGRES_PORT:-5432}:5432"
 
+  registry:
+    image: registry:3
+    restart: unless-stopped
+    # Only server reaches the raw registry; all host access goes through /v2 policy.
+    volumes:
+      - registry_data:/var/lib/registry
+
 secrets:
   store-signing-key:
     file: ${XCAST_STORE_SIGNING_KEY_FILE:-./secrets/store-signing-key.hex}
 
 volumes:
+  npm_data:
   postgres_data:
+  registry_data:
 

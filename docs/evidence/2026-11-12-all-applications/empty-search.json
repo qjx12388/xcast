@@ -1,0 +1,5967 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      484,
+      748,
+      63
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Search",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      922,
+      501,
+      716,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "Search",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/About This Mac.app",
+    "label": "About This Mac",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Activity Monitor.app",
+    "label": "Activity Monitor",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/AdsPower Global.app",
+    "label": "AdsPower Global",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/AirPort Utility.app",
+    "label": "AirPort Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Amphetamine.app",
+    "label": "Amphetamine",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Android Studio.app",
+    "label": "Android Studio",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Antigravity.app",
+    "label": "Antigravity",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/App Store.app",
+    "label": "App Store",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Apps.app",
+    "label": "Apps",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Archive Utility.app",
+    "label": "Archive Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Audio MIDI Setup.app",
+    "label": "Audio MIDI Setup",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Automator.app",
+    "label": "Automator",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/BaiduNetdisk_mac.app",
+    "label": "BaiduNetdisk_mac",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Bluetooth File Exchange.app",
+    "label": "Bluetooth File Exchange",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Books.app",
+    "label": "Books",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/CC Switch.app",
+    "label": "CC Switch",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/CLion.app",
+    "label": "CLion",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Calculator.app",
+    "label": "Calculator",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Calendar.app",
+    "label": "Calendar",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/CapCut.app",
+    "label": "CapCut",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Chess.app",
+    "label": "Chess",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Claude Code URL Handler.app",
+    "label": "Claude Code URL Handler",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Clock.app",
+    "label": "Clock",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/ColorSync Utility.app",
+    "label": "ColorSync Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Comfy Desktop.app",
+    "label": "Comfy Desktop",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Console.app",
+    "label": "Console",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Contacts.app",
+    "label": "Contacts",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Cutter.app",
+    "label": "Cutter",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/DVD Player.app",
+    "label": "DVD Player",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/DataGrip.app",
+    "label": "DataGrip",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/DataSpell.app",
+    "label": "DataSpell",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Desk View.app",
+    "label": "Desk View",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Dictionary.app",
+    "label": "Dictionary",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Digital Color Meter.app",
+    "label": "Digital Color Meter",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Directory Utility.app",
+    "label": "Directory Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      1983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Discord.app",
+    "label": "Discord",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Disk Utility.app",
+    "label": "Disk Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Docker.app",
+    "label": "Docker",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/Docs.app",
+    "label": "Docs",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Dolphin Anty.app",
+    "label": "Dolphin Anty",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Draw Things.app",
+    "label": "Draw Things",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Elmedia Player.app",
+    "label": "Elmedia Player",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Expansion Slot Utility.app",
+    "label": "Expansion Slot Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/FaceTime.app",
+    "label": "FaceTime",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Feedback Assistant.app",
+    "label": "Feedback Assistant",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/FinalShell.app",
+    "label": "FinalShell",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/FindMy.app",
+    "label": "FindMy",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Folder Actions Setup.app",
+    "label": "Folder Actions Setup",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Font Book.app",
+    "label": "Font Book",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Free Download Manager.app",
+    "label": "Free Download Manager",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Freeform.app",
+    "label": "Freeform",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Games.app",
+    "label": "Games",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/GarageBand.app",
+    "label": "GarageBand",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/Gmail.app",
+    "label": "Gmail",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/GoLand.app",
+    "label": "GoLand",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Google Chrome.app",
+    "label": "Google Chrome",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Google Docs.app",
+    "label": "Google Docs",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/Google Password Manager.app",
+    "label": "Google Password Manager",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Google Sheets.app",
+    "label": "Google Sheets",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Google Slides.app",
+    "label": "Google Slides",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      2983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Grapher.app",
+    "label": "Grapher",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Home.app",
+    "label": "Home",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Hopper Disassembler.app",
+    "label": "Hopper Disassembler",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/ICBCMacSecureKeyboard.app",
+    "label": "ICBCMacSecureKeyboard",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Image Capture.app",
+    "label": "Image Capture",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Image Playground.app",
+    "label": "Image Playground",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/IntelliJ IDEA.app",
+    "label": "IntelliJ IDEA",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Journal.app",
+    "label": "Journal",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Keka.app",
+    "label": "Keka",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/KeyManager.app",
+    "label": "KeyManager",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Keychain Access.app",
+    "label": "Keychain Access",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Keynote.app",
+    "label": "Keynote",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Kimi.app",
+    "label": "Kimi",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Kimi Code.app",
+    "label": "Kimi Code",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/KimiCU.app",
+    "label": "KimiCU",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/LobeHub.app",
+    "label": "LobeHub",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/MacPass.app",
+    "label": "MacPass",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Maestro.app",
+    "label": "Maestro",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Magnifier.app",
+    "label": "Magnifier",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Mail.app",
+    "label": "Mail",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Maps.app",
+    "label": "Maps",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Messages.app",
+    "label": "Messages",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Migration Assistant.app",
+    "label": "Migration Assistant",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Mission Control.app",
+    "label": "Mission Control",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Music.app",
+    "label": "Music",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      3983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/News.app",
+    "label": "News",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Notes.app",
+    "label": "Notes",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Notion.app",
+    "label": "Notion",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Numbers.app",
+    "label": "Numbers",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/OpenCode Config Tool.app",
+    "label": "OpenCode Config Tool",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/OpenCore-Patcher.app",
+    "label": "OpenCore-Patcher",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/OpenVPN Connect.app",
+    "label": "OpenVPN Connect",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/OpenVPN Connect/OpenVPN Connect.app",
+    "label": "OpenVPN Connect",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/OrbStack.app",
+    "label": "OrbStack",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/PDManer.app",
+    "label": "PDManer",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Pages.app",
+    "label": "Pages",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Passwords.app",
+    "label": "Passwords",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Phone.app",
+    "label": "Phone",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Photo Booth.app",
+    "label": "Photo Booth",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Photos.app",
+    "label": "Photos",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Podcasts.app",
+    "label": "Podcasts",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Preview.app",
+    "label": "Preview",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Print Center.app",
+    "label": "Print Center",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/PyCharm.app",
+    "label": "PyCharm",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/QuickTime Player.app",
+    "label": "QuickTime Player",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Raycast.app",
+    "label": "Raycast",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Red.app",
+    "label": "Red",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Reminders.app",
+    "label": "Reminders",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/RustDesk.app",
+    "label": "RustDesk",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Safari.app",
+    "label": "Safari",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      4983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Screen Sharing.app",
+    "label": "Screen Sharing",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Screenshot.app",
+    "label": "Screenshot",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Script Editor.app",
+    "label": "Script Editor",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Shadowrocket.app",
+    "label": "Shadowrocket",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/Sheets.app",
+    "label": "Sheets",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Shortcuts.app",
+    "label": "Shortcuts",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Siri.app",
+    "label": "Siri",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Siri AI.app",
+    "label": "Siri AI",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/Slides.app",
+    "label": "Slides",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Spotify.app",
+    "label": "Spotify",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Stickies.app",
+    "label": "Stickies",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Stocks.app",
+    "label": "Stocks",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Sublime Text.app",
+    "label": "Sublime Text",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/System Information.app",
+    "label": "System Information",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/System Settings.app",
+    "label": "System Settings",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/TV.app",
+    "label": "TV",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/TeamViewer.app",
+    "label": "TeamViewer",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Telegram.app",
+    "label": "Telegram",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/TencentMeeting.app",
+    "label": "TencentMeeting",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/Terminal.app",
+    "label": "Terminal",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Termius.app",
+    "label": "Termius",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/TextEdit.app",
+    "label": "TextEdit",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Ticket Viewer.app",
+    "label": "Ticket Viewer",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Time Machine.app",
+    "label": "Time Machine",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Tips.app",
+    "label": "Tips",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      5983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/OpenVPN Connect/Uninstall OpenVPN Connect.app",
+    "label": "Uninstall OpenVPN Connect",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/VMware Fusion.app",
+    "label": "VMware Fusion",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/VideoFusion-macOS.app",
+    "label": "VideoFusion-macOS",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/VisualVM.app",
+    "label": "VisualVM",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/VoiceMemos.app",
+    "label": "VoiceMemos",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Utilities/VoiceOver Utility.app",
+    "label": "VoiceOver Utility",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/WeChat.app",
+    "label": "WeChat",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/Weather.app",
+    "label": "Weather",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/WebStorm.app",
+    "label": "WebStorm",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Windows App.app",
+    "label": "Windows App",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/Wireless Diagnostics.app",
+    "label": "Wireless Diagnostics",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/XCast Index Initial.app",
+    "label": "XCast Index Initial",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 000.app",
+    "label": "XCast Index Tool 000",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 001.app",
+    "label": "XCast Index Tool 001",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 002.app",
+    "label": "XCast Index Tool 002",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 003.app",
+    "label": "XCast Index Tool 003",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 004.app",
+    "label": "XCast Index Tool 004",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 005.app",
+    "label": "XCast Index Tool 005",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 006.app",
+    "label": "XCast Index Tool 006",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 007.app",
+    "label": "XCast Index Tool 007",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 008.app",
+    "label": "XCast Index Tool 008",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 009.app",
+    "label": "XCast Index Tool 009",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 010.app",
+    "label": "XCast Index Tool 010",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 011.app",
+    "label": "XCast Index Tool 011",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 012.app",
+    "label": "XCast Index Tool 012",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      6983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 013.app",
+    "label": "XCast Index Tool 013",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 014.app",
+    "label": "XCast Index Tool 014",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 015.app",
+    "label": "XCast Index Tool 015",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 016.app",
+    "label": "XCast Index Tool 016",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 017.app",
+    "label": "XCast Index Tool 017",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 018.app",
+    "label": "XCast Index Tool 018",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 019.app",
+    "label": "XCast Index Tool 019",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 020.app",
+    "label": "XCast Index Tool 020",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 021.app",
+    "label": "XCast Index Tool 021",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 022.app",
+    "label": "XCast Index Tool 022",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 023.app",
+    "label": "XCast Index Tool 023",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 024.app",
+    "label": "XCast Index Tool 024",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 025.app",
+    "label": "XCast Index Tool 025",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 026.app",
+    "label": "XCast Index Tool 026",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 027.app",
+    "label": "XCast Index Tool 027",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 028.app",
+    "label": "XCast Index Tool 028",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 029.app",
+    "label": "XCast Index Tool 029",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 030.app",
+    "label": "XCast Index Tool 030",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 031.app",
+    "label": "XCast Index Tool 031",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 032.app",
+    "label": "XCast Index Tool 032",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 033.app",
+    "label": "XCast Index Tool 033",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 034.app",
+    "label": "XCast Index Tool 034",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 035.app",
+    "label": "XCast Index Tool 035",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 036.app",
+    "label": "XCast Index Tool 036",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 037.app",
+    "label": "XCast Index Tool 037",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      7983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 038.app",
+    "label": "XCast Index Tool 038",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 039.app",
+    "label": "XCast Index Tool 039",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 040.app",
+    "label": "XCast Index Tool 040",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 041.app",
+    "label": "XCast Index Tool 041",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 042.app",
+    "label": "XCast Index Tool 042",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 043.app",
+    "label": "XCast Index Tool 043",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 044.app",
+    "label": "XCast Index Tool 044",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 045.app",
+    "label": "XCast Index Tool 045",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 046.app",
+    "label": "XCast Index Tool 046",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 047.app",
+    "label": "XCast Index Tool 047",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 048.app",
+    "label": "XCast Index Tool 048",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 049.app",
+    "label": "XCast Index Tool 049",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 050.app",
+    "label": "XCast Index Tool 050",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 051.app",
+    "label": "XCast Index Tool 051",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 052.app",
+    "label": "XCast Index Tool 052",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 053.app",
+    "label": "XCast Index Tool 053",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 054.app",
+    "label": "XCast Index Tool 054",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 055.app",
+    "label": "XCast Index Tool 055",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 056.app",
+    "label": "XCast Index Tool 056",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 057.app",
+    "label": "XCast Index Tool 057",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 058.app",
+    "label": "XCast Index Tool 058",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 059.app",
+    "label": "XCast Index Tool 059",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 060.app",
+    "label": "XCast Index Tool 060",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 061.app",
+    "label": "XCast Index Tool 061",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 062.app",
+    "label": "XCast Index Tool 062",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      8983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 063.app",
+    "label": "XCast Index Tool 063",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 064.app",
+    "label": "XCast Index Tool 064",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 065.app",
+    "label": "XCast Index Tool 065",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 066.app",
+    "label": "XCast Index Tool 066",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 067.app",
+    "label": "XCast Index Tool 067",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9183,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 068.app",
+    "label": "XCast Index Tool 068",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9223,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 069.app",
+    "label": "XCast Index Tool 069",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9263,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 070.app",
+    "label": "XCast Index Tool 070",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9303,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 071.app",
+    "label": "XCast Index Tool 071",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9343,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 072.app",
+    "label": "XCast Index Tool 072",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9383,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 073.app",
+    "label": "XCast Index Tool 073",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9423,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 074.app",
+    "label": "XCast Index Tool 074",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9463,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 075.app",
+    "label": "XCast Index Tool 075",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9503,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 076.app",
+    "label": "XCast Index Tool 076",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9543,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 077.app",
+    "label": "XCast Index Tool 077",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9583,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 078.app",
+    "label": "XCast Index Tool 078",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9623,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 079.app",
+    "label": "XCast Index Tool 079",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9663,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/Xcode.app",
+    "label": "Xcode",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9703,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/Chrome Apps.localized/YouTube.app",
+    "label": "YouTube",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9743,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/aDrive.app",
+    "label": "aDrive",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9783,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/controlclient.app",
+    "label": "controlclient",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9823,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/iMovie.app",
+    "label": "iMovie",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9863,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Library/CoreServices/Applications/iOS App Installer.app",
+    "label": "iOS App Installer",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9903,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/System/Applications/iPhone Mirroring.app",
+    "label": "iPhone Mirroring",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9943,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/iTerm.app",
+    "label": "iTerm",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      9983,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/isunclient.app",
+    "label": "isunclient",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10023,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/mdnb.app",
+    "label": "mdnb",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10063,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/wechatwebdevtools.app",
+    "label": "wechatwebdevtools",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10103,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/wpsoffice.app",
+    "label": "wpsoffice",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10143,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Applications/\u540c\u82b1\u987a.localized/\u540c\u82b1\u987a.app",
+    "label": "\u540c\u82b1\u987a",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10218,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:ai-commands",
+    "label": "AI Commands",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Ask, summarize, translate and rewrite with your configured provider"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10259,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:automatic-updates",
+    "label": "Automatic Updates",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Check for signed updates and manage automatic installation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10299,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:extension-store",
+    "label": "Browse Extension Store",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Discover, install and manage extensions"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10339,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:calculator-history",
+    "label": "Calculator History",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Recent results \u00b7 copy and manage calculations"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10379,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:clipboard-history",
+    "label": "Clipboard History",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Local history \u00b7 copy, paste, pin and manage retention"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10419,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:diagnostics",
+    "label": "Developer Diagnostics",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Extension exceptions and memory snapshots"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10459,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:developer-tools",
+    "label": "Developer Tools",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Run installed Raycast AI tools with confirmation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10499,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:device-sessions",
+    "label": "Device Sessions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Named login sessions, expiry and revocation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10539,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:docker-diagnostics",
+    "label": "Docker Diagnostics",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Check Docker and find recovery steps"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10579,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:docker-extensions",
+    "label": "Docker Extensions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Connect to an independent extension runtime"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10619,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:oauth-accounts",
+    "label": "Extension Authorizations",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Connections \u00b7 disconnect \u00b7 retry revocation"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10659,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:launcher-shortcut",
+    "label": "Launcher Shortcut",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Change the global shortcut immediately"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10699,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:mcp-servers",
+    "label": "MCP Servers",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Manage installed MCP server configurations"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10739,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:private-sync",
+    "label": "Private Sync",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Sync Quicklinks, Snippets, Notes, favorites and aliases; background sync is opt-in"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10779,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:docker-refresh",
+    "label": "Refresh Docker Extensions",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Discover commands from your configured runtime"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10819,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-ai",
+    "label": "SaaS AI",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Ask team AI"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10859,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-account",
+    "label": "SaaS Account",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Account, session and sign out"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10899,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-billing",
+    "label": "SaaS Billing",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Plan, usage and entitlements"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10939,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:saas-teams",
+    "label": "SaaS Teams",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Teams and members"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      10979,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:search-files",
+    "label": "Search Files",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Search Spotlight \u00b7 filenames or indexed contents"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      11019,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:sharing",
+    "label": "Shared Items",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Share Quicklinks and Snippets with a team"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      11059,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:text-expansion",
+    "label": "Text Expansion",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Snippet keywords \u00b7 permissions and excluded applications"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      11099,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:window-behavior",
+    "label": "Window Behavior",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Default pop to root: Immediate"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      11139,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:settings",
+    "label": "XCast Settings",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Preferences \u00b7 appearance \u00b7 shortcuts \u00b7 \u2318,"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      918,
+      923,
+      534,
+      28
+    ],
+    "help": "",
+    "id": "settings",
+    "label": "XCast Settings, Command comma",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1460,
+      922,
+      73,
+      30
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1542,
+      923,
+      100,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

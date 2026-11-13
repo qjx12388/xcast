@@ -1,0 +1,13 @@
+{
+  "workspace_serial": {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "result": "passed",
+    "exit_code": 0,
+    "elapsed_seconds": 48.56,
+    "core_passed": 49,
+    "desktop_passed": 237,
+    "server_passed": 5,
+    "failed": 0,
+    "log": "serial.log"
+  }
+}

@@ -1,0 +1,326 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Accessibility Acceptance",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      528,
+      750,
+      39
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Instructions available to VoiceOver"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      921,
+      567,
+      718,
+      56
+    ],
+    "help": ". Example validation message. ",
+    "id": "field:1",
+    "label": "Name",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Alpha"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      623,
+      750,
+      42
+    ],
+    "help": ". . ",
+    "id": "field:2",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      665,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "Password",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "AXSecureTextField",
+    "title": "",
+    "value": "\u2022\u2022\u2022\u2022"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      721,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "Enabled",
+    "role": "AXCheckBox",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": 0
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      777,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "Region",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "us"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      833,
+      718,
+      56
+    ],
+    "help": ". . YYYY-MM-DD HH:mm:ss",
+    "id": "field:6",
+    "label": "Date",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1385,
+      844,
+      67,
+      27
+    ],
+    "help": "",
+    "id": "date:6",
+    "label": "Choose Date",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      889,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:7",
+    "label": "Body",
+    "role": "AXTextArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Multiline\ntext"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      945,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:8",
+    "label": "Files",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1423,
+      916,
+      223,
+      34
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      491,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1546,
+      919,
+      88,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "field:1",
+    "role": "FocusedUIElement"
+  }
+]

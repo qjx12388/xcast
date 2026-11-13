@@ -1,0 +1,10 @@
+{
+  "result": "passed",
+  "checks": [
+    "native install, persistent retry and discovery",
+    "native upgrade preserves volume",
+    "native rollback preserves volume",
+    "failed upgrade restores original container and data"
+  ],
+  "executable_sha256": "9f70052759eeec5edcd30cd512ef455ca54ba6c88c8dd42292120e35d7890800"
+}

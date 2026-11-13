@@ -55,7 +55,7 @@ fn database_error() -> ApiError {
 pub async fn index(State(state): State<AppState>) -> Result<Response, ApiError> {
     // shortcut: clients cap the index at 4 MiB; paginate before the catalog reaches that size.
     let key = state.store_signing_key.as_ref().ok_or_else(unavailable)?;
-    let rows: Vec<serde_json::Value> = sqlx::query_scalar("SELECT v.manifest FROM store_packages p JOIN store_versions v ON v.name=p.name AND v.version=p.latest_version ORDER BY p.name")
+    let rows: Vec<serde_json::Value> = sqlx::query_scalar("SELECT manifest FROM store_releases WHERE kind='extensions' AND status='approved' AND NOT EXISTS (SELECT 1 FROM store_restrictions s WHERE s.disabled AND s.kind=store_releases.kind AND s.name=store_releases.name AND s.version IN ('',store_releases.version)) ORDER BY name")
         .fetch_all(&state.db)
         .await
         .map_err(|_| database_error())?;
@@ -73,7 +73,26 @@ pub async fn index(State(state): State<AppState>) -> Result<Response, ApiError> 
             *current = manifest;
         }
     }
+    let containers: Vec<serde_json::Value> = sqlx::query_scalar("SELECT manifest FROM store_releases WHERE kind='containers' AND status='approved' AND NOT EXISTS (SELECT 1 FROM store_restrictions s WHERE s.disabled AND s.kind=store_releases.kind AND s.name=store_releases.name AND s.version IN ('',store_releases.version)) ORDER BY name")
+        .fetch_all(&state.db).await.map_err(|_| database_error())?;
+    let containers = containers
+        .into_iter()
+        .map(serde_json::from_value::<xcast_core::ContainerPackageManifest>)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| database_error())?;
+    let mut approved_containers =
+        std::collections::BTreeMap::<String, xcast_core::ContainerPackageManifest>::new();
+    for package in containers {
+        package.validate().map_err(|_| database_error())?;
+        let current = approved_containers
+            .entry(package.name.clone())
+            .or_insert_with(|| package.clone());
+        if package.version.cmp_precedence(&current.version).is_gt() {
+            *current = package;
+        }
+    }
     let index = StoreIndex {
+        containers: approved_containers.into_values().collect(),
         generated_at: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "invalid server clock"))?
@@ -103,7 +122,7 @@ pub async fn download(
     Path((name, version)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let archive: Option<Vec<u8>> =
-        sqlx::query_scalar("SELECT archive FROM store_versions WHERE name=$1 AND version=$2")
+        sqlx::query_scalar("SELECT v.archive FROM store_versions v JOIN store_releases r ON r.kind='extensions' AND r.name=v.name AND r.version=v.version WHERE v.name=$1 AND v.version=$2 AND r.status='approved' AND NOT EXISTS (SELECT 1 FROM store_restrictions s WHERE s.disabled AND s.kind=r.kind AND s.name=r.name AND s.version IN ('',r.version))")
             .bind(name)
             .bind(version)
             .fetch_optional(&state.db)
@@ -114,7 +133,7 @@ pub async fn download(
     Ok((
         [
             (header::CONTENT_TYPE, "application/gzip"),
-            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            (header::CACHE_CONTROL, "no-store"),
         ],
         archive,
     )
@@ -213,6 +232,15 @@ pub async fn publish(
         .execute(&mut *tx)
         .await
         .map_err(|_| database_error())?;
+    crate::store_operations::submit(
+        &mut tx,
+        "extensions",
+        &name,
+        &version.to_string(),
+        publisher,
+        serde_json::to_value(&manifest).map_err(|_| database_error())?,
+    )
+    .await?;
     tx.commit().await.map_err(|_| database_error())?;
     Ok((StatusCode::CREATED, Json(manifest)))
 }
@@ -227,4 +255,88 @@ fn validate_archive(bytes: &[u8], name: &str, version: &str) -> anyhow::Result<(
         "archive version mismatch"
     );
     Ok(())
+}
+
+pub async fn publish_container(
+    State(state): State<AppState>,
+    Path((name, version)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(mut manifest): Json<xcast_core::ContainerPackageManifest>,
+) -> Result<(StatusCode, Json<xcast_core::ContainerPackageManifest>), ApiError> {
+    state.store_signing_key.as_ref().ok_or_else(unavailable)?;
+    let publisher = account_id(&headers, &state.db).await?;
+    manifest.publisher_account_id = publisher;
+    if manifest.name != name || manifest.version.to_string() != version || version.len() > 128 {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "container identity mismatch",
+        ));
+    }
+    manifest.validate().map_err(|_| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "invalid container metadata; use an immutable digest",
+        )
+    })?;
+    let mut tx = state.db.begin().await.map_err(|_| database_error())?;
+    sqlx::query("INSERT INTO store_container_packages (name,publisher_account_id) VALUES ($1,$2) ON CONFLICT (name) DO NOTHING")
+        .bind(&name).bind(publisher).execute(&mut *tx).await.map_err(|_| database_error())?;
+    let owner: uuid::Uuid = sqlx::query_scalar(
+        "SELECT publisher_account_id FROM store_container_packages WHERE name=$1 FOR UPDATE",
+    )
+    .bind(&name)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| database_error())?;
+    if owner != publisher {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "container name belongs to another publisher",
+        ));
+    }
+    crate::oci::validate_image(&manifest.image, publisher, &name)?;
+    let reused: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM store_container_versions WHERE name=$1 AND manifest->>'image'=$2)")
+        .bind(&name).bind(&manifest.image).fetch_one(&mut *tx).await.map_err(|_| database_error())?;
+    if reused {
+        return Err(error(StatusCode::CONFLICT,"image digest already belongs to a published version"));
+    }
+    let versions: Vec<String> =
+        sqlx::query_scalar("SELECT version FROM store_container_versions WHERE name=$1")
+            .bind(&name)
+            .fetch_all(&mut *tx)
+            .await
+            .map_err(|_| database_error())?;
+    for previous in versions {
+        let previous: Version = previous.parse().map_err(|_| database_error())?;
+        if !manifest.version.cmp_precedence(&previous).is_gt() {
+            return Err(error(
+                StatusCode::CONFLICT,
+                "version must be newer than all published versions",
+            ));
+        }
+    }
+    sqlx::query("INSERT INTO store_container_versions (name,version,manifest) VALUES ($1,$2,$3)")
+        .bind(&name)
+        .bind(&version)
+        .bind(serde_json::to_value(&manifest).map_err(|_| database_error())?)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| database_error())?;
+    sqlx::query("UPDATE store_container_packages SET latest_version=$2 WHERE name=$1")
+        .bind(&name)
+        .bind(&version)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| database_error())?;
+    crate::store_operations::submit(
+        &mut tx,
+        "containers",
+        &name,
+        &version,
+        publisher,
+        serde_json::to_value(&manifest).map_err(|_| database_error())?,
+    )
+    .await?;
+    tx.commit().await.map_err(|_| database_error())?;
+    Ok((StatusCode::CREATED, Json(manifest)))
 }

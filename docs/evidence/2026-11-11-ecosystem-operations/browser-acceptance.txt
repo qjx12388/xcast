@@ -1,0 +1,7 @@
+PASS migration: existing archive, OCI metadata and account preserved without claiming human review
+PASS Docker catalog: auth, publisher identity, ownership, digest pinning, downgrade, concurrent immutability, signed discovery
+PASS ecosystem operations: independent review, role revocation, concurrent decisions, reject/withdraw/restore, fallback, reports/privacy, quotas, pagination, audit
+PASS browser: password login/revocation, developer submit/profile, independent approval, report/resolution, take-down, audit, XSS, four locales, responsive light/dark, dialog keyboard, memory-only credentials
+PASS sharing: membership, validation, snapshots, CLI publish/import/remove, tracked revocation, account isolation, auth/offline safety, no-store
+PASS registry: signature, publish, download, ownership, authentication, immutability, malformed archive, latest version
+PASS desktop: signed catalog, search, install, update, remove

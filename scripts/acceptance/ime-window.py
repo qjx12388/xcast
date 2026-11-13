@@ -11,7 +11,10 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-ime-", dir="/tmp")).resolve()
 HELPER = ARTIFACTS / "helper"
+AX = ARTIFACTS / "ax"
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+subprocess.run(["swiftc", str(ROOT / "scripts/acceptance/native-ax.swift"), "-o", str(AX)], check=True)
+subprocess.run([str(AX), "--check-input"], check=True)
 subprocess.run(["swiftc", str(ROOT / "scripts/acceptance/text-expansion-fixture.swift"), "-o", str(HELPER)], check=True)
 
 def native(*args):
@@ -70,7 +73,7 @@ def key(code, modifiers=None):
     if modifiers:
         osa(f'tell p to key code {code} using {{{modifiers}}}')
     else:
-        native("key-code", code)
+        native("key-code", code, "--session-tap")
     time.sleep(.25)
 
 def snapshot(label):
@@ -87,7 +90,7 @@ def compose():
     # Switch inside the focused application so its NSTextInputContext activates Pinyin.
     key(49, "control down")
     assert native("source") == source, "Ctrl+Space did not activate Pinyin"
-    native("key-code", 45, 34, 4, 0, 31)  # n i h a o; no Unicode override
+    native("key-code", 45, 34, 4, 0, 31, "--session-tap")  # n i h a o; no Unicode override
     time.sleep(.5)
 
 try:
@@ -96,7 +99,7 @@ try:
     native("click-window", gui.pid, 300, 40)
     time.sleep(.3)
     native("source", "com.apple.keylayout.ABC")
-    native("type", "prefix-")
+    native("type", "prefix-", "--session-tap")
     wait(lambda: state().get("query") == "prefix-", "ASCII prefix")
     compose()
     snapshot("main-composing")
@@ -143,7 +146,15 @@ try:
     snapshot("form-committed")
     print("PASS real Pinyin main/ActionPanel/Form commit, cancellation, backspace and dispatch guards", ARTIFACTS)
 finally:
-    gui.terminate()
-    gui.wait(timeout=10)
-    native("source", original_source)
-    log.close()
+    try:
+        gui.terminate()
+        try:
+            gui.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            gui.kill()
+            gui.wait()
+    finally:
+        try:
+            native("source", original_source)
+        finally:
+            log.close()

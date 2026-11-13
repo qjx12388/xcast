@@ -6,12 +6,15 @@ project_dir="$(cd "$(dirname "$0")/.." && pwd)"
 build_profile=debug
 build_flags=(--profile dev)
 production=false
-case "${1:-}" in
-  '') ;;
+standalone=false
+for option in "$@"; do
+case "$option" in
   --release) build_profile=release; build_flags=(--release) ;;
-  --production) production=true; build_profile=release; build_flags=(--release) ;;
-  *) echo 'Usage: scripts/bundle-macos.sh [--release|--production]' >&2; exit 2 ;;
+  --standalone) standalone=true ;;
+  --production) production=true; standalone=true; build_profile=release; build_flags=(--release) ;;
+  *) echo 'Usage: scripts/bundle-macos.sh [--release] [--standalone] [--production]' >&2; exit 2 ;;
 esac
+done
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'The desktop bundle requires macOS.' >&2
   exit 1
@@ -27,9 +30,11 @@ if $production; then
     echo 'The requested Developer ID Application identity is not available in the keychain.' >&2
     exit 1
   fi
+fi
+if $standalone; then
   node_path="${XCAST_NODE_PATH:-$(command -v node || true)}"
   if [[ ! -x "$node_path" ]] || ! "$node_path" -e 'let [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22 || (a===22 && b>=15) ? 0 : 1)' ; then
-    echo 'Production requires Node.js 22.15 or newer; set XCAST_NODE_PATH.' >&2; exit 1
+    echo 'A standalone bundle requires Node.js 22.15 or newer; set XCAST_NODE_PATH.' >&2; exit 1
   fi
   node_license="${XCAST_NODE_LICENSE_PATH:-$(dirname "$(dirname "$node_path")")/LICENSE}"
   if [[ ! -f "$node_license" ]]; then
@@ -42,8 +47,11 @@ fi
 cd "$project_dir"
 build_messages="$(mktemp)"
 trap 'rm -f "$build_messages"' EXIT
-if $production; then
-  cargo build -p xcast-desktop "${build_flags[@]}" --message-format=json > "$build_messages"
+if $standalone; then
+  if ! cargo build -p xcast-desktop "${build_flags[@]}" --message-format=json > "$build_messages"; then
+    /usr/bin/python3 -c 'import json,sys; [sys.stderr.write(e["message"].get("rendered") or "") for e in map(json.loads, open(sys.argv[1])) if e.get("reason") == "compiler-message" and e["message"]["level"] == "error"]' "$build_messages"
+    exit 1
+  fi
   package_id="$(cargo metadata --format-version 1 --no-deps | /usr/bin/python3 -c 'import json,sys; print(next(p["id"] for p in json.load(sys.stdin)["packages"] if p["name"] == "xcast-desktop"))')"
   helper_dir="$(/usr/bin/python3 -c 'import json,sys; events=(json.loads(line) for line in open(sys.argv[1])); print(next(e["out_dir"] for e in events if e.get("reason") == "build-script-executed" and e.get("package_id") == sys.argv[2]))' "$build_messages" "$package_id")"
 else
@@ -53,27 +61,48 @@ build_dir="$(cargo metadata --format-version 1 --no-deps | /usr/bin/python3 -c '
 bundle_dir="$build_dir/bundle"
 mkdir -p "$bundle_dir"
 staging_dir="$(mktemp -d "$bundle_dir/.xcast.XXXXXX")"
-trap 'rm -rf "$staging_dir"; rm -f "$build_messages"' EXIT
+sparkle_dir=''
+trap 'rm -rf "$staging_dir"; if [[ -n "$sparkle_dir" ]]; then rm -rf "$sparkle_dir"; fi; rm -f "$build_messages"' EXIT
 app_dir="$staging_dir/XCast.app"
 mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$build_dir/xcast-desktop" "$app_dir/Contents/MacOS/xcast-desktop"
 cp packaging/macos/Info.plist "$app_dir/Contents/Info.plist"
+cp packaging/macos/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
+updates="$(python3 scripts/configure-updates.py "$app_dir/Contents/Info.plist")"
+signing=(--force --sign "${XCAST_CODESIGN_IDENTITY:--}")
+if $production; then
+  signing+=(--options runtime --timestamp)
+else
+  signing+=(--timestamp=none)
+fi
+if [[ "$updates" == configured ]]; then
+  sparkle_dir="$(scripts/sparkle.sh)"
+  mkdir -p "$app_dir/Contents/Frameworks"
+  cp -R "$sparkle_dir/Sparkle.framework" "$app_dir/Contents/Frameworks/"
+  framework="$app_dir/Contents/Frameworks/Sparkle.framework"
+  # XCast is not sandboxed and does not use Sparkle's optional XPC services.
+  rm -rf "$framework/Versions/B/XPCServices" "$framework/XPCServices"
+  for component in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" "$framework"; do
+    /usr/bin/codesign "${signing[@]}" "$component"
+  done
+  cp "$sparkle_dir/LICENSE" "$app_dir/Contents/Resources/Sparkle-LICENSE"
+fi
 printf APPLXCST > "$app_dir/Contents/PkgInfo"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
-if $production; then
+if $standalone; then
   for helper in xcast-text-expander xcast-clipboard-watcher xcast-window-management xcast-app-registry; do
     helper_path="$helper_dir/$helper"
     if /usr/bin/otool -L "$helper_path" | /usr/bin/tail -n +2 | /usr/bin/awk '{print $1}' | /usr/bin/grep -Ev '^(/usr/lib/|/System/Library/)' >/dev/null; then
       echo "The helper $helper links non-system libraries and is not portable." >&2; exit 1
     fi
     for arch in $(/usr/bin/lipo -archs "$app_dir/Contents/MacOS/xcast-desktop"); do
-      /usr/bin/lipo -verify_arch "$arch" "$helper_path" || { echo "$helper lacks required architecture: $arch" >&2; exit 1; }
+      /usr/bin/lipo "$helper_path" -verify_arch "$arch" || { echo "$helper lacks required architecture: $arch" >&2; exit 1; }
     done
     cp "$helper_path" "$app_dir/Contents/MacOS/$helper"
-    /usr/bin/codesign --force --sign "$XCAST_CODESIGN_IDENTITY" --options runtime --timestamp "$app_dir/Contents/MacOS/$helper"
+    /usr/bin/codesign "${signing[@]}" "$app_dir/Contents/MacOS/$helper"
   done
   for arch in $(/usr/bin/lipo -archs "$app_dir/Contents/MacOS/xcast-desktop"); do
-    /usr/bin/lipo -verify_arch "$arch" "$node_path" || { echo "Node.js lacks required architecture: $arch" >&2; exit 1; }
+    /usr/bin/lipo "$node_path" -verify_arch "$arch" || { echo "Node.js lacks required architecture: $arch" >&2; exit 1; }
   done
   cp "$node_path" "$app_dir/Contents/MacOS/node"
   bridge_dir="$app_dir/Contents/Resources/bridge"
@@ -82,8 +111,8 @@ if $production; then
   cp -R extensions/bridge/icons "$bridge_dir/icons"
   npm ci --prefix "$bridge_dir" --omit=dev --ignore-scripts --no-audit --no-fund
   cp "$node_license" "$app_dir/Contents/Resources/Node-LICENSE"
-  /usr/bin/codesign --force --sign "$XCAST_CODESIGN_IDENTITY" --options runtime --timestamp --entitlements packaging/macos/node-entitlements.plist "$app_dir/Contents/MacOS/node"
-  /usr/bin/codesign --force --sign "$XCAST_CODESIGN_IDENTITY" --options runtime --timestamp "$app_dir"
+  /usr/bin/codesign "${signing[@]}" --entitlements packaging/macos/node-entitlements.plist "$app_dir/Contents/MacOS/node"
+  /usr/bin/codesign "${signing[@]}" "$app_dir"
 else
   /usr/bin/codesign --force --sign "${XCAST_CODESIGN_IDENTITY:--}" --timestamp=none "$app_dir"
 fi
@@ -107,5 +136,9 @@ if $production; then
   mv -f "$staging_dir/XCast.zip" "$bundle_dir/XCast.zip"
   printf 'Notarized bundle: %s\nDistribution archive: %s\n' "$bundle_dir/XCast.app" "$bundle_dir/XCast.zip"
 else
-  printf 'Development bundle: %s\n' "$bundle_dir/XCast.app"
+  if $standalone; then
+    printf 'Standalone bundle: %s\n' "$bundle_dir/XCast.app"
+  else
+    printf 'Development bundle: %s\n' "$bundle_dir/XCast.app"
+  fi
 fi

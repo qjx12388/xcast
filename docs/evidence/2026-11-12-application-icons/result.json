@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "cold_cache": true,
+  "applications": [
+    "Sublime Text",
+    "IntelliJ IDEA"
+  ],
+  "never_launched_fixture": true,
+  "resource_refresh_without_restart": true,
+  "input": "per-process AX value; no keyboard input or target app launch",
+  "executable_sha256": "f15d6bca16af07d0a3997bb145ce6a5e1a84f9713796cc1d0b3de850ff6b20d1"
+}

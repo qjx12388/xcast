@@ -30,11 +30,26 @@ fn root() -> Result<PathBuf> {
         .join("store"))
 }
 
-fn package_lock(directory: &Path, exclusive: bool) -> Result<std::fs::File> {
+pub(crate) struct PackageLock(fs::File);
+
+impl Drop for PackageLock {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        // Explicitly unlock: a forked child may temporarily retain the file
+        // descriptor until exec closes it, even after this File is dropped.
+        while unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } != 0 {
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+    }
+}
+
+fn package_lock(directory: &Path, exclusive: bool) -> Result<PackageLock> {
     package_lock_at(&root()?, directory, exclusive)
 }
 
-fn package_lock_at(root: &Path, directory: &Path, exclusive: bool) -> Result<std::fs::File> {
+fn package_lock_at(root: &Path, directory: &Path, exclusive: bool) -> Result<PackageLock> {
     use std::os::fd::AsRawFd;
     let parent = directory
         .parent()
@@ -62,11 +77,11 @@ fn package_lock_at(root: &Path, directory: &Path, exclusive: bool) -> Result<std
         unsafe { libc::flock(file.as_raw_fd(), operation) } == 0,
         "extension is in use; close its commands and retry"
     );
-    Ok(file)
+    Ok(PackageLock(file))
 }
 
 /// Hold this for the entire lifetime of a managed extension worker.
-pub(crate) fn worker_lock(directory: &Path) -> Result<Option<std::fs::File>> {
+pub(crate) fn worker_lock(directory: &Path) -> Result<Option<PackageLock>> {
     let managed = root()?.join("extensions");
     let Ok(managed) = managed.canonicalize() else {
         return Ok(None);
@@ -89,7 +104,7 @@ pub(crate) fn worker_lock(directory: &Path) -> Result<Option<std::fs::File>> {
     Ok(Some(lock))
 }
 
-fn decode_hex(value: &str) -> Result<Vec<u8>> {
+pub(crate) fn decode_hex(value: &str) -> Result<Vec<u8>> {
     ensure!(
         value.len().is_multiple_of(2) && value.is_ascii(),
         "invalid hexadecimal value"
@@ -101,7 +116,10 @@ fn decode_hex(value: &str) -> Result<Vec<u8>> {
 }
 
 fn registry() -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
-    let url = std::env::var("XCAST_STORE_URL").context("XCAST_STORE_URL is not configured")?;
+    connection(&crate::cloud::setting("XCAST_STORE_URL")?, &crate::cloud::setting("XCAST_STORE_PUBLIC_KEY")?, Duration::from_secs(30))
+}
+
+pub(crate) fn connection(url: &str, key: &str, timeout: Duration) -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
     let mut url = reqwest::Url::parse(&url).context("invalid store URL")?;
     ensure!(
         url.username().is_empty()
@@ -121,14 +139,11 @@ fn registry() -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
         "store URL requires HTTPS or loopback HTTP"
     );
     url.set_path("/");
-    let key = decode_hex(
-        &std::env::var("XCAST_STORE_PUBLIC_KEY")
-            .context("XCAST_STORE_PUBLIC_KEY is not configured")?,
-    )?;
+    let key = decode_hex(key)?;
     ensure!(key.len() == 32, "store public key must be 32 bytes");
     let builder = reqwest::blocking::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(30));
+        .timeout(timeout);
     let client = if loopback {
         builder.no_proxy()
     } else {
@@ -138,7 +153,7 @@ fn registry() -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
     Ok((client, url, key))
 }
 
-fn bounded(mut response: reqwest::blocking::Response, max: u64) -> Result<Vec<u8>> {
+pub(crate) fn bounded(mut response: reqwest::blocking::Response, max: u64) -> Result<Vec<u8>> {
     response.error_for_status_ref()?;
     ensure!(
         response.content_length().is_none_or(|size| size <= max),
@@ -169,6 +184,11 @@ fn parse_index(bytes: &[u8], signature: &[u8], key: &[u8], now: u64) -> Result<S
             "store archive too large"
         );
         ensure!(names.insert(&package.name), "duplicate catalog package");
+    }
+    let mut container_names = std::collections::HashSet::new();
+    for package in &index.containers {
+        package.validate()?;
+        ensure!(container_names.insert(&package.name), "duplicate container package");
     }
     Ok(index)
 }
@@ -445,6 +465,7 @@ pub(crate) fn install(store: &Store, package: &StorePackageManifest) -> Result<u
     let root = root()?;
     fs::create_dir_all(root.join("extensions"))?;
     let _worker_lock = package_lock(&root.join("extensions").join(&package.name), true)?;
+    crate::extension_safety::bind_archive(package)?;
     install_bytes(store, package, &bytes, &root)
 }
 
@@ -511,6 +532,7 @@ pub(crate) fn remove(store: &Store, directory: &Path) -> Result<()> {
         recover_one(store, &root, &journal).context("recover interrupted removal")?;
     } else {
         fs::remove_dir_all(backup)?;
+        crate::extension_safety::remove_archive(&journal.name)?;
     }
     result
 }
@@ -549,6 +571,7 @@ mod tests {
     fn signed_catalog_rejects_tampering_and_stale_time() {
         let key = SigningKey::from_bytes(&[7; 32]);
         let bytes = serde_json::to_vec(&StoreIndex {
+                containers: Vec::new(),
             generated_at: 100_000,
             packages: vec![],
         })
@@ -628,6 +651,44 @@ mod tests {
         assert!(package_lock_at(temp.path(), &directory, false).is_err());
         drop(exclusive);
         assert!(package_lock_at(temp.path(), &directory, false).is_ok());
+    }
+    #[test]
+    fn dropped_worker_lock_is_released_even_if_fork_inherited_descriptor() {
+        use std::os::fd::AsRawFd;
+
+        let temp = tempfile::tempdir().unwrap();
+        let extensions = temp.path().join("extensions");
+        fs::create_dir(&extensions).unwrap();
+        let directory = extensions.join("demo");
+        let shared = package_lock_at(temp.path(), &directory, false).unwrap();
+        assert_ne!(
+            unsafe { libc::fcntl(shared.0.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
+            0
+        );
+        let mut pipe = [0; 2];
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            unsafe {
+                libc::close(pipe[1]);
+                let mut byte = 0u8;
+                libc::read(pipe[0], (&mut byte as *mut u8).cast(), 1);
+                libc::_exit(0);
+            }
+        }
+        unsafe { libc::close(pipe[0]) };
+        let other = package_lock_at(temp.path(), &directory, false).unwrap();
+        drop(shared);
+        let blocked_by_other = package_lock_at(temp.path(), &directory, true).is_err();
+        drop(other);
+        let released = package_lock_at(temp.path(), &directory, true).is_ok();
+        unsafe {
+            libc::close(pipe[1]);
+            libc::waitpid(pid, std::ptr::null_mut(), 0);
+        }
+        assert!(blocked_by_other);
+        assert!(released, "forked child retained the dropped lock");
     }
     #[test]
     fn unregister_local_keeps_source_and_rejects_managed_paths() {

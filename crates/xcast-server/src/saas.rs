@@ -786,6 +786,30 @@ pub struct ChatMessage {
 #[derive(Deserialize)]
 pub struct ChatRequest {
     messages: Vec<ChatMessage>,
+    model: Option<String>,
+}
+
+fn configured_models(default: &str, additional: &str) -> Result<Vec<String>, &'static str> {
+    let mut models = vec![];
+    for model in std::iter::once(default).chain(additional.split(',')) {
+        let model = model.trim();
+        if model.is_empty() { continue; }
+        if model.len() > 256 || model.chars().any(char::is_control) { return Err("Invalid AI model configuration"); }
+        if !models.iter().any(|value| value == model) { models.push(model.to_owned()); }
+    }
+    if default.trim().is_empty() || models.len() > 32 { return Err("Invalid AI model configuration"); }
+    Ok(models)
+}
+
+fn available_models() -> Result<Vec<String>, ApiError> {
+    let default = std::env::var("XCAST_AI_MODEL").unwrap_or_default();
+    configured_models(&default, &std::env::var("XCAST_AI_MODELS").unwrap_or_default())
+        .map_err(|message| error(StatusCode::SERVICE_UNAVAILABLE, message))
+}
+
+pub async fn ai_models(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Value>, ApiError> {
+    account_id(&headers, &state.db).await?;
+    Ok(Json(json!({"models":available_models()?})))
 }
 
 pub async fn ai_chat(
@@ -801,8 +825,11 @@ pub async fn ai_chat(
             "AI provider not configured",
         )
     })?;
-    let model = std::env::var("XCAST_AI_MODEL")
-        .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "AI model not configured"))?;
+    let models = available_models()?;
+    let model = body.model.as_deref().filter(|value| !value.is_empty()).unwrap_or(&models[0]);
+    if !models.iter().any(|allowed| allowed == model) {
+        return Err(error(StatusCode::BAD_REQUEST, "AI model is not allowed by this server"));
+    }
     if !endpoint.starts_with("https://")
         && !endpoint.starts_with("http://127.0.0.1:")
         && !endpoint.starts_with("http://localhost:")
@@ -902,6 +929,14 @@ pub async fn ai_chat(
 mod tests {
     use super::{authoritative_subscription_status, plan_for_subscription_status};
 
+    #[test]
+    fn model_allowlist_is_bounded_ordered_and_deduplicated() {
+        assert_eq!(super::configured_models("default", "fast,default, fast ,accurate").unwrap(), ["default", "fast", "accurate"]);
+        assert!(super::configured_models("", "fast").is_err());
+        assert!(super::configured_models("default", "bad\nmodel").is_err());
+        assert!(super::configured_models("default", &"x".repeat(257)).is_err());
+        assert!(super::configured_models("default", &(0..32).map(|n|n.to_string()).collect::<Vec<_>>().join(",")).is_err());
+    }
     #[test]
     fn same_second_events_use_provider_snapshot_not_event_id_order() {
         // Stripe event IDs are opaque; whichever event arrives first must not

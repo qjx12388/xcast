@@ -1,0 +1,354 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "XCast 設定",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      952,
+      501,
+      686,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "XCast 設定",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      548,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:0",
+    "label": "通用",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "語言 · 外觀 · 窗口行為. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      586,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:1",
+    "label": "雲服務",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "自托管帳號 · 同步 · 簽名擴展目錄. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      624,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:2",
+    "label": "啓動器快捷鍵",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "全局快捷鍵. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      662,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:3",
+    "label": "剪貼簿歷史",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "採集 · 保留期限 · 排除應用. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      700,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:4",
+    "label": "文本擴展",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "權限 · 排除應用. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      738,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:5",
+    "label": "Docker 擴展",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "連線 · 容器 · 權限. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      776,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:6",
+    "label": "自動更新",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "簽名更新 · 安裝偏好. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      814,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:7",
+    "label": "私有同步",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "可選帳號同步 · 本地功能支持離線. . "
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      852,
+      748,
+      38
+    ],
+    "help": "",
+    "id": "item:8",
+    "label": "命令設定",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "別名 · 全局快捷鍵 · 本地偏好. . "
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      883,
+      748,
+      31
+    ],
+    "help": "",
+    "id": "status",
+    "label": "偏好已保存在此 Mac 上",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1476,
+      923,
+      170,
+      28
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "繼續或運行所選操作",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      501,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "返回或關閉",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1569,
+      923,
+      69,
+      27
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "顯示或隱藏操作，Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "input",
+    "role": "FocusedUIElement"
+  }
+]

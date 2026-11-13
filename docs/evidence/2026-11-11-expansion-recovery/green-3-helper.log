@@ -1,0 +1,116 @@
+PROBE t=60702.376244583334 cancel source_line=459 deferred=-1 offset=-1
+PROBE t=60702.404182375 cancel source_line=239 deferred=-1 offset=-1
+PROBE t=60703.31799658334 captured type=down insertion=false
+PROBE t=60703.33146066667 captured type=up insertion=false
+PROBE t=60703.331535875004 captured type=down insertion=false
+PROBE t=60703.33156708334 captured type=up insertion=false
+PROBE t=60703.33158004167 captured type=down insertion=false
+PROBE t=60703.33159458334 captured type=up insertion=false
+PROBE t=60703.33160641667 captured type=down insertion=false
+PROBE t=60703.33162158334 captured type=up insertion=false
+PROBE t=60703.331633875 captured type=down insertion=false
+PROBE t=60703.335278791674 deletion-request count=4
+PROBE t=60703.33549870834 captured type=up insertion=true
+PROBE t=60703.335512625 enqueue count=2 type=up
+PROBE t=60703.336350375 body-post start=0 end=4096 total=16384
+PROBE t=60703.33792954167 captured type=down insertion=true
+PROBE t=60703.337953875 enqueue count=3 type=down
+PROBE t=60703.33799229167 captured type=up insertion=true
+PROBE t=60703.338003250006 enqueue count=4 type=up
+PROBE t=60703.34153116667 body-post start=4096 end=8192 total=16384
+PROBE t=60703.34602804167 body-post start=8192 end=12288 total=16384
+PROBE t=60703.35047841667 captured type=down insertion=true
+PROBE t=60703.35050483334 enqueue count=5 type=down
+PROBE t=60703.35054875 captured type=up insertion=true
+PROBE t=60703.350558750004 enqueue count=6 type=up
+PROBE t=60703.35160829167 body-post start=12288 end=16384 total=16384
+PROBE t=60703.35624445834 replay remaining=5 type=down
+PROBE t=60703.36065670833 replay remaining=4 type=up
+PROBE t=60703.361271375004 captured type=down insertion=true
+PROBE t=60703.36128445834 enqueue count=5 type=down
+PROBE t=60703.361313875 captured type=up insertion=true
+PROBE t=60703.36132091667 enqueue count=6 type=up
+PROBE t=60703.36644441667 replay remaining=5 type=down
+PROBE t=60703.37080445834 replay remaining=4 type=up
+PROBE t=60703.3728015 captured type=down insertion=true
+PROBE t=60703.37282566667 enqueue count=5 type=down
+PROBE t=60703.372854125 captured type=up insertion=true
+PROBE t=60703.372865625 enqueue count=6 type=up
+PROBE t=60703.428880666674 focus-unavailable insertion=true sameApp=true
+PROBE t=60703.42898412501 captured type=down insertion=true
+PROBE t=60703.42899666667 enqueue count=7 type=down
+PROBE t=60703.42905183334 captured type=up insertion=true
+PROBE t=60703.42906029167 enqueue count=8 type=up
+PROBE t=60703.52987904167 focus-unavailable insertion=true sameApp=true
+PROBE t=60703.627189875006 focus-unavailable insertion=true sameApp=true
+PROBE t=60703.728190500005 focus-unavailable insertion=true sameApp=true
+PROBE t=60703.82620658334 focus-unavailable insertion=true sameApp=true
+PROBE t=60703.928601625004 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.02961045834 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.13018816667 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.22888354167 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.32834766667 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.425881083334 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.52718887501 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.629307625 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.72718941667 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.831201333334 focus-unavailable insertion=true sameApp=true
+PROBE t=60704.93153295834 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.02960350001 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.130856250005 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.22720820834 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.33119054167 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.43170979167 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.52819545834 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.627694208335 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.73018929167 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.831466625 focus-unavailable insertion=true sameApp=true
+PROBE t=60705.88547683334 replay remaining=7 type=down
+PROBE t=60705.89076183334 replay remaining=6 type=up
+PROBE t=60705.89634208334 replay remaining=5 type=down
+PROBE t=60705.90120804167 replay remaining=4 type=up
+PROBE t=60705.90632504167 replay remaining=3 type=down
+PROBE t=60705.911291833334 replay remaining=2 type=up
+PROBE t=60705.915659833336 replay remaining=1 type=down
+PROBE t=60705.919349250005 deletion-request count=4
+PROBE t=60705.920792041674 body-post start=0 end=4096 total=16384
+PROBE t=60705.926292208336 body-post start=4096 end=8192 total=16384
+PROBE t=60705.93153704167 body-post start=8192 end=12288 total=16384
+PROBE t=60705.93642983334 body-post start=12288 end=16384 total=16384
+PROBE t=60705.941012125004 replay remaining=1 type=down
+PROBE t=60705.94634291667 replay remaining=0 type=up
+PROBE t=60706.0290975 focus-unavailable insertion=false sameApp=true
+PROBE t=60706.13079275 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.229658208336 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.32717933334 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.42819045834 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.52718454167 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.662845583334 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.73165191667 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.82869637501 focus-unavailable insertion=false sameApp=false
+PROBE t=60706.931999625005 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.03231158334 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.147210875 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.231300625004 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.331369583335 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.427162750006 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.530940125005 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.63142404167 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.72820754167 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.82810054167 focus-unavailable insertion=false sameApp=false
+PROBE t=60707.931182625005 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.03019216667 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.131266000004 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.23118454167 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.327185 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.428432125 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.531431 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.63070241667 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.726194875 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.83155816667 focus-unavailable insertion=false sameApp=false
+PROBE t=60708.930190583334 focus-unavailable insertion=false sameApp=false
+PROBE t=60709.05914608334 focus-unavailable insertion=false sameApp=false
+PROBE t=60709.12819416667 focus-unavailable insertion=false sameApp=false
+PROBE t=60709.2296405 focus-unavailable insertion=false sameApp=false
+PROBE t=60709.33148741667 focus-unavailable insertion=false sameApp=false
+PROBE t=60709.4295375 focus-unavailable insertion=false sameApp=false

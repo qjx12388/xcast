@@ -1,0 +1,137 @@
+--- a/crates/xcast-desktop/src/main.rs
++++ b/crates/xcast-desktop/src/main.rs
+@@ -4282,8 +4282,18 @@
+         });
+         cx.notify();
+         let operation = operation.to_owned();
++        // Temporary diagnostic for the isolated managed-upgrade acceptance run.
++        fn upgrade_debug(enabled: bool, stage: &str) {
++            if enabled {
++                let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
++                    .map_or(0, |elapsed| elapsed.as_millis());
++                eprintln!("[DEBUG-upgrade-timeout] {time} {stage}");
++            }
++        }
++        let debug = operation == "upgrade" && std::env::var_os("XCAST_DEBUG_MANAGED_UPGRADE").is_some();
+         let (tx, rx) = std::sync::mpsc::channel();
+         std::thread::spawn(move || {
++            upgrade_debug(debug, "worker-start");
+             let result = (|| -> Result<()> {
+                 let token = if operation == "install" {
+                     let existing = remote_extensions::runtimes()?.into_iter().find(|item| item.id == id);
+@@ -4310,7 +4320,9 @@
+                 };
+                 match operation.as_str() {
+                     "upgrade" => {
+-                        container_runtime::upgrade(&id, target.trim(), &token)?;
++                        let result = container_runtime::upgrade(&id, target.trim(), &token);
++                        upgrade_debug(debug, if result.is_ok() { "upgrade-return-ok" } else { "upgrade-return-error" });
++                        result?;
+                     }
+                     "rollback" => { container_runtime::rollback(&id, &token)?; }
+                     "recover" => { container_runtime::recover(&id, &token)?; }
+@@ -4319,12 +4331,16 @@
+                 }
+                 Ok(())
+             })().map_err(|error| error.to_string());
+-            let _ = tx.send((id, operation, result));
++            upgrade_debug(debug, "worker-before-send");
++            let sent = tx.send((id, operation, result)).is_ok();
++            upgrade_debug(debug, if sent { "worker-send-ok" } else { "worker-send-failed" });
+         });
+         cx.spawn(async move |this, cx| loop {
+             match rx.try_recv() {
+                 Ok((id, operation, result)) => {
++                    upgrade_debug(debug, "ui-received");
+                     let _ = this.update(cx, |launcher, cx| {
++                        upgrade_debug(debug, "ui-update-enter");
+                         launcher.container_operation = false;
+                         match result {
+                             Ok(()) => {
+@@ -4340,6 +4356,7 @@
+                             }
+                             Err(error) => { launcher.status = Some(format!("Container operation failed: {error}. You can retry.")); cx.notify(); }
+                         }
++                        upgrade_debug(debug, "ui-update-end");
+                     });
+                     break;
+                 }
+@@ -7567,7 +7584,9 @@
+             return Ok(());
+         }
+         if entry.id == "xcast:docker-extensions" {
++            accessibility::dispatch_probe("docker-list-enter");
+             self.docker_runtime_list(cx)?;
++            accessibility::dispatch_probe("docker-list-return");
+             return Ok(());
+         }
+         if entry.id == "xcast:docker-refresh" {
+@@ -10966,8 +10985,13 @@
+           let mut last_sync_check = std::time::Instant::now() - Duration::from_secs(1);
+           let mut last_prune = std::time::Instant::now();
+           let mut last_expansion_sync = std::time::Instant::now();
++          let mut last_dispatch_probe = std::time::Instant::now();
+           loop {
+             Timer::after(Duration::from_millis(150)).await;
++            if last_dispatch_probe.elapsed() >= Duration::from_secs(10) {
++                accessibility::dispatch_probe("main-timer-awake");
++                last_dispatch_probe = std::time::Instant::now();
++            }
+             if clipboard_view.update(cx, |launcher, window, cx| {
+                 while let Ok(result) = app_scan_rx.try_recv() {
+                     match result {
+--- a/crates/xcast-desktop/src/accessibility.rs
++++ b/crates/xcast-desktop/src/accessibility.rs
+@@ -2,6 +2,14 @@
+ use super::*;
+ use serde_json::{json, Value};
+ use std::ffi::{CStr, CString};
++
++pub fn dispatch_probe(stage: &str) {
++    if std::env::var_os("XCAST_DEBUG_MANAGED_UPGRADE").is_some() {
++        let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
++            .map_or(0, |elapsed| elapsed.as_millis());
++        eprintln!("[DEBUG-dispatch-timeout] {time} {stage}");
++    }
++}
+ 
+ unsafe extern "C" {
+     fn xcast_ax_prepare_notification();
+@@ -674,6 +682,7 @@
+             result
+         };
+         for event in value.unwrap_or_default() {
++            dispatch_probe("ax-drained");
+             if event["scene"]
+                 .as_str()
+                 .is_some_and(|scene| scene.starts_with("notification:"))
+@@ -686,8 +695,10 @@
+                 continue;
+             }
+             if event["scene"] != self.ax_scene() {
++                dispatch_probe("ax-scene-rejected");
+                 continue;
+             }
++            dispatch_probe("ax-scene-accepted");
+             let id = event["id"].as_str().unwrap_or("");
+             let action = event["action"].as_str().unwrap_or("");
+             let press = action == "press";
+@@ -776,6 +787,7 @@
+                     input.set_accessible_selection(start, length, cx)
+                 });
+             } else if press {
++                dispatch_probe("ax-press-enter");
+                 let control = if let Mode::ExtensionView { view, .. } = &self.mode {
+                     view_controls(view, self.selected)
+                         .into_iter()
+@@ -873,8 +885,10 @@
+                     Ok(())
+                 };
+                 if let Err(error) = result {
++                    dispatch_probe("ax-press-error");
+                     self.status = Some(format!("Action failed: {error}"));
+                 }
++                dispatch_probe("ax-press-end");
+             }
+             cx.notify();
+         }

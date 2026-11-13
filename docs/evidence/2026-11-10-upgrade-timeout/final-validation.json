@@ -1,0 +1,45 @@
+{
+  "build": "scripts/bundle-macos.sh --standalone",
+  "strict_codesign_verification": "passed",
+  "temporary_product_probes": false,
+  "executable_sha256": "0dbcd3445a2c24e92e2d323206d9b45cb90d050280bebfd7fe73e0b93dc816ab",
+  "helper_sha256": "2ab72f0f683a636569a4a6abef1edd92f5bca1dd1e073013d9482ef2c1f21781",
+  "workspace": {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "core_passed": 49,
+    "desktop_passed": 233,
+    "server_passed": 5,
+    "total_passed": 287,
+    "failed": 0
+  },
+  "preceding_desktop_run": {
+    "passed": 232,
+    "failed": 1,
+    "failure": "extension::tests::oauth_service_refresh_and_retry_through_sandboxed_worker: timed out waiting on channel",
+    "isolated_retest_passed": true,
+    "cause_confirmed": false
+  },
+  "readiness_budget_regressions": {
+    "slow_docker": {
+      "budget_ms": 200,
+      "mock_ps_delay_ms": 800,
+      "before_elapsed_approx_ms": 2070,
+      "after_elapsed_approx_ms": 200,
+      "asserted_upper_bound_ms": 650,
+      "passed": true
+    },
+    "stalled_catalog_body": {
+      "budget_ms": 600,
+      "body_stall_ms": 1500,
+      "asserted_upper_bound_ms": 1200,
+      "passed": true
+    }
+  },
+  "volume_acceptance": "attempt-14.json",
+  "limits": [
+    "Process cleanup and synchronous scheduling may add small deadline overhead.",
+    "Historical empty expansion, missing buffered character and Upgrading UI timeout causes remain unconfirmed.",
+    "Physical keyboard and clean-Mac installation not verified."
+  ],
+  "text_expansion_acceptance": "../2026-11-10-expansion-timeout/final-bundle-validation.json"
+}

@@ -1,0 +1,1 @@
+{"name":"docker-demo","title":"Docker Demo","type":"module","commands":[{"name":"hello","title":"Hello from Docker","mode":"view"},{"name":"capabilities","title":"Host capabilities","mode":"view"}],"xcastPermissions":["clipboard.write","browser.open","files.read","clipboard.read"]}

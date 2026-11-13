@@ -1,0 +1,10 @@
+{
+  "result": "failed",
+  "checks": [],
+  "error": "occluded upgrade AX status stale for 10s after authenticated readiness",
+  "executable_sha256": "2fcab189f38d29fa9899b552b0da1486b8075390ab99df9d44ac965d7c25b2ea",
+  "cleanup": {
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  }
+}

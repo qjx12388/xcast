@@ -1,0 +1,56 @@
+{
+  "executable_sha256": "0dbcd3445a2c24e92e2d323206d9b45cb90d050280bebfd7fe73e0b93dc816ab",
+  "helper_sha256": "2ab72f0f683a636569a4a6abef1edd92f5bca1dd1e073013d9482ef2c1f21781",
+  "product_probes": false,
+  "native": {
+    "command": "XCAST_EXPANSION_DIAGNOSTIC=1 python3 scripts/acceptance/text-expansion.py",
+    "passed": 14,
+    "failed": 0,
+    "checks": [
+      "unobserved fast-input control",
+      "maximum UTF-16 body and Space delimiter",
+      "input buffered during expansion stays ordered",
+      "surrogate boundary and consecutive queued expansions",
+      "keyword suffix does not expand",
+      "Tab delimiter",
+      "Return delimiter",
+      "secure field is excluded",
+      "64-character keyword removal",
+      "Unicode keyword from keyboard events",
+      "individual snippet paused",
+      "keyword edit preserves paused state",
+      "individual snippet re-enabled",
+      "date/time templates use local trigger time"
+    ],
+    "diagnostic_log": "final-bundle-native.log",
+    "secure_input": "Observed true in the intentional secure-field case; no true samples in other check() cases. Sampling cannot exclude every transient state."
+  },
+  "preceding_final_bundle_run": {
+    "passed_before_failure": 5,
+    "failure": "Tab delimiter retained the original 5-byte input; editor received 10 raw key events; editor and helper remained alive.",
+    "secure_input_during_failure": "not recorded",
+    "cause_confirmed": false
+  },
+  "preceding_direct_helper_probe": {
+    "failure": "Tab input remained unexpanded; helper probe recorded configuration applied and field changed, without captured key events.",
+    "secure_input_after_failure": true,
+    "secure_input_during_failure": "not recorded",
+    "cause_confirmed": false
+  },
+  "alternating_delimiter_diagnostic": {
+    "product_helper": "temporary instrumented source build; not the packaged helper",
+    "passed": 30,
+    "tab_passed": 15,
+    "space_passed": 15,
+    "editor_key_events": 600,
+    "secure_input_true_samples": 0,
+    "secure_input_false_samples": 964,
+    "helper_replacements": 30,
+    "limitations": "Event and 100ms timer samples; does not establish the cause of earlier failures."
+  },
+  "limits": [
+    "Historical first empty expansion, missing buffered character, and earlier Tab failure remain unconfirmed.",
+    "Later configuration revisions still use a fixed acceptance wait, without version acknowledgements.",
+    "Physical keyboard and marked IME not verified."
+  ]
+}

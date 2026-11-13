@@ -1,0 +1,11 @@
+{
+  "passed": true,
+  "provider": "owned loopback fixture",
+  "real_docker": true,
+  "native_deny_then_allow": true,
+  "pkce_browser_callback_exchange": true,
+  "keychain_set_get_remove": true,
+  "refresh": true,
+  "revocation": true,
+  "executable_sha256": "44c325146517f95741c3025de462c50b54123f98fd0a93ef2c15e3ee023c69f8"
+}

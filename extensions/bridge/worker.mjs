@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { registerHooks } from 'node:module';
+import { registerHooks, createRequire } from 'node:module';
 import { readManifest } from './manifest.mjs';
 import { configureRuntime, handleHostResult, handleToastAction, open, takeLegacyRenderedElement, ViewSession } from './sdk.mjs';
 import { normalizeConfirmation, normalizeMentionItems, normalizeToolInput, normalizeToolResult, resolveConfirmation, toolModuleName } from './tools.mjs';
@@ -13,9 +13,12 @@ const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const sdkUrl = new URL('./sdk.mjs', import.meta.url).href;
 const fileAccessUrl = new URL('./file-access.mjs', import.meta.url).href;
 const utilsUrl = new URL('./utils.mjs', import.meta.url).href;
-const reactUrl = new URL('./node_modules/react/index.js', import.meta.url).href;
-const jsxUrl = new URL('./node_modules/react/jsx-runtime.js', import.meta.url).href;
-const jsxDevUrl = new URL('./node_modules/react/jsx-dev-runtime.js', import.meta.url).href;
+// The installed SDK and extension must use the same React dispatcher.
+const sdkDirectory = new URL('./', import.meta.resolve('./sdk.mjs')).href;
+const requireSDK = createRequire(import.meta.resolve('./sdk.mjs'));
+const reactUrl = pathToFileURL(requireSDK.resolve('react')).href;
+const jsxUrl = pathToFileURL(requireSDK.resolve('react/jsx-runtime')).href;
+const jsxDevUrl = pathToFileURL(requireSDK.resolve('react/jsx-dev-runtime')).href;
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === '@raycast/api') return { url: sdkUrl, shortCircuit: true };
@@ -24,7 +27,8 @@ registerHooks({
     if (specifier === 'react/jsx-runtime') return { url: jsxUrl, shortCircuit: true };
     if (specifier === 'react/jsx-dev-runtime') return { url: jsxDevUrl, shortCircuit: true };
     if ((specifier === 'node:fs' || specifier === 'fs' || specifier === 'node:fs/promises' || specifier === 'fs/promises')
-      && context.parentURL?.startsWith(pathToFileURL(`${root}/`).href)) {
+      && context.parentURL?.startsWith(pathToFileURL(`${root}/`).href)
+      && !context.parentURL.startsWith(sdkDirectory)) {
       return { url: fileAccessUrl, shortCircuit: true };
     }
     return nextResolve(specifier, context);

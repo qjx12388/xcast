@@ -1,0 +1,15 @@
+{
+  "result": "passed",
+  "checks": [
+    "slow copy exceeds 60 seconds and preserves data hash",
+    "cancel deletion preserves all fixture volumes",
+    "delete removes only selected unreferenced volume; referenced volumes excluded"
+  ],
+  "executable_sha256": "047842d0066978e4c2454f979b15ddb7cb00439da873042495bc306f105f058e",
+  "slow_copy_elapsed_seconds": 66.60529641700123,
+  "cleanup": {
+    "labelled_containers": 0,
+    "labelled_volumes": 0
+  },
+  "note": "Delayed atomic probe enabled; process exited before diagnostic. Passing run does not explain failure."
+}

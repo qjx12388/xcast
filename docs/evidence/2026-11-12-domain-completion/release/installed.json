@@ -1,0 +1,18 @@
+{
+  "passed": true,
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "pid": 24988,
+  "executable_sha256": "ac658b61f591eb48c14251c9792bd0e0f048f61f373651220537f1437640e5e0",
+  "root_settings_visible": true,
+  "window_frames": [
+    [
+      525,
+      347,
+      750,
+      475
+    ]
+  ],
+  "strict_deep_signature_verified": true,
+  "signing": "ad-hoc; notarization deferred",
+  "data": "existing user data and saved connection retained"
+}

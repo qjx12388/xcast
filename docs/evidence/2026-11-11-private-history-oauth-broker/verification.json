@@ -1,0 +1,60 @@
+{
+  "verified_at": "2026-11-11T21:01:55.250107-08:00",
+  "rust_workspace": {
+    "passed": 329,
+    "failed": 0,
+    "core": 54,
+    "desktop": 267,
+    "server": 8
+  },
+  "rust_desktop_final": {
+    "passed": 267,
+    "failed": 0
+  },
+  "javascript": {
+    "passed": 266,
+    "failed": 0
+  },
+  "release_standalone_build": true,
+  "strict_signature_verified": true,
+  "executable_sha256": "834bd6741d12f846853c7291b85c9d2f57d1322d9332369b6fae8682976a2166",
+  "native_release_ai": {
+    "passed": true,
+    "native_file_settings_reset_persists": true,
+    "ai_stream": true,
+    "follow_up_context": true,
+    "stop_discards_late_chunk": true,
+    "restart_history": true,
+    "delete_history": true,
+    "team_ids_hidden": true,
+    "encrypted_history": true,
+    "no_history_survives_restart": true,
+    "clear_all": true,
+    "provider": "owned loopback SSE fixture",
+    "executable_sha256": "834bd6741d12f846853c7291b85c9d2f57d1322d9332369b6fae8682976a2166"
+  },
+  "native_release_docker_oauth": {
+    "passed": true,
+    "provider": "owned loopback fixture",
+    "real_docker": true,
+    "native_deny_then_allow": true,
+    "pkce_browser_callback_exchange": true,
+    "host_api_refresh": true,
+    "raw_tokens_denied": true,
+    "request_rules_redirect_echo_denied": true,
+    "disconnect_blocks_use": true,
+    "revocation_retry_survives_restart": true,
+    "refresh_and_access_revoked": true,
+    "executable_sha256": "834bd6741d12f846853c7291b85c9d2f57d1322d9332369b6fae8682976a2166"
+  },
+  "installed_running_pid": 29529,
+  "keychain_test_isolation": "random per-process unit-test service; production identity preserved",
+  "independent_security_audit": false,
+  "public_provider_integration": false,
+  "physical_keyboard_ime": false,
+  "human_voiceover": false,
+  "clean_mac_installation": false,
+  "notarized": false,
+  "approved_provider_can_disclose_credentials": true,
+  "dns_lookup_precedes_request_timeout": true
+}

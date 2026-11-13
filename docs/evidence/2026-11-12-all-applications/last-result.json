@@ -1,0 +1,1963 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      906,
+      484,
+      748,
+      63
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Search",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      922,
+      501,
+      716,
+      30
+    ],
+    "help": "",
+    "id": "input",
+    "label": "Search",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "XCast Index Tool"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2286,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 000.app",
+    "label": "XCast Index Tool 000",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2246,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 001.app",
+    "label": "XCast Index Tool 001",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2206,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 002.app",
+    "label": "XCast Index Tool 002",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2166,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 003.app",
+    "label": "XCast Index Tool 003",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2126,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 004.app",
+    "label": "XCast Index Tool 004",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2086,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 005.app",
+    "label": "XCast Index Tool 005",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2046,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 006.app",
+    "label": "XCast Index Tool 006",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -2006,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 007.app",
+    "label": "XCast Index Tool 007",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1966,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 008.app",
+    "label": "XCast Index Tool 008",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1926,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 009.app",
+    "label": "XCast Index Tool 009",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1886,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 010.app",
+    "label": "XCast Index Tool 010",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1846,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 011.app",
+    "label": "XCast Index Tool 011",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1806,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 012.app",
+    "label": "XCast Index Tool 012",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1766,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 013.app",
+    "label": "XCast Index Tool 013",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1726,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 014.app",
+    "label": "XCast Index Tool 014",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1686,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 015.app",
+    "label": "XCast Index Tool 015",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1646,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 016.app",
+    "label": "XCast Index Tool 016",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1606,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 017.app",
+    "label": "XCast Index Tool 017",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1566,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 018.app",
+    "label": "XCast Index Tool 018",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1526,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 019.app",
+    "label": "XCast Index Tool 019",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1486,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 020.app",
+    "label": "XCast Index Tool 020",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1446,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 021.app",
+    "label": "XCast Index Tool 021",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1406,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 022.app",
+    "label": "XCast Index Tool 022",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1366,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 023.app",
+    "label": "XCast Index Tool 023",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1326,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 024.app",
+    "label": "XCast Index Tool 024",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1286,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 025.app",
+    "label": "XCast Index Tool 025",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1246,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 026.app",
+    "label": "XCast Index Tool 026",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1206,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 027.app",
+    "label": "XCast Index Tool 027",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1166,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 028.app",
+    "label": "XCast Index Tool 028",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1126,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 029.app",
+    "label": "XCast Index Tool 029",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1086,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 030.app",
+    "label": "XCast Index Tool 030",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1046,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 031.app",
+    "label": "XCast Index Tool 031",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -1006,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 032.app",
+    "label": "XCast Index Tool 032",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -966,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 033.app",
+    "label": "XCast Index Tool 033",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -926,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 034.app",
+    "label": "XCast Index Tool 034",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -886,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 035.app",
+    "label": "XCast Index Tool 035",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -846,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 036.app",
+    "label": "XCast Index Tool 036",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -806,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 037.app",
+    "label": "XCast Index Tool 037",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -766,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 038.app",
+    "label": "XCast Index Tool 038",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -726,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 039.app",
+    "label": "XCast Index Tool 039",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -686,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 040.app",
+    "label": "XCast Index Tool 040",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -646,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 041.app",
+    "label": "XCast Index Tool 041",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -606,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 042.app",
+    "label": "XCast Index Tool 042",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -566,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 043.app",
+    "label": "XCast Index Tool 043",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -526,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 044.app",
+    "label": "XCast Index Tool 044",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -486,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 045.app",
+    "label": "XCast Index Tool 045",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -446,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 046.app",
+    "label": "XCast Index Tool 046",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -406,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 047.app",
+    "label": "XCast Index Tool 047",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -366,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 048.app",
+    "label": "XCast Index Tool 048",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -326,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 049.app",
+    "label": "XCast Index Tool 049",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -286,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 050.app",
+    "label": "XCast Index Tool 050",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -246,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 051.app",
+    "label": "XCast Index Tool 051",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -206,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 052.app",
+    "label": "XCast Index Tool 052",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -166,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 053.app",
+    "label": "XCast Index Tool 053",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -126,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 054.app",
+    "label": "XCast Index Tool 054",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -86,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 055.app",
+    "label": "XCast Index Tool 055",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -46,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 056.app",
+    "label": "XCast Index Tool 056",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      -6,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 057.app",
+    "label": "XCast Index Tool 057",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      34,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 058.app",
+    "label": "XCast Index Tool 058",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      74,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 059.app",
+    "label": "XCast Index Tool 059",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      114,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 060.app",
+    "label": "XCast Index Tool 060",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      154,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 061.app",
+    "label": "XCast Index Tool 061",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      194,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 062.app",
+    "label": "XCast Index Tool 062",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      234,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 063.app",
+    "label": "XCast Index Tool 063",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      274,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 064.app",
+    "label": "XCast Index Tool 064",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      314,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 065.app",
+    "label": "XCast Index Tool 065",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      354,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 066.app",
+    "label": "XCast Index Tool 066",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      394,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 067.app",
+    "label": "XCast Index Tool 067",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      434,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 068.app",
+    "label": "XCast Index Tool 068",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      474,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 069.app",
+    "label": "XCast Index Tool 069",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      514,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 070.app",
+    "label": "XCast Index Tool 070",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      554,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 071.app",
+    "label": "XCast Index Tool 071",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      594,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 072.app",
+    "label": "XCast Index Tool 072",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      634,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 073.app",
+    "label": "XCast Index Tool 073",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      674,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 074.app",
+    "label": "XCast Index Tool 074",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      714,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 075.app",
+    "label": "XCast Index Tool 075",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      754,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 076.app",
+    "label": "XCast Index Tool 076",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      794,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 077.app",
+    "label": "XCast Index Tool 077",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      834,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 078.app",
+    "label": "XCast Index Tool 078",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      914,
+      874,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 079.app",
+    "label": "XCast Index Tool 079",
+    "role": "AXButton",
+    "selected": true,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      914,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/XCast Index Initial.app",
+    "label": "XCast Index Initial",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Application"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      914,
+      954,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:xcast:settings",
+    "label": "XCast Settings",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Preferences \u00b7 appearance \u00b7 shortcuts \u00b7 \u2318,"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      918,
+      923,
+      534,
+      28
+    ],
+    "help": "",
+    "id": "settings",
+    "label": "XCast Settings, Command comma",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1460,
+      922,
+      73,
+      30
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1542,
+      923,
+      100,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "XCast"
+  },
+  {
+    "id": "entry:app:/Users/corrin/Applications/xcast-index-fixture-x1d7h4hw/a/b/c/d/XCast Index Tool 079.app",
+    "role": "FocusedUIElement"
+  }
+]

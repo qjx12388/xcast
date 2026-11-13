@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish a built local extension without executing it."""
+"""Submit a built extension for review without executing it."""
 import argparse
 import io
 import json
@@ -68,7 +68,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="built extension directory")
+    parser.add_argument("directory", type=Path, nargs="?", help="built extension directory")
+    parser.add_argument("--image", help="OCI repository@sha256:digest; push image before publishing")
+    parser.add_argument("--name", help="Docker extension slug")
+    parser.add_argument("--version", help="Docker extension semantic version")
     parser.add_argument("--min-version", required=True, help="minimum supported XCast version")
     args = parser.parse_args()
     base = os.environ.get("XCAST_STORE_URL", "")
@@ -80,10 +83,22 @@ def main():
         raise ValueError("registry must use HTTPS except on loopback")
     if not token or "\n" in token or "\r" in token:
         raise ValueError("set XCAST_STORE_TOKEN to a publisher bearer token")
-    name, version, payload = package(args.directory.resolve(strict=True))
-    endpoint = f"{base.rstrip('/')}/v1/store/extensions/{name}/versions/{version}"
+    if args.image:
+        if args.directory or not args.name or not args.version:
+            raise ValueError("--image requires --name and --version, without a directory")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,127}", args.name) or not re.fullmatch(r"[0-9A-Za-z.+-]{1,128}", args.version):
+            raise ValueError("invalid Docker extension name or version")
+        name, version = args.name, args.version
+        payload = json.dumps({"name":name,"version":version,"image":args.image,
+            "min_xcast_version":args.min_version,"publisher_account_id":"00000000-0000-0000-0000-000000000000"}).encode()
+    else:
+        if not args.directory:
+            raise ValueError("provide a built extension directory or --image")
+        name, version, payload = package(args.directory.resolve(strict=True))
+    kind = "containers" if args.image else "extensions"
+    endpoint = f"{base.rstrip('/')}/v1/store/{kind}/{name}/versions/{version}"
     request = urllib.request.Request(endpoint, data=payload, method="POST", headers={
-        "Authorization": f"Bearer {token}", "Content-Type": "application/gzip",
+        "Authorization": f"Bearer {token}", "Content-Type": "application/json" if args.image else "application/gzip",
         "X-XCast-Min-Version": args.min_version,
     })
     try:
@@ -98,6 +113,7 @@ def main():
         except (ValueError, AttributeError):
             detail = "request rejected"
         raise ValueError(f"publish failed ({exc.code}): {detail}") from None
+    print("Submitted for review; approval is required before public discovery or download.", file=sys.stderr)
     print(json.dumps(result, indent=2))
 
 

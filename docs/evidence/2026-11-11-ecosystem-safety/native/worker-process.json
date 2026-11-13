@@ -1,0 +1,7 @@
+{
+  "result": "passed",
+  "worker_pids": [
+    77600
+  ],
+  "observed_seconds_before_exit": 58.68
+}

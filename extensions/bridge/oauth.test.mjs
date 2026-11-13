@@ -11,7 +11,7 @@ function mockHost({ deferAuthorize = false } = {}) {
   const calls = [];
   configureRuntime({ send(message) {
     calls.push(message);
-    const value = message.method === 'oauth_authorize' ? { authorizationCode: 'one-time-code' } : { access_token: 'test-token' };
+    const value = message.method === 'oauth_prepare_loopback' ? { redirectURI: message.payload.redirectURI ?? 'http://127.0.0.1:34567/callback' } : message.method === 'oauth_authorize' ? { authorizationCode: 'one-time-code' } : { access_token: 'test-token' };
     if (!deferAuthorize || message.method !== 'oauth_authorize') {
       queueMicrotask(() => handleHostResult({ call_id: message.call_id, ok: true, value }));
     }
@@ -20,9 +20,10 @@ function mockHost({ deferAuthorize = false } = {}) {
 }
 
 test('native OAuth follows PKCE with XCast-owned App and AppURI callback identities', async () => {
+  mockHost();
   for (const [method, uri] of [[OAuth.RedirectMethod.App, 'xcast://oauth?package_name=Extension'],
     [OAuth.RedirectMethod.AppURI, 'dev.xcast.xcast:/oauth?package_name=Extension'],
-    [OAuth.RedirectMethod.Loopback, 'http://127.0.0.1:18443/callback']]) {
+    [OAuth.RedirectMethod.Loopback, 'http://127.0.0.1:34567/callback']]) {
     const request = await client(method).authorizationRequest(options);
     assert.equal(request.redirectURI, uri);
     assert.match(request.codeVerifier, /^[A-Za-z0-9_-]{43}$/);
@@ -34,6 +35,36 @@ test('native OAuth follows PKCE with XCast-owned App and AppURI callback identit
     }
     assert.notEqual((await client(method).authorizationRequest(options)).state, request.state);
   }
+});
+
+test('loopback reservation supplies the same redirect to authorization and token exchange', async () => {
+  for (const redirect of [undefined, 'http://127.0.0.1:23145/callback']) {
+    const calls = mockHost();
+    const instance = client(OAuth.RedirectMethod.Loopback);
+    const request = await instance.authorizationRequest({ ...options,
+      ...(redirect ? { extraParameters: { redirect_uri: redirect } } : {}) });
+    const uri = redirect ?? 'http://127.0.0.1:34567/callback';
+    assert.equal(calls[0].method, 'oauth_prepare_loopback');
+    assert.equal(calls[0].payload.redirectURI, redirect);
+    assert.equal(new URL(request.toURL()).searchParams.get('redirect_uri'), uri);
+    await instance.authorize(request);
+    await instance.exchangeCode({ endpoint: 'https://provider.example/token', authorizationCode: 'one-time-code' });
+    assert.deepEqual(calls.map(call => call.method), ['oauth_prepare_loopback', 'oauth_authorize', 'oauth_exchange_code']);
+    assert.equal(calls[1].payload.loopbackPrepared, true);
+    assert.equal(calls[1].payload.redirectURI, uri);
+    assert.equal(calls[2].payload.redirectURI, uri);
+  }
+});
+
+test('occupied fixed loopback port fails before opening authorization', async () => {
+  const calls = [];
+  configureRuntime({ send(message) {
+    calls.push(message);
+    queueMicrotask(() => handleHostResult({ call_id: message.call_id, ok: false, error: 'OAuth callback port unavailable' }));
+  } });
+  await assert.rejects(client(OAuth.RedirectMethod.Loopback).authorizationRequest({ ...options,
+    extraParameters: { redirect_uri: 'http://127.0.0.1:23145/callback' } }), /port unavailable/);
+  assert.deepEqual(calls.map(call => call.method), ['oauth_prepare_loopback']);
 });
 
 test('Web requires an owned HTTPS relay and supports the documented redirect_uri override', async () => {
@@ -145,4 +176,33 @@ test('OAuth callbacks identify the invoking extension and providerId namespaces 
     assert.deepEqual(calls.map(call => [call.method, call.payload.providerId]), [
       ['oauth_set_tokens', 'work'], ['oauth_get_tokens', 'work'], ['oauth_remove_tokens', 'work']]);
   } finally { mockHost(); }
+});
+
+ test('provider identity accompanies Docker-capable host calls', async () => {
+  const calls = mockHost();
+  const pkce = new OAuth.PKCEClient({providerName:'Fixture', providerId:'work', redirectMethod:OAuth.RedirectMethod.Loopback});
+  const request = await pkce.authorizationRequest(options);
+  await pkce.authorize(request);
+  for (const call of calls.filter(call => call.method.startsWith('oauth_'))) {
+    assert.equal(call.payload.providerName, 'Fixture');
+    assert.equal(call.payload.providerId, 'work');
+  }
+});
+
+test('HostClient keeps bearer tokens out of its bridge contract', async () => {
+  const calls = [];
+  configureRuntime({ send(message) {
+    calls.push(message);
+    queueMicrotask(() => handleHostResult({ call_id:message.call_id,ok:true,value:message.method === 'oauth_request' ? {status:200,body:'{"name":"fixture"}'} : {connected:true} }));
+  } });
+  const instance = new OAuth.HostClient({providerId:'fixture'});
+  assert.deepEqual(await instance.connect(), {connected:true});
+  assert.deepEqual(await instance.status(), {connected:true});
+  assert.equal((await instance.request({url:'https://example.com/v1/me'})).status,200);
+  await instance.disconnect();
+  assert.deepEqual(calls.map(c=>c.method),['oauth_connect','oauth_status','oauth_request','oauth_remove_tokens']);
+  assert.deepEqual(calls[2].payload,{providerId:'fixture',url:'https://example.com/v1/me',method:'GET'});
+  assert.equal(instance.getTokens,undefined);
+  await assert.rejects(instance.request({url:12}),/URL/);
+  assert.throws(()=>new OAuth.HostClient({providerId:''}),/provider/);
 });

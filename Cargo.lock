@@ -2536,8 +2536,6 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 [[package]]
 name = "global-hotkey"
 version = "0.9.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adda8c76a5139df3bae0eb0413c2cd746f66594e0bb66231a4daa0be3172da70"
 dependencies = [
  "crossbeam-channel",
  "keyboard-types 0.8.3",
@@ -4621,6 +4619,12 @@ name = "pin-utils"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13bee6c73da26345c729282832b60b0363cf3dd9f4bfd81d8551b7a1c889a113"
+
+[[package]]
+name = "pinyin"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e225f595052d9c46045755be4b8d7950b6d9f3c33e0c0b74ba58f11bbfa8c64b"
 
 [[package]]
 name = "piper"
@@ -8364,6 +8368,7 @@ dependencies = [
  "ed25519-dalek",
  "evalexpr",
  "flate2",
+ "pinyin",
  "rusqlite",
  "semver",
  "serde",
@@ -8372,6 +8377,7 @@ dependencies = [
  "strsim",
  "tar",
  "tempfile",
+ "unicode-normalization",
  "uuid",
 ]
 

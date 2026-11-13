@@ -1,0 +1,11 @@
+{
+  "bundle_executable_sha256": "9f70052759eeec5edcd30cd512ef455ca54ba6c88c8dd42292120e35d7890800",
+  "cases": {
+    "excluded_fixture_source": "passed",
+    "png_paste_to_native_fixture": "passed",
+    "multiple_file_paste_to_native_fixture": "passed"
+  },
+  "multiple_file_standard_url_count": 2,
+  "multiple_file_private_url_count": 2,
+  "pasteboard_restore_types_and_bytes_match": true
+}

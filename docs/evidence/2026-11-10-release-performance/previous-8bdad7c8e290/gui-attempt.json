@@ -1,0 +1,13 @@
+{
+  "build_profile": "release",
+  "fixture_entries": 10000,
+  "requested_gui_process_samples": 10,
+  "status": "failed",
+  "failure": "AX observation timed out",
+  "failure_stage": "unknown; original helper did not report the stage",
+  "completed_sample_counts": "unavailable; helper did not emit partial measurements",
+  "real_sample_group": "not run",
+  "secure_keyboard_input": "enabled at the beginning of the attempt, according to prior system inspection",
+  "input_method": "AX value assignment; not physical keyboard input",
+  "binary_sha256": "8bdad7c8e2901407376706fa5bef74a7f9d8a69ad364c372c2ac04f9e2ef1181"
+}

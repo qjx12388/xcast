@@ -1,0 +1,621 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      1104,
+      273,
+      352,
+      392
+    ],
+    "help": "",
+    "id": "_NS:87",
+    "label": "alert",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXDialog",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1123,
+      292,
+      66,
+      66
+    ],
+    "help": "",
+    "id": "_NS:35",
+    "label": "XCast alert",
+    "role": "AXImage",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1125,
+      372,
+      310,
+      18
+    ],
+    "help": "",
+    "id": "_NS:74",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Choose Date and Time"
+  },
+  {
+    "actions": [
+      "AXShowMenu"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1125,
+      476,
+      2,
+      18
+    ],
+    "help": "",
+    "id": "_NS:58",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXIncrement",
+      "AXDecrement"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1119,
+      436,
+      322,
+      170
+    ],
+    "help": "Use arrow keys to navigate the picker, space to select a value, and escape to close the picker.",
+    "id": "",
+    "label": "",
+    "role": "AXDateTimeArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "2001-01-01 00:00:00 +0000"
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 2,
+    "focused": false,
+    "frame": [
+      1217.5,
+      464,
+      6,
+      7
+    ],
+    "help": "",
+    "id": "",
+    "label": "Previous Month",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 2,
+    "focused": false,
+    "frame": [
+      1231.5,
+      464,
+      7,
+      7
+    ],
+    "help": "",
+    "id": "",
+    "label": "Current Month",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 2,
+    "focused": false,
+    "frame": [
+      1246.5,
+      464,
+      6,
+      7
+    ],
+    "help": "",
+    "id": "",
+    "label": "Next Month",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXIncrement",
+      "AXDecrement"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1119,
+      408,
+      319,
+      22
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXDateTimeArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "2001-01-01 00:00:00 +0000"
+  },
+  {
+    "actions": [
+      "AXIncrement",
+      "AXDecrement"
+    ],
+    "depth": 2,
+    "focused": false,
+    "frame": [
+      1425,
+      405,
+      19,
+      24
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXIncrementor",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": 0.5
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 3,
+    "focused": false,
+    "frame": [
+      1425,
+      405,
+      19,
+      12
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "AXIncrementArrow",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 3,
+    "focused": false,
+    "frame": [
+      1425,
+      417,
+      19,
+      12
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "AXDecrementArrow",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": true,
+    "frame": [
+      1165,
+      620,
+      112,
+      30
+    ],
+    "help": "",
+    "id": "action-button-2",
+    "label": "",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "Cancel",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1283,
+      620,
+      112,
+      30
+    ],
+    "help": "",
+    "id": "action-button-1",
+    "label": "",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "Choose",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 0,
+    "focused": false,
+    "frame": [
+      905,
+      483,
+      750,
+      476
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXWindow",
+    "selected": false,
+    "subrole": "AXStandardWindow",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      0,
+      1440,
+      0,
+      0
+    ],
+    "help": "",
+    "id": "heading",
+    "label": "Accessibility Acceptance",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      489,
+      750,
+      39
+    ],
+    "help": ". . ",
+    "id": "field:0",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Instructions available to VoiceOver"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      528,
+      718,
+      56
+    ],
+    "help": ". Example validation message. ",
+    "id": "field:1",
+    "label": "Name",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "AX edited"
+  },
+  {
+    "actions": [],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      905,
+      584,
+      750,
+      42
+    ],
+    "help": ". . ",
+    "id": "field:2",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      626,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:3",
+    "label": "Password",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "AXSecureTextField",
+    "title": "",
+    "value": "\u2022\u2022\u2022\u2022"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      682,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:4",
+    "label": "Enabled",
+    "role": "AXCheckBox",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": 1
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      738,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:5",
+    "label": "Region",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "cn"
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      794,
+      718,
+      56
+    ],
+    "help": ". . YYYY-MM-DD HH:mm:ss",
+    "id": "field:6",
+    "label": "Date",
+    "role": "AXTextField",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1385,
+      805,
+      67,
+      27
+    ],
+    "help": "",
+    "id": "date:6",
+    "label": "Choose Date",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      850,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:7",
+    "label": "Body",
+    "role": "AXTextArea",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Multiline\ntext"
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      906,
+      718,
+      56
+    ],
+    "help": ". . ",
+    "id": "field:8",
+    "label": "Files",
+    "role": "AXPopUpButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1423,
+      916,
+      223,
+      34
+    ],
+    "help": "",
+    "id": "submit",
+    "label": "Continue or run selected action",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      921,
+      491,
+      30,
+      30
+    ],
+    "help": "",
+    "id": "back",
+    "label": "Back or close",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      1546,
+      919,
+      88,
+      28
+    ],
+    "help": "",
+    "id": "actions",
+    "label": "Show or hide actions, Command K",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "role": "FocusedWindow",
+    "title": ""
+  },
+  {
+    "id": "action-button-2",
+    "role": "FocusedUIElement"
+  }
+]

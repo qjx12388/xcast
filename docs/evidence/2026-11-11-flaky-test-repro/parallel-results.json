@@ -1,0 +1,154 @@
+{
+  "workspace_parallel": [
+    {
+      "command": "cargo test --workspace",
+      "run": 1,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 15.584,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.00s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-1.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 2,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.845,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.99s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-2.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 3,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 18.465,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 17.25s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-3.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 4,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 17.751,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.17s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-4.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 5,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.762,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.90s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-5.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 6,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.632,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.80s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-6.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 7,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.742,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.88s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-7.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 8,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.761,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.86s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-8.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 9,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.723,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.85s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-9.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "run": 10,
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 10.801,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.96s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "parallel-10.log"
+    }
+  ]
+}

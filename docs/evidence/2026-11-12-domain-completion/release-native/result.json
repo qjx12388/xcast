@@ -1,0 +1,19 @@
+{
+  "passed": true,
+  "calculator_copy_history_recopy_delete_clear": true,
+  "docker_ready_retry_connections": true,
+  "size_save_immediate_and_restart": true,
+  "language_save_immediate_and_restart": [
+    "en",
+    "zh-CN",
+    "zh-TW",
+    "ja"
+  ],
+  "native_pages": [
+    "general",
+    "calculator",
+    "docker"
+  ],
+  "input": "per-process AX; no synthetic keyboard",
+  "executable_sha256": "ac658b61f591eb48c14251c9792bd0e0f048f61f373651220537f1437640e5e0"
+}

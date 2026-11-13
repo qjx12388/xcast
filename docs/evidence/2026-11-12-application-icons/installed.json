@@ -1,0 +1,12 @@
+{
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "previous_pids": [
+    72139
+  ],
+  "running_pids": [
+    78437
+  ],
+  "executable_sha256": "f15d6bca16af07d0a3997bb145ce6a5e1a84f9713796cc1d0b3de850ff6b20d1",
+  "signature": "ad-hoc; deep strict verification passed",
+  "existing_data": "retained; no user data changes"
+}

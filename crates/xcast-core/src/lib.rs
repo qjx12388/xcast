@@ -4,17 +4,27 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 mod arguments;
-pub use arguments::{parse_arguments, substitute_arguments, Argument};
+pub use arguments::{
+    parse_arguments, render_snippet_template, snippet_template_uses_clipboard,
+    substitute_arguments, Argument,
+};
 mod conversion;
 pub use conversion::{convert_units, format_conversion};
 mod clipboard;
 pub use clipboard::{ClipboardItem, ClipboardSettings};
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
+mod launcher;
+mod launcher_sync;
+pub use launcher_sync::{LauncherSettings, LauncherSettingsChange};
+mod calculator_history;
+pub use launcher::{LauncherPreference, LauncherUsage};
+mod search;
+pub use search::{calculator_entry, SearchIndex};
 mod extension_store;
 mod sharing;
-pub use extension_store::{
-    extract_store_package, verify_store_index, StoreIndex, StorePackageManifest,
+pub use extension_store::{StoreSafety, StoreRestriction,
+    extract_store_package, verify_store_index, ContainerPackageManifest, StoreIndex, StorePackageManifest,
     MAX_STORE_ARCHIVE_BYTES,
 };
 pub use sharing::{validate_shared_entry, RevocationResult};
@@ -75,6 +85,7 @@ impl EntryKind {
 
 pub struct Store {
     db: Connection,
+    search_index: std::cell::RefCell<SearchIndex>,
 }
 
 #[derive(Debug, Clone)]
@@ -114,6 +125,13 @@ impl Store {
              CREATE TABLE IF NOT EXISTS extension_subtitles (
                id TEXT PRIMARY KEY,
                subtitle TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS launcher_usage (
+               id TEXT PRIMARY KEY, favorite INTEGER NOT NULL DEFAULT 0,
+               launches INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT 0
+             );
+             CREATE TABLE IF NOT EXISTS launcher_preferences (
+               id TEXT PRIMARY KEY, alias TEXT NOT NULL DEFAULT '', hotkey TEXT NOT NULL DEFAULT ''
              );
              CREATE TABLE IF NOT EXISTS script_folders (
                path TEXT PRIMARY KEY
@@ -162,8 +180,10 @@ impl Store {
             SELECT id, kind, 1, 0 FROM entries WHERE kind IN ('quicklink', 'snippet', 'note')",
             [],
         )?;
-        let store = Self { db };
+        let store = Self { db, search_index: Default::default() };
         store.init_clipboard()?;
+        store.init_calculator_history()?;
+        store.init_launcher_sync()?;
         store.init_text_expansion()?;
         store.init_sharing()?;
         #[cfg(unix)]
@@ -614,6 +634,7 @@ impl Store {
                 [key_id],
             )?;
             tx.execute("UPDATE sync_items SET revision=NULL,pending=1", [])?;
+            tx.execute("UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1", [])?;
             tx.execute("DELETE FROM sync_cursors", [])?;
         }
         tx.commit()?;
@@ -719,73 +740,15 @@ impl Store {
     }
 
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Entry>> {
-        if let Some(expression) = query.trim().strip_prefix('=') {
-            let expression = expression.trim();
-            if let Some((value, unit)) = convert_units(expression) {
-                let result = format_conversion(value);
-                return Ok(vec![Entry {
-                    id: format!("calculator:{expression}"),
-                    kind: EntryKind::Calculator,
-                    title: format!("{result} {unit}"),
-                    subtitle: format!("Copy result · {expression}"),
-                    target: result,
-                }]
-                .into_iter()
-                .take(limit)
-                .collect());
-            }
-            if let Ok(value) = evalexpr::eval_number(expression) {
-                if value.is_finite() {
-                    let result = value.to_string();
-                    return Ok(vec![Entry {
-                        id: format!("calculator:{expression}"),
-                        kind: EntryKind::Calculator,
-                        title: result.clone(),
-                        subtitle: format!("Copy result · {expression}"),
-                        target: result,
-                    }]
-                    .into_iter()
-                    .take(limit)
-                    .collect());
-                }
-            }
-            return Ok(Vec::new());
+        if let Some(entry) = calculator_entry(query) {
+            return Ok(vec![entry].into_iter().take(limit).collect());
         }
-        let query = query.trim().to_lowercase();
-        let mut entries: Vec<(i64, Entry)> = self
-            .list()?
-            .into_iter()
-            .filter_map(|entry| {
-                if query.is_empty() {
-                    return Some((0, entry));
-                }
-                let title = entry.title.to_lowercase();
-                let subtitle = entry.subtitle.to_lowercase();
-                let body_matches =
-                    entry.kind == EntryKind::Note && entry.target.to_lowercase().contains(&query);
-                let score = if title == query {
-                    1000
-                } else if title.starts_with(&query) {
-                    800
-                } else if title.contains(&query) {
-                    600
-                } else if subtitle.contains(&query) {
-                    300
-                } else if body_matches {
-                    260
-                } else {
-                    (strsim::jaro_winkler(&title, &query) * 250.0) as i64
-                };
-                (score >= 180).then_some((score, entry))
-            })
-            .collect();
-        entries.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.title.cmp(&b.1.title)));
-        Ok(entries
-            .into_iter()
-            .take(limit)
-            .map(|(_, entry)| entry)
-            .collect())
+        if query.trim().starts_with('=') { return Ok(Vec::new()); }
+        let mut index = self.search_index.borrow_mut();
+        index.update(self.list()?);
+        Ok(index.search(query, limit, &self.launcher_usage()?, &self.launcher_preferences()?))
     }
+
 }
 
 pub fn note_preview(body: &str) -> String {

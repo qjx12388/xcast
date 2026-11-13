@@ -4,8 +4,11 @@ Build with scripts/bundle-macos.sh first. Uses only isolated test data/windows;
 restores the keyboard input source and stops owned processes even on failure.
 """
 import os
+import json
+from datetime import datetime
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import tempfile
 import time
@@ -13,6 +16,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-a7-", dir="/tmp"))
+AX_CHECK = ARTIFACTS / "native-ax"
+subprocess.run(["swiftc", str(Path(__file__).with_name("native-ax.swift")), "-o", str(AX_CHECK)], check=True)
+subprocess.run([str(AX_CHECK), "--check-input"], check=True)
 APP = ARTIFACTS / "Expansion Test.app/Contents"
 APP.joinpath("MacOS").mkdir(parents=True)
 FIXTURE = APP / "MacOS/expansion-editor"
@@ -23,7 +29,11 @@ ENV = {**os.environ, "XCAST_DATA_DIR": str(ARTIFACTS / "data")}
 RESULT = ARTIFACTS / "editor.txt"
 original_source = subprocess.check_output([str(FIXTURE), "source"], text=True).strip()
 gui = editor = None
+editor_secure = False
+source_changed = False
 log = ARTIFACTS.joinpath("launcher.log").open("w")
+diagnostic = os.environ.get("XCAST_EXPANSION_DIAGNOSTIC") == "1"
+editor_log = None
 
 
 def cli(*args):
@@ -39,13 +49,28 @@ def wait_for(predicate, message, seconds=15):
     raise AssertionError(message)
 
 
-def start_editor(secure=False):
-    global editor
+def rows(pid):
+    result = subprocess.run([str(AX_CHECK), str(pid)], capture_output=True, text=True, timeout=5)
+    return json.loads(result.stdout) if result.returncode == 0 else []
+
+
+def editor_is_frontmost():
+    result = subprocess.run(["osascript", "-e", 'tell application "System Events" to get unix id of first application process whose frontmost is true'],
+                            capture_output=True, text=True, timeout=5)
+    return result.returncode == 0 and result.stdout.strip() == str(editor.pid)
+
+
+def start_editor(secure=False, stall=False):
+    global editor, editor_log, editor_secure
+    editor_secure = secure
     if editor:
         editor.terminate()
         editor.wait()
+    if editor_log:
+        editor_log.close()
     RESULT.unlink(missing_ok=True)
-    editor = subprocess.Popen([str(FIXTURE), "editor", str(RESULT), *(["--secure"] if secure else [])])
+    editor_log = ARTIFACTS.joinpath("editor-diagnostic.log").open("w") if diagnostic else None
+    editor = subprocess.Popen([str(FIXTURE), "editor", str(RESULT), *(["--secure"] if secure else []), *(["--stall-first-body"] if stall else []), *(["--diagnostic"] if diagnostic else [])], stderr=editor_log)
     wait_for(RESULT.exists, "editor did not start")
     script = f'''tell application "System Events"
         set p to first application process whose unix id is {editor.pid}
@@ -53,19 +78,54 @@ def start_editor(secure=False):
         delay 0.3
         perform action "AXRaise" of window 1 of p
     end tell'''
-    subprocess.run(["osascript", "-e", script], check=True, stdout=subprocess.DEVNULL)
+    result = subprocess.run(["osascript", "-e", script], text=True, capture_output=True)
+    if result.returncode:
+        detail = result.stderr.strip()
+        if "-25211" in detail or "not allowed assistive access" in detail.lower():
+            raise RuntimeError(f"System Events Accessibility access denied: {detail}")
+        raise RuntimeError(f"Could not raise the isolated editor window: {detail}")
+    wait_for(lambda: any(row.get("focused") and row.get("role") in ("AXTextArea", "AXTextField")
+                         for row in rows(editor.pid)), "editor text field did not receive focus")
     time.sleep(.5)  # Let the helper verify the new field through AX.
+    wait_for(editor_is_frontmost, "isolated editor did not become the foreground application")
 
 
 def check(typed, expected, label, burst=False):
-    subprocess.run([str(FIXTURE), "type", typed, *(["--burst"] if burst else [])], check=True)
-    wait_for(lambda: RESULT.exists() and RESULT.read_text() == expected,
-             f"{label}: expected {len(expected)} characters; inspect {RESULT}")
+    def snapshot(stage):
+        helper = subprocess.run(["pgrep", "-P", str(gui.pid), "-f", "text-expander"], capture_output=True, text=True).stdout.split() if gui and gui.poll() is None else []
+        observations = ARTIFACTS.joinpath("editor-diagnostic.log").read_text()
+        states = [line for line in observations.splitlines() if line.startswith("owned-editor active=")]
+        return f"stage={stage} editor_alive={editor.poll() is None} launcher_alive={gui is not None and gui.poll() is None} helper_pids={','.join(helper) or 'none'} bytes={RESULT.stat().st_size if RESULT.exists() else -1} key_events={observations.count('owned-editor key event:')} secure_input_samples={observations.count('secureInput=true')} state={states[-1] if states else 'unobserved'}"
+
+    assert editor_is_frontmost(), "isolated editor lost foreground before input"
+    if not editor_secure:
+        subprocess.run([str(AX_CHECK), "--check-input"], check=True, capture_output=True)
+    if diagnostic:
+        print(f"DIAG label={label} {snapshot('begin')}", flush=True)
+    subprocess.run([str(FIXTURE), "type", typed, "--session-tap", *(["--burst"] if burst else [])], check=True)
+    try:
+        deadline = time.monotonic() + 15
+        next_sample = 0
+        while not (RESULT.exists() and RESULT.read_text() == expected):
+            now = time.monotonic()
+            if diagnostic and now >= next_sample:
+                print(f"DIAG label={label} {snapshot('waiting')}", flush=True)
+                next_sample = now + .5
+            if now >= deadline:
+                raise AssertionError(f"{label}: expected {len(expected)} characters; inspect {RESULT}")
+            time.sleep(.1)
+    finally:
+        if diagnostic:
+            print(f"DIAG label={label} {snapshot('end')}", flush=True)
     print(f"PASS: {label}", flush=True)
 
 
 try:
+    # Probe System Events against our own window before switching input sources
+    # or posting any keyboard events. A TCC failure is distinct from no window.
+    start_editor()
     subprocess.run([str(FIXTURE), "source", "com.apple.keylayout.ABC"], check=True)
+    source_changed = True
     body = "😀" * 8192
     cli("add-snippet", "Acceptance", body)
     cli("snippet-keyword", "snippet:Acceptance", ";max")
@@ -74,16 +134,21 @@ try:
     check(";max xyz", ";max xyz", "unobserved fast-input control", burst=True)
     cli("text-expansion", "enable")
     gui = subprocess.Popen([str(BINARY)], env=ENV, stdout=log, stderr=subprocess.STDOUT)
-    # A running child is necessary, but focus checks below still fail closed if
-    # macOS grants have not been made. This script never changes TCC permissions.
-    wait_for(lambda: subprocess.run(
-        ["pgrep", "-P", str(gui.pid), "-f", "/helpers/text-expander-"],
-        stdout=subprocess.DEVNULL).returncode == 0,
-        "launcher did not start its native helper")
+    wait_for(lambda: any(row.get("id") == "input" for row in rows(gui.pid)), "launcher input unavailable")
+    subprocess.run([str(AX_CHECK), str(gui.pid), "set", "input", "Text Expansion"], check=True, capture_output=True)
+    wait_for(lambda: any(row.get("id") == "entry:xcast:text-expansion" for row in rows(gui.pid)), "Text Expansion command unavailable")
+    subprocess.run([str(AX_CHECK), str(gui.pid), "press", "entry:xcast:text-expansion"], check=True, capture_output=True)
+    # PID existence precedes tap setup and configuration processing.
+    wait_for(lambda: any(row.get("label") == "Text Expansion active · local only" for row in rows(gui.pid)),
+             "native helper did not acknowledge the initial configuration")
     start_editor()
     check(";max ", body + " ", "maximum UTF-16 body and Space delimiter")
+    if os.environ.get("XCAST_EXPANSION_MAX_ONLY") == "1":
+        raise SystemExit(0)
     start_editor()
     check(";max xyz", body + " xyz", "input buffered during expansion stays ordered", burst=True)
+    start_editor(stall=True)
+    check(";max ;max ", body + " " + body + " ", "busy editor preserves consecutive queued expansions", burst=True)
     # Force a surrogate pair across the chunk boundary, and expand a second
     # keyword while the first replacement is still replaying queued events.
     body = "a" + "😀" * 4096 + "\n尾部"
@@ -106,13 +171,61 @@ try:
     time.sleep(.8)
     start_editor()
     check(keyword + " ", "你好 👋 ", "64-character keyword removal")
-    window = subprocess.check_output([str(FIXTURE), "window", str(editor.pid)], text=True).strip()
-    subprocess.run(["screencapture", "-x", "-l", window, str(ARTIFACTS / "accepted.png")], check=True)
+    cli("snippet-keyword", "snippet:Acceptance", ";é猫")
+    time.sleep(.8)
+    start_editor()
+    check(";é猫 ", "你好 👋 ", "Unicode keyword from keyboard events")
+
+    cli("snippet-expansion", "snippet:Acceptance", "disable")
+    time.sleep(.8)
+    start_editor()
+    check(";é猫 ", ";é猫 ", "individual snippet paused")
+    cli("snippet-keyword", "snippet:Acceptance", ";新é")
+    time.sleep(.8)
+    start_editor()
+    check(";新é ", ";新é ", "keyword edit preserves paused state")
+    cli("snippet-expansion", "snippet:Acceptance", "enable")
+    time.sleep(.8)
+    start_editor()
+    check(";新é ", "你好 👋 ", "individual snippet re-enabled")
+
+    cli("add-snippet", "Acceptance", "Date={date}; Time={time}")
+    time.sleep(.8)
+    start_editor()
+    before = datetime.now()
+    assert editor_is_frontmost(), "isolated editor lost foreground before input"
+    subprocess.run([str(AX_CHECK), "--check-input"], check=True, capture_output=True)
+    subprocess.run([str(FIXTURE), "type", ";新é ", "--session-tap"], check=True)
+    wait_for(lambda: RESULT.exists() and re.fullmatch(
+        r"Date=\d{4}-\d{2}-\d{2}; Time=\d{2}:\d{2}:\d{2} ", RESULT.read_text()),
+             "date/time template did not expand")
+    after = datetime.now()
+    actual = RESULT.read_text()
+    try:
+        expanded = datetime.strptime(actual, "Date=%Y-%m-%d; Time=%H:%M:%S ")
+    except ValueError as error:
+        raise AssertionError(f"unexpected date/time output: {actual!r}") from error
+    assert before.replace(microsecond=0) <= expanded <= after.replace(microsecond=0), actual
+    print("PASS: date/time templates use local trigger time", flush=True)
 finally:
-    for process in [gui, editor]:
-        if process:
-            process.terminate()
-            process.wait()
-    subprocess.run([str(FIXTURE), "source", original_source], check=True)
-    log.close()
-    print(f"Acceptance artifacts: {ARTIFACTS}", flush=True)
+    try:
+        for process in [gui, editor]:
+            if process:
+                try:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                except ProcessLookupError:
+                    pass
+    finally:
+        try:
+            if source_changed:
+                subprocess.run([str(FIXTURE), "source", original_source], check=True)
+        finally:
+            if editor_log:
+                editor_log.close()
+            log.close()
+            print(f"Acceptance artifacts: {ARTIFACTS}", flush=True)

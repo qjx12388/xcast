@@ -1,0 +1,390 @@
+# Remaining work for the independent XCast launcher
+
+This is a product and acceptance inventory, not a statement that every item is
+currently unimplemented. Check the linked documentation and dated evidence for
+the exact behavior already delivered. Raycast is an experience reference;
+running Raycast extensions or matching its SDK is not a project requirement.
+
+## Scoped domain completion — 2026-11-12
+
+The [eight-domain delivery](domain-completion-2026-11-12.md) adds saved responsive
+window presets, bounded Unicode/token/typo search, local calculation history,
+server-allowlisted conversation models and retry, native Docker diagnostics, a
+practical independent-SDK GitHub search example, favorite/alias private sync and
+four-language regression. [Evidence](evidence/2026-11-12-domain-completion/README.md)
+records 335 Rust and 267 JavaScript tests, real Docker/API regression, three native
+layout/theme suites, four-language Debug/Release pages and standalone packaging.
+This closes the scoped items, without claiming full Raycast parity. The local
+Docker service still needs a real AI provider/model configuration to serve AI.
+
+Physical keyboard/IME, human VoiceOver, clean-Mac acceptance and notarization are
+deferred by the user. Real-library performance, long-run multiple displays/Spaces,
+native-speaker proofreading, advanced AI tools/multimodal, npm SDK publication,
+external maintainers/adoption and public TLS/continuous operations remain open.
+The dated notes below retain their original scope and historical limits.
+
+## Search, AI and declared OAuth completion — 2026-11-11
+
+The [configuration/AI/OAuth pass](evidence/2026-11-11-config-ai-oauth/README.md)
+adds saved Spotlight roots and indexing diagnostics, bounded local streaming AI
+conversations with continuation/stop/delete/restart, and recovery-key file export
+from the native private-sync settings and CLI. Docker extensions can declare
+OAuth providers and request native session consent; host PKCE callbacks, endpoint
+binding and Keychain storage retain each extension/runtime/provider boundary.
+The subsequent [privacy/OAuth hardening](evidence/2026-11-11-private-history-oauth-broker/README.md)
+encrypts local AI history with an independent Keychain key and adds no-history/clear
+controls. Host-mediated OAuth replaces default token sharing, with explicit
+high-risk raw-token opt-in and native disconnect/durable revocation retries.
+AI remains outside private-sync E2EE and the selected provider receives prompts. This closes these scoped
+implementation items, not broad AI/provider integration or Raycast parity.
+The linked evidence separates native release acceptance from package checks and
+records the remaining provider, save-panel and hardware verification limits.
+
+## Third-party ecosystem operations — 2026-11-11
+
+The [operations pass](evidence/2026-11-11-ecosystem-operations/README.md) adds a
+four-language developer/operator web console to the Docker server: profiles,
+pending submissions, independent review, withdrawal/restoration, private reports
+and paginated audit. API/concurrency/migration, browser and full Compose acceptance
+cover this local loop. New uploads require approval; previously public releases
+are preserved without claiming prior human review. See the
+[operator handbook](ecosystem-operations.md) for setup and actual distribution limits.
+The subsequent [safety pass](evidence/2026-11-11-ecosystem-safety/README.md) adds
+independent version disable/package suspension, signed client execution checks,
+and an authenticated OCI policy gateway with a private raw registry. Whole-package
+suspension covers future versions; stopped containers preserve data and require
+manual recovery after restoration. Normal withdrawal only stops distribution.
+Previously downloaded code, old clients and manual host execution cannot be
+revoked; offline execution has a 24-hour safety snapshot window. External developer
+recruitment, continuous human review/support, public TLS deployment, an SDK npm
+release and automated package scanning remain open.
+
+## Scoped plan execution — 2026-11-11
+
+The subsequent [languages/local-cloud pass](evidence/2026-11-11-local-cloud/README.md)
+implements saved System/English/Simplified Chinese/Traditional Chinese/Japanese
+selection, native Cloud Services configuration, local Docker startup and signed
+OCI catalog publishing/install/update. Native tests passed all four locales and
+real-image install/update/restart. API acceptance covers publisher ownership,
+immutable versions, concurrent publication, sharing and restart persistence.
+This closes the requested local publishing loop; remote hosting/TLS,
+third-party adoption and sustained human operations remain open; local moderation
+is implemented in the subsequent operations pass above. Raw service diagnostics
+and extension-authored text are not automatically translated, and native-language
+proofreading remains to do. After local Keychain unlock, all 312 Rust tests and
+the production-executable private-sync acceptance passed, including dual-desktop
+round trips, offline retention/retry, account isolation and fixture cleanup.
+
+The subsequent [local completion pass](evidence/2026-11-11-gap-completion/README.md)
+adds pinyin/initials and deterministic relevance ranking, arithmetic without
+`=`, command aliases/global shortcuts, immediate launcher shortcut changes,
+Command Settings and query-selection reset. OAuth loopback ports are reserved
+before creating authorization URLs, avoiding the close-and-rebind window and
+failing early on configured-port conflicts. A permission-free independent SDK
+scaffold passed a real Docker build and session-render check. This does not
+close localization, cloud-service/third-party integration breadth, published
+SDK/catalog ecosystem, representative user-library validation, or the human
+and hardware acceptance items below. Historical timing failures remain open
+unless their specific cause is established in dated evidence.
+The optimized standalone app passed 53 core, 247 desktop and 263 JavaScript
+tests, sequential dark/light native acceptance with 32 reviewed captures, and
+copied-bundle runtime checks. It replaced the locally installed app after a
+backup. The latest 10,000-entry synthetic run measured median startup of
+302.74 ms and AX search of 158.87 ms; these include automation overhead and
+do not establish physical-keyboard latency or real-library performance.
+
+The six locally actionable streams in the November 11 plan were executed:
+
+- **Flaky-test reproduction:** ten ordinary parallel workspace runs passed
+  all 291 tests each. Five bounded bursts of three concurrent workspace runs
+  reproduced neither the historical sync-lock failure nor the OAuth sandbox
+  channel timeout; their causes remain open. Contention did expose an accepted
+  socket inheriting nonblocking mode, load-sensitive catalog-test startup and
+  an OAuth callback test's fixed-port collision. Follow-up fixes use a lightweight
+  Docker fixture and prebound ephemeral OAuth test listeners, and restore blocking
+  mode on accepted production OAuth sockets. See the
+  [commands, logs and validation](evidence/2026-11-11-flaky-test-repro/README.md).
+  Final desktop build, 237 desktop tests and an uncontended serial workspace
+  run of all 291 tests passed after the source edits.
+  Follow-up concurrent validation is recorded in the
+  [cache/concurrency remediation evidence](evidence/2026-11-11-cache-concurrency-fixes/README.md).
+- **Docker matrix:** two real-Docker runs passed all six grouped checks,
+  including seven control dispatches, five denied host operations, port/image
+  validation, missing-shell snapshot recovery and one cross-process lock
+  interleaving. Owned containers and volumes were cleaned. Native control
+  visuals, a separate missing-copy-tool case and other interleavings are outside
+  this [matrix](evidence/2026-11-11-docker-extension-matrix/README.md).
+- **Performance:** a varied synthetic 10,000-entry library covered nine kinds,
+  long titles and near duplicates. Existing release GUI measurements recorded
+  median startup of 288.69 ms and search of 143.41 ms. This is a synthetic
+  substitute on the preceding release artifact, not real large-library or
+  cold-cache acceptance; see the
+  [measurements and limits](evidence/2026-11-11-synthetic-fixture-performance/README.md).
+- **File-picker errors:** selection failures now name the action and display
+  the underlying cause: `Could not choose files or folders: …`. Desktop build
+  and all 237 desktop tests passed after the change.
+- **Internal security review:** the Docker, AX, hotkey, application-index and
+  updater review is [recorded](security-review-2026-11-11.md). One confirmed
+  **MEDIUM was fixed in the follow-up**: Sparkle now verifies each private
+  snapshot of the cached archive and extracts into an invocation-specific
+  directory before bundle re-signing. Poison, corruption, concurrency and
+  cleanup regressions cover this boundary. No critical/high finding
+  was confirmed in this scope. Independent external assessment remains pending.
+- **IME matching:** the
+  [design proposal](evidence/2026-11-11-ime-matching-design.md) compares AX
+  observation and an Input Method Kit input source. No option was selected,
+  implemented or accepted; IME/combining-sequence matching remains unsupported.
+
+These scoped results do not close the human, hardware, Secure Input, signing,
+clean-Mac or historical unexplained-failure items below. No commit, push or
+deployment was performed.
+
+## Execution order
+
+The user requested completion in sequence, with a reminder when human assistance
+is needed. Work through these groups and record scoped evidence before closing
+each item:
+
+1. Native recovery of stopped containers and interrupted upgrades/rollbacks
+   passed [acceptance](evidence/2026-11-10-container-recovery/README.md).
+   Retained-volume management and a 66.82-second controlled snapshot copy passed
+   [native acceptance](evidence/2026-11-10-retained-volume-slow-copy/README.md).
+   An earlier 180-second upgrade wait and subsequent reproductions remain under
+   investigation. In attempt 15 the new image and volume were active, the
+   authenticated catalog was ready, and the UI still showed Upgrading; catalog
+   readiness alone does not establish that the UI received the backend result. Multiple following runs passed, including
+   three with expanded dispatch probes (one with logging disabled). See the
+   [upgrade diagnosis](evidence/2026-11-10-upgrade-timeout/README.md) for stage
+   evidence and the remaining backend/UI distinction. A strict occlusion regression
+   on the prior bundle failed after authenticated readiness because AX still showed
+   Upgrading for ten seconds. A semantic-publication fix and native assertion harness
+   are implemented; the old implementation failed the retained-frame assertion and
+   the new implementation passes it. The preceding bundle passed strict occlusion
+   acceptance in 69.350 seconds in [attempt 28](evidence/2026-11-10-upgrade-timeout/attempt-28.json).
+   The newer bundle includes a same-batch AX focus/set fix and passed strict
+   signature verification and 291 serial workspace tests. After unlocking, pure AX
+   focus/value batches passed ten rounds each on debug and the final bundle,
+   including persisted field values.
+   This tested path does not establish the cause of every historical timeout. A separate readiness-budget
+   defect is repaired: status queries and catalog requests share the remaining
+   20-second verification budget. Slow-Docker and stalled-response-body regressions
+   pass; an earlier probe-free bundle also passed the 66.77-second slow-copy,
+   data-hash and cleanup acceptance. This does not explain the historical UI timeout.
+2. Expand independently designed Docker host capabilities and authoring support;
+   preserve default denial and explicit native authorization.
+   HTTPS confirmation, picker-scoped file reads and current clipboard text reads
+   passed [real-Docker/native acceptance](evidence/2026-11-10-docker-host-capabilities/README.md).
+   Authoring examples and the guide describe these independent APIs.
+3. Fill text-expansion template gaps and run broader native clipboard, scripts,
+   Chinese input/IME, secure-field and offline regressions.
+   **Scoped local acceptance passed:** argument/clipboard templates, bounded literal rendering and
+   target-checked AX replacement are implemented. All 284 workspace tests pass;
+   real-window template acceptance passed, including Space/Return/Tab, cancellation,
+   target changes, secure fields and exact clipboard restoration. Broader native
+   regression passed offline search/recovery, scripts, Pinyin composition and
+   default accessibility checks. The full ordinary-expansion rerun and five
+   maximum-body repeats passed; an initial 15-second maximum-body timeout remains
+   unconfirmed in the [regression evidence](evidence/2026-11-10-native-regressions/README.md).
+   A [controlled startup race](evidence/2026-11-10-expansion-timeout/README.md)
+   was reproduced and repaired: unchanged configuration is no longer resent
+   during helper startup. The sender regression and 285 workspace tests pass;
+   this partial-output reproduction does not establish the earlier empty-output cause.
+   A second controlled failure showed transient AX focus-query errors clearing
+   the partially replayed next keyword. Matcher state is now retained while
+   insertion is paused, with the existing target checks and cancellation deadline.
+   The controlled case and all 14 native ordinary-expansion cases pass on the
+   rebuilt bundle, followed by five passing maximum-body repeats. An observed buffered-input case losing its final character
+   remains without a confirmed cause. The acceptance runner now waits for initial
+   helper configuration readiness and owned-editor text focus before typing;
+   later configuration changes still use the existing fixed wait.
+   An earlier probe-free bundle passed all 14 native expansion checks after an
+   earlier Tab failure; a temporary helper passed 30 alternating Tab/Space trials.
+   Optional editor diagnostics now record secure-input booleans per key event
+   and every 100 ms, without key values. System secure input changed between some
+   attempts; the earlier Tab failure did not record its input-time state and
+   remains unexplained. Current system secure input is enabled; the final
+   15-case GUI rerun and template tests after the latest fixes remain pending.
+   Final serial workspace tests passed 287/287; an earlier OAuth sandbox-channel
+   timeout passed isolated and full-suite retesting but remains unexplained.
+   The next [controlled busy-editor reproduction](evidence/2026-11-11-expansion-recovery/README.md)
+   showed a 1.5-second AppKit stall exceeding the old one-second AX deadline and
+   discarding the buffered second expansion. The deadline is now five seconds,
+   retaining the same-field validation before resuming; three diagnostic repeats
+   passed. Helper stdin writes now use a bounded ordered background queue, with
+   full/disconnected-queue cleanup and write-failure regressions. An earlier rebuilt
+   standalone bundle and 290 serial workspace tests passed; the preceding bundle
+   passed occluded-upgrade validation. The current bundle passed build, strict
+   signature and 291 serial workspace tests; pure AX focus/value batches passed
+   ten rounds each on debug and final bundle. Final keyboard, template GUI and
+   human VoiceOver validation remain pending. Neither fix establishes
+   the cause of the historical empty output, missing character, Tab failure or
+   Upgrading state. Acceptance now also checks actual editor foreground and
+   secure-input state before typing; a no-XCast control exposed the focus-only
+   readiness gap. Prior packaged GUI checks are recorded in the linked evidence;
+   they do not validate the latest fixes.
+   HID synthetic events do not reach the owned editor on this machine; explicit
+   session-tap events pass the no-XCast control and native template cases. Return's
+   CR-event/LF-editor mismatch is fixed and passes native retesting.
+   The [template evidence](evidence/2026-11-10-text-templates/README.md)
+   records the checks and remaining physical-keyboard/marked-IME limits.
+4. Measure release-build startup/search with representative data; broaden
+   accessibility, physical-device, display and macOS-version acceptance.
+   Release CLI and GUI measurements are recorded in the
+   [release evidence](evidence/2026-11-10-release-performance/README.md).
+   Each GUI group passed 10 launches and 20 searches. Median startup/search
+   was 277.92/128.10 ms with 10,000 synthetic entries and 267.21/147.20 ms
+   with the real-library copy. The real-library sample contains only 148
+   entries, so larger representative libraries remain unverified.
+5. Verify a clean-Mac standalone installation, then prepare distribution signing
+   and updates if the necessary credentials and devices are available.
+   The latest standalone bundle passed [static preflight](evidence/2026-11-10-standalone-preflight/README.md)
+   and a [copied-bundle runtime retest](evidence/2026-11-10-standalone-runtime/README.md)
+   on this development Mac, including bundled Node/Bridge execution and isolated
+   extension storage. This does not establish clean-Mac installation.
+   This machine has no valid Developer ID Application signing identity. A clean
+   Mac or VM and signing credentials still require user assistance.
+
+Human-only device checks, auditory review, signing credentials and independent
+security testing must be recorded as pending assistance rather than claimed as
+automated acceptance. Completed Bridge diagnosis, multi-file clipboard repair,
+container installation and data rollback are not reopened by this queue.
+
+### Assistance needed to finish acceptance
+
+- Keyboard acceptance is pending while system secure input remains enabled. The
+  user cannot currently restart iTerm2 and requested container work first; the
+  runner checks system state before injecting keys and does not change it. See
+  [the diagnosis](evidence/2026-11-11-expansion-recovery/secure-input-diagnosis.md).
+- Provide a clean macOS 14-or-newer Mac or VM for first-install testing without
+  this checkout or development tools. The current inspected bundle is arm64;
+  testing or distributing to Intel requires a separate matching build/runtime.
+  The user currently has no clean Mac/VM and requested completion of local work
+  first; this acceptance remains pending rather than blocking local checks.
+- For public distribution, install the Developer ID Application certificate and
+  private key locally and configure a `notarytool` Keychain profile using
+  [the release guide](macos-release.md). Do not send private keys or credentials
+  in chat. Production updates additionally need an owned HTTPS feed/archive host
+  and the separate Sparkle signing-key setup in [the update guide](automatic-updates.md).
+  The user confirmed these distribution resources are not currently available;
+  signing, notarization and public distribution acceptance remain deferred.
+- Arrange physical keyboard/trackpad, multiple displays and macOS versions,
+  human VoiceOver listening, and an independent security assessment. Automated
+  checks on this Mac do not substitute for those results.
+
+## Docker extensions
+
+- Native Docker discovery, command views, actions, permission denial and allow,
+  permission-state display, **End Extension**, normal/cancelled session cleanup
+  and disconnect recovery passed on the rebuilt bundle; see
+  [integration evidence](evidence/2026-11-10-independent-integration/README.md).
+  Broader third-party commands and failure combinations remain to test.
+  The formal Dockerfile and Compose build passed with a temporary local-cache
+  registry. A later no-cache Dockerfile build also passed using the default npm
+  registry, followed by authenticated discovery, view/action/session lifecycle
+  and non-root persistent-volume checks. A separate container test verified
+  default ten-minute idle expiry: session and worker were gone after 635 seconds
+  while discovery remained available.
+- Native image installation, persistent retry, update and rollback controls are
+  implemented. Broaden troubleshooting and authoring support. The
+  [guide](docker-extensions.md) describes native and manual container management,
+  SDK and storage workflows. The
+  existing account API and signed package registry are separate from extension
+  execution. A unified native command catalog and independent connection
+  add/edit/refresh/remove controls are implemented for external connections.
+  Managed connections preserve their credentials and expose container operations.
+  Native upgrades now stop the old container and clone its data into a separate
+  volume. Confirmed rollback restores the old container and its original data;
+  failed upgrades cannot write into that old volume. Legacy shared-volume
+  rollback is rejected. Manual Compose image rollback still requires separate
+  data backups; see the guide for storage and copy-tool limits.
+  The rebuilt standalone bundle passed native data-isolation, rollback-cancel,
+  data-restoration and failed-migration checks with real Docker containers;
+  see [data rollback evidence](evidence/2026-11-10-container-data-rollback/README.md).
+  See [the repair evidence](evidence/2026-11-10-container-clipboard-repair/README.md)
+  for this build's checks and remaining recovery limits.
+- Two same-name commands from separate containers appeared independently in
+  native search; failure of one connection preserved the other catalog. Native
+  editing, refresh and removal passed while preserving the other connection.
+  Clipboard approval is held only in that session's memory and is discarded when
+  the session ends; there is no persistent grant to revoke. Broaden authentication,
+  disconnect, resource-bound, isolation and malicious-extension coverage beyond
+  the scoped checks in the integration evidence.
+  Editing or removing a connection in another process does not end an already
+  running session; end that session to discard its authorization.
+
+## Everyday launcher
+
+- Launcher shortcut activation, restart persistence, conflict warning and
+  Alt-Space fallback passed on the rebuilt bundle. macOS now registers
+  shortcuts exclusively; see the [integration evidence](evidence/2026-11-10-independent-integration/README.md).
+  Additional physical keyboard layouts remain to test.
+- Background application-index startup and periodic addition/removal passed in
+  a real session. Discovery scans three Applications roots to depth three,
+  refreshes every 60 seconds, and can also be requested via `applications-refresh`.
+- Native GUI startup and search were measured with 10,000 synthetic application
+  and file entries: median 326.25 ms to accessible input and 254.78 ms from AX
+  input to expected result. See the [performance evidence](evidence/2026-11-10-local-performance/README.md).
+  The newer [release measurements](evidence/2026-11-10-release-performance/README.md)
+  passed with synthetic and sampled data, as described in execution group 4.
+  Larger representative user libraries and genuinely cold operating-system
+  caches remain unverified; AX timing includes automation overhead.
+- The repaired multi-file writer passed real-window paste to an actual target,
+  preserving both standard file URLs, alongside PNG paste and source exclusion.
+  The original clipboard was restored and compared by item, type and byte;
+  see [repair evidence](evidence/2026-11-10-container-clipboard-repair/README.md).
+  Broader applications, formats and macOS versions remain to test. The earliest
+  clipboard lost by an old memory-only test backup remains unavailable.
+  Script inline refresh visibly changed output after 10.12 seconds. Scoped real-window per-snippet controls and
+  date/time expansion passed. Pinyin composition and commit in search, actions
+  and forms passed in the broader native regression; physical keyboard layouts
+  and marked IME during expansion remain to test.
+  Script password/dropdown arguments and confirmation have a scoped native
+  acceptance recorded in [integration evidence](evidence/2026-11-10-independent-integration/README.md).
+  IME/combining-sequence keyword matching remains unsupported.
+  Interactive/clipboard templates pass unit/protocol and real-window acceptance
+  as described in execution group 3; physical keyboard and marked IME remain open.
+- Broaden offline GUI workflow coverage. A scoped no-account, IP-network-denied
+  native search and Docker refresh failure/recovery test passed alongside CLI
+  CRUD; see [integration evidence](evidence/2026-11-10-independent-integration/README.md).
+  Scope file-system permissions and error messages to the action being taken.
+
+## Acceptance and distribution
+
+- Final timeout-repair validation passed all 285 workspace tests serially and
+  rebuilt the standalone bundle with strict signature verification. A parallel
+  run failed the sync-lock reacquisition assertion after releasing its first
+  lock; the other 230 desktop tests passed. This additional failure is not
+  diagnosed or repaired; see the
+  [validation record](evidence/2026-11-10-expansion-timeout/final-validation.json).
+
+- The original 249/250 Bridge failure is resolved: recovered session output
+  identified a FilePicker test that compared the startup autofocus event with
+  a later selected path. The existing correction passes; replaying the old
+  steps reproduces the same failure in isolation. See the
+  [red/green evidence](evidence/2026-11-10-bridge-recovered/README.md).
+  Full-log capture remains available for future failures.
+
+- Scoped real-window regression passed clipboard/templates, ordinary expansion,
+  scripts, Pinyin input in search/actions/forms, keyboard navigation and the Docker
+  permission/lifecycle scenarios linked above. An initial maximum-body expansion
+  timeout remains unexplained despite subsequent passes; additional applications,
+  physical devices and macOS versions still need testing.
+- Test accessibility with human VoiceOver users and additional macOS versions;
+  existing automated acceptance has a documented, narrower scope.
+- Check physical trackpad behavior, real non-UTF-8 file operations and further
+  display/Space arrangements on suitable hardware and filesystems; see the
+  [recorded acceptance limits](phase-b-deferred-2026-11-08.md).
+- Verify the self-contained local app on a clean Mac. Ad-hoc signing permits
+  local testing but does not establish notarized/Gatekeeper distribution;
+  Developer ID and notarization remain separate distribution tasks.
+- Perform independent security testing of the native host and Docker boundary,
+  including authorization bypasses, denial of service and cleanup on failure.
+
+## Previously accepted baseline
+
+The dated [release checks](evidence/2026-11-10-release-checks/README.md),
+[accessibility evidence](evidence/2026-11-10-accessibility/README.md), and
+[security review](security-review-2026-11-10.md) describe prior acceptance;
+their historical counts do not establish that later changes were tested.
+Optional account sync and team sharing have separate local-service evidence in
+[continuation status](continuation-plan.md).

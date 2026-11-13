@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: creates a permission-free SDK extension and never overwrites existing work
+ok 1 - creates a permission-free SDK extension and never overwrites existing work
+  ---
+  duration_ms: 5.250083
+  type: 'test'
+  ...
+# Subtest: rejects registries outside loopback or with embedded credentials
+ok 2 - rejects registries outside loopback or with embedded credentials
+  ---
+  duration_ms: 2.212792
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 46.94575

@@ -75,7 +75,7 @@ fn lock(path: &Path) -> Result<File> {
 pub fn run(store: &Store, path: &Path) -> Result<()> {
     let _lock = lock(path)?;
     let base = crate::saas::base_url()?;
-    let token = crate::saas::token()?;
+    let token = crate::saas::token(&base)?;
     synchronize(store, &base, &token)
 }
 
@@ -213,6 +213,35 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
         }
         println!("{collection}: synchronized");
     }
+    let collection = "settings";
+    let mut cursor = store.cursor(collection)?;
+    loop {
+        let changes: Changes = client.get(endpoint(base,collection,None)?).query(&[("after",cursor)])
+            .bearer_auth(token).send()?.error_for_status()?.json()?;
+        let count = changes.items.len();
+        for item in changes.items {
+            anyhow::ensure!(item.revision > cursor,"server returned a non-increasing revision");
+            let (wire_id,payload) = decode_item(key.as_ref(),&account,collection,&item)?;
+            if let Some(id) = wire_id.strip_prefix("launcher:") {
+                let settings = if item.deleted {xcast_core::LauncherSettings::default()}
+                    else {serde_json::from_value(payload.context("remote launcher settings missing")?)?};
+                store.merge_launcher_settings(id,&settings,item.revision)?;
+            } else { store.set_cursor(collection,item.revision)?; }
+            cursor = item.revision;
+        }
+        if count < 500 {break;}
+        anyhow::ensure!(changes.next_cursor == cursor,"server cursor mismatch");
+    }
+    for change in store.pending_launcher_settings()? {
+        let id = format!("launcher:{}",change.id);
+        let (remote_id,payload) = encode_item(key.as_ref(),&account,collection,&id,false,Some(serde_json::to_value(&change.settings)?))?;
+        let uploaded: RemoteItem = client.put(endpoint(base,collection,Some(&remote_id))?).bearer_auth(token)
+            .json(&PutItem {payload,deleted:false,expected_revision:change.expected_revision})
+            .send()?.error_for_status().context("launcher settings upload failed; local changes retained")?.json()?;
+        anyhow::ensure!(uploaded.item_id == remote_id && uploaded.revision > change.expected_revision.unwrap_or(0),"invalid launcher settings acknowledgment");
+        store.mark_launcher_settings_uploaded(&change.id,uploaded.revision,change.local_version)?;
+    }
+    println!("settings: synchronized");
     Ok(())
 }
 
@@ -282,7 +311,7 @@ pub fn encryption(
 ) -> Result<()> {
     let _lock = lock(path)?;
     let base = crate::saas::base_url()?;
-    let token = crate::saas::token()?;
+    let token = crate::saas::token(&base)?;
     let client = Client::builder()
         .timeout(Duration::from_secs(60))
         .redirect(reqwest::redirect::Policy::none())
@@ -337,7 +366,7 @@ pub fn encryption(
                 println!("Recovery key: available and verified in Keychain");
             }
         }
-        "export" => {
+        "export" | "export-file" => {
             let key = Key::load(&scope)?;
             if config.key_id.is_some() {
                 key.verify(
@@ -345,7 +374,11 @@ pub fn encryption(
                     config.verifier.as_ref().context("verifier missing")?,
                 )?;
             }
-            println!("{}", key.export());
+            if operation == "export-file" {
+                export_key_file(Path::new(recovery.context("Choose a recovery key destination")?), &key.export())?;
+            } else {
+                println!("{}", key.export());
+            }
         }
         "import" => {
             let key = Key::parse(recovery.context("recovery key must be supplied on stdin")?)?;
@@ -435,9 +468,35 @@ pub fn encryption(
     Ok(())
 }
 
+fn export_key_file(path: &Path, key: &str) -> Result<()> {
+    use std::io::Write;
+    let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)
+        .context("Choose a new file for the recovery key; existing files are never overwritten")?;
+    if let Err(error) = file.write_all(format!("{key}\n").as_bytes()).and_then(|_| file.sync_all()) {
+        let _ = std::fs::remove_file(path);
+        return Err(error).context("Save recovery key");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recovery_export_is_private_and_never_overwrites_or_follows_links() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("xcast-key-{}", Uuid::new_v4()));
+        export_key_file(&path, "fixture").unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(export_key_file(&path, "replacement").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "fixture\n");
+        let link = path.with_extension("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(export_key_file(&link, "replacement").is_err());
+        std::fs::remove_file(link).unwrap();
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn encrypted_wire_retains_original_identity_for_deletes_and_rejects_plaintext() {

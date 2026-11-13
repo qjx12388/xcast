@@ -1,0 +1,65 @@
+- generic [active] [ref=e1]:
+  - link "Skip to content" [ref=e2] [cursor=pointer]:
+    - /url: "#main"
+  - banner [ref=e3]:
+    - link "XCast / Extensions" [ref=e4] [cursor=pointer]:
+      - /url: /store
+      - generic [aria-hidden] [ref=e5]: X
+      - text: XCast
+      - generic [ref=e6]: / Extensions
+    - generic [ref=e7]:
+      - generic [ref=e8]:
+        - generic [ref=e9]: Language
+        - combobox "Language" [ref=e10] [cursor=pointer]:
+          - option "System" [selected]
+          - option "English"
+          - option "简体中文"
+          - option "繁體中文"
+          - option "日本語"
+      - button "Sign in" [ref=e11] [cursor=pointer]
+  - generic [ref=e12]:
+    - complementary [ref=e13]:
+      - paragraph [ref=e14]: EXTENSION WORKSPACE
+      - navigation "EXTENSION WORKSPACE" [ref=e15]:
+        - button "Public catalog" [ref=e16] [cursor=pointer]
+        - button "Submissions" [ref=e17] [cursor=pointer]
+        - button "Submit extension" [ref=e18] [cursor=pointer]
+        - button "Reports" [ref=e19] [cursor=pointer]
+        - button "Developer profile" [ref=e20] [cursor=pointer]
+      - paragraph [ref=e21]: Review is a distribution decision, not a security guarantee. Extensions remain untrusted.
+    - main [ref=e22]:
+      - generic [ref=e23]:
+        - generic [ref=e24]:
+          - paragraph [ref=e25]: DEVELOPER
+          - heading "Public catalog" [level=1] [ref=e26]
+        - button "Refresh" [ref=e27] [cursor=pointer]
+      - status [ref=e28]
+      - generic [ref=e31]:
+        - article [ref=e32]:
+          - generic [ref=e33]:
+            - heading "store-fixture" [level=2] [ref=e34]
+            - generic [ref=e35]: Approved
+          - paragraph [ref=e36]: Archive extension · 1.1.0
+          - paragraph [ref=e37]: "Published by: Fixture 54"
+          - paragraph [ref=e38]: 13151c15-ce1a-4c49-9dd7-796544039bf5
+          - paragraph [ref=e39]: "SHA-256: c27143559996fa0ea8afcb31ef6fbfe4424a1c24e63270348a6fcb82937a6a29"
+          - generic [ref=e40]:
+            - link "Website" [ref=e41] [cursor=pointer]:
+              - /url: https://example.invalid
+            - link "Support" [ref=e42] [cursor=pointer]:
+              - /url: https://example.invalid/support
+          - button "Report issue" [ref=e44] [cursor=pointer]
+        - article [ref=e45]:
+          - generic [ref=e46]:
+            - heading "container-fixture" [level=2] [ref=e47]
+            - generic [ref=e48]: Approved
+          - paragraph [ref=e49]: Docker extension · 1.1.0
+          - paragraph [ref=e50]: "Published by: Fixture 54"
+          - paragraph [ref=e51]: 13151c15-ce1a-4c49-9dd7-796544039bf5
+          - paragraph [ref=e52]: localhost:5002/publishers/13151c15-ce1a-4c49-9dd7-796544039bf5/container-fixture@sha256:7fbd210ebec11f65a97190ef900795c4b8da3805af3f5a1b8d1d272556b292ca
+          - generic [ref=e53]:
+            - link "Website" [ref=e54] [cursor=pointer]:
+              - /url: https://example.invalid
+            - link "Support" [ref=e55] [cursor=pointer]:
+              - /url: https://example.invalid/support
+          - button "Report issue" [ref=e57] [cursor=pointer]

@@ -1,0 +1,13 @@
+{
+  "result": "passed",
+  "image_id": "sha256:8a3bbc930cfd84730540251fadd214b12f46f4a7f17ecb1f7c8a78a95e7d9132",
+  "runtime_settings": "Production defaults: idle timeout 600000 ms; sweep 30000 ms; no overrides",
+  "elapsed_seconds_since_last_session_poll": 635.33,
+  "checks": [
+    "rendered session and live worker before idle",
+    "session unavailable after production idle expiry",
+    "worker process absent after expiry",
+    "discovery still available"
+  ],
+  "cleanup": "isolated container and private token file removed"
+}

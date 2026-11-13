@@ -1,0 +1,15 @@
+{
+  "previous_image": "sha256:3755ce2da5b2f0fcf0b08353afb99455ec9e89a0eb5e1b37d4c55a991c9d19ce",
+  "public_key_sha256": "fb07e6633aa08af309cf7219b0e467f21fa9004f520c4ebf52fe0796844d472a",
+  "counts": {
+    "accounts": 0,
+    "archives": 0,
+    "containers": 0,
+    "tokens": 0
+  },
+  "backup_bytes": 27795,
+  "current_image": "sha256:8b49fcb0fc82bf9696244e4f68fe8ef0ed36dfc523357fa736f271f6b97d3e81",
+  "migration": 7,
+  "data_preserved": true,
+  "public_key_preserved": true
+}

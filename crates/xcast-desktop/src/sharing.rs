@@ -21,7 +21,7 @@ fn source(base: &reqwest::Url, token: &str) -> Result<String> {
 
 pub fn fetch_tracked(team: &str, id: &str) -> Result<(Entry, String)> {
     let base = crate::saas::base_url()?;
-    let token = crate::saas::token()?;
+    let token = crate::saas::token(&base)?;
     let source = source(&base, &token)?;
     let entry: Entry = serde_json::from_value(crate::saas::get_json_with(
         &base,
@@ -44,7 +44,7 @@ pub struct SyncPlan {
 pub fn prepare_sync(sources: Vec<(String, String)>) -> Result<SyncPlan> {
     // Pin credentials so an account change cannot mix catalogs from different accounts.
     let base = crate::saas::base_url()?;
-    let token = crate::saas::token()?;
+    let token = crate::saas::token(&base)?;
     let source = source(&base, &token)?;
     let memberships = catalog_ids(crate::saas::get_json_with(&base, &token, &["v1", "teams"])?)?;
     let mut teams = Vec::new();

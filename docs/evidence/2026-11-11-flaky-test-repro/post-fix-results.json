@@ -1,0 +1,50 @@
+[
+  {
+    "command": "cargo build -p xcast-desktop",
+    "result": "passed",
+    "exit_code": 0,
+    "elapsed_seconds": 2.208,
+    "test_summaries": [],
+    "log": "final-1.log"
+  },
+  {
+    "command": "cargo test -p xcast-desktop container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls -- --exact",
+    "result": "passed",
+    "exit_code": 0,
+    "elapsed_seconds": 6.407,
+    "test_summaries": [
+      "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 236 filtered out; finished in 1.94s"
+    ],
+    "log": "final-2.log"
+  },
+  {
+    "command": "cargo test -p xcast-desktop",
+    "result": "passed",
+    "exit_code": 0,
+    "elapsed_seconds": 10.442,
+    "test_summaries": [
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.03s"
+    ],
+    "log": "final-3.log"
+  },
+  {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "result": "interrupted",
+    "exit_code": null,
+    "log": "final-4.log",
+    "note": "Previous execution ended before completion; partial log retained. Repeated below without contention."
+  },
+  {
+    "command": "cargo test --workspace -- --test-threads=1",
+    "result": "passed",
+    "exit_code": 0,
+    "elapsed_seconds": 48.405,
+    "test_summaries": [
+      "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s",
+      "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 46.72s",
+      "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+      "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+    ],
+    "log": "final-5.log"
+  }
+]

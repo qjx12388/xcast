@@ -69,7 +69,7 @@ def main():
             def state(env):
                 with sqlite3.connect(Path(env['XCAST_DATA_DIR']) / 'xcast.sqlite') as db:
                     return [db.execute('SELECT * FROM ' + table + ' ORDER BY 1').fetchall()
-                            for table in ('entries', 'sync_items', 'sync_cursors', 'sync_encryption')]
+                            for table in ('entries', 'sync_items', 'sync_cursors', 'sync_encryption', 'launcher_preferences', 'launcher_usage', 'launcher_sync')]
             def api(path, token=first_token, method='GET', data=None, expected=200):
                 status, body = request(base, path, token, method, data)
                 assert status == expected, f'{method} {path}: {status}, expected {expected}'
@@ -79,6 +79,30 @@ def main():
             cli(a, 'add-note', 'E2EE secret note', 'E2EE private note body')
             cli(a, 'sync')
             cli(b, 'sync')
+            # Seed owned SQLite fixtures through the same dirty-field contract as native setters.
+            def setting(env, alias=None, favorite=None):
+                with sqlite3.connect(Path(env['XCAST_DATA_DIR']) / 'xcast.sqlite') as db:
+                    if alias is not None:
+                        db.execute("INSERT INTO launcher_preferences(id,alias,hotkey) VALUES('xcast:calculator',?,'alt+KeyL') ON CONFLICT(id) DO UPDATE SET alias=excluded.alias", (alias,))
+                    if favorite is not None:
+                        db.execute("INSERT INTO launcher_usage(id,favorite,launches) VALUES('xcast:calculator',?,7) ON CONFLICT(id) DO UPDATE SET favorite=excluded.favorite", (favorite,))
+                    db.execute("INSERT INTO launcher_sync(id,dirty_alias,dirty_favorite) VALUES('xcast:calculator',?,?) ON CONFLICT(id) DO UPDATE SET dirty_alias=MAX(dirty_alias,excluded.dirty_alias),dirty_favorite=MAX(dirty_favorite,excluded.dirty_favorite),local_version=local_version+1", (alias is not None,favorite is not None))
+            def saved(env):
+                with sqlite3.connect(Path(env['XCAST_DATA_DIR']) / 'xcast.sqlite') as db:
+                    return db.execute("SELECT p.alias,u.favorite,p.hotkey,u.launches FROM launcher_preferences p JOIN launcher_usage u ON p.id=u.id WHERE p.id='xcast:calculator'").fetchone()
+            setting(a, alias='private-math',favorite=True)
+            cli(a,'sync'); cli(b,'sync')
+            assert saved(b)==('private-math',1,'',0),'device shortcuts/usage leaked'
+            setting(a,alias='offline-math')
+            before=state(a)
+            offline={**a, 'HTTP_PROXY':'http://127.0.0.1:1','http_proxy':'http://127.0.0.1:1','ALL_PROXY':'http://127.0.0.1:1','all_proxy':'http://127.0.0.1:1','NO_PROXY':'','no_proxy':''}
+            cli(offline,'sync',success=False); assert state(a)==before
+            setting(b,favorite=False); cli(b,'sync'); cli(a,'sync'); cli(b,'sync')
+            assert saved(a)==('offline-math',0,'alt+KeyL',7)
+            assert saved(b)[:2]==('offline-math',0)
+            settings=api('/v1/sync/settings?after=0')['items']
+            assert settings[0]['payload']=={'alias':'offline-math','favorite':False}
+            results['launcherSettingsRoundtripOfflineFieldMergeAndLocalShortcuts']=True
             before_rows = sql(f"SELECT json_agg(t)::text FROM (SELECT collection,item_id,revision,deleted,payload FROM sync_items WHERE account_id='{first}' ORDER BY collection,item_id) t")
             rows = json.loads(before_rows)
             assert 'E2EE secret' in before_rows
@@ -101,7 +125,7 @@ def main():
             recovery = cli(a, 'encryption', 'export').strip()  # Keep recovery keys in memory only.
             assert len(base64.b64decode(recovery)) == 32
             stored = json.loads(sql(f"SELECT json_agg(t)::text FROM (SELECT item_id,payload FROM sync_items WHERE account_id='{first}' ORDER BY collection,item_id) t"))
-            assert len(stored) == 3
+            assert len(stored) == 4
             for row in stored:
                 assert row['item_id'].startswith('enc:') and len(row['item_id']) == 68
                 assert set(row['payload']) == {'v', 'key_id', 'nonce', 'ciphertext'}
@@ -121,6 +145,13 @@ def main():
             assert state(b) == before
             cli(b, 'encryption', 'import', data=recovery + '\n')
             cli(b, 'sync')
+            assert saved(b)[:2]==('offline-math',0)
+            setting(b,alias='encrypted-math',favorite=True); cli(b,'sync'); cli(a,'sync')
+            assert saved(a)==('encrypted-math',1,'alt+KeyL',7)
+            encrypted_settings=api('/v1/sync/settings?after=0')['items']
+            assert all(i['item_id'].startswith('enc:') and 'ciphertext' in i['payload'] for i in encrypted_settings)
+            assert 'encrypted-math' not in json.dumps(encrypted_settings)
+            results['encryptedLauncherSettingsRoundtrip']=True
             values = items(b)
             assert len(values) == 4
             assert sum(v['title'].endswith('(conflict copy)') for v in values) == 1

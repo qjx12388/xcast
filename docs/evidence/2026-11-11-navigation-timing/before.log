@@ -1,0 +1,23 @@
+FAIL: commands heading=XCast Settings
+heading label=XCast Settings value=
+input label=XCast Settings value=
+item:0 label=General value=Language · appearance · window behavior. . 
+item:1 label=Cloud Services value=Self-hosted account · sync · signed extension catalog. . 
+item:2 label=Launcher Shortcut value=Global shortcut. . 
+item:3 label=Clipboard History value=Capture · retention · application exclusions. . 
+item:4 label=Text Expansion value=Permissions · application exclusions. . 
+item:5 label=Docker Extensions value=Connections · containers · permissions. . 
+item:6 label=Automatic Updates value=Signed updates · installation preferences. . 
+item:7 label=Private Sync value=Optional account sync · local features work offline. . 
+item:8 label=Command Settings value=Aliases · global shortcuts · local preferences. . 
+submit label=Continue or run selected action value=
+back label=Back or close value=
+actions label=Show or hide actions, Command K value=
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/navigation-timing.py", line 39, in <module>
+    subprocess.run([str(harness), str(gui.pid), *flags, str(args.rounds)], check=True, timeout=60 + args.rounds * 10)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/subprocess.py", line 578, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command '['/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-navigation-7klg5us4/navigation-timing', '99654', '10']' returned non-zero exit status 1.

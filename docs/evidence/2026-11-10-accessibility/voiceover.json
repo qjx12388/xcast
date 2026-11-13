@@ -1,0 +1,178 @@
+[
+  {
+    "step": "Body",
+    "cursor": "Multiline\ntext Body edit text"
+  },
+  {
+    "step": "Name",
+    "cursor": "Alpha Name edit text"
+  },
+  {
+    "step": "right 1",
+    "cursor": "4 characters Password secure text field"
+  },
+  {
+    "step": "right 2",
+    "cursor": "Enabled unchecked checkbox",
+    "spoken": "Enabled unchecked checkbox"
+  },
+  {
+    "step": "right 3",
+    "cursor": "us Region pop up button",
+    "spoken": "us Region pop up button"
+  },
+  {
+    "step": "right 4",
+    "cursor": "Choose Date button",
+    "spoken": "Choose Date button"
+  },
+  {
+    "step": "right 5",
+    "cursor": "Date edit text",
+    "spoken": "Date edit text"
+  },
+  {
+    "step": "right 6",
+    "cursor": "Multiline\ntext Body edit text",
+    "spoken": "Body edit text Insertion at beginning of text. Multiline"
+  },
+  {
+    "step": "right 7",
+    "cursor": "Files pop up button",
+    "spoken": "Files pop up button"
+  },
+  {
+    "step": "left 1",
+    "cursor": "Multiline\ntext Body edit text",
+    "spoken": "Body edit text Insertion at beginning of text. Multiline"
+  },
+  {
+    "step": "left 2",
+    "cursor": "Date edit text",
+    "spoken": "Date edit text"
+  },
+  {
+    "step": "left 3",
+    "cursor": "Choose Date button",
+    "spoken": "Choose Date button"
+  },
+  {
+    "step": "left 4",
+    "cursor": "us Region pop up button",
+    "spoken": "us Region pop up button"
+  },
+  {
+    "step": "left 5",
+    "cursor": "Enabled unchecked checkbox",
+    "spoken": "Enabled unchecked checkbox"
+  },
+  {
+    "step": "left 6",
+    "cursor": "4 characters Password secure text field",
+    "spoken": "4 characters Password secure text field"
+  },
+  {
+    "step": "left 7",
+    "cursor": "Back or close button",
+    "spoken": "Back or close button"
+  },
+  {
+    "step": "left 8",
+    "cursor": "Alpha Name edit text",
+    "spoken": "Alpha Insertion at beginning of text. Name edit text"
+  },
+  {
+    "step": "Enabled",
+    "cursor": "Enabled unchecked checkbox",
+    "spoken": "Enabled unchecked checkbox"
+  },
+  {
+    "step": "checkbox checked",
+    "cursor": "Enabled checked checkbox",
+    "spoken": "checked Enabled checkbox"
+  },
+  {
+    "step": "Region",
+    "cursor": "us Region pop up button",
+    "spoken": "us Region pop up button"
+  },
+  {
+    "step": "China",
+    "cursor": "cn China button",
+    "spoken": "cn China button"
+  },
+  {
+    "step": "Choose Date",
+    "cursor": "Choose Date button",
+    "spoken": "Choose Date button"
+  },
+  {
+    "step": "Files",
+    "cursor": "Files pop up button"
+  },
+  {
+    "step": "Name",
+    "cursor": "Alpha Name edit text"
+  },
+  {
+    "step": "Second result",
+    "cursor": "Second description. .  Second result selected button",
+    "spoken": "Second description. .  Second result selected button"
+  },
+  {
+    "step": "Grid result",
+    "cursor": ". .  Grid result selected button",
+    "spoken": ". .  Grid result selected button"
+  },
+  {
+    "step": "First link",
+    "cursor": "First link link",
+    "spoken": "link First link"
+  },
+  {
+    "step": "Second link",
+    "cursor": "Second link link",
+    "spoken": "link Second link"
+  },
+  {
+    "step": "Table link",
+    "cursor": "Table link link",
+    "spoken": "link Table link"
+  },
+  {
+    "step": "End link",
+    "cursor": "End link link",
+    "spoken": "link End link"
+  },
+  {
+    "step": "Website: Metadata link",
+    "cursor": "Website: Metadata link link",
+    "spoken": "link Website: Metadata link"
+  },
+  {
+    "step": "Metadata action",
+    "cursor": "Metadata action button",
+    "spoken": "Metadata action button"
+  },
+  {
+    "step": "Preview link",
+    "cursor": "Preview link link",
+    "spoken": "link Preview link"
+  },
+  {
+    "step": "Title",
+    "cursor": "Title edit text"
+  },
+  {
+    "step": "Body",
+    "cursor": "Body edit text"
+  },
+  {
+    "step": "Second",
+    "cursor": "Second edit text"
+  },
+  {
+    "step": "First",
+    "cursor": "One First edit text"
+  }
+]

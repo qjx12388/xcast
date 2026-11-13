@@ -1,0 +1,3 @@
+/Users/corrin/codexProjects/xcast/scripts/acceptance/performance-ax.swift:86:37: warning: 'activateIgnoringOtherApps' was deprecated in macOS 14.0: ignoringOtherApps is deprecated in macOS 14 and will have no effect.
+        running.activate(options: [.activateIgnoringOtherApps])
+                                    ^

@@ -1,0 +1,26 @@
+{
+  "test": "AX focus followed immediately by value update on the same field",
+  "method": "A disposable extension has two controlled text fields. The test focuses the first, waits, then sends focus and value requests consecutively to the second through macOS Accessibility. Extension LocalStorage provides the observed value.",
+  "scope": "Only the test-launched XCast PID is accessed. No keyboard events or clipboard operations are used.",
+  "old_bundle": {
+    "executable_sha256": "af634e70ae9124c4b5f2ec5869ee9c9ee4b26cb5c8c852db8c55acc48f581024",
+    "result": "failed as expected",
+    "observation": "On batch 1, the requested second-field value did not reach the extension; second remained B."
+  },
+  "fixed_debug_binary": {
+    "executable_sha256": "80f6467fd121c2eda096e0b8054b96223fef0d1d6c92861cd1070e7cc691b561",
+    "initial_attempt": "Blocked before AX operations: AXIsProcessTrusted=true and screenLocked=true.",
+    "result": "passed 10 consecutive focus/value batches after the session unlocked",
+    "scope": "Each batch was verified through the extension's stored state. This verifies the debug executable, not the rebuilt app bundle."
+  },
+  "final_standalone_bundle": {
+    "executable_sha256": "7f58689c2f520f7d8ef670986180e292b4fb3f561121fa7bafa743ffd0faf061",
+    "result": "passed 10 consecutive focus/value batches",
+    "persisted_state": {
+      "first": "A",
+      "second": "batch-value-9"
+    },
+    "verification": "The harness checked each batch against extension LocalStorage; the final persisted state was independently read after process cleanup.",
+    "log": "ax-batch-final-bundle.log"
+  }
+}

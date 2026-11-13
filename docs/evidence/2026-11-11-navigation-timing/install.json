@@ -1,0 +1,24 @@
+{
+  "bundle": "/Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app",
+  "backup": "/tmp/xcast-before-navigation-20261111.app",
+  "previous_pid": 94597,
+  "running_pid": 450,
+  "started": "Wed Nov 11 19:13:55 2026",
+  "executable_sha256": "8254fd9c7acdcf0de3c2109f17f0d4de154fce1e0b5c0a088c5826741e99d173",
+  "strict_signature_verified": true,
+  "running_executable_mapping_verified": true,
+  "signing": "ad-hoc",
+  "notarized": false,
+  "native_window_verified": true,
+  "windows": [
+    {
+      "title": "XCast",
+      "frame": [
+        525,
+        347,
+        750,
+        475
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "unavailableFeedDoesNotInstall": true,
+  "alteredFeedRejected": true,
+  "alteredArchiveRejected": true,
+  "signedInstallAndRelaunch": true,
+  "localDataPreserved": true,
+  "automaticPreferencePersists": true
+}

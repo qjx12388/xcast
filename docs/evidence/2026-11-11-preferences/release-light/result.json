@@ -1,0 +1,33 @@
+{
+  "passed": true,
+  "appearance": "light",
+  "settings_filter": true,
+  "appearance_restart": true,
+  "system_choice": true,
+  "pages": [
+    "settings",
+    "general",
+    "root",
+    "application",
+    "empty",
+    "main-actions",
+    "list",
+    "actions",
+    "grid",
+    "detail",
+    "form"
+  ],
+  "form_edit": true,
+  "checkbox": true,
+  "note_save": true,
+  "launch_recording": true,
+  "empty_search": true,
+  "application_search": true,
+  "window_geometry": true,
+  "default_order": true,
+  "main_actions_filter": true,
+  "favorite_toggle": true,
+  "favorite_restart": true,
+  "detail_sidebar": true,
+  "extension_action_autofocus": true
+}

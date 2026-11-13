@@ -1,0 +1,368 @@
+{
+  "checks": [
+    {
+      "nativeMenus": {
+        "Services": {
+          "enabled": true,
+          "key": "",
+          "title": "Services"
+        },
+        "No Services Apply": {
+          "enabled": false,
+          "key": "",
+          "title": "No Services Apply"
+        },
+        "Services Settings…": {
+          "enabled": true,
+          "key": "",
+          "title": "Services Settings…"
+        },
+        "Hide XCast": {
+          "enabled": true,
+          "key": "H",
+          "title": "Hide XCast"
+        },
+        "Quit XCast": {
+          "enabled": true,
+          "key": "Q",
+          "title": "Quit XCast"
+        },
+        "Undo": {
+          "enabled": true,
+          "key": "Z",
+          "title": "Undo"
+        },
+        "Redo": {
+          "enabled": true,
+          "key": "Z",
+          "title": "Redo"
+        },
+        "Cut": {
+          "enabled": true,
+          "key": "X",
+          "title": "Cut"
+        },
+        "Copy": {
+          "enabled": true,
+          "key": "C",
+          "title": "Copy"
+        },
+        "Paste": {
+          "enabled": true,
+          "key": "V",
+          "title": "Paste"
+        },
+        "Select All": {
+          "enabled": true,
+          "key": "A",
+          "title": "Select All"
+        },
+        "AutoFill": {
+          "enabled": true,
+          "key": "",
+          "title": "AutoFill"
+        },
+        "Contact…": {
+          "enabled": false,
+          "key": "",
+          "title": "Contact…"
+        },
+        "Passwords…": {
+          "enabled": false,
+          "key": "",
+          "title": "Passwords…"
+        },
+        "Credit Card…": {
+          "enabled": false,
+          "key": "",
+          "title": "Credit Card…"
+        },
+        "Start Dictation…": {
+          "enabled": true,
+          "key": "🎤",
+          "title": "Start Dictation…"
+        },
+        "Emoji & Symbols": {
+          "enabled": true,
+          "key": "🌐",
+          "title": "Emoji & Symbols"
+        },
+        "Fill": {
+          "enabled": false,
+          "key": "F",
+          "title": "Fill"
+        },
+        "Center": {
+          "enabled": false,
+          "key": "C",
+          "title": "Center"
+        },
+        "Enter Full Screen": {
+          "enabled": false,
+          "key": "F",
+          "title": "Enter Full Screen"
+        },
+        "Move & Resize": {
+          "enabled": true,
+          "key": "",
+          "title": "Move & Resize"
+        },
+        "Halves": {
+          "enabled": false,
+          "key": "",
+          "title": "Halves"
+        },
+        "Left": {
+          "enabled": true,
+          "key": "",
+          "title": "Left"
+        },
+        "Right": {
+          "enabled": true,
+          "key": "",
+          "title": "Right"
+        },
+        "Top": {
+          "enabled": false,
+          "key": "",
+          "title": "Top"
+        },
+        "Bottom": {
+          "enabled": false,
+          "key": "",
+          "title": "Bottom"
+        },
+        "Quarters": {
+          "enabled": false,
+          "key": "",
+          "title": "Quarters"
+        },
+        "Top Left": {
+          "enabled": false,
+          "key": "",
+          "title": "Top Left"
+        },
+        "Top Right": {
+          "enabled": false,
+          "key": "",
+          "title": "Top Right"
+        },
+        "Bottom Left": {
+          "enabled": false,
+          "key": "",
+          "title": "Bottom Left"
+        },
+        "Bottom Right": {
+          "enabled": false,
+          "key": "",
+          "title": "Bottom Right"
+        },
+        "Arrange": {
+          "enabled": false,
+          "key": "",
+          "title": "Arrange"
+        },
+        "Left & Right": {
+          "enabled": false,
+          "key": "",
+          "title": "Left & Right"
+        },
+        "Left & Quarters": {
+          "enabled": false,
+          "key": "",
+          "title": "Left & Quarters"
+        },
+        "Right & Left": {
+          "enabled": false,
+          "key": "",
+          "title": "Right & Left"
+        },
+        "Right & Quarters": {
+          "enabled": false,
+          "key": "",
+          "title": "Right & Quarters"
+        },
+        "Top & Bottom": {
+          "enabled": false,
+          "key": "",
+          "title": "Top & Bottom"
+        },
+        "Top & Quarters": {
+          "enabled": false,
+          "key": "",
+          "title": "Top & Quarters"
+        },
+        "Bottom & Top": {
+          "enabled": false,
+          "key": "",
+          "title": "Bottom & Top"
+        },
+        "Bottom & Quarters": {
+          "enabled": false,
+          "key": "",
+          "title": "Bottom & Quarters"
+        },
+        "Return to Previous Size": {
+          "enabled": true,
+          "key": "R",
+          "title": "Return to Previous Size"
+        },
+        "Full Screen Tile": {
+          "enabled": false,
+          "key": "",
+          "title": "Full Screen Tile"
+        },
+        "Remove Window from Set": {
+          "enabled": false,
+          "key": "",
+          "title": "Remove Window from Set"
+        },
+        "Close Window": {
+          "enabled": true,
+          "key": "W",
+          "title": "Close Window"
+        },
+        "Minimize": {
+          "enabled": true,
+          "key": "M",
+          "title": "Minimize"
+        },
+        "Show Main Window": {
+          "enabled": true,
+          "key": "",
+          "title": "Show Main Window"
+        }
+      }
+    },
+    {
+      "showMainWindowMenu": true
+    },
+    {
+      "round": 1,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 2,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 3,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 4,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 5,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 6,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 7,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 8,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 9,
+      "searchDraftAndFocus": true
+    },
+    {
+      "round": 10,
+      "searchDraftAndFocus": true
+    },
+    {
+      "formRound": 1,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 2,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 3,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 4,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 5,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 6,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 7,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 8,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 9,
+      "formDraftAndFocus": true
+    },
+    {
+      "formRound": 10,
+      "formDraftAndFocus": true
+    },
+    {
+      "menuLocale": "zh-CN",
+      "quitTitle": "退出 XCast"
+    },
+    {
+      "menuLocale": "zh-TW",
+      "quitTitle": "結束 XCast"
+    },
+    {
+      "menuLocale": "ja",
+      "quitTitle": "XCast を終了"
+    },
+    {
+      "menuLocale": "en",
+      "quitTitle": "Quit XCast"
+    },
+    {
+      "finderVisibleIconSize": 32
+    },
+    {
+      "finderVisibleIconSize": 128
+    },
+    {
+      "finderVisibleIconSize": 256
+    },
+    {
+      "finderViews": [
+        "icons32",
+        "icons128",
+        "icons256",
+        "list",
+        "getInfo"
+      ]
+    },
+    {
+      "finderRepeatedLaunches": 10,
+      "singleWindowAndProcess": true
+    },
+    {
+      "quit": "menu",
+      "ownedHelpersStopped": 0
+    },
+    {
+      "quit": "dock",
+      "ownedHelpersStopped": 0
+    }
+  ],
+  "syntheticKeyboardEvents": 0
+}

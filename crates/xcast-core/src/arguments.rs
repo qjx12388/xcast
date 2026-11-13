@@ -167,6 +167,97 @@ pub fn substitute_arguments(template: &str, values: &[String]) -> Result<String>
     Ok(result)
 }
 
+/// Whether the template contains a clipboard token outside argument attributes.
+pub fn snippet_template_uses_clipboard(template: &str) -> Result<bool> {
+    let (_, tokens) = parse(template)?;
+    let mut cursor = 0;
+    for token in &tokens {
+        if template[cursor..token.range.start].contains("{clipboard}") {
+            return Ok(true);
+        }
+        cursor = token.range.end;
+    }
+    Ok(template[cursor..].contains("{clipboard}"))
+}
+
+/// Render only tokens present in the original template; inserted values stay literal.
+pub fn render_snippet_template(
+    template: &str,
+    values: &[String],
+    date: &str,
+    time: &str,
+    clipboard: Option<&str>,
+) -> Result<String> {
+    let (arguments, tokens) = parse(template)?;
+    if arguments.len() != values.len() {
+        bail!(
+            "Expected {} arguments, got {}",
+            arguments.len(),
+            values.len()
+        );
+    }
+    let mut result = String::new();
+    let mut cursor = 0;
+    for token in &tokens {
+        render_gap(
+            &mut result,
+            &template[cursor..token.range.start],
+            date,
+            time,
+            clipboard,
+        )?;
+        append_snippet(
+            &mut result,
+            arguments[token.index].resolved_value(&values[token.index])?,
+        )?;
+        cursor = token.range.end;
+    }
+    render_gap(&mut result, &template[cursor..], date, time, clipboard)?;
+    if result.is_empty() || result.encode_utf16().count() > 16_384 {
+        bail!("rendered expansion must contain 1–16384 UTF-16 units");
+    }
+    Ok(result)
+}
+
+fn render_gap(
+    result: &mut String,
+    mut gap: &str,
+    date: &str,
+    time: &str,
+    clipboard: Option<&str>,
+) -> Result<()> {
+    while let Some(start) = gap.find('{') {
+        append_snippet(result, &gap[..start])?;
+        gap = &gap[start..];
+        let (token, value) = if gap.starts_with("{date}") {
+            ("{date}", date)
+        } else if gap.starts_with("{time}") {
+            ("{time}", time)
+        } else if gap.starts_with("{clipboard}") {
+            (
+                "{clipboard}",
+                clipboard.context("clipboard text is unavailable")?,
+            )
+        } else {
+            append_snippet(result, "{")?;
+            gap = &gap[1..];
+            continue;
+        };
+        append_snippet(result, value)?;
+        gap = &gap[token.len()..];
+    }
+    append_snippet(result, gap)?;
+    Ok(())
+}
+
+fn append_snippet(result: &mut String, value: &str) -> Result<()> {
+    if value.len() > (16_384 * 4usize).saturating_sub(result.len()) {
+        bail!("rendered expansion must contain 1–16384 UTF-16 units");
+    }
+    result.push_str(value);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,5 +328,54 @@ mod tests {
             format!("  {value}\n")
         );
         assert_eq!(substitute_arguments("{literal}", &[]).unwrap(), "{literal}");
+    }
+
+    #[test]
+    fn snippet_templates_render_original_tokens_once() {
+        let template = r#"{date}|{time}|{clipboard}|{argument name="A" default="{date}"}|{argument name="A" default="{date}"}|{unknown}"#;
+        assert!(snippet_template_uses_clipboard(template).unwrap());
+        assert_eq!(
+            render_snippet_template(template, &[String::new()], "D", "T", Some("{time}")).unwrap(),
+            "D|T|{time}|{date}|{date}|{unknown}"
+        );
+        assert_eq!(
+            render_snippet_template(template, &["{clipboard}".into()], "D", "T", Some("C"))
+                .unwrap(),
+            "D|T|C|{clipboard}|{clipboard}|{unknown}"
+        );
+        assert!(render_snippet_template(template, &[String::new()], "D", "T", None).is_err());
+        assert!(render_snippet_template(template, &[], "D", "T", Some("C")).is_err());
+    }
+
+    #[test]
+    fn snippet_clipboard_detection_ignores_argument_attributes_and_enforces_limits() {
+        let template = r#"{argument default="{clipboard}"}"#;
+        assert!(!snippet_template_uses_clipboard(template).unwrap());
+        assert_eq!(
+            render_snippet_template(template, &[String::new()], "", "", None).unwrap(),
+            "{clipboard}"
+        );
+        assert!(snippet_template_uses_clipboard("{argument").is_err());
+        assert!(render_snippet_template("{clipboard}", &[], "", "", Some("")).is_err());
+        assert!(
+            render_snippet_template("{clipboard}", &[], "", "", Some(&"😀".repeat(8193))).is_err()
+        );
+        assert!(
+            render_snippet_template("{clipboard}", &[], "", "", Some(&"😀".repeat(8192))).is_ok()
+        );
+    }
+
+    #[test]
+    fn snippet_render_rejects_oversized_repeated_and_single_values() {
+        let clipboard = "x".repeat(16_384);
+        assert!(
+            render_snippet_template(&"{clipboard}".repeat(100), &[], "", "", Some(&clipboard))
+                .is_err()
+        );
+        assert!(
+            render_snippet_template("{argument}", &["x".repeat(65_537)], "", "", None).is_err()
+        );
+        assert!(render_snippet_template("{date}", &[], &"x".repeat(65_537), "", None).is_err());
+        assert!(render_snippet_template(&"{".repeat(65_537), &[], "", "", None).is_err());
     }
 }

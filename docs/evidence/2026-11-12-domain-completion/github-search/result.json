@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "image": "xcast-github-search:domain-20261112",
+  "anonymousRejected": true,
+  "liveGitHubQuery": true,
+  "hostMethods": [
+    "open",
+    "clipboard_copy"
+  ],
+  "retry": true,
+  "ownedContainerRemoved": true
+}

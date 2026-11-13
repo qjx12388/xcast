@@ -1,0 +1,18 @@
+$ cargo build -p xcast-desktop
+exit: 0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.38s
+$ cargo test -p xcast-desktop
+exit: 0
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.55s
+test result: ok. 238 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.79s
+$ python3 scripts/acceptance/interface-polish.py /tmp/xcast-ui-polish/final
+exit: 0
+AXIsProcessTrusted=true screenLocked=false
+root
+application
+empty
+list
+actions
+grid
+detail
+form

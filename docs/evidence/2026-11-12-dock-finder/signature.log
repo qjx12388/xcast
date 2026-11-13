@@ -1,0 +1,1 @@
+PASS codesign --verify --deep --strict /Users/corrin/codexProjects/xcast/target/release/bundle/XCast.app

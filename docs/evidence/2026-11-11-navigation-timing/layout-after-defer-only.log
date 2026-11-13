@@ -1,0 +1,8 @@
+FAIL: back layout not ready heading=XCast Settings
+heading label=XCast Settings value=
+field:0 label=Alias value=
+field:1 label=Global Shortcut value=
+field:2 label=On this Mac value=Changes apply immediately. Leave a field empty to remove it. Shortcuts in use are rejected without replacing your saved settings.
+submit label=Continue or run selected action value=
+back label=Back or close value=
+actions label=Show or hide actions, Command K value=

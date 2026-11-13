@@ -1,0 +1,45 @@
+PROBE captured type=down insertion=false
+PROBE captured type=up insertion=false
+PROBE captured type=down insertion=false
+PROBE captured type=up insertion=false
+PROBE captured type=down insertion=false
+PROBE captured type=up insertion=false
+PROBE captured type=down insertion=false
+PROBE captured type=up insertion=false
+PROBE captured type=down insertion=false
+PROBE captured type=up insertion=true
+PROBE enqueue count=2 type=up
+PROBE captured type=down insertion=true
+PROBE enqueue count=3 type=down
+PROBE captured type=up insertion=true
+PROBE enqueue count=4 type=up
+PROBE captured type=down insertion=true
+PROBE enqueue count=5 type=down
+PROBE captured type=up insertion=true
+PROBE enqueue count=6 type=up
+PROBE replay remaining=5 type=down
+PROBE focus-unavailable insertion=true
+PROBE captured type=down insertion=true
+PROBE enqueue count=6 type=down
+PROBE captured type=up insertion=true
+PROBE enqueue count=7 type=up
+PROBE focus-unavailable insertion=true
+PROBE focus-unavailable insertion=true
+PROBE focus-unavailable insertion=true
+PROBE focus-unavailable insertion=true
+PROBE focus-unavailable insertion=true
+PROBE focus-unavailable insertion=true
+PROBE focus-unavailable insertion=true
+PROBE replay remaining=6 type=up
+PROBE replay remaining=5 type=down
+PROBE replay remaining=4 type=up
+PROBE replay remaining=3 type=down
+PROBE replay remaining=2 type=up
+PROBE replay remaining=1 type=down
+PROBE replay remaining=0 type=up
+PROBE focus-unavailable insertion=false
+PROBE focus-unavailable insertion=false
+PROBE focus-unavailable insertion=false
+PROBE focus-unavailable insertion=false
+PROBE focus-unavailable insertion=false
+PROBE focus-unavailable insertion=false

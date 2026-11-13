@@ -1,0 +1,151 @@
+Command: cargo clippy --workspace --all-targets
+Exit status: 0; warnings remain.
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: unexpected `cfg` condition value: `cargo-clippy`
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+warning: function `grid_color` is never used
+warning: function `metadata_tag_background` is never used
+warning: function `run_tool` is never used
+warning: function `run_interactive_with_selection` is never used
+warning: function `scan_applications` is never used
+warning: function `execute` is never used
+warning: function `apple_script` is never used
+warning: fields `interval_seconds` and `scheduled_at` are never read
+warning: methods `refresh_from_disk`, `reconcile`, `claim_due`, `is_running`, and `last_started` are never used
+warning: function `render` is never used
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: using `map` over `inspect`
+warning: using `map` over `inspect`
+warning: enclosing `Ok` and `?` operator are unneeded
+warning: writing `&PathBuf` instead of `&Path` involves a new object where a slice will do
+warning: a `Vec` of `Range` that is only one element
+warning: redundant guard
+warning: using `Result.or_else(|x| Err(y))`, which is more succinctly expressed as `map_err(|x| y)`
+warning: function `run_tool` is never used
+warning: methods `is_running` and `last_started` are never used
+warning: using `chunks_exact` with a constant chunk size
+warning: this manual char comparison can be written more succinctly
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: the following explicit lifetimes could be elided: 'a
+warning: this function has too many arguments (8/7)
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: returning the result of a `let` binding from a block
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: using `clone` on type `WindowHandle<Launcher>` which implements the `Copy` trait
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: this expression creates a reference which is immediately dereferenced by the compiler
+warning: using `clone` on type `WindowHandle<Launcher>` which implements the `Copy` trait
+warning: items after a test module
+warning: `xcast-desktop` (bin "xcast-desktop") generated 141 warnings (1 duplicate) (run `cargo clippy --fix --bin "xcast-desktop" -p xcast-desktop -- ` to apply 20 suggestions)
+warning: `xcast-desktop` (bin "xcast-desktop" test) generated 137 warnings (132 duplicates) (run `cargo clippy --fix --bin "xcast-desktop" -p xcast-desktop --tests -- ` to apply 3 suggestions)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 28.65s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1

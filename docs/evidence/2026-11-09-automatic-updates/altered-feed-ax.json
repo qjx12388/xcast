@@ -1,0 +1,1020 @@
+[
+  {
+    "actions": [],
+    "depth": 0,
+    "label": "",
+    "role": "AXApplication",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 1,
+    "label": "alert",
+    "role": "AXWindow",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [],
+    "depth": 2,
+    "label": "XCast alert",
+    "role": "AXImage",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu"
+    ],
+    "depth": 2,
+    "label": "",
+    "role": "AXStaticText",
+    "title": "",
+    "value": "Update Error!"
+  },
+  {
+    "actions": [
+      "AXShowMenu"
+    ],
+    "depth": 2,
+    "label": "",
+    "role": "AXStaticText",
+    "title": "",
+    "value": "The update feed is improperly signed and could not be validated. Please try again later or contact the app developer."
+  },
+  {
+    "actions": [
+      "AXPress"
+    ],
+    "depth": 2,
+    "label": "",
+    "role": "AXButton",
+    "title": "Cancel Update",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "depth": 1,
+    "label": "",
+    "role": "AXWindow",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel"
+    ],
+    "depth": 1,
+    "label": "",
+    "role": "AXMenuBar",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 2,
+    "label": "",
+    "role": "AXMenuBarItem",
+    "title": "Apple",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel"
+    ],
+    "depth": 3,
+    "label": "",
+    "role": "AXMenu",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "About This Mac",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "System Information",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "System Settings\u2026, 1 update",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "App Store\u2026, 2 updates",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Recent Items",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel"
+    ],
+    "depth": 5,
+    "label": "",
+    "role": "AXMenu",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Applications",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Finder.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cFinder.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "iTerm.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201ciTerm.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "mdnb.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cmdnb.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Reminders.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cReminders.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Shadowrocket.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cShadowrocket.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Sublime Text.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cSublime Text.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "System Settings.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cSystem Settings.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "WeChat.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cWeChat.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "XCast.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cXCast.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "XCast.app",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cXCast.app\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Documents",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "calm-bouncing-unicorn.md",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201ccalm-bouncing-unicorn.md\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "compatibility.md",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201ccompatibility.md\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "database.kdbx",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cdatabase.kdbx\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "README.md",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cREADME.md\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "README.md",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cREADME.md\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Screenshot-0819-153236 (1).png",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201cScreenshot-0819-153236 (1).png\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "translate-claude.settings.json",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201ctranslate-claude.settings.json\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "\u5199\u5165\u6027\u80fd\u4e0e\u9a8c\u6536\u540e\u7eed\u5de5\u4f5c\u8ba1\u5212-20261109.md",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201c\u5199\u5165\u6027\u80fd\u4e0e\u9a8c\u6536\u540e\u7eed\u5de5\u4f5c\u8ba1\u5212-20261109.md\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "\u8fd0\u8425\u7aef\u7cfb\u7edf\u4f7f\u7528\u624b\u518c\uff08\u4e2d\u6587\u7248\uff09.docx",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201c\u8fd0\u8425\u7aef\u7cfb\u7edf\u4f7f\u7528\u624b\u518c\uff08\u4e2d\u6587\u7248\uff09.docx\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "\u8fd0\u8425\u7aef\u7cfb\u7edf\u4f7f\u7528\u624b\u518c\uff08\u4e2d\u6587\u7248\uff09.md",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Show \u201c\u8fd0\u8425\u7aef\u7cfb\u7edf\u4f7f\u7528\u624b\u518c\uff08\u4e2d\u6587\u7248\uff09.md\u201d in Finder",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Servers",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "1@192.168.10.20:2121",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "192.168.10.20:2121",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Macintosh HD",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "OrbStack",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "test@192.168.10.56",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "test@192.168.10.56:21",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 6,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Clear Menu",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Force Quit\u2026",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Force Quit XCast",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Sleep",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Restart\u2026",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Restart",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Shut Down\u2026",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Shut Down",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Lock Screen",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Log Out corrin\u2026",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "Log Out corrin",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 4,
+    "label": "",
+    "role": "AXMenuItem",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel",
+      "AXPress",
+      "AXPick"
+    ],
+    "depth": 2,
+    "label": "",
+    "role": "AXMenuBarItem",
+    "title": "XCast",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXCancel"
+    ],
+    "depth": 3,
+    "label": "",
+    "role": "AXMenu",
+    "title": "",
+    "value": ""
+  }
+]

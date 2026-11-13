@@ -1,0 +1,27 @@
+services:
+  docker-demo:
+    build:
+      context: ./extensions
+      dockerfile: runtime/Dockerfile
+      args:
+        XCAST_EXTENSION: ${XCAST_EXTENSION:-examples/docker-demo}
+    init: true
+    environment:
+      XCAST_RUNTIME_TOKEN: ${XCAST_RUNTIME_TOKEN:?set a random token of at least 32 characters}
+    ports:
+      - "127.0.0.1:${XCAST_RUNTIME_PORT:-8790}:8790"
+    volumes:
+      - extension_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 1
+
+volumes:
+  extension_data:

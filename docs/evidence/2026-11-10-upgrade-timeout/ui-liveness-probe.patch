@@ -1,0 +1,103 @@
+--- a/crates/xcast-desktop/src/main.rs
++++ b/crates/xcast-desktop/src/main.rs
+@@ -76,6 +76,9 @@
+ use extension::remote_extensions;
+ use input::TextInput;
+ use notification::Notification;
++
++// DEBUG-upgrade-delayed: main-loop/AX counters, temporary diagnosis only.
++static DEBUG_UI: [std::sync::atomic::AtomicU64; 7] = [const { std::sync::atomic::AtomicU64::new(0) }; 7];
+ 
+ fn remote_extension_entries(
+     runtime: &remote_extensions::Runtime,
+@@ -4282,6 +4285,18 @@
+         });
+         cx.notify();
+         let operation = operation.to_owned();
++        // DEBUG-upgrade-delayed: temporary isolated-acceptance probe, no per-stage I/O.
++        let probe_start = std::time::Instant::now();
++        let probe = (operation == "upgrade" && std::env::var_os("XCAST_DEBUG_UPGRADE_DELAYED").is_some())
++            .then(|| Arc::new(std::array::from_fn::<_, 8, _>(|_| std::sync::atomic::AtomicU64::new(0))));
++        if let Some(probe) = probe.clone() {
++            std::thread::spawn(move || {
++                std::thread::sleep(Duration::from_secs(150));
++                let values = probe.each_ref().map(|value| value.load(Ordering::Relaxed));
++                eprintln!("[DEBUG-upgrade-delayed] {:?} ui={:?}", values, DEBUG_UI.each_ref().map(|v| v.load(Ordering::Relaxed)));
++            });
++        }
++        let worker_probe = probe.clone();
+         let (tx, rx) = std::sync::mpsc::channel();
+         std::thread::spawn(move || {
+             let result = (|| -> Result<()> {
+@@ -4319,12 +4334,20 @@
+                 }
+                 Ok(())
+             })().map_err(|error| error.to_string());
+-            let _ = tx.send((id, operation, result));
++            if let Some(p) = &worker_probe { p[0].store(probe_start.elapsed().as_millis() as u64, Ordering::Relaxed); }
++            let sent = tx.send((id, operation, result)).is_ok();
++            if let Some(p) = &worker_probe { p[1].store(if sent { 1 } else { 2 }, Ordering::Relaxed); }
+         });
+         cx.spawn(async move |this, cx| loop {
++            if let Some(p) = &probe {
++                p[2].fetch_add(1, Ordering::Relaxed);
++                p[3].store(probe_start.elapsed().as_millis() as u64, Ordering::Relaxed);
++            }
+             match rx.try_recv() {
+                 Ok((id, operation, result)) => {
+-                    let _ = this.update(cx, |launcher, cx| {
++                    if let Some(p) = &probe { p[4].store(1, Ordering::Relaxed); }
++                    let updated = this.update(cx, |launcher, cx| {
++                        if let Some(p) = &probe { p[5].store(1, Ordering::Relaxed); }
+                         launcher.container_operation = false;
+                         match result {
+                             Ok(()) => {
+@@ -4340,7 +4363,9 @@
+                             }
+                             Err(error) => { launcher.status = Some(format!("Container operation failed: {error}. You can retry.")); cx.notify(); }
+                         }
++                        if let Some(p) = &probe { p[6].store(1, Ordering::Relaxed); }
+                     });
++                    if let Some(p) = &probe { p[7].store(if updated.is_ok() { 1 } else { 2 }, Ordering::Relaxed); }
+                     break;
+                 }
+                 Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(50)).await; }
+@@ -10968,7 +10993,10 @@
+           let mut last_expansion_sync = std::time::Instant::now();
+           loop {
+             Timer::after(Duration::from_millis(150)).await;
++            DEBUG_UI[0].fetch_add(1, Ordering::Relaxed);
++            DEBUG_UI[1].store(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64, Ordering::Relaxed);
+             if clipboard_view.update(cx, |launcher, window, cx| {
++                DEBUG_UI[2].fetch_add(1, Ordering::Relaxed);
+                 while let Ok(result) = app_scan_rx.try_recv() {
+                     match result {
+                         Ok(_) if matches!(launcher.mode, Mode::Search) => launcher.refresh(),
+@@ -11021,7 +11049,8 @@
+                     if let Some(message) = message { launcher.status = Some(message); }
+                     cx.notify();
+                 }
+-            }).is_err() { break; }
++                DEBUG_UI[3].fetch_add(1, Ordering::Relaxed);
++            }).is_err() { DEBUG_UI[4].store(1, Ordering::Relaxed); break; }
+           }
+         }).detach();
+         let hotkey_view = view.clone();
+--- a/crates/xcast-desktop/src/accessibility.rs
++++ b/crates/xcast-desktop/src/accessibility.rs
+@@ -674,6 +674,7 @@
+             result
+         };
+         for event in value.unwrap_or_default() {
++            super::DEBUG_UI[5].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+             if event["scene"]
+                 .as_str()
+                 .is_some_and(|scene| scene.starts_with("notification:"))
+@@ -686,6 +687,7 @@
+                 continue;
+             }
+             if event["scene"] != self.ax_scene() {
++                super::DEBUG_UI[6].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                 continue;
+             }
+             let id = event["id"].as_str().unwrap_or("");

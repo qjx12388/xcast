@@ -1,0 +1,12 @@
+{
+  "result": "passed",
+  "checks": [
+    "two same-name commands have isolated runtime identities",
+    "two commands visible in native launcher",
+    "one offline runtime does not remove the other runtime command",
+    "edit one connection in native interface",
+    "refresh edited connection in native interface",
+    "remove one connection in native interface without removing the other"
+  ],
+  "executable_sha256": "32f05770f03d8c7f44316bcd94520efe9dc4071f8b14407bfb8650834bc36e1b"
+}

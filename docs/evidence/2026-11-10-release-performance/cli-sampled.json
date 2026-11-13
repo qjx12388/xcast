@@ -1,0 +1,19 @@
+{
+  "build_profile": "release",
+  "source_total_entries": 148,
+  "sample_entries": 148,
+  "sample_kind_counts": {
+    "extension": 1,
+    "application": 147
+  },
+  "source_sample_truncated": false,
+  "samples": 20,
+  "empty_store_cli_startup_ms": 13.41854199563386,
+  "search_cli_process_ms": {
+    "min": 7.768082999973558,
+    "median": 8.637937498860992,
+    "p95": 9.840917002293281,
+    "max": 10.509667001315393
+  },
+  "binary_sha256": "e36676b0891d24709c8d053f56ee93cf5a78309c48ed50e9cf5f551c7ad9f18b"
+}

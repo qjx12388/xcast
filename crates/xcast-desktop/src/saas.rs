@@ -70,7 +70,7 @@ fn stream_sse<R: Read, F: FnMut(&str) -> Result<()>>(reader: R, mut on_chunk: F)
     Ok(())
 }
 
-fn read_bounded_line<R: Read>(reader: &mut R, line: &mut String) -> Result<usize> {
+pub(crate) fn read_bounded_line<R: Read>(reader: &mut R, line: &mut String) -> Result<usize> {
     const MAX_LINE: usize = 262_144;
     let mut bytes = Vec::with_capacity(256);
     loop {
@@ -92,7 +92,7 @@ fn read_bounded_line<R: Read>(reader: &mut R, line: &mut String) -> Result<usize
 }
 
 pub(crate) fn base_url() -> Result<Url> {
-    let url = Url::parse(&std::env::var("XCAST_SYNC_URL").context("XCAST_SYNC_URL is required")?)?;
+    let url = Url::parse(&crate::cloud::setting("XCAST_SYNC_URL")?)?;
     let host = url.host_str().unwrap_or_default();
     if url.scheme() != "https"
         && !(url.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]"))
@@ -125,8 +125,8 @@ fn client() -> Result<Client> {
         .build()?)
 }
 
-pub(crate) fn token() -> Result<String> {
-    match session::load() {
+pub(crate) fn token(base: &Url) -> Result<String> {
+    match session::load(base) {
         Ok(token) => Ok(token),
         Err(error) if session::is_not_found(&error) => std::env::var("XCAST_SYNC_TOKEN")
             .context("SaaS login required (run `xcast-desktop login EMAIL`)")
@@ -165,6 +165,7 @@ fn redact_sensitive(value: &mut Value) {
 }
 
 pub fn login(email: &str) -> Result<()> {
+    let base = base_url()?;
     let mut password = String::new();
     std::io::stdin().read_to_string(&mut password)?;
     let password = password.trim_end_matches(['\r', '\n']);
@@ -172,7 +173,7 @@ pub fn login(email: &str) -> Result<()> {
         bail!("password must be supplied on stdin");
     }
     let response = client()?
-        .post(endpoint(&base_url()?, &["v1", "login"])?)
+        .post(endpoint(&base, &["v1", "login"])?)
         .json(&json!({"email": email, "password": password}))
         .send()?
         .error_for_status()
@@ -181,22 +182,24 @@ pub fn login(email: &str) -> Result<()> {
     let issued = value["token"]
         .as_str()
         .context("login response has no token")?;
-    session::store(issued)?;
+    session::store(&base, issued)?;
     println!("Logged in successfully");
     Ok(())
 }
 
 pub fn login_with_password(email: &str, password: &str) -> Result<()> {
+    let base = base_url()?;
     if email.trim().is_empty() || password.is_empty() {
         bail!("email and password are required");
     }
     let value: Value = client()?
-        .post(endpoint(&base_url()?, &["v1", "login"])?)
+        .post(endpoint(&base, &["v1", "login"])?)
         .json(&json!({"email":email,"password":password}))
         .send()?
         .error_for_status()?
         .json()?;
     session::store(
+        &base,
         value["token"]
             .as_str()
             .context("login response has no token")?,
@@ -205,9 +208,10 @@ pub fn login_with_password(email: &str, password: &str) -> Result<()> {
 }
 
 pub fn post_json_body(segments: &[&str], body: Value) -> Result<Value> {
+    let base = base_url()?;
     let response = client()?
-        .post(endpoint(&base_url()?, segments)?)
-        .bearer_auth(token()?)
+        .post(endpoint(&base, segments)?)
+        .bearer_auth(token(&base)?)
         .json(&body)
         .send()?
         .error_for_status()?;
@@ -228,9 +232,10 @@ pub fn mutate_json(
     segments: &[&str],
     body: Option<Value>,
 ) -> Result<Value> {
+    let base = base_url()?;
     let mut request = client()?
-        .request(method, endpoint(&base_url()?, segments)?)
-        .bearer_auth(token()?);
+        .request(method, endpoint(&base, segments)?)
+        .bearer_auth(token(&base)?);
     if let Some(body) = body {
         request = request.json(&body);
     }
@@ -316,7 +321,8 @@ pub fn get(segments: &[&str]) -> Result<()> {
 
 /// Fetches a SaaS resource for launcher views with credentials redacted.
 pub fn get_json(segments: &[&str]) -> Result<Value> {
-    get_json_with(&base_url()?, &token()?, segments)
+    let base = base_url()?;
+    get_json_with(&base, &token(&base)?, segments)
 }
 
 pub(crate) fn get_json_with(base: &Url, token: &str, segments: &[&str]) -> Result<Value> {
@@ -331,9 +337,10 @@ pub(crate) fn get_json_with(base: &Url, token: &str, segments: &[&str]) -> Resul
 }
 
 pub fn post_json(segments: &[&str]) -> Result<Value> {
+    let base = base_url()?;
     let response = client()?
-        .post(endpoint(&base_url()?, segments)?)
-        .bearer_auth(token()?)
+        .post(endpoint(&base, segments)?)
+        .bearer_auth(token(&base)?)
         .json(&json!({}))
         .send()?
         .error_for_status()?;
@@ -342,18 +349,19 @@ pub fn post_json(segments: &[&str]) -> Result<Value> {
     Ok(value)
 }
 
-/// Sends one prompt and collects the official SSE response for UI clients.
-pub fn chat_text(team: &str, prompt: &str) -> Result<String> {
-    if prompt.trim().is_empty() {
-        bail!("AI prompt must not be empty");
-    }
+/// Streams a bounded conversation through the existing authenticated SSE endpoint.
+pub fn chat_stream(server: &str, team: &str, model: &str, messages: &[crate::ai_chat::Message], on_chunk: impl FnMut(&str) -> Result<()>) -> Result<()> {
+    let base = base_url()?;
+    anyhow::ensure!(base.as_str() == server, "Cloud server changed; start a new conversation");
+    crate::ai_chat::validate_messages(messages)?;
+    anyhow::ensure!(!messages.is_empty(), "AI conversation is empty");
     let mut response = client()?
         .post(endpoint(
-            &base_url()?,
+            &base,
             &["v1", "teams", team, "ai", "chat"],
         )?)
-        .bearer_auth(token()?)
-        .json(&json!({"messages":[{"role":"user","content":prompt}]}))
+        .bearer_auth(token(&base)?)
+        .json(&json!({"messages":messages,"model":model}))
         .send()?
         .error_for_status()?;
     let content_type = response
@@ -364,15 +372,11 @@ pub fn chat_text(team: &str, prompt: &str) -> Result<String> {
     if !content_type.starts_with("text/event-stream") {
         bail!("SaaS AI endpoint did not return an SSE stream");
     }
-    let mut output = String::new();
-    stream_sse(&mut response, |chunk| {
-        output.push_str(chunk);
-        Ok(())
-    })?;
-    Ok(output)
+    stream_sse(&mut response, on_chunk)
 }
 
 pub fn chat(team: &str) -> Result<()> {
+    let base = base_url()?;
     let mut prompt = String::new();
     std::io::stdin().read_to_string(&mut prompt)?;
     if prompt.trim().is_empty() {
@@ -380,10 +384,10 @@ pub fn chat(team: &str) -> Result<()> {
     }
     let mut response = client()?
         .post(endpoint(
-            &base_url()?,
+            &base,
             &["v1", "teams", team, "ai", "chat"],
         )?)
-        .bearer_auth(token()?)
+        .bearer_auth(token(&base)?)
         .json(&json!({"messages":[{"role":"user","content":prompt}]}))
         .send()?
         .error_for_status()?;

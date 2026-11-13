@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "native_file_settings_reset_persists": true,
+  "ai_stream": true,
+  "selected_model_preserved": true,
+  "retry_replaces_last_turn": true,
+  "follow_up_context": true,
+  "stop_discards_late_chunk": true,
+  "restart_history": true,
+  "delete_history": true,
+  "team_ids_hidden": true,
+  "encrypted_history": true,
+  "no_history_survives_restart": true,
+  "clear_all": true,
+  "provider": "owned loopback SSE fixture",
+  "executable_sha256": "3559743b245df8d33aa33385be38f718031445e55cdac9bc24215544a98d28da"
+}

@@ -1,0 +1,18 @@
+{
+  "syntax:accessibility-window.py": true,
+  "syntax:automatic-updates.py": true,
+  "syntax:update-config.py": true,
+  "syntax:configure-updates.py": true,
+  "syntax:scripts/bundle-macos.sh": true,
+  "syntax:scripts/sparkle.sh": true,
+  "developmentBundleSignature": true,
+  "workspaceTests": 239,
+  "bridgeTests": 250,
+  "updateConfig": true,
+  "rustfmt": true,
+  "clippy": {
+    "passed": true,
+    "warningsRemain": true
+  },
+  "diffCheck": true
+}

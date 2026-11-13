@@ -1,0 +1,3136 @@
+TAP version 13
+# Subtest: experimental_decide accepts the official score answer shape
+ok 1 - experimental_decide accepts the official score answer shape
+  ---
+  duration_ms: 0.991625
+  type: 'test'
+  ...
+# Subtest: experimental_decide rejects malformed score and choice answers
+ok 2 - experimental_decide rejects malformed score and choice answers
+  ---
+  duration_ms: 0.391416
+  type: 'test'
+  ...
+# Subtest: AI.Model includes the Raycast 2.11.1 model additions
+ok 3 - AI.Model includes the Raycast 2.11.1 model additions
+  ---
+  duration_ms: 1.158083
+  type: 'test'
+  ...
+# Subtest: AI modelProvider discovers models and streams extension completions
+ok 4 - AI modelProvider discovers models and streams extension completions
+  ---
+  duration_ms: 40.436333
+  type: 'test'
+  ...
+# Subtest: AI refreshModels remains host-backed without an extension provider
+ok 5 - AI refreshModels remains host-backed without an extension provider
+  ---
+  duration_ms: 0.221417
+  type: 'test'
+  ...
+# Subtest: AI model providers accept the official textStream and ReadableStream forms
+ok 6 - AI model providers accept the official textStream and ReadableStream forms
+  ---
+  duration_ms: 11.076
+  type: 'test'
+  ...
+# Subtest: AI rejects malformed extension model registrations
+ok 7 - AI rejects malformed extension model registrations
+  ---
+  duration_ms: 7.309542
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: cached state debounces writes, synchronizes before disk writes, and flushes on unmount
+ok 8 - cached state debounces writes, synchronizes before disk writes, and flushes on unmount
+  ---
+  duration_ms: 26.610875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# (node:76137) ExperimentalWarning: The MockTimers API is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: cached state resets its timer and isolates changing keys and namespaces
+ok 9 - cached state resets its timer and isolates changing keys and namespaces
+  ---
+  duration_ms: 15.857209
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: cached promise mutations use stale data, persist optimistic values and roll back failures
+ok 10 - cached promise mutations use stale data, persist optimistic values and roll back failures
+  ---
+  duration_ms: 23.69325
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: cached promise pagination, custom rollback and disabled rollback survive restart
+ok 11 - cached promise pagination, custom rollback and disabled rollback survive restart
+  ---
+  duration_ms: 15.024583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: cached promise separates typed argument identities and retains previous data through errors
+ok 12 - cached promise separates typed argument identities and retains previous data through errors
+  ---
+  duration_ms: 49.0645
+  type: 'test'
+  ...
+# Subtest: ColorLike appearance variants survive list accessories and metadata
+ok 13 - ColorLike appearance variants survive list accessories and metadata
+  ---
+  duration_ms: 14.210667
+  type: 'test'
+  ...
+# Subtest: ColorLike appearance variants survive Grid content colors
+ok 14 - ColorLike appearance variants survive Grid content colors
+  ---
+  duration_ms: 1.741583
+  type: 'test'
+  ...
+# Subtest: Color and Icon expose Raycast 2.10.1 values
+ok 15 - Color and Icon expose Raycast 2.10.1 values
+  ---
+  duration_ms: 1.434541
+  type: 'test'
+  ...
+# Subtest: ImageLike object combinations preserve source, fallback, mask and tint
+ok 16 - ImageLike object combinations preserve source, fallback, mask and tint
+  ---
+  duration_ms: 0.161084
+  type: 'test'
+  ...
+# Subtest: extension deeplinks round-trip typed launch properties with the XCast identity
+ok 17 - extension deeplinks round-trip typed launch properties with the XCast identity
+  ---
+  duration_ms: 9.28975
+  type: 'test'
+  ...
+# Subtest: external and script links encode identity and repeated arguments without reading local files
+ok 18 - external and script links encode identity and repeated arguments without reading local files
+  ---
+  duration_ms: 0.212875
+  type: 'test'
+  ...
+# Subtest: deeplink helper rejects invalid identities and launch properties
+ok 19 - deeplink helper rejects invalid identities and launch properties
+  ---
+  duration_ms: 2.093958
+  type: 'test'
+  ...
+# Subtest: HTTP transport normalizes request bodies and rejects unsupported or oversized inputs
+ok 20 - HTTP transport normalizes request bodies and rejects unsupported or oversized inputs
+  ---
+  duration_ms: 14.847625
+  type: 'test'
+  ...
+# Subtest: HTTP transport encodes Blob, FormData, Request bodies and streamed request bodies
+ok 21 - HTTP transport encodes Blob, FormData, Request bodies and streamed request bodies
+  ---
+  duration_ms: 3.193125
+  type: 'test'
+  ...
+# Subtest: HTTP response accepts chunked host payload as a ReadableStream
+ok 22 - HTTP response accepts chunked host payload as a ReadableStream
+  ---
+  duration_ms: 26.577875
+  type: 'test'
+  ...
+# Subtest: HTTP streaming abort errors the body and async request encoding is bounded and deterministic
+ok 23 - HTTP streaming abort errors the body and async request encoding is bounded and deterministic
+  ---
+  duration_ms: 14.536333
+  type: 'test'
+  ...
+# Subtest: HTTP stream AbortSignal rejects an in-flight response body
+ok 24 - HTTP stream AbortSignal rejects an in-flight response body
+  ---
+  duration_ms: 2.094583
+  type: 'test'
+  ...
+# Subtest: HTTP response preserves binary bytes, metadata, and HEAD null bodies
+ok 25 - HTTP response preserves binary bytes, metadata, and HEAD null bodies
+  ---
+  duration_ms: 2.564416
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useFetch parses JSON and text, maps results, persists mutations and revalidates after restart
+ok 26 - useFetch parses JSON and text, maps results, persists mutations and revalidates after restart
+  ---
+  duration_ms: 62.848
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFetch accepts complex bodies and keeps a stable key across render-created Request values
+ok 27 - useFetch accepts complex bodies and keeps a stable key across render-created Request values
+  ---
+  duration_ms: 22.966917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFetch custom Response parsing handles text and headers
+ok 28 - useFetch custom Response parsing handles text and headers
+  ---
+  duration_ms: 20.77475
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useFetch cursor pagination appends pages but persists only the first page
+ok 29 - useFetch cursor pagination appends pages but persists only the first page
+  ---
+  duration_ms: 21.238
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFetch does not resolve a disabled paginated factory until enabled
+ok 30 - useFetch does not resolve a disabled paginated factory until enabled
+  ---
+  duration_ms: 37.53875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFetch pagination uses the official default mapping when mapResult is omitted
+ok 31 - useFetch pagination uses the official default mapping when mapResult is omitted
+  ---
+  duration_ms: 13.497833
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Error: factory failed
+#     at file:///Users/corrin/codexProjects/xcast/extensions/bridge/fetch.test.mjs:274:35
+#     at file:///Users/corrin/codexProjects/xcast/extensions/bridge/utils.mjs:482:34
+# Subtest: useFetch reports paginated URL factory failures through the hook lifecycle
+ok 32 - useFetch reports paginated URL factory failures through the hook lifecycle
+  ---
+  duration_ms: 7.766916
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFetch aborts stale searches, keeps previous data and ignores late responses
+ok 33 - useFetch aborts stale searches, keeps previous data and ignores late responses
+  ---
+  duration_ms: 19.748834
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFetch HTTP errors preserve cache, retry and optimistic rollback
+ok 34 - useFetch HTTP errors preserve cache, retry and optimistic rollback
+  ---
+  duration_ms: 33.804667
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form storeValue restores form and search dropdown values after a worker restart
+ok 35 - Form storeValue restores form and search dropdown values after a worker restart
+  ---
+  duration_ms: 28.961625
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: enableDrafts preserves a popped form while non-draft forms reset
+ok 36 - enableDrafts preserves a popped form while non-draft forms reset
+  ---
+  duration_ms: 44.015208
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: enableDrafts restores drafts after a worker restart and clears them after submit
+ok 37 - enableDrafts restores drafts after a worker restart and clears them after submit
+  ---
+  duration_ms: 33.460708
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: enableDrafts keeps the draft when submit fails
+ok 38 - enableDrafts keeps the draft when submit fails
+  ---
+  duration_ms: 9.724834
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: enableDrafts keeps the draft when onSubmit returns false
+ok 39 - enableDrafts keeps the draft when onSubmit returns false
+  ---
+  duration_ms: 9.138959
+  type: 'test'
+  ...
+# Subtest: withCache retains Date/Buffer, caches falsy/undefined results, clears the function namespace
+ok 40 - withCache retains Date/Buffer, caches falsy/undefined results, clears the function namespace
+  ---
+  duration_ms: 23.882833
+  type: 'test'
+  ...
+# Subtest: withCache expires, validates, isolates suffixes and never caches rejection
+ok 41 - withCache expires, validates, isolates suffixes and never caches rejection
+  ---
+  duration_ms: 51.323875
+  type: 'test'
+  ...
+# Subtest: withCache keys distinguish argument types, preserve object order independence and accept cycles
+ok 42 - withCache keys distinguish argument types, preserve object order independence and accept cycles
+  ---
+  duration_ms: 14.167125
+  type: 'test'
+  ...
+# Subtest: withCache survives a fresh worker process
+ok 43 - withCache survives a fresh worker process
+  ---
+  duration_ms: 226.244416
+  type: 'test'
+  ...
+# Subtest: progress icons represent empty, partial and full rings with semantic colors and escaped attributes
+ok 44 - progress icons represent empty, partial and full rings with semantic colors and escaped attributes
+  ---
+  duration_ms: 0.381625
+  type: 'test'
+  ...
+# Subtest: avatar icons preserve Unicode initials, stable colors, gradient options and XML escaping
+ok 45 - avatar icons preserve Unicode initials, stable colors, gradient options and XML escaping
+  ---
+  duration_ms: 0.504375
+  type: 'test'
+  ...
+# Subtest: favicons expose host-only public URLs and preserve fallback/mask across providers
+ok 46 - favicons expose host-only public URLs and preserve fallback/mask across providers
+  ---
+  duration_ms: 0.295667
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: helper icons travel through real React List image normalization
+ok 47 - helper icons travel through real React List image normalization
+  ---
+  duration_ms: 9.232083
+  type: 'test'
+  ...
+# Subtest: accepts a no-view command and rejects duplicate names
+ok 48 - accepts a no-view command and rejects duplicate names
+  ---
+  duration_ms: 45.754084
+  type: 'test'
+  ...
+# Subtest: preserves extension and command preference declarations
+ok 49 - preserves extension and command preference declarations
+  ---
+  duration_ms: 5.248458
+  type: 'test'
+  ...
+# Subtest: preserves Raycast command metadata and parses background intervals
+ok 50 - preserves Raycast command metadata and parses background intervals
+  ---
+  duration_ms: 4.152375
+  type: 'test'
+  ...
+# Subtest: enforces the documented one-minute interval floor and command modes
+ok 51 - enforces the documented one-minute interval floor and command modes
+  ---
+  duration_ms: 0.200667
+  type: 'test'
+  ...
+# Subtest: rejects intervals on view commands
+ok 52 - rejects intervals on view commands
+  ---
+  duration_ms: 2.769791
+  type: 'test'
+  ...
+# Subtest: normalizes extension AI model provider entrypoints
+ok 53 - normalizes extension AI model provider entrypoints
+  ---
+  duration_ms: 4.218333
+  type: 'test'
+  ...
+# Subtest: normalizes official tool metadata and resource provider entrypoint
+ok 54 - normalizes official tool metadata and resource provider entrypoint
+  ---
+  duration_ms: 4.33125
+  type: 'test'
+  ...
+# Subtest: validates argument and preference schemas without dropping declarations
+ok 55 - validates argument and preference schemas without dropping declarations
+  ---
+  duration_ms: 4.076833
+  type: 'test'
+  ...
+# Subtest: rejects malformed platform, tool metadata, and command flags
+ok 56 - rejects malformed platform, tool metadata, and command flags
+  ---
+  duration_ms: 6.906125
+  type: 'test'
+  ...
+# Subtest: validates official access, title, and platform-specific preference defaults
+ok 57 - validates official access, title, and platform-specific preference defaults
+  ---
+  duration_ms: 9.962958
+  type: 'test'
+  ...
+# Subtest: rejects malformed optional metadata and argument defaults
+ok 58 - rejects malformed optional metadata and argument defaults
+  ---
+  duration_ms: 8.0835
+  type: 'test'
+  ...
+# Subtest: OAuthService provider presets use XCast-owned identity and official endpoints
+ok 59 - OAuthService provider presets use XCast-owned identity and official endpoints
+  ---
+  duration_ms: 1.339667
+  type: 'test'
+  ...
+# Subtest: OAuthService creates PKCE requests, saves parsed tokens and coalesces concurrent authorization
+ok 60 - OAuthService creates PKCE requests, saves parsed tokens and coalesces concurrent authorization
+  ---
+  duration_ms: 1.310834
+  type: 'test'
+  ...
+# Subtest: OAuthService refreshes expired tokens, uses configured encoding/parser, and retains omitted refresh/id/scope
+ok 61 - OAuthService refreshes expired tokens, uses configured encoding/parser, and retains omitted refresh/id/scope
+  ---
+  duration_ms: 0.230208
+  type: 'test'
+  ...
+# Subtest: OAuthService keeps expired tokens without refresh tokens
+ok 62 - OAuthService keeps expired tokens without refresh tokens
+  ---
+  duration_ms: 0.152209
+  type: 'test'
+  ...
+# Subtest: OAuthService persists refresh-token rotation and reauthorizes after any refresh HTTP failure
+ok 63 - OAuthService persists refresh-token rotation and reauthorizes after any refresh HTTP failure
+  ---
+  duration_ms: 0.760583
+  type: 'test'
+  ...
+# Subtest: OAuthService reauthorizes for expanded scopes and validates provider parser results before storage
+ok 64 - OAuthService reauthorizes for expanded scopes and validates provider parser results before storage
+  ---
+  duration_ms: 0.923292
+  type: 'test'
+  ...
+# Subtest: OAuthService personal tokens avoid host/network and constructor rejects unsupported options
+ok 65 - OAuthService personal tokens avoid host/network and constructor rejects unsupported options
+  ---
+  duration_ms: 0.955042
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: withAccessToken authorizes views before rendering, preserves props and exposes token to callbacks/helpers
+ok 66 - withAccessToken authorizes views before rendering, preserves props and exposes token to callbacks/helpers
+  ---
+  duration_ms: 12.827792
+  type: 'test'
+  ...
+# Subtest: withAccessToken supports personal no-view commands and suppresses authorization after command changes
+ok 67 - withAccessToken supports personal no-view commands and suppresses authorization after command changes
+  ---
+  duration_ms: 0.472125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: withAccessToken renders failures with Retry and suppresses late callbacks after unmount
+ok 68 - withAccessToken renders failures with Retry and suppresses late callbacks after unmount
+  ---
+  duration_ms: 38.736708
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: withAccessToken authenticates menu-bar commands and returns idToken in onAuthorize
+ok 69 - withAccessToken authenticates menu-bar commands and returns idToken in onAuthorize
+  ---
+  duration_ms: 10.874916
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: withAccessToken clears its token immediately when unmounted during asynchronous onAuthorize
+ok 70 - withAccessToken clears its token immediately when unmounted during asynchronous onAuthorize
+  ---
+  duration_ms: 10.67875
+  type: 'test'
+  ...
+# Subtest: native OAuth follows PKCE with XCast-owned App and AppURI callback identities
+ok 71 - native OAuth follows PKCE with XCast-owned App and AppURI callback identities
+  ---
+  duration_ms: 3.705292
+  type: 'test'
+  ...
+# Subtest: loopback reservation supplies the same redirect to authorization and token exchange
+ok 72 - loopback reservation supplies the same redirect to authorization and token exchange
+  ---
+  duration_ms: 1.313167
+  type: 'test'
+  ...
+# Subtest: occupied fixed loopback port fails before opening authorization
+ok 73 - occupied fixed loopback port fails before opening authorization
+  ---
+  duration_ms: 0.42425
+  type: 'test'
+  ...
+# Subtest: Web requires an owned HTTPS relay and supports the documented redirect_uri override
+ok 74 - Web requires an owned HTTPS relay and supports the documented redirect_uri override
+  ---
+  duration_ms: 0.66
+  type: 'test'
+  ...
+# Subtest: CIMD requires an owned metadata URL and accepts an explicit client ID
+ok 75 - CIMD requires an owned metadata URL and accepts an explicit client ID
+  ---
+  duration_ms: 0.390125
+  type: 'test'
+  ...
+# Subtest: custom authorize URLs preserve state, client ID, redirect and S256 binding without duplicate parameters
+ok 76 - custom authorize URLs preserve state, client ID, redirect and S256 binding without duplicate parameters
+  ---
+  duration_ms: 1.395708
+  type: 'test'
+  ...
+# Subtest: OAuth rejects unsafe endpoints, callback identities and PKCE overrides
+ok 77 - OAuth rejects unsafe endpoints, callback identities and PKCE overrides
+  ---
+  duration_ms: 1.565834
+  type: 'test'
+  ...
+# Subtest: OAuth callbacks identify the invoking extension and providerId namespaces stored tokens
+ok 78 - OAuth callbacks identify the invoking extension and providerId namespaces stored tokens
+  ---
+  duration_ms: 0.922417
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List preserves title/subtitle tooltips and accessory icons in live snapshots
+ok 79 - List preserves title/subtitle tooltips and accessory icons in live snapshots
+  ---
+  duration_ms: 9.904334
+  type: 'test'
+  ...
+# Subtest: EmptyView retains its image when filtering removes the last item
+ok 80 - EmptyView retains its image when filtering removes the last item
+  ---
+  duration_ms: 3.685708
+  type: 'test'
+  ...
+# Subtest: runProcess forwards argv and parses output
+ok 81 - runProcess forwards argv and parses output
+  ---
+  duration_ms: 0.812792
+  type: 'test'
+  ...
+# Subtest: runAppleScript supports parser and abort
+ok 82 - runAppleScript supports parser and abort
+  ---
+  duration_ms: 0.807458
+  type: 'test'
+  ...
+# Subtest: runProcess preserves nonzero process result for hook parser
+ok 83 - runProcess preserves nonzero process result for hook parser
+  ---
+  duration_ms: 0.078417
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: custom detail and metadata components render hooks and update dynamically
+ok 84 - custom detail and metadata components render hooks and update dynamically
+  ---
+  duration_ms: 41.318083
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: custom search accessory renders dropdown options and callback state
+ok 85 - custom search accessory renders dropdown options and callback state
+  ---
+  duration_ms: 17.036083
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: custom list root actions render and coexist with item actions
+ok 86 - custom list root actions render and coexist with item actions
+  ---
+  duration_ms: 2.193791
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: custom empty-view actions render through the live React slot
+ok 87 - custom empty-view actions render through the live React slot
+  ---
+  duration_ms: 2.549875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: action style and autoFocus survive the host action snapshot
+ok 88 - action style and autoFocus survive the host action snapshot
+  ---
+  duration_ms: 6.124541
+  type: 'test'
+  ...
+# Subtest: list accessories preserve Raycast metadata and legacy text values
+ok 89 - list accessories preserve Raycast metadata and legacy text values
+  ---
+  duration_ms: 3.126375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: executeSQL validates inputs and mediates typed rows through the host
+ok 90 - executeSQL validates inputs and mediates typed rows through the host
+  ---
+  duration_ms: 0.977917
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useSQL supports execute gating, lifecycle callbacks, query changes and stale suppression
+ok 91 - useSQL supports execute gating, lifecycle callbacks, query changes and stale suppression
+  ---
+  duration_ms: 45.208917
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useSQL exposes permission priming, settings action and retry, then clears permissionView
+ok 92 - useSQL exposes permission priming, settings action and retry, then clears permissionView
+  ---
+  duration_ms: 36.693041
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useSQL preserves generic errors and supports optimistic mutation rollback and revalidation
+ok 93 - useSQL preserves generic errors and supports optimistic mutation rollback and revalidation
+  ---
+  duration_ms: 40.646291
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useStreamJSON transforms, filters and paginates while caching only first page
+ok 94 - useStreamJSON transforms, filters and paginates while caching only first page
+  ---
+  duration_ms: 34.687708
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useStreamJSON dataPath, transform/filter and pagination expose List pagination
+ok 95 - useStreamJSON dataPath, transform/filter and pagination expose List pagination
+  ---
+  duration_ms: 20.567417
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useStreamJSON supports file URLs and execute gating
+ok 96 - useStreamJSON supports file URLs and execute gating
+  ---
+  duration_ms: 15.201125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useStreamJSON emits completed array items before the HTTP stream closes
+ok 97 - useStreamJSON emits completed array items before the HTTP stream closes
+  ---
+  duration_ms: 21.016541
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: RegExp dataPath locates and streams a nested array
+ok 98 - RegExp dataPath locates and streams a nested array
+  ---
+  duration_ms: 18.287959
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useStreamJSON reports malformed JSON only after stream closes
+ok 99 - useStreamJSON reports malformed JSON only after stream closes
+  ---
+  duration_ms: 10.36775
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: string dataPath matches the complete nested path, not a same-named sibling
+ok 100 - string dataPath matches the complete nested path, not a same-named sibling
+  ---
+  duration_ms: 11.767167
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: nested arrays reject truncated JSON and trailing garbage at EOF
+ok 101 - nested arrays reject truncated JSON and trailing garbage at EOF
+  ---
+  duration_ms: 9.03825
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: a nested array emits its first item before the HTTP body closes
+ok 102 - a nested array emits its first item before the HTTP body closes
+  ---
+  duration_ms: 10.64675
+  type: 'test'
+  ...
+# Subtest: tool contracts validate confirmation, input and result
+ok 103 - tool contracts validate confirmation, input and result
+  ---
+  duration_ms: 0.974583
+  type: 'test'
+  ...
+# Subtest: mention results are bounded and require a resource
+ok 104 - mention results are bounded and require a resource
+  ---
+  duration_ms: 4.056333
+  type: 'test'
+  ...
+# Subtest: confirmation approval is request-id scoped and cancellation rejects
+ok 105 - confirmation approval is request-id scoped and cancellation rejects
+  ---
+  duration_ms: 0.486791
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useForm reset only replaces state for explicit truthy values
+ok 106 - useForm reset only replaces state for explicit truthy values
+  ---
+  duration_ms: 17.440417
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: usePromise matches Raycast pagination callbacks and pagination shape
+ok 107 - usePromise matches Raycast pagination callbacks and pagination shape
+  ---
+  duration_ms: 10.552333
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: usePromise uses Raycast default page size when the first page is terminal
+ok 108 - usePromise uses Raycast default page size when the first page is terminal
+  ---
+  duration_ms: 1.824583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: usePromise binds Promise.all and ignores an aborted invocation
+ok 109 - usePromise binds Promise.all and ignores an aborted invocation
+  ---
+  duration_ms: 2.521041
+  type: 'test'
+  ...
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useAI streams into React, resets on prompt changes and suppresses stale completions
+ok 110 - useAI streams into React, resets on prompt changes and suppresses stale completions
+  ---
+  duration_ms: 51.9055
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useAI execute=false disables explicit revalidation until enabled, stream=false waits for full text
+ok 111 - useAI execute=false disables explicit revalidation until enabled, stream=false waits for full text
+  ---
+  duration_ms: 12.8415
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useAI provider failures expose errors and Retry replaces partial data
+ok 112 - useAI provider failures expose errors and Retry replaces partial data
+  ---
+  duration_ms: 18.018
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useAI cancels disabled and unmounted requests without late callbacks or error toasts
+ok 113 - useAI cancels disabled and unmounted requests without late callbacks or error toasts
+  ---
+  duration_ms: 27.922959
+  type: 'test'
+  ...
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useAI uses the latest callbacks without restarting and keeps onData outside completion
+ok 114 - useAI uses the latest callbacks without restarting and keeps onData outside completion
+  ---
+  duration_ms: 15.941833
+  type: 'test'
+  ...
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useAI custom error callbacks suppress default toasts and receive normalized failures
+ok 115 - useAI custom error callbacks suppress default toasts and receive normalized failures
+  ---
+  duration_ms: 7.639
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useFrecencySorting persists visits, resets one item, preserves input and isolates namespaces
+ok 116 - useFrecencySorting persists visits, resets one item, preserves input and isolates namespaces
+  ---
+  duration_ms: 18.424917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to null inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFrecencySorting decays old visits, supports custom keys and migrates legacy entries on writes
+ok 117 - useFrecencySorting decays old visits, supports custom keys and migrates legacy entries on writes
+  ---
+  duration_ms: 44.627333
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Consumer inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Consumer inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useFrecencySorting synchronizes consumers and handles an empty input
+ok 118 - useFrecencySorting synchronizes consumers and handles an empty input
+  ---
+  duration_ms: 23.773625
+  type: 'test'
+  ...
+# Subtest: showFailureToast copies logs on demand and retains a custom primary action
+ok 119 - showFailureToast copies logs on demand and retains a custom primary action
+  ---
+  duration_ms: 0.397
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: BrowserExtension validates options and uses host calls
+ok 120 - BrowserExtension validates options and uses host calls
+  ---
+  duration_ms: 1.553541
+  type: 'test'
+  ...
+# Subtest: deprecated runtime exports retain their public identities and values
+ok 121 - deprecated runtime exports retain their public identities and values
+  ---
+  duration_ms: 0.253417
+  type: 'test'
+  ...
+# Subtest: preference editors request distinct host scopes
+ok 122 - preference editors request distinct host scopes
+  ---
+  duration_ms: 0.195583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List and Grid sections retain headings after filtering
+ok 123 - List and Grid sections retain headings after filtering
+  ---
+  duration_ms: 18.036917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List and Grid selection callbacks receive stable IDs and null for empty results
+ok 124 - List and Grid selection callbacks receive stable IDs and null for empty results
+  ---
+  duration_ms: 9.534708
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: CreateQuicklink and CreateSnippet open prefilled native editors
+ok 125 - CreateQuicklink and CreateSnippet open prefilled native editors
+  ---
+  duration_ms: 9.249917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: CreateQuicklink normalizes an Application object for the host protocol
+ok 126 - CreateQuicklink normalizes an Application object for the host protocol
+  ---
+  duration_ms: 5.291792
+  type: 'test'
+  ...
+# Subtest: updateCommandMetadata forwards subtitle updates and clearing to the host
+ok 127 - updateCommandMetadata forwards subtitle updates and clearing to the host
+  ---
+  duration_ms: 0.575208
+  type: 'test'
+  ...
+# Subtest: deprecated randomId and specialKeys exports remain importable
+ok 128 - deprecated randomId and specialKeys exports remain importable
+  ---
+  duration_ms: 1.113
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: ActionPanel.Submenu opens nested actions and Escape returns to its parent
+ok 129 - ActionPanel.Submenu opens nested actions and Escape returns to its parent
+  ---
+  duration_ms: 7.3105
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: changing selected item closes its action submenu
+ok 130 - changing selected item closes its action submenu
+  ---
+  duration_ms: 4.520542
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: ActionPanel.Submenu onOpen can populate nested actions through React state
+ok 131 - ActionPanel.Submenu onOpen can populate nested actions through React state
+  ---
+  duration_ms: 4.153875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.OpenWith lists capable apps and opens with the selected app
+ok 132 - Action.OpenWith lists capable apps and opens with the selected app
+  ---
+  duration_ms: 2.833792
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.OpenWith accepts a file URL path
+ok 133 - Action.OpenWith accepts a file URL path
+  ---
+  duration_ms: 1.203292
+  type: 'test'
+  ...
+# Subtest: application and Finder queries use the host protocol
+ok 134 - application and Finder queries use the host protocol
+  ---
+  duration_ms: 0.213416
+  type: 'test'
+  ...
+# Subtest: window management queries and bounds changes use the host protocol
+ok 135 - window management queries and bounds changes use the host protocol
+  ---
+  duration_ms: 0.194334
+  type: 'test'
+  ...
+# Subtest: file host APIs convert Buffer and file URL paths before sending
+ok 136 - file host APIs convert Buffer and file URL paths before sending
+  ---
+  duration_ms: 0.171583
+  type: 'test'
+  ...
+# Subtest: trash sends one or more paths through the host
+ok 137 - trash sends one or more paths through the host
+  ---
+  duration_ms: 0.136833
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.Trash waits for host success before onTrash
+ok 138 - Action.Trash waits for host success before onTrash
+  ---
+  duration_ms: 1.879292
+  type: 'test'
+  ...
+# Subtest: public deprecated component aliases point to working components
+ok 139 - public deprecated component aliases point to working components
+  ---
+  duration_ms: 0.107333
+  type: 'test'
+  ...
+# Subtest: Icon and Color expose the public Raycast 2.10.1 enum values
+ok 140 - Icon and Color expose the public Raycast 2.10.1 enum values
+  ---
+  duration_ms: 0.045791
+  type: 'test'
+  ...
+# Subtest: Toast supports updating and hiding a visible notification
+ok 141 - Toast supports updating and hiding a visible notification
+  ---
+  duration_ms: 0.272125
+  type: 'test'
+  ...
+# Subtest: Toast action invokes the live callback and rejects hidden actions
+ok 142 - Toast action invokes the live callback and rejects hidden actions
+  ---
+  duration_ms: 0.121583
+  type: 'test'
+  ...
+# Subtest: confirmAlert returns the host choice and invokes only its action
+ok 143 - confirmAlert returns the host choice and invokes only its action
+  ---
+  duration_ms: 0.229209
+  type: 'test'
+  ...
+# Subtest: List and Grid snapshots preserve built-in and extension icon sources
+ok 144 - List and Grid snapshots preserve built-in and extension icon sources
+  ---
+  duration_ms: 4.422125
+  type: 'test'
+  ...
+# Subtest: ImageLike light/dark variants follow the host appearance
+ok 145 - ImageLike light/dark variants follow the host appearance
+  ---
+  duration_ms: 0.940667
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Grid content and columns survive the live React snapshot
+ok 146 - Grid content and columns survive the live React snapshot
+  ---
+  duration_ms: 1.303125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List/Grid controlled search, selection, and deprecated Grid itemSize survive snapshots
+ok 147 - List/Grid controlled search, selection, and deprecated Grid itemSize survive snapshots
+  ---
+  duration_ms: 0.986625
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: controlled List props follow later React prop changes after user interaction
+ok 148 - controlled List props follow later React prop changes after user interaction
+  ---
+  duration_ms: 1.999083
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: selection snapshots carry a monotonic revision across host and controlled updates
+ok 149 - selection snapshots carry a monotonic revision across host and controlled updates
+  ---
+  duration_ms: 1.163416
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: selection revision is acknowledged at the top-level view protocol
+ok 150 - selection revision is acknowledged at the top-level view protocol
+  ---
+  duration_ms: 0.612083
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Grid section layout overrides survive the live React snapshot
+ok 151 - Grid section layout overrides survive the live React snapshot
+  ---
+  duration_ms: 0.803209
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action icons are included in the live view snapshot
+ok 152 - Action icons are included in the live view snapshot
+  ---
+  duration_ms: 1.659583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: ImageLike wrappers and relative accessory dates retain official semantics
+ok 153 - ImageLike wrappers and relative accessory dates retain official semantics
+  ---
+  duration_ms: 0.875833
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Grid ImageLike tooltips survive both rendering paths
+ok 154 - Grid ImageLike tooltips survive both rendering paths
+  ---
+  duration_ms: 0.998666
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action shortcuts survive the view snapshot and remain bound to live callbacks
+ok 155 - Action shortcuts survive the view snapshot and remain bound to live callbacks
+  ---
+  duration_ms: 1.194041
+  type: 'test'
+  ...
+# Subtest: Form.LinkAccessory opens its current target through the host
+ok 156 - Form.LinkAccessory opens its current target through the host
+  ---
+  duration_ms: 1.976625
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Cache persists by extension and namespace, evicts least recently used data, and notifies subscribers
+ok 157 - Cache persists by extension and namespace, evicts least recently used data, and notifies subscribers
+  ---
+  duration_ms: 9.047167
+  type: 'test'
+  ...
+# Subtest: diagnostics report exceptions and heap measurements to the extension log
+ok 158 - diagnostics report exceptions and heap measurements to the extension log
+  ---
+  duration_ms: 0.278667
+  type: 'test'
+  ...
+# Subtest: AI.ask streams host chunks and returns the complete answer
+ok 159 - AI.ask streams host chunks and returns the complete answer
+  ---
+  duration_ms: 0.246875
+  type: 'test'
+  ...
+# Subtest: AI.ask maps Raycast creativity levels and aborts its public promise
+ok 160 - AI.ask maps Raycast creativity levels and aborts its public promise
+  ---
+  duration_ms: 0.125208
+  type: 'test'
+  ...
+# Subtest: AI.experimental_decide validates questions and normalizes structured answers
+ok 161 - AI.experimental_decide validates questions and normalizes structured answers
+  ---
+  duration_ms: 0.283875
+  type: 'test'
+  ...
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: async action publishes React updates before its host request finishes
+ok 162 - async action publishes React updates before its host request finishes
+  ---
+  duration_ms: 2.374834
+  type: 'test'
+  ...
+# Subtest: launchCommand forwards launch properties and waits for host acceptance
+ok 163 - launchCommand forwards launch properties and waits for host acceptance
+  ---
+  duration_ms: 0.169542
+  type: 'test'
+  ...
+# Subtest: launchCommand forwards cross-extension identity and fallback text only after host approval
+ok 164 - launchCommand forwards cross-extension identity and fallback text only after host approval
+  ---
+  duration_ms: 0.12025
+  type: 'test'
+  ...
+# Subtest: OAuth PKCE binds state, exchanges a code and uses host token storage
+ok 165 - OAuth PKCE binds state, exchanges a code and uses host token storage
+  ---
+  duration_ms: 0.679541
+  type: 'test'
+  ...
+# Subtest: MenuBarExtra publishes sections and dispatches item clicks
+ok 166 - MenuBarExtra publishes sections and dispatches item clicks
+  ---
+  duration_ms: 0.984083
+  type: 'test'
+  ...
+# Subtest: MenuBarExtra republishes React state after a native item click
+ok 167 - MenuBarExtra republishes React state after a native item click
+  ---
+  duration_ms: 0.64425
+  type: 'test'
+  ...
+# Subtest: MenuBarExtra serializes root and item presentation metadata
+ok 168 - MenuBarExtra serializes root and item presentation metadata
+  ---
+  duration_ms: 0.439667
+  type: 'test'
+  ...
+# Subtest: MenuBarExtra serializes item tooltip and alternate action
+ok 169 - MenuBarExtra serializes item tooltip and alternate action
+  ---
+  duration_ms: 0.749708
+  type: 'test'
+  ...
+# Subtest: window close APIs wait for host success and forward root options
+ok 170 - window close APIs wait for host success and forward root options
+  ---
+  duration_ms: 0.197875
+  type: 'test'
+  ...
+# Subtest: popToRoot removes pushed pages and clearSearchBar updates the host input
+ok 171 - popToRoot removes pushed pages and clearSearchBar updates the host input
+  ---
+  duration_ms: 1.936667
+  type: 'test'
+  ...
+# Subtest: List keywords filter results and text accessories appear in the snapshot
+ok 172 - List keywords filter results and text accessories appear in the snapshot
+  ---
+  duration_ms: 2.187917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: search snapshots carry the host revision even when controlled callbacks replace text
+ok 173 - search snapshots carry the host revision even when controlled callbacks replace text
+  ---
+  duration_ms: 1.311916
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Grid, Detail, and Form forward isLoading to host snapshots
+ok 174 - Grid, Detail, and Form forward isLoading to host snapshots
+  ---
+  duration_ms: 1.388375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: EmptyView description and actions remain available after filtering removes all items
+ok 175 - EmptyView description and actions remain available after filtering removes all items
+  ---
+  duration_ms: 0.748375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List item detail and Detail metadata survive React updates and filtering
+ok 176 - List item detail and Detail metadata survive React updates and filtering
+  ---
+  duration_ms: 5.004042
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Detail metadata preserves label colors/icons and invokes TagList item actions
+ok 177 - Detail metadata preserves label colors/icons and invokes TagList item actions
+  ---
+  duration_ms: 1.627625
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List.Item.Detail registers TagList item actions
+ok 178 - List.Item.Detail registers TagList item actions
+  ---
+  duration_ms: 1.408583
+  type: 'test'
+  ...
+# Subtest: List accessory text objects preserve their value and color
+ok 179 - List accessory text objects preserve their value and color
+  ---
+  duration_ms: 0.270125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List and Grid search dropdown changes options through React callbacks
+ok 180 - List and Grid search dropdown changes options through React callbacks
+  ---
+  duration_ms: 2.455208
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: search dropdown preserves throttle, icon and keywords metadata
+ok 181 - search dropdown preserves throttle, icon and keywords metadata
+  ---
+  duration_ms: 0.692458
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useId stays stable and useActionPanel updates active actions
+ok 182 - useId stays stable and useActionPanel updates active actions
+  ---
+  duration_ms: 2.138417
+  type: 'test'
+  ...
+# Subtest: custom action components render with hooks and action-panel context
+ok 183 - custom action components render with hooks and action-panel context
+  ---
+  duration_ms: 1.623375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: useCachedState persists across sessions and synchronizes mounted components
+ok 184 - useCachedState persists across sessions and synchronizes mounted components
+  ---
+  duration_ms: 10.41775
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useLocalStorage loads JSON values, persists updates, and removes them
+ok 185 - useLocalStorage loads JSON values, persists updates, and removes them
+  ---
+  duration_ms: 35.042
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: usePromise tracks arguments, ignores stale results, revalidates and rolls back failed mutations
+ok 186 - usePromise tracks arguments, ignores stale results, revalidates and rolls back failed mutations
+  ---
+  duration_ms: 35.259208
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: usePromise respects execute=false and can skip revalidation after mutation
+ok 187 - usePromise respects execute=false and can skip revalidation after mutation
+  ---
+  duration_ms: 7.400583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: paginated usePromise accumulates pages, passes cursor and last item, and resets on revalidate
+ok 188 - paginated usePromise accumulates pages, passes cursor and last item, and resets on revalidate
+  ---
+  duration_ms: 15.65275
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useCachedPromise restores stale data across command runs and separates argument caches
+ok 189 - useCachedPromise restores stale data across command runs and separates argument caches
+  ---
+  duration_ms: 53.9275
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# An update to Screen inside a test was not wrapped in act(...).
+# When testing, code that causes React state updates should be wrapped into act(...):
+# act(() => {
+#   /* fire events that update state */
+# });
+# /* assert on the output */
+# This ensures that you're testing the behavior the user would see in the browser. Learn more at https://react.dev/link/wrap-tests-with-act
+# Subtest: useForm validates, focuses the first error, tracks values and resets
+ok 190 - useForm validates, focuses the first error, tracks values and resets
+  ---
+  duration_ms: 12.714625
+  type: 'test'
+  ...
+# Subtest: worker resolves @raycast/utils in an extension command
+ok 191 - worker resolves @raycast/utils in an extension command
+  ---
+  duration_ms: 105.836459
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: worker associates queued search controls with ordered snapshot revisions
+ok 192 - worker associates queued search controls with ordered snapshot revisions
+  ---
+  duration_ms: 98.858709
+  type: 'test'
+  ...
+# Subtest: preference defaults merge with command defaults and configured values
+ok 193 - preference defaults merge with command defaults and configured values
+  ---
+  duration_ms: 0.214541
+  type: 'test'
+  ...
+# Subtest: preference values can arrive in the invoke runtime without environment plaintext
+ok 194 - preference values can arrive in the invoke runtime without environment plaintext
+  ---
+  duration_ms: 0.069125
+  type: 'test'
+  ...
+# Subtest: environment exposes command paths and metadata
+ok 195 - environment exposes command paths and metadata
+  ---
+  duration_ms: 0.163041
+  type: 'test'
+  ...
+# Subtest: environment.launchType follows each runtime invocation
+ok 196 - environment.launchType follows each runtime invocation
+  ---
+  duration_ms: 0.052
+  type: 'test'
+  ...
+# Subtest: environment appearance, text size, version, and development mode follow host runtime values
+ok 197 - environment appearance, text size, version, and development mode follow host runtime values
+  ---
+  duration_ms: 0.057
+  type: 'test'
+  ...
+# Subtest: environment.canAccess(AI) reflects host capability without exposing credentials
+ok 198 - environment.canAccess(AI) reflects host capability without exposing credentials
+  ---
+  duration_ms: 0.041292
+  type: 'test'
+  ...
+# Subtest: clipboard read and clear use host calls
+ok 199 - clipboard read and clear use host calls
+  ---
+  duration_ms: 0.131291
+  type: 'test'
+  ...
+# Subtest: clipboard file and HTML preserve their public content shape
+ok 200 - clipboard file and HTML preserve their public content shape
+  ---
+  duration_ms: 0.24325
+  type: 'test'
+  ...
+# Subtest: clipboard accepts every Node PathLike file form
+ok 201 - clipboard accepts every Node PathLike file form
+  ---
+  duration_ms: 0.420333
+  type: 'test'
+  ...
+# Subtest: open accepts an HTTPS URL object
+ok 202 - open accepts an HTTPS URL object
+  ---
+  duration_ms: 0.062041
+  type: 'test'
+  ...
+# Subtest: clipboard decodes binary file paths from the host
+ok 203 - clipboard decodes binary file paths from the host
+  ---
+  duration_ms: 0.085417
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: copy action accepts a number and calls onCopy after the host responds
+ok 204 - copy action accepts a number and calls onCopy after the host responds
+  ---
+  duration_ms: 2.522416
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Clipboard.paste and Action.Paste delegate to host and await successful paste
+ok 205 - Clipboard.paste and Action.Paste delegate to host and await successful paste
+  ---
+  duration_ms: 0.781792
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.ToggleQuickLook uses the selected item quickLook path
+ok 206 - Action.ToggleQuickLook uses the selected item quickLook path
+  ---
+  duration_ms: 0.854125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Quick Look accepts Raycast PathLike URLs and normalizes them once
+ok 207 - Quick Look accepts Raycast PathLike URLs and normalizes them once
+  ---
+  duration_ms: 0.81725
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.InstallMCPServer uses the host-owned installation path
+ok 208 - Action.InstallMCPServer uses the host-owned installation path
+  ---
+  duration_ms: 0.945917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: open and Finder actions call host before callbacks
+ok 209 - open and Finder actions call host before callbacks
+  ---
+  duration_ms: 1.0885
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: navigation onPop runs when the pushed page is removed
+ok 210 - navigation onPop runs when the pushed page is removed
+  ---
+  duration_ms: 1.142875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.Push commits the target page before onPush and returns parent state through onPop
+ok 211 - Action.Push commits the target page before onPush and returns parent state through onPop
+  ---
+  duration_ms: 1.75675
+  type: 'test'
+  ...
+# Subtest: initial view snapshots include grid, detail, and empty states
+ok 212 - initial view snapshots include grid, detail, and empty states
+  ---
+  duration_ms: 1.1455
+  type: 'test'
+  ...
+# Subtest: declarative list actions are included in a view snapshot
+ok 213 - declarative list actions are included in a view snapshot
+  ---
+  duration_ms: 0.310875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: view session updates React state and navigates with callback actions
+ok 214 - view session updates React state and navigates with callback actions
+  ---
+  duration_ms: 1.825458
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List search callback updates the active React view
+ok 215 - List search callback updates the active React view
+  ---
+  duration_ms: 0.648417
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List filters titles and subtitles unless filtering is disabled
+ok 216 - List filters titles and subtitles unless filtering is disabled
+  ---
+  duration_ms: 1.561667
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Grid delegates filtering to search callback by default
+ok 217 - Grid delegates filtering to search callback by default
+  ---
+  duration_ms: 1.517583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: List and Grid throttle search callbacks and keep the latest query
+ok 218 - List and Grid throttle search callbacks and keep the latest query
+  ---
+  duration_ms: 203.6635
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Grid filters with explicit filtering despite a search callback
+ok 219 - Grid filters with explicit filtering despite a search callback
+  ---
+  duration_ms: 0.947125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form text fields submit current values and emit controlled updates
+ok 220 - Form text fields submit current values and emit controlled updates
+  ---
+  duration_ms: 1.83625
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form date picker sends Date values to callbacks and rejects invalid dates
+ok 221 - Form date picker sends Date values to callbacks and rejects invalid dates
+  ---
+  duration_ms: 2.540125
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.PickDate exposes native picker metadata and calls back on confirmation
+ok 222 - Action.PickDate exposes native picker metadata and calls back on confirmation
+  ---
+  duration_ms: 0.958167
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Action.PickDate date mode preserves date-only bounds and null cancellation
+ok 223 - Action.PickDate date mode preserves date-only bounds and null cancellation
+  ---
+  duration_ms: 0.75375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form date picker defaults to date-time and enforces inclusive bounds
+ok 224 - Form date picker defaults to date-time and enforces inclusive bounds
+  ---
+  duration_ms: 1.998917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form password field keeps its value in the submit payload
+ok 225 - Form password field keeps its value in the submit payload
+  ---
+  duration_ms: 1.102791
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form checkbox changes and submits a boolean value
+ok 226 - Form checkbox changes and submits a boolean value
+  ---
+  duration_ms: 1.187708
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form dropdown exposes options and submits selected value
+ok 227 - Form dropdown exposes options and submits selected value
+  ---
+  duration_ms: 1.628667
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form controls preserve Raycast dropdown metadata and textarea markdown mode
+ok 228 - Form controls preserve Raycast dropdown metadata and textarea markdown mode
+  ---
+  duration_ms: 1.025542
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form dropdown honors defaultValue
+ok 229 - Form dropdown honors defaultValue
+  ---
+  duration_ms: 0.764875
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form TagPicker preserves array values through callbacks and submission
+ok 230 - Form TagPicker preserves array values through callbacks and submission
+  ---
+  duration_ms: 2.157542
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form TagPicker honors defaultValue and unchecked items
+ok 231 - Form TagPicker honors defaultValue and unchecked items
+  ---
+  duration_ms: 1.829917
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form FilePicker preserves path arrays and single-selection rules
+ok 232 - Form FilePicker preserves path arrays and single-selection rules
+  ---
+  duration_ms: 2.793375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form description and separator preserve order without entering submit values
+ok 233 - Form description and separator preserve order without entering submit values
+  ---
+  duration_ms: 1.548416
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form with only display rows submits an empty value object
+ok 234 - Form with only display rows submits an empty value object
+  ---
+  duration_ms: 1.613583
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form field metadata survives updates without entering submit values
+ok 235 - Form field metadata survives updates without entering submit values
+  ---
+  duration_ms: 1.677
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form focus callbacks receive current values in blur then focus order
+ok 236 - Form focus callbacks receive current values in blur then focus order
+  ---
+  duration_ms: 0.873167
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: FilePicker focus and blur expose binary paths as Buffer
+ok 237 - FilePicker focus and blur expose binary paths as Buffer
+  ---
+  duration_ms: 1.215667
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form refs focus fields and reset values to defaults
+ok 238 - Form refs focus fields and reset values to defaults
+  ---
+  duration_ms: 8.04575
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form reset queued by an action is safe when the session exits immediately
+ok 239 - Form reset queued by an action is safe when the session exits immediately
+  ---
+  duration_ms: 12.055375
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: Form reset does not apply to a navigated page with the same field id
+ok 240 - Form reset does not apply to a navigated page with the same field id
+  ---
+  duration_ms: 2.964958
+  type: 'test'
+  ...
+# Subtest: Form reset uses page identity across same-depth pop and push
+ok 241 - Form reset uses page identity across same-depth pop and push
+  ---
+  duration_ms: 1.947417
+  type: 'test'
+  ...
+# Subtest: extension logs stay off the JSON-lines channel
+ok 242 - extension logs stay off the JSON-lines channel
+  ---
+  duration_ms: 84.080834
+  type: 'test'
+  ...
+# Subtest: module command imports the API and persists LocalStorage
+ok 243 - module command imports the API and persists LocalStorage
+  ---
+  duration_ms: 85.102708
+  type: 'test'
+  ...
+# Subtest: commonjs command imports the API and persists LocalStorage
+ok 244 - commonjs command imports the API and persists LocalStorage
+  ---
+  duration_ms: 86.057458
+  type: 'test'
+  ...
+# Subtest: sandboxed command completes a host-mediated clipboard request
+ok 245 - sandboxed command completes a host-mediated clipboard request
+  ---
+  duration_ms: 82.100542
+  type: 'test'
+  ...
+# Subtest: worker round trips binary clipboard paths across JSON
+ok 246 - worker round trips binary clipboard paths across JSON
+  ---
+  duration_ms: 83.472125
+  type: 'test'
+  ...
+# Subtest: getSelectedText resolves a host selection and rejects a missing selection
+ok 247 - getSelectedText resolves a host selection and rejects a missing selection
+  ---
+  duration_ms: 0.176792
+  type: 'test'
+  ...
+# Subtest: React List view emits a structured initial snapshot
+ok 248 - React List view emits a structured initial snapshot
+  ---
+  duration_ms: 90.459667
+  type: 'test'
+  ...
+# Subtest: worker keeps a view alive for actions, updates and navigation
+ok 249 - worker keeps a view alive for actions, updates and navigation
+  ---
+  duration_ms: 96.989792
+  type: 'test'
+  ...
+# Subtest: worker close waits for an in-flight action and suppresses stale view updates
+ok 250 - worker close waits for an in-flight action and suppresses stale view updates
+  ---
+  duration_ms: 242.929709
+  type: 'test'
+  ...
+# react-test-renderer is deprecated. See https://react.dev/warnings/react-test-renderer
+# Subtest: deprecated render entry point starts a view without a default export
+ok 251 - deprecated render entry point starts a view without a default export
+  ---
+  duration_ms: 98.652459
+  type: 'test'
+  ...
+# Subtest: Clipboard privacy options and Action.CopyToClipboard keep sensitive data marked
+ok 252 - Clipboard privacy options and Action.CopyToClipboard keep sensitive data marked
+  ---
+  duration_ms: 1.168209
+  type: 'test'
+  ...
+# Subtest: authenticated session renders, handles an action and returns host calls
+ok 253 - authenticated session renders, handles an action and returns host calls
+  ---
+  duration_ms: 186.936292
+  type: 'test'
+  ...
+# Subtest: token length and event cursor are validated
+ok 254 - token length and event cursor are validated
+  ---
+  duration_ms: 7.095291
+  type: 'test'
+  ...
+# Subtest: HTTP authentication, paths, cursor and oversized input are enforced
+ok 255 - HTTP authentication, paths, cursor and oversized input are enforced
+  ---
+  duration_ms: 21.186417
+  type: 'test'
+  ...
+# Subtest: session limit is released and closing a session terminates its worker
+ok 256 - session limit is released and closing a session terminates its worker
+  ---
+  duration_ms: 116.990792
+  type: 'test'
+  ...
+# Subtest: idle sessions expire and their worker exits using shortened test timings
+ok 257 - idle sessions expire and their worker exits using shortened test timings
+  ---
+  duration_ms: 447.642917
+  type: 'test'
+  ...
+# Subtest: a slow request body reaches an absolute deadline and returns 408
+ok 258 - a slow request body reaches an absolute deadline and returns 408
+  ---
+  duration_ms: 154.720708
+  type: 'test'
+  ...
+# Subtest: hostile worker output is stopped without taking down the runtime
+ok 259 - hostile worker output is stopped without taking down the runtime
+  ---
+  duration_ms: 190.89625
+  type: 'test'
+  ...
+# Subtest: GUI test proxy observes sessions and simulates disconnect and recovery
+ok 260 - GUI test proxy observes sessions and simulates disconnect and recovery
+  ---
+  duration_ms: 52.341834
+  type: 'test'
+  ...
+# Subtest: dependency installation requires a lockfile and loads a third-party package
+ok 261 - dependency installation requires a lockfile and loads a third-party package
+  ---
+  duration_ms: 2917.452333
+  type: 'test'
+  ...
+# Subtest: capabilities example sends host requests and displays success and denial
+ok 262 - capabilities example sends host requests and displays success and denial
+  ---
+  duration_ms: 343.171041
+  type: 'test'
+  ...
+# Subtest: creates a permission-free SDK extension and never overwrites existing work
+ok 263 - creates a permission-free SDK extension and never overwrites existing work
+  ---
+  duration_ms: 14.388041
+  type: 'test'
+  ...
+1..263
+# tests 263
+# suites 0
+# pass 263
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 4832.845542

@@ -1,0 +1,1 @@
+{"name":"dependency-fixture","title":"Dependency Fixture","private":true,"type":"module","commands":[{"name":"hello","title":"Dependency Fixture","mode":"view"}],"dependencies":{"is-number":"7.0.0"}}

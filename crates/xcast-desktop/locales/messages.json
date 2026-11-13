@@ -1,0 +1,3647 @@
+{
+  "\nXCast saves this configuration but does not start it. Future tool use may require separate approval.": [
+    "\nXCast 会保存此配置，但不会启动服务。后续工具调用可能需要另行授权。",
+    "\nXCast 會儲存此設定，但不會啟動服務。後續工具呼叫可能需要另行授權。",
+    "\nXCast は設定を保存しますが、サーバーは起動しません。今後のツール使用には別途承認が必要な場合があります。"
+  ],
+  "# Extension Store\n\nBrowse or add local extensions on this Mac.\n\nOnline catalog status is loading or unavailable. No account required.": [
+    "# 扩展商店\n\n浏览或添加此 Mac 上的本地扩展。\n\n在线目录正在加载或暂不可用。无需账号。",
+    "# 擴展商店\n\n瀏覽或添加此 Mac 上的本地擴展。\n\n在線目錄正在加載或暫不可用。無需帳號。",
+    "# 拡張ストア\n\nこの Mac のローカル拡張機能を表示・追加します。\n\nオンラインカタログは読み込み中か利用できません。アカウントは不要です。"
+  ],
+  "## Account\n\nManage your sign-in and connected devices.\n\nLocal features work without an account.": [
+    "## 账号\n\n管理登录状态和已连接的设备。\n\n本地功能无需账号即可使用。",
+    "## 帳號\n\n管理登入狀態和已連線的裝置。\n\n本機功能無需帳號即可使用。",
+    "## アカウント\n\nログインと接続済みデバイスを管理します。\n\nローカル機能はアカウントなしで利用できます。"
+  ],
+  "## Docker extension\n\nThe signed catalog pins an immutable image digest. Containers can access the network. Host actions require permission. Docker administrators can read runtime tokens.": [
+    "## Docker 扩展\n\n签名目录固定不可变的镜像摘要。容器可以访问网络。宿主操作需要授权。Docker 管理员可以读取运行令牌。",
+    "## Docker 擴展\n\n簽名目錄固定不可變的鏡像摘要。容器可以訪問網路。宿主操作需要授權。Docker 管理員可以讀取運行令牌。",
+    "## Docker 拡張機能\n\n署名済みカタログで不変のイメージダイジェストを固定します。コンテナはネットワークにアクセスできます。ホスト操作には権限が必要です。Docker 管理者は実行時トークンを読み取れます。"
+  ],
+  "## Local extension\n\nThis local package has not been verified by the Store.": [
+    "## 本地扩展\n\n此本地软件包未经商店验证。",
+    "## 本地擴展\n\n此本地軟體包未經商店驗證。",
+    "## ローカル拡張機能\n\nこのローカルパッケージはストアで検証されていません。"
+  ],
+  "## Private Sync\n\nBackground sync: **{}**\n\n{}\n\nEnabling uploads your Quicklinks, Snippets and Notes to the configured server and checks every minute while XCast is open. Failures retry on the next interval.\n\nUses your signed-in Keychain session. Configure the server in Cloud Services in Settings. Local features work without an account. Disabling stops future runs; a running sync may finish.": [
+    "## 私有同步\n\n后台同步：**{}**\n\n{}\n\n启用后会将快捷链接、文本片段和笔记上传至配置的服务器，并在 XCast 运行时每分钟检查一次。失败后会在下一周期重试。\n\n使用已登录的钥匙串会话。可在设置的云服务中配置服务器。本地功能无需账号。禁用后停止后续同步，正在执行的同步可能仍会完成。",
+    "## 私有同步\n\n後台同步：**{}**\n\n{}\n\n啓用後會將快捷鏈接、文本片段和筆記上傳至配置的伺服器，並在 XCast 運行時每分鐘檢查一次。失敗後會在下一週期重試。\n\n使用已登錄的鑰匙串會話。可在設定的雲服務中配置伺服器。本地功能無需帳號。禁用後停止後續同步，正在執行的同步可能仍會完成。",
+    "## プライベート同期\n\nバックグラウンド同期：**{}**\n\n{}\n\n有効にするとクイックリンク、スニペット、ノートを設定済みサーバーへアップロードし、XCast の起動中は毎分確認します。失敗時は次の周期に再試行します。\n\nログイン済みのキーチェーンセッションを使います。設定のクラウドサービスでサーバーを指定してください。ローカル機能はアカウントなしで利用できます。無効にすると以後の実行は停止しますが、実行中の同期は完了する場合があります。"
+  ],
+  "## Private Sync Encryption\n\n{}\n\nE2EE encrypts Quicklinks, Snippets, Notes and their item IDs before upload. Enabling atomically replaces existing server records and rejects older plaintext clients. There is no disable or key rotation control.\n\nKeys stay in Keychain. Back up your recovery key privately with `xcast-desktop encryption export`; import it on each new device. Losing every copy makes synced data unrecoverable, including after a password reset.\n\nLocal SQLite, team sharing and AI are outside E2EE. The server still sees account, collection, ciphertext size, timing and deletion status. Old backups may contain pre-upgrade plaintext.": [
+    "## 私有同步加密\n\n{}\n\n端到端加密会在上传前加密快捷链接、文本片段、笔记及其条目 ID。启用时会原子替换服务器现有记录，并拒绝旧的明文客户端。目前没有禁用或轮换密钥的控制项。\n\n密钥保存在钥匙串中。请用 `xcast-desktop encryption export` 私密备份恢复密钥，并在每台新设备上导入。丢失所有副本后，同步数据将无法恢复，重置密码也无效。\n\n本地 SQLite、团队分享和 AI 不在端到端加密范围内。服务器仍可看到账号、集合、密文大小、时间和删除状态。旧备份可能包含升级前的明文。",
+    "## 私有同步加密\n\n{}\n\n端到端加密會在上傳前加密快捷鏈接、文本片段、筆記及其條目 ID。啓用時會原子替換伺服器現有記錄，並拒絕舊的明文客戶端。目前沒有禁用或輪換密鑰的控制項。\n\n密鑰保存在鑰匙串中。請用 `xcast-desktop encryption export` 私密備份恢復密鑰，並在每台新設備上導入。丟失所有副本後，同步資料將無法恢復，重置密碼也無效。\n\n本地 SQLite、團隊分享和 AI 不在端到端加密範圍內。伺服器仍可看到帳號、集合、密文大小、時間和刪除狀態。舊備份可能包含升級前的明文。",
+    "## プライベート同期の暗号化\n\n{}\n\nE2EE はアップロード前にクイックリンク、スニペット、ノートと項目 ID を暗号化します。有効にするとサーバーの既存レコードを一括置換し、古い平文クライアントを拒否します。無効化や鍵のローテーション機能はありません。\n\n鍵はキーチェーンに保存します。`xcast-desktop encryption export` で復旧鍵を安全にバックアップし、新しい端末にインポートしてください。すべてのコピーを失うと、パスワードをリセットしても同期データを復元できません。\n\nローカル SQLite、チーム共有、AI は E2EE の対象外です。サーバーはアカウント、コレクション、暗号文サイズ、時刻、削除状態を確認できます。古いバックアップに更新前の平文が含まれる場合があります。"
+  ],
+  "## Store extension\n\nCommands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions.": [
+    "## 商店扩展\n\n命令在受限工作进程中运行，可通过 XCast 请求操作和数据；文件读取隔离取决于 Node 权限。",
+    "## 商店擴展\n\n命令在受限工作進程中運行，可通過 XCast 請求操作和資料；檔案讀取隔離取決於 Node 權限。",
+    "## ストア拡張機能\n\nコマンドは制限付きワーカーで実行され、XCast を通じて操作やデータを要求できます。ファイルの読み取り隔離は Node の権限に依存します。"
+  ],
+  "## Store extension\n\nThe catalog metadata is signed. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions.": [
+    "## 商店扩展\n\n目录元数据经过签名。命令在受限工作进程中运行，可通过 XCast 请求操作和数据；文件读取隔离取决于 Node 权限。",
+    "## 商店擴展\n\n目錄元資料經過簽名。命令在受限工作進程中運行，可通過 XCast 請求操作和資料；檔案讀取隔離取決於 Node 權限。",
+    "## ストア拡張機能\n\nカタログのメタデータは署名済みです。コマンドは制限付きワーカーで実行され、XCast を通じて操作やデータを要求できます。ファイルの読み取り隔離は Node の権限に依存します。"
+  ],
+  "## Team billing\n\nReview your plan and monthly usage.\n\nUse Actions to upgrade or manage your subscription.": [
+    "## 团队账单\n\n查看套餐和每月用量。\n\n通过「操作」升级套餐或管理订阅。",
+    "## 團隊帳單\n\n查看方案和每月用量。\n\n透過「操作」升級方案或管理訂閱。",
+    "## チームの請求\n\nプランと月間使用量を確認します。\n\n「アクション」からアップグレードやサブスクリプション管理ができます。"
+  ],
+  "## {title}\n\n{error}\n\nLocal XCast features remain available without an account.": [
+    "## {title}\n\n{error}\n\nXCast 本地功能无需账号即可继续使用。",
+    "## {title}\n\n{error}\n\nXCast 本地功能無需帳號即可繼續使用。",
+    "## {title}\n\n{error}\n\nXCast のローカル機能はアカウントなしで引き続き利用できます。"
+  ],
+  "A sharing request is in progress…": [
+    "分享请求正在进行中…",
+    "分享請求正在進行中…",
+    "共有リクエストを処理中…"
+  ],
+  "A short name to search for this command": [
+    "用于搜索此命令的简短名称",
+    "用於搜尋此命令的簡短名稱",
+    "コマンドを検索するための短い名前"
+  ],
+  "Account": [
+    "账号",
+    "帳號",
+    "アカウント"
+  ],
+  "Account, session and sign out": [
+    "账号、会话和退出登录",
+    "帳號、會話和退出登錄",
+    "アカウント、セッション、ログアウト"
+  ],
+  "Action": [
+    "操作",
+    "操作",
+    "アクション"
+  ],
+  "Action failed: {error}": [
+    "操作失败：{error}",
+    "操作失敗：{error}",
+    "操作に失敗しました：{error}"
+  ],
+  "Actions": [
+    "操作",
+    "操作",
+    "アクション"
+  ],
+  "Active": [
+    "有效",
+    "有效",
+    "有効"
+  ],
+  "Add": [
+    "添加",
+    "添加",
+    "追加"
+  ],
+  "Add Connection…": [
+    "添加连接…",
+    "添加連線…",
+    "接続を追加…"
+  ],
+  "Add Local Extension": [
+    "添加本地扩展",
+    "添加本地擴展",
+    "ローカル拡張機能を追加"
+  ],
+  "Add Local Extension?": [
+    "添加本地扩展？",
+    "加入本機擴充功能？",
+    "ローカル拡張機能を追加しますか？"
+  ],
+  "Add Local Extension…": [
+    "添加本地扩展…",
+    "添加本地擴展…",
+    "ローカル拡張機能を追加…"
+  ],
+  "Add member": [
+    "添加成员",
+    "添加成員",
+    "メンバーを追加"
+  ],
+  "Add to Favorites": [
+    "添加到收藏",
+    "添加到收藏",
+    "お気に入りに追加"
+  ],
+  "Added local extension · Commands: {count}": [
+    "已添加本地扩展 · {count} 个命令",
+    "已添加本地擴展 · {count} 個命令",
+    "ローカル拡張機能を追加しました · コマンド {count} 件"
+  ],
+  "Adding local extension failed: {error}": [
+    "添加本地扩展失败：{error}",
+    "添加本地擴展失敗：{error}",
+    "ローカル拡張機能を追加できません：{error}"
+  ],
+  "Adding local extension…": [
+    "正在添加本地扩展…",
+    "正在添加本地擴展…",
+    "ローカル拡張機能を追加中…"
+  ],
+  "Adding member…": [
+    "正在添加成员…",
+    "正在添加成員…",
+    "メンバーを追加中…"
+  ],
+  "After Suspension": [
+    "窗口隐藏后",
+    "窗口隱藏後",
+    "ウィンドウを非表示にした後"
+  ],
+  "Alias": [
+    "别名",
+    "別名",
+    "別名"
+  ],
+  "Alias: {} · Shortcut: {}": [
+    "别名：{} · 快捷键：{}",
+    "別名：{} · 快捷鍵：{}",
+    "エイリアス：{} · ショートカット：{}"
+  ],
+  "Aliases · global shortcuts · local preferences": [
+    "别名 · 全局快捷键 · 本地偏好",
+    "別名 · 全局快捷鍵 · 本地偏好",
+    "別名 · グローバルショートカット · ローカル設定"
+  ],
+  "Allow command launch?": [
+    "允许启动命令？",
+    "允許啟動命令？",
+    "コマンドの起動を許可しますか？"
+  ],
+  "Allow database read?": [
+    "允许读取数据库？",
+    "允許讀取資料庫？",
+    "データベースの読み取りを許可しますか？"
+  ],
+  "Allow extension execution?": [
+    "允许扩展执行？",
+    "允許擴充功能執行？",
+    "拡張機能の実行を許可しますか？"
+  ],
+  "Allow extension tool?": [
+    "允许扩展工具？",
+    "允許擴充工具？",
+    "拡張ツールを許可しますか？"
+  ],
+  "An extension operation is in progress…": [
+    "扩展操作正在进行中…",
+    "擴展操作正在進行中…",
+    "拡張機能の操作を実行中…"
+  ],
+  "Appearance": [
+    "外观",
+    "外觀",
+    "外観"
+  ],
+  "Appearance applies immediately after saving. System follows macOS. Animations respect Reduce Motion in System Settings.": [
+    "保存后外观立即生效。“跟随系统”使用 macOS 外观，动画遵循系统“减少动态效果”设置。",
+    "保存後外觀立即生效。“跟隨系統”使用 macOS 外觀，動畫遵循系統“減少動態效果”設定。",
+    "保存後すぐに外観が変わります。「システム」は macOS に従います。アニメーションは「視差効果を減らす」設定に従います。"
+  ],
+  "Appearance · window behavior": [
+    "外观 · 窗口行为",
+    "外觀 · 窗口行為",
+    "外観 · ウィンドウの動作"
+  ],
+  "AppleScript execution": [
+    "执行 AppleScript",
+    "執行 AppleScript",
+    "AppleScript の実行"
+  ],
+  "Application": [
+    "应用",
+    "應用",
+    "アプリ"
+  ],
+  "Applications": [
+    "应用程序",
+    "應用程式",
+    "アプリケーション"
+  ],
+  "Suggestions": [
+    "建议",
+    "建議",
+    "候補"
+  ],
+  "Application bundle IDs, separated by commas": [
+    "应用 Bundle ID，以逗号分隔",
+    "應用 Bundle ID，以逗號分隔",
+    "アプリの Bundle ID をカンマ区切りで入力"
+  ],
+  "Application exclusions…": [
+    "排除应用…",
+    "排除應用…",
+    "除外アプリ…"
+  ],
+  "Application index refresh failed: {error}": [
+    "应用索引刷新失败：{error}",
+    "應用索引刷新失敗：{error}",
+    "アプリの索引更新に失敗しました：{error}"
+  ],
+  "Applying extension change…": [
+    "正在应用扩展更改…",
+    "正在應用擴展更改…",
+    "拡張機能の変更を適用中…"
+  ],
+  "Argument count mismatch": [
+    "参数数量不匹配",
+    "參數數量不匹配",
+    "引数の数が一致しません"
+  ],
+  "Arguments": [
+    "参数",
+    "參數",
+    "引数"
+  ],
+  "Ask team AI": [
+    "询问团队 AI",
+    "詢問團隊 AI",
+    "チーム AI に質問"
+  ],
+  "Ask your team AI": [
+    "询问团队 AI",
+    "詢問團隊 AI",
+    "チーム AI に質問"
+  ],
+  "Asking team AI…": [
+    "正在询问团队 AI…",
+    "正在詢問團隊 AI…",
+    "チーム AI に問い合わせ中…"
+  ],
+  "Assign a snippet keyword (⌘⇧K) before enabling expansion": [
+    "请先分配文本片段关键词（⌘⇧K），再启用展开",
+    "請先指定文字片段關鍵字（⌘⇧K），再啟用展開",
+    "展開を有効にする前にスニペットのキーワードを設定してください（⌘⇧K）"
+  ],
+  "Assign a snippet keyword (⌘⇧K) first": [
+    "请先设置片段关键词（⌘⇧K）",
+    "請先設定片段關鍵詞（⌘⇧K）",
+    "先にスニペットのキーワードを設定してください（⌘⇧K）"
+  ],
+  "Automatic Updates": [
+    "自动更新",
+    "自動更新",
+    "自動アップデート"
+  ],
+  "Available": [
+    "可用",
+    "可用",
+    "利用可能"
+  ],
+  "Back or close": [
+    "返回或关闭",
+    "返回或關閉",
+    "戻る・閉じる"
+  ],
+  "Back to Private Sync": [
+    "返回私有同步",
+    "返回私有同步",
+    "プライベート同期に戻る"
+  ],
+  "Back to shared items": [
+    "返回分享项目",
+    "返回分享項目",
+    "共有項目に戻る"
+  ],
+  "Back · Esc": [
+    "返回 · Esc",
+    "返回 · Esc",
+    "戻る · Esc"
+  ],
+  "Billing & entitlements": [
+    "账单与权益",
+    "帳單與權益",
+    "請求と利用権限"
+  ],
+  "Billing page opened": [
+    "已打开账单页面",
+    "已打開賬單頁面",
+    "請求ページを開きました"
+  ],
+  "Billing response received": [
+    "已收到账单响应",
+    "已收到賬單響應",
+    "請求サービスの応答を受信しました"
+  ],
+  "Body": [
+    "正文",
+    "正文",
+    "本文"
+  ],
+  "Browse Extension Store": [
+    "浏览扩展商店",
+    "瀏覽擴展商店",
+    "拡張機能ストアを見る"
+  ],
+  "Browse extensions": [
+    "浏览扩展",
+    "瀏覽擴展",
+    "拡張機能を見る"
+  ],
+  "Calculator": [
+    "计算器",
+    "計算器",
+    "計算機"
+  ],
+  "Calendar": [
+    "日历",
+    "日曆",
+    "カレンダー"
+  ],
+  "Cancel": [
+    "取消",
+    "取消",
+    "キャンセル"
+  ],
+  "Canceled": [
+    "已取消",
+    "已取消",
+    "解約済み"
+  ],
+  "Cannot list retained data: {error}": [
+    "无法列出保留的数据：{error}",
+    "無法列出保留的資料：{error}",
+    "保持したデータを表示できません：{error}"
+  ],
+  "Capture is off. Enable to record future copies locally; unmarked secrets may be saved.": [
+    "采集已关闭。启用后会在本地记录之后的复制内容；未标记的敏感内容可能被保存。",
+    "採集已關閉。啓用後會在本地記錄之後的複製內容；未標記的敏感內容可能被保存。",
+    "記録は無効です。有効にすると以降のコピーをローカルに記録します。機密として識別されない情報も保存される場合があります。"
+  ],
+  "Capture paused. Saved history remains until deleted or expired.": [
+    "捕获已暂停。已保存的历史保留至删除或过期。",
+    "擷取已暫停。已儲存的歷史記錄保留至刪除或到期。",
+    "記録は一時停止中です。保存済みの履歴は削除または期限切れまで残ります。"
+  ],
+  "Capture · retention · application exclusions": [
+    "采集 · 保留期限 · 排除应用",
+    "採集 · 保留期限 · 排除應用",
+    "記録 · 保存期間 · 除外アプリ"
+  ],
+  "Catalog Public Key": [
+    "目录签名公钥",
+    "目錄簽名公鑰",
+    "カタログの公開鍵"
+  ],
+  "Change clipboard retention": [
+    "更改剪贴板保留期限",
+    "更改剪貼簿保留期限",
+    "クリップボードの保存期間を変更"
+  ],
+  "Change the global shortcut immediately": [
+    "立即更改全局快捷键",
+    "立即更改全局快捷鍵",
+    "グローバルショートカットをすぐに変更"
+  ],
+  "Changes apply immediately. Leave a field empty to remove it. Shortcuts in use are rejected without replacing your saved settings.": [
+    "更改立即生效。留空可移除对应设置；快捷键冲突时会保留原有设置。",
+    "更改立即生效。留空可移除對應設定；快捷鍵衝突時會保留原有設定。",
+    "変更はすぐに反映されます。空欄で設定を解除します。ショートカットが競合した場合、保存済みの設定は維持されます。"
+  ],
+  "Changes apply immediately. Shortcuts already in use will be rejected.": [
+    "更改立即生效。已被占用的快捷键将无法设置。",
+    "更改立即生效。已被佔用的快捷鍵將無法設定。",
+    "変更はすぐに反映されます。使用中のショートカットは設定できません。"
+  ],
+  "Changes made after the upgrade will no longer be active. They remain in the newer version's separate volume. Reopen extension commands after restoring.": [
+    "升级后的更改将不再生效，但会保留在新版本的独立数据卷中。恢复后请重新打开扩展命令。",
+    "升級後的更改將不再生效，但會保留在新版本的獨立資料卷中。恢復後請重新打開擴展命令。",
+    "アップグレード後の変更は有効でなくなりますが、新バージョンの別ボリュームに保持されます。復元後は拡張機能のコマンドを開き直してください。"
+  ],
+  "Check for Updates": [
+    "检查更新",
+    "檢查更新",
+    "アップデートを確認"
+  ],
+  "Check for signed updates and manage automatic installation": [
+    "检查签名更新并管理自动安装",
+    "檢查簽名更新並管理自動安裝",
+    "署名付きアップデートの確認と自動インストールの管理"
+  ],
+  "Checking host permissions": [
+    "正在检查宿主权限",
+    "正在檢查宿主權限",
+    "ホストの権限を確認中"
+  ],
+  "Checking revoked shares…": [
+    "正在检查已撤销的分享…",
+    "正在檢查已撤銷的分享…",
+    "取り消された共有を確認中…"
+  ],
+  "Checkout incomplete": [
+    "付款未完成",
+    "付款未完成",
+    "決済未完了"
+  ],
+  "Choose": [
+    "选择",
+    "選擇",
+    "選択"
+  ],
+  "Choose Date": [
+    "选择日期",
+    "選擇日期",
+    "日付を選択"
+  ],
+  "Choose Date and Time": [
+    "选择日期和时间",
+    "選擇日期和時間",
+    "日時を選択"
+  ],
+  "Choose an item to share": [
+    "选择要分享的项目",
+    "選擇要分享的項目",
+    "共有する項目を選択"
+  ],
+  "Clear all": [
+    "清空全部",
+    "清空全部",
+    "すべて消去"
+  ],
+  "Clear all saved history, including pinned items? Click Confirm clear or press ⌘⇧D again. Esc cancels.": [
+    "清空所有历史（包括固定项目）？点击“确认清空”或再次按 ⌘⇧D；Esc 取消。",
+    "清空所有歷史（包括固定項目）？點擊“確認清空”或再次按 ⌘⇧D；Esc 取消。",
+    "固定項目を含むすべての履歴を消去しますか？「消去を確認」をクリックするか、もう一度 ⌘⇧D を押します。Esc でキャンセルします。"
+  ],
+  "Clear clipboard history": [
+    "清空剪贴板历史",
+    "清空剪貼簿歷史",
+    "クリップボード履歴を消去"
+  ],
+  "Clipboard Application Exclusions": [
+    "剪贴板排除应用",
+    "剪貼簿排除應用",
+    "クリップボードの除外アプリ"
+  ],
+  "Clipboard History": [
+    "剪贴板历史",
+    "剪貼簿歷史",
+    "クリップボード履歴"
+  ],
+  "Clipboard History · local only": [
+    "剪贴板历史 · 仅本地",
+    "剪貼簿歷史 · 僅本地",
+    "クリップボード履歴 · ローカルのみ"
+  ],
+  "Clipboard application exclusions saved locally": [
+    "剪贴板排除应用已保存在本地",
+    "剪貼簿排除應用已保存在本地",
+    "クリップボードの除外アプリをローカルに保存しました"
+  ],
+  "Cloud Services": [
+    "云服务",
+    "雲服務",
+    "クラウドサービス"
+  ],
+  "Cloud URL": [
+    "云服务地址",
+    "雲服務地址",
+    "クラウド URL"
+  ],
+  "Cloud connection saved on this Mac": [
+    "云服务连接已保存在此 Mac 上",
+    "雲服務連線已保存在此 Mac 上",
+    "クラウド接続をこの Mac に保存しました"
+  ],
+  "Command": [
+    "命令",
+    "命令",
+    "コマンド"
+  ],
+  "Command Settings": [
+    "命令设置",
+    "命令設定",
+    "コマンド設定"
+  ],
+  "Command failed: {error}": [
+    "命令执行失败：{error}",
+    "命令執行失敗：{error}",
+    "コマンドの実行に失敗しました：{error}"
+  ],
+  "Command settings saved on this Mac": [
+    "命令设置已保存在此 Mac 上",
+    "命令設定已保存在此 Mac 上",
+    "コマンド設定をこの Mac に保存しました"
+  ],
+  "Commands": [
+    "命令",
+    "命令",
+    "コマンド"
+  ],
+  "Commands will be unregistered. Store-managed package files will be removed; local source folders and saved extension data are preserved. Close running extension commands before continuing.": [
+    "将注销命令并移除商店管理的扩展包文件，保留本地源码文件夹和已保存的扩展数据。请先关闭正在运行的扩展命令。",
+    "將取消註冊命令並移除商店管理的擴充套件檔案，保留本機原始碼資料夾和已儲存的擴充資料。請先關閉正在執行的擴充命令。",
+    "コマンドの登録とストア管理のパッケージファイルを削除します。ローカルのソースフォルダーと保存済みデータは保持されます。実行中の拡張コマンドを閉じてから続行してください。"
+  ],
+  "Configure Alias & Shortcut": [
+    "配置别名和快捷键",
+    "配置別名和快捷鍵",
+    "別名とショートカットを設定"
+  ],
+  "Configure Command": [
+    "配置命令",
+    "配置命令",
+    "コマンドを設定"
+  ],
+  "Confirm clear": [
+    "确认清空",
+    "確認清空",
+    "消去を確認"
+  ],
+  "Connect to an independent extension runtime": [
+    "连接独立扩展运行时",
+    "連線獨立擴展運行時",
+    "独立した拡張機能ランタイムに接続"
+  ],
+  "Connecting to extension runtime…": [
+    "正在连接扩展运行时…",
+    "正在連線擴展運行時…",
+    "拡張機能ランタイムに接続中…"
+  ],
+  "Connection is controlled by environment variables.": [
+    "此连接由环境变量控制。",
+    "此連線由環境變量控制。",
+    "この接続は環境変数で管理されています。"
+  ],
+  "Connection name": [
+    "连接名称",
+    "連線名稱",
+    "接続名"
+  ],
+  "Connections · containers · permissions": [
+    "连接 · 容器 · 权限",
+    "連線 · 容器 · 權限",
+    "接続 · コンテナ · 権限"
+  ],
+  "Container image": [
+    "容器镜像",
+    "容器鏡像",
+    "コンテナイメージ"
+  ],
+  "Container operation failed: {error}. You can retry.": [
+    "容器操作失败：{error}。可以重试。",
+    "容器操作失敗：{error}。可以重試。",
+    "コンテナの操作に失敗しました：{error}。再試行できます。"
+  ],
+  "Container operation stopped unexpectedly; check Docker and retry": [
+    "容器操作意外停止；请检查 Docker 后重试",
+    "容器操作意外停止；請檢查 Docker 後重試",
+    "コンテナ操作が予期せず停止しました。Docker を確認して再試行してください"
+  ],
+  "Continue": [
+    "继续",
+    "繼續",
+    "続ける"
+  ],
+  "Continue or run selected action": [
+    "继续或运行所选操作",
+    "繼續或運行所選操作",
+    "続行または選択したアクションを実行"
+  ],
+  "Copied to clipboard": [
+    "已复制到剪贴板",
+    "已複製到剪貼簿",
+    "クリップボードにコピーしました"
+  ],
+  "Copy": [
+    "复制",
+    "複製",
+    "コピー"
+  ],
+  "Copy Result": [
+    "复制结果",
+    "複製結果",
+    "結果をコピー"
+  ],
+  "Copy Snippet": [
+    "复制片段",
+    "複製片段",
+    "スニペットをコピー"
+  ],
+  "Copy shared with team · Back to shared items to view": [
+    "副本已与团队分享 · 返回分享项目查看",
+    "副本已與團隊分享 · 返回分享項目查看",
+    "コピーをチームで共有しました · 共有項目に戻って確認できます"
+  ],
+  "Copy snippet": [
+    "复制片段",
+    "複製片段",
+    "スニペットをコピー"
+  ],
+  "Correct the invalid date before running an action": [
+    "执行操作前请修正无效日期",
+    "執行操作前請修正無效日期",
+    "アクションの実行前に無効な日付を修正してください"
+  ],
+  "Could not choose files or folders: {error}": [
+    "无法选择文件或文件夹：{error}",
+    "無法選擇檔案或資料夾：{error}",
+    "ファイル・フォルダを選択できません：{error}"
+  ],
+  "Could not open extension confirmation": [
+    "无法打开扩展确认窗口",
+    "無法打開擴展確認窗口",
+    "拡張機能の確認画面を開けませんでした"
+  ],
+  "Could not open folder picker": [
+    "无法打开目录选择器",
+    "無法開啟目錄選擇器",
+    "フォルダ選択画面を開けません"
+  ],
+  "Create": [
+    "创建",
+    "創建",
+    "作成"
+  ],
+  "Create team": [
+    "创建团队",
+    "創建團隊",
+    "チームを作成"
+  ],
+  "Created: {} · Last used: {}": [
+    "创建：{} · 上次使用：{}",
+    "建立：{} · 上次使用：{}",
+    "作成：{} · 最終使用：{}"
+  ],
+  "Creating team…": [
+    "正在创建团队…",
+    "正在創建團隊…",
+    "チームを作成中…"
+  ],
+  "Dark": [
+    "深色",
+    "深色",
+    "ダーク"
+  ],
+  "Date picker failed: {result:?}": [
+    "日期选择器失败：{result:?}",
+    "日期選擇器失敗：{result:?}",
+    "日付の選択に失敗しました：{result:?}"
+  ],
+  "Deeplink failed: {error}": [
+    "深度链接失败：{error}",
+    "深度鏈接失敗：{error}",
+    "ディープリンクに失敗しました：{error}"
+  ],
+  "Default pop to root: {}": [
+    "返回首页默认行为：{}",
+    "返回首頁預設行為：{}",
+    "ホームに戻る既定の動作：{}"
+  ],
+  "Delete": [
+    "删除",
+    "刪除",
+    "削除"
+  ],
+  "Delete clipboard item": [
+    "删除剪贴板项目",
+    "刪除剪貼簿項目",
+    "クリップボード項目を削除"
+  ],
+  "Delete {title}?": [
+    "删除 {title}？",
+    "刪除 {title}？",
+    "{title} を削除しますか？"
+  ],
+  "Deleting retained volume…": [
+    "正在删除保留的数据卷…",
+    "正在刪除保留的資料卷…",
+    "保持されたボリュームを削除中…"
+  ],
+  "Denied": [
+    "已拒绝",
+    "已拒絕",
+    "拒否済み"
+  ],
+  "Description": [
+    "说明",
+    "說明",
+    "説明"
+  ],
+  "Developer Diagnostics": [
+    "开发者诊断",
+    "開發者診斷",
+    "開発者向け診断"
+  ],
+  "Developer Tools": [
+    "开发者工具",
+    "開發者工具",
+    "開発者ツール"
+  ],
+  "Device Name": [
+    "设备名称",
+    "設備名稱",
+    "デバイス名"
+  ],
+  "Device Sessions": [
+    "设备会话",
+    "設備會話",
+    "デバイスのセッション"
+  ],
+  "Disable Automatic Updates": [
+    "关闭自动更新",
+    "關閉自動更新",
+    "自動更新を無効にする"
+  ],
+  "Disable Background Sync": [
+    "停用后台同步",
+    "停用後台同步",
+    "バックグラウンド同期を無効化"
+  ],
+  "Disabled": [
+    "已停用",
+    "已停用",
+    "無効"
+  ],
+  "Discover": [
+    "发现",
+    "發現",
+    "見つける"
+  ],
+  "Discover commands from your configured runtime": [
+    "已配置运行时的命令发现",
+    "已配置運行時的命令發現",
+    "設定したランタイムのコマンドを検出"
+  ],
+  "Discover, install and manage extensions": [
+    "发现、安装和管理扩展",
+    "發現、安裝和管理擴展",
+    "拡張機能の検索、インストール、管理"
+  ],
+  "Docker Extension Connection": [
+    "Docker 扩展连接",
+    "Docker 擴展連線",
+    "Docker 拡張機能の接続"
+  ],
+  "Docker Extensions": [
+    "Docker 扩展",
+    "Docker 擴展",
+    "Docker 拡張機能"
+  ],
+  "Docker connection removed": [
+    "Docker 连接已移除",
+    "Docker 連線已移除",
+    "Docker 接続を削除しました"
+  ],
+  "Docker connection status loaded": [
+    "Docker 连接状态已加载",
+    "Docker 連線狀態已加載",
+    "Docker 接続状態を取得しました"
+  ],
+  "Docker connections": [
+    "Docker 连接",
+    "Docker 連線",
+    "Docker 接続"
+  ],
+  "Docker extension": [
+    "Docker 扩展",
+    "Docker 擴展",
+    "Docker 拡張機能"
+  ],
+  "Docker runtime": [
+    "Docker 运行时",
+    "Docker 運行時",
+    "Docker ランタイム"
+  ],
+  "Docker status unavailable: {error}": [
+    "无法获取 Docker 状态：{error}",
+    "無法獲取 Docker 狀態：{error}",
+    "Docker の状態を取得できません：{error}"
+  ],
+  "Edit": [
+    "编辑",
+    "編輯",
+    "編集"
+  ],
+  "Edit Connection…": [
+    "编辑连接…",
+    "編輯連線…",
+    "接続を編集…"
+  ],
+  "Edit Note": [
+    "编辑笔记",
+    "編輯筆記",
+    "ノートを編集"
+  ],
+  "Edit name": [
+    "编辑名称",
+    "編輯名稱",
+    "名前を編集"
+  ],
+  "Email": [
+    "邮箱",
+    "郵箱",
+    "メールアドレス"
+  ],
+  "Enable / retry": [
+    "启用 / 重试",
+    "啓用 / 重試",
+    "有効化 / 再試行"
+  ],
+  "Enable Automatic Updates": [
+    "启用自动更新",
+    "啓用自動更新",
+    "自動更新を有効にする"
+  ],
+  "Enable Background Sync": [
+    "启用后台同步",
+    "啓用後台同步",
+    "バックグラウンド同期を有効化"
+  ],
+  "Enable E2EE": [
+    "启用端到端加密",
+    "啓用端到端加密",
+    "エンドツーエンド暗号化を有効化"
+  ],
+  "Enable E2EE permanently": [
+    "永久启用端到端加密",
+    "永久啓用端到端加密",
+    "エンドツーエンド暗号化を恒久的に有効化"
+  ],
+  "Enable E2EE…": [
+    "启用端到端加密…",
+    "啓用端到端加密…",
+    "エンドツーエンド暗号化を有効化…"
+  ],
+  "Enable capture ⌘E": [
+    "启用采集 ⌘E",
+    "啓用採集 ⌘E",
+    "記録を有効にする ⌘E"
+  ],
+  "Enable or disable clipboard history": [
+    "启用或停用剪贴板历史",
+    "啓用或停用剪貼簿歷史",
+    "クリップボード履歴を有効化または無効化"
+  ],
+  "Enable this snippet’s expansion": [
+    "启用此片段的扩展",
+    "啓用此片段的擴展",
+    "このスニペットの展開を有効にする"
+  ],
+  "Enabled": [
+    "已启用",
+    "已啓用",
+    "有効"
+  ],
+  "Encryption Settings": [
+    "加密设置",
+    "加密設定",
+    "暗号化の設定"
+  ],
+  "End Extension": [
+    "结束扩展",
+    "結束擴展",
+    "拡張機能を終了"
+  ],
+  "English": [
+    "English",
+    "English",
+    "English"
+  ],
+  "Enter a trusted image. Its token is generated locally and visible in Docker metadata.": [
+    "请输入可信的镜像。令牌在本地生成，Docker 元数据中可以看到它。",
+    "請輸入可信的鏡像。令牌在本地生成，Docker 元資料中可以看到它。",
+    "信頼するイメージを入力してください。トークンはローカルで生成され、Docker のメタデータから参照できます。"
+  ],
+  "Enter a valid date within the allowed range": [
+    "请输入允许范围内的有效日期",
+    "請輸入允許範圍內的有效日期",
+    "許可された範囲内の有効な日付を入力してください"
+  ],
+  "Enter value": [
+    "输入值",
+    "輸入值",
+    "値を入力"
+  ],
+  "Enter values to expand · Escape keeps the original text": [
+    "输入要展开的值 · Esc 保留原文",
+    "輸入要展開的值 · Esc 保留原文",
+    "展開する値を入力 · Esc で元のテキストを保持"
+  ],
+  "Esc to return": [
+    "Esc 返回",
+    "Esc 返回",
+    "Esc で戻る"
+  ],
+  "Escape to return": [
+    "Esc 返回",
+    "Esc 返回",
+    "Esc で戻る"
+  ],
+  "Escape to return to search": [
+    "Esc 返回搜索",
+    "Esc 返回搜尋",
+    "Esc で検索に戻る"
+  ],
+  "Excluded application bundle IDs": [
+    "排除应用的 Bundle ID",
+    "排除應用的 Bundle ID",
+    "除外するアプリの Bundle ID"
+  ],
+  "Excluded application bundle IDs, separated by commas": [
+    "排除应用的 Bundle ID，以逗号分隔",
+    "排除應用的 Bundle ID，以逗號分隔",
+    "除外するアプリの Bundle ID をカンマ区切りで入力"
+  ],
+  "Excluded apps and detected password fields are skipped. Password detection is best effort; browser password fields may not be exposed. Terminals and password managers are excluded by default.": [
+    "将跳过排除的应用和检测到的密码框。密码框检测无法完全保证，浏览器可能不暴露此信息。默认排除终端和密码管理器。",
+    "將跳過排除的應用和檢測到的密碼框。密碼框檢測無法完全保證，瀏覽器可能不暴露此資訊。預設排除終端和密碼管理器。",
+    "除外アプリと検出したパスワード欄は対象外です。検出は完全ではなく、ブラウザのパスワード欄を識別できない場合があります。ターミナルとパスワード管理アプリは既定で除外されます。"
+  ],
+  "Existing server data will be encrypted. Older clients must upgrade. Export and privately back up the recovery key with xcast-desktop encryption export. Password reset cannot recover it. Local data, sharing and AI remain outside E2EE.": [
+    "现有服务器数据会被加密，旧客户端必须升级。请使用 xcast-desktop encryption export 导出并私下备份恢复密钥。重置密码无法恢复密钥。本地数据、分享和 AI 不在端到端加密范围内。",
+    "現有伺服器資料會被加密，舊客戶端必須升級。請使用 xcast-desktop encryption export 導出並私下備份恢復密鑰。重置密碼無法恢復密鑰。本地資料、分享和 AI 不在端到端加密範圍內。",
+    "既存のサーバーデータが暗号化され、古いクライアントは更新が必要になります。xcast-desktop encryption export で復旧キーをエクスポートし、非公開で保管してください。パスワードをリセットしてもキーは復元できません。ローカルデータ、共有、AI は対象外です。"
+  ],
+  "Expand Snippet": [
+    "展开片段",
+    "展開片段",
+    "スニペットを展開"
+  ],
+  "Expands snippet keywords in other apps after Space, Tab or Return. Select a snippet and press ⌘⇧K to assign its keyword.": [
+    "在其他应用中输入片段关键词后，按空格、Tab 或回车展开。选中片段后按 ⌘⇧K 设置关键词。",
+    "在其他應用中輸入片段關鍵詞後，按空格、Tab 或回車展開。選中片段後按 ⌘⇧K 設定關鍵詞。",
+    "ほかのアプリでキーワードの後に Space、Tab、Return を入力すると展開します。スニペットを選び、⌘⇧K でキーワードを設定します。"
+  ],
+  "Expansion enabled for this snippet": [
+    "此文本片段的展开已启用",
+    "此文字片段的展開已啟用",
+    "このスニペットの展開を有効にしました"
+  ],
+  "Expansion paused for this snippet": [
+    "此文本片段的展开已暂停",
+    "此文字片段的展開已暫停",
+    "このスニペットの展開を一時停止しました"
+  ],
+  "Export Standard Config": [
+    "导出标准配置",
+    "導出標準配置",
+    "標準設定をエクスポート"
+  ],
+  "Extension": [
+    "扩展",
+    "擴展",
+    "拡張機能"
+  ],
+  "Extension Store": [
+    "扩展商店",
+    "擴展商店",
+    "拡張機能ストア"
+  ],
+  "Extension at {} requests {}.\nThis runs as your macOS user, with access beyond the extension sandbox. Approval applies only to this invocation.\n\n{}": [
+    "位于 {} 的扩展请求：{}。\n此操作以你的 macOS 用户身份运行，可访问扩展沙盒之外的资源。授权仅适用于本次调用。\n\n{}",
+    "位於 {} 的擴充功能請求：{}。\n此操作以你的 macOS 使用者身分執行，可存取擴充沙盒之外的資源。授權僅適用於本次呼叫。\n\n{}",
+    "{} の拡張機能が {} を要求しています。\nこの操作は macOS ユーザーとして実行され、拡張サンドボックス外にアクセスできます。承認は今回の呼び出しにのみ適用されます。\n\n{}"
+  ],
+  "Extension change failed: {error}": [
+    "扩展更改失败：{error}",
+    "擴展更改失敗：{error}",
+    "拡張機能の変更に失敗しました：{error}"
+  ],
+  "Extension completed": [
+    "扩展执行完成",
+    "擴展執行完成",
+    "拡張機能の実行が完了しました"
+  ],
+  "Extension exceptions and memory snapshots": [
+    "扩展异常和内存快照",
+    "擴展異常和記憶體快照",
+    "拡張機能の例外とメモリスナップショット"
+  ],
+  "Extension failed: {}": [
+    "扩展运行失败：{}",
+    "擴展運行失敗：{}",
+    "拡張機能の実行に失敗しました：{}"
+  ],
+  "Extension operation stopped unexpectedly": [
+    "扩展操作意外停止",
+    "擴展操作意外停止",
+    "拡張機能の操作が予期せず停止しました"
+  ],
+  "Extension removed · saved data preserved": [
+    "扩展已移除 · 保存数据已保留",
+    "擴展已移除 · 保存資料已保留",
+    "拡張機能を削除しました · 保存データは維持されています"
+  ],
+  "Extension {} wants to read {}.\n{}\nOnly read-only queries are allowed. Access lasts for this command session.": [
+    "扩展 {} 想要读取 {}。\n{}\n仅允许只读查询。授权仅在本次命令会话中有效。",
+    "擴充功能 {} 想要讀取 {}。\n{}\n僅允許唯讀查詢。授權僅在本次命令工作階段中有效。",
+    "拡張機能 {} が {} の読み取りを要求しています。\n{}\n読み取り専用クエリのみ許可されます。アクセスはこのコマンドセッション中のみ有効です。"
+  ],
+  "Extension {} wants to run {} / {} / {}.": [
+    "扩展 {} 想要运行 {} / {} / {}。",
+    "擴充功能 {} 想要執行 {} / {} / {}。",
+    "拡張機能 {} が {} / {} / {} の実行を要求しています。"
+  ],
+  "Favorites": [
+    "收藏",
+    "收藏",
+    "お気に入り"
+  ],
+  "File": [
+    "文件",
+    "檔案",
+    "ファイル"
+  ],
+  "File search failed: {error}": [
+    "文件搜索失败：{error}",
+    "檔案搜尋失敗：{error}",
+    "ファイル検索に失敗しました：{error}"
+  ],
+  "Filter actions": [
+    "筛选操作",
+    "篩選操作",
+    "アクションを絞り込む"
+  ],
+  "Filter options": [
+    "筛选选项",
+    "篩選選項",
+    "選択肢を絞り込む"
+  ],
+  "Filter: {title}  ▾": [
+    "筛选：{title}  ▾",
+    "篩選：{title}  ▾",
+    "フィルタ：{title}  ▾"
+  ],
+  "Finish text composition before running an action": [
+    "执行操作前请完成输入法组词",
+    "執行操作前請完成輸入法組詞",
+    "アクションの実行前に文字の変換を確定してください"
+  ],
+  "Folder picker failed: {result:?}": [
+    "文件夹选择器失败：{result:?}",
+    "資料夾選擇器失敗：{result:?}",
+    "フォルダの選択に失敗しました：{result:?}"
+  ],
+  "Follow System": [
+    "跟随系统",
+    "跟隨系統",
+    "システムに従う"
+  ],
+  "Forgot password": [
+    "忘记密码",
+    "忘記密碼",
+    "パスワードを忘れた場合"
+  ],
+  "Free": [
+    "免费",
+    "免費",
+    "無料"
+  ],
+  "General": [
+    "通用",
+    "通用",
+    "一般"
+  ],
+  "General Settings": [
+    "通用设置",
+    "通用設定",
+    "一般設定"
+  ],
+  "Global Shortcut": [
+    "全局快捷键",
+    "全局快捷鍵",
+    "グローバルショートカット"
+  ],
+  "Global shortcut": [
+    "全局快捷键",
+    "全局快捷鍵",
+    "グローバルショートカット"
+  ],
+  "Global shortcuts are unavailable": [
+    "全局快捷键不可用",
+    "全局快捷鍵不可用",
+    "グローバルショートカットを利用できません"
+  ],
+  "Grant Accessibility and Input Monitoring in System Settings, then click Enable / retry.": [
+    "在系统设置中授予辅助功能与输入监控权限，然后点击“启用 / 重试”。",
+    "在系統設定中授予輔助功能與輸入監控權限，然後點擊“啓用 / 重試”。",
+    "システム設定でアクセシビリティと入力監視を許可し、「有効化 / 再試行」をクリックしてください。"
+  ],
+  "Grant Text Expansion permissions": [
+    "授予文本扩展权限",
+    "授予文本擴展權限",
+    "テキスト展開の権限を許可"
+  ],
+  "Grant permissions": [
+    "授予权限",
+    "授予權限",
+    "権限を許可"
+  ],
+  "HTTPS URL or loopback HTTP URL": [
+    "HTTPS 地址或回环 HTTP 地址",
+    "HTTPS 地址或回環 HTTP 地址",
+    "HTTPS またはループバックの HTTP URL"
+  ],
+  "Heading": [
+    "标题",
+    "標題",
+    "見出し"
+  ],
+  "Image": [
+    "镜像",
+    "鏡像",
+    "イメージ"
+  ],
+  "Immediate": [
+    "立即",
+    "立即",
+    "すぐに"
+  ],
+  "Immediately": [
+    "立即",
+    "立即",
+    "すぐに"
+  ],
+  "Import Recovery Key…": [
+    "导入恢复密钥…",
+    "導入恢復密鑰…",
+    "復旧キーを読み込む…"
+  ],
+  "Import and Sync": [
+    "导入并同步",
+    "導入並同步",
+    "読み込んで同期"
+  ],
+  "Import tracked copy": [
+    "导入跟踪副本",
+    "導入跟蹤副本",
+    "追跡するコピーを読み込む"
+  ],
+  "Input": [
+    "输入",
+    "輸入",
+    "入力"
+  ],
+  "Install": [
+    "安装",
+    "安裝",
+    "インストール"
+  ],
+  "Install Container": [
+    "安装容器",
+    "安裝容器",
+    "コンテナをインストール"
+  ],
+  "Install Container…": [
+    "安装容器…",
+    "安裝容器…",
+    "コンテナをインストール…"
+  ],
+  "Install Extension?": [
+    "安装扩展？",
+    "安裝擴充功能？",
+    "拡張機能をインストールしますか？"
+  ],
+  "Install MCP Server?": [
+    "安装 MCP 服务器？",
+    "安裝 MCP 伺服器？",
+    "MCP サーバーをインストールしますか？"
+  ],
+  "Installation status error": [
+    "安装状态错误",
+    "安裝狀態錯誤",
+    "インストール状態のエラー"
+  ],
+  "Installed": [
+    "已安装",
+    "已安裝",
+    "インストール済み"
+  ],
+  "Installed from Store": [
+    "从商店安装",
+    "從商店安裝",
+    "ストアからインストール済み"
+  ],
+  "Installing": [
+    "安装",
+    "安裝",
+    "インストール"
+  ],
+  "Item to share with every team member": [
+    "要与全部团队成员分享的项目",
+    "要與全部團隊成員分享的項目",
+    "チームの全員と共有する項目"
+  ],
+  "JSON input or resource URI": [
+    "JSON 输入或资源 URI",
+    "JSON 輸入或資源 URI",
+    "JSON 入力またはリソース URI"
+  ],
+  "Keyword saved locally. Search Text Expansion to enable or manage permissions.": [
+    "关键词已保存到本地。搜索“文本扩展”可启用或管理权限。",
+    "關鍵詞已保存到本地。搜尋“文本擴展”可啓用或管理權限。",
+    "キーワードをローカルに保存しました。「テキスト展開」で有効化や権限の管理ができます。"
+  ],
+  "Keyword, e.g. ;signature (empty removes it)": [
+    "关键词，如 ;signature（留空可移除）",
+    "關鍵詞，如 ;signature（留空可移除）",
+    "キーワード（例：;signature、空欄で解除）"
+  ],
+  "Language": [
+    "语言",
+    "語言",
+    "言語"
+  ],
+  "Language · appearance · window behavior": [
+    "语言 · 外观 · 窗口行为",
+    "語言 · 外觀 · 窗口行為",
+    "言語 · 外観 · ウィンドウの動作"
+  ],
+  "Launch failed: {error}": [
+    "启动失败：{error}",
+    "啓動失敗：{error}",
+    "起動に失敗しました：{error}"
+  ],
+  "Launcher Shortcut": [
+    "启动器快捷键",
+    "啓動器快捷鍵",
+    "ランチャーのショートカット"
+  ],
+  "Launcher shortcut is active": [
+    "启动器快捷键已生效",
+    "啓動器快捷鍵已生效",
+    "ランチャーのショートカットが有効になりました"
+  ],
+  "Leave empty to keep token": [
+    "留空以保留令牌",
+    "留空以保留令牌",
+    "空欄でトークンを維持"
+  ],
+  "Light": [
+    "浅色",
+    "淺色",
+    "ライト"
+  ],
+  "Load more": [
+    "加载更多",
+    "加載更多",
+    "さらに読み込む"
+  ],
+  "Load more results": [
+    "加载更多结果",
+    "加載更多結果",
+    "結果をさらに読み込む"
+  ],
+  "Loading": [
+    "正在加载",
+    "正在加載",
+    "読み込み中"
+  ],
+  "Loading SaaS AI…": [
+    "正在加载云服务 AI…",
+    "正在加載雲服務 AI…",
+    "クラウド AI を読み込み中…"
+  ],
+  "Loading billing…": [
+    "正在加载账单…",
+    "正在加載帳單…",
+    "請求を読み込み中…"
+  ],
+  "Loading extensions…": [
+    "正在加载扩展…",
+    "正在加載擴展…",
+    "拡張機能を読み込み中…"
+  ],
+  "Loading members…": [
+    "正在加载成员…",
+    "正在加載成員…",
+    "メンバーを読み込み中…"
+  ],
+  "Loading or unavailable": [
+    "正在加载或暂不可用",
+    "正在加載或暫不可用",
+    "読み込み中、または利用できません"
+  ],
+  "Loading {title}…": [
+    "正在加载 {title}…",
+    "正在加載 {title}…",
+    "{title} を読み込み中…"
+  ],
+  "Loading…": [
+    "正在加载…",
+    "正在加載…",
+    "読み込み中…"
+  ],
+  "Local": [
+    "本地",
+    "本地",
+    "ローカル"
+  ],
+  "Local by default": [
+    "默认保存在本地",
+    "預設保存在本地",
+    "既定でローカルに保存"
+  ],
+  "Local catalog error": [
+    "本地目录错误",
+    "本地目錄錯誤",
+    "ローカルカタログのエラー"
+  ],
+  "Local extension registration stopped unexpectedly": [
+    "本地扩展注册意外停止",
+    "本地擴展註冊意外停止",
+    "ローカル拡張機能の登録が予期せず停止しました"
+  ],
+  "Local history · copy, paste, pin and manage retention": [
+    "本地历史 · 复制、粘贴、固定和保留期限管理",
+    "本地歷史 · 複製、粘貼、固定和保留期限管理",
+    "ローカル履歴 · コピー、ペースト、固定、保存期間の管理"
+  ],
+  "Local only · 2–64 characters · followed by Space, Tab or Return": [
+    "仅本地 · 2–64 个字符 · 以空格、Tab 或回车触发",
+    "僅本地 · 2–64 個字符 · 以空格、Tab 或回車觸發",
+    "ローカルのみ · 2〜64 文字 · Space、Tab、Return で展開"
+  ],
+  "Locally registered extensions": [
+    "本地注册的扩展",
+    "本地註冊的擴展",
+    "ローカルに登録した拡張機能"
+  ],
+  "Locally verified key ID: `{id}`. Sync Now checks current server configuration.": [
+    "本机已验证的密钥 ID：`{id}`。立即同步可检查服务器当前配置。",
+    "本機已驗證的密鑰 ID：`{id}`。立即同步可檢查伺服器當前配置。",
+    "この端末で確認済みの鍵 ID：`{id}`。「今すぐ同期」で現在のサーバー設定を確認します。"
+  ],
+  "Location": [
+    "位置",
+    "位置",
+    "場所"
+  ],
+  "Log in": [
+    "登录",
+    "登錄",
+    "ログイン"
+  ],
+  "Log out": [
+    "退出登录",
+    "退出登錄",
+    "ログアウト"
+  ],
+  "Log out This Device": [
+    "退出此设备",
+    "退出此設備",
+    "このデバイスからログアウト"
+  ],
+  "Logged out": [
+    "已退出登录",
+    "已退出登錄",
+    "ログアウトしました"
+  ],
+  "Login session": [
+    "登录会话",
+    "登入工作階段",
+    "ログインセッション"
+  ],
+  "MCP Export": [
+    "MCP 导出",
+    "MCP 導出",
+    "MCP エクスポート"
+  ],
+  "MCP Servers": [
+    "MCP 服务器",
+    "MCP 伺服器",
+    "MCP サーバー"
+  ],
+  "Make admin": [
+    "设为管理员",
+    "設為管理員",
+    "管理者に変更"
+  ],
+  "Make it yours": [
+    "个性化设置",
+    "個性化設定",
+    "自分に合わせて設定"
+  ],
+  "Make member": [
+    "设为成员",
+    "設為成員",
+    "メンバーに変更"
+  ],
+  "Manage Retained Data…": [
+    "管理保留数据…",
+    "管理保留資料…",
+    "保持したデータを管理…"
+  ],
+  "Manage installed MCP server configurations": [
+    "管理已安装的 MCP 服务器配置",
+    "管理已安裝的 MCP 伺服器配置",
+    "インストール済みの MCP サーバー設定を管理"
+  ],
+  "Member added": [
+    "成员已添加",
+    "成員已添加",
+    "メンバーを追加しました"
+  ],
+  "Member updated": [
+    "成员已更新",
+    "成員已更新",
+    "メンバーを更新しました"
+  ],
+  "Members": [
+    "成员",
+    "成員",
+    "メンバー"
+  ],
+  "Menu bar command running": [
+    "菜单栏命令运行中",
+    "菜單欄命令運行中",
+    "メニューバーのコマンドを実行中"
+  ],
+  "Menu bar failed: {error}": [
+    "菜单栏操作失败：{error}",
+    "菜單欄操作失敗：{error}",
+    "メニューバーの操作に失敗しました：{error}"
+  ],
+  "Menu bar failed: {}": [
+    "菜单栏操作失败：{}",
+    "菜單欄操作失敗：{}",
+    "メニューバーの操作に失敗しました：{}"
+  ],
+  "Metadata": [
+    "元数据",
+    "元資料",
+    "メタデータ"
+  ],
+  "Minimum XCast version": [
+    "最低 XCast 版本",
+    "最低 XCast 版本",
+    "必要な XCast の最低バージョン"
+  ],
+  "Monthly AI requests": [
+    "本月 AI 请求",
+    "本月 AI 請求",
+    "今月の AI リクエスト"
+  ],
+  "Move extension files to Trash?": [
+    "将扩展文件移到废纸篓？",
+    "將擴充功能檔案移到垃圾桶？",
+    "拡張機能のファイルをゴミ箱に移動しますか？"
+  ],
+  "Move to Trash": [
+    "移到废纸篓",
+    "移到垃圾桶",
+    "ゴミ箱に移動"
+  ],
+  "My extension runtime": [
+    "我的扩展运行时",
+    "我的擴展運行時",
+    "自分の拡張機能ランタイム"
+  ],
+  "Name": [
+    "名称",
+    "名稱",
+    "名前"
+  ],
+  "Name is required": [
+    "名称不能为空",
+    "名稱不能為空",
+    "名前を入力してください"
+  ],
+  "Named login sessions, expiry and revocation": [
+    "登录会话名称、过期和撤销管理",
+    "登錄會話名稱、過期和撤銷管理",
+    "ログインセッションの名前、有効期限、取り消しの管理"
+  ],
+  "New": [
+    "新建",
+    "新建",
+    "新規"
+  ],
+  "New image": [
+    "新镜像",
+    "新鏡像",
+    "新しいイメージ"
+  ],
+  "New password": [
+    "新密码",
+    "新密碼",
+    "新しいパスワード"
+  ],
+  "No MCP servers installed": [
+    "未安装 MCP 服务器",
+    "未安裝 MCP 伺服器",
+    "MCP サーバーがありません"
+  ],
+  "No Results": [
+    "没有结果",
+    "沒有結果",
+    "結果がありません"
+  ],
+  "No account required. Tokens are saved in a private local file. Environment overrides take precedence.": [
+    "无需账号。令牌保存在本地私有文件中，环境变量优先。",
+    "無需帳號。令牌保存在本地私有檔案中，環境變量優先。",
+    "アカウントは不要です。トークンはローカルの非公開ファイルに保存されます。環境変数が優先されます。"
+  ],
+  "No action": [
+    "无操作",
+    "無操作",
+    "アクションなし"
+  ],
+  "No diagnostics recorded": [
+    "暂无诊断记录",
+    "暫無診斷記錄",
+    "診断記録がありません"
+  ],
+  "No indexed matches · check Spotlight indexing and directory access": [
+    "没有索引结果 · 请检查 Spotlight 索引和目录权限",
+    "沒有索引結果 · 請檢查 Spotlight 索引和目錄權限",
+    "索引結果がありません · Spotlight の索引とフォルダ権限を確認してください"
+  ],
+  "No installed extension tools found": [
+    "未找到已安装的扩展工具",
+    "未找到已安裝的擴展工具",
+    "インストール済みの拡張機能ツールがありません"
+  ],
+  "No key verified in this local database. Sync Now discovers encryption enabled on another device.": [
+    "本地数据库尚未验证密钥。立即同步可检测其他设备是否已启用加密。",
+    "本地資料庫尚未驗證密鑰。立即同步可檢測其他設備是否已啓用加密。",
+    "このローカルデータベースでは鍵が未確認です。「今すぐ同期」で他の端末で有効にした暗号化を検出します。"
+  ],
+  "No login sessions.": [
+    "没有登录会话。",
+    "沒有登錄會話。",
+    "ログインセッションがありません。"
+  ],
+  "No longer installed · clear its shortcut here": [
+    "已卸载 · 可在此清除快捷键",
+    "已卸載 · 可在此清除快捷鍵",
+    "削除済み · ここでショートカットを解除できます"
+  ],
+  "No matching actions": [
+    "没有匹配的操作",
+    "沒有匹配的操作",
+    "一致するアクションがありません"
+  ],
+  "No matching actions · Esc: close actions": [
+    "没有匹配的操作 · Esc 关闭操作",
+    "沒有匹配的操作 · Esc 關閉操作",
+    "一致するアクションがありません · Esc で閉じる"
+  ],
+  "No matching commands": [
+    "没有匹配的命令",
+    "沒有匹配的命令",
+    "一致するコマンドがありません"
+  ],
+  "No matching extensions": [
+    "没有匹配的扩展",
+    "沒有匹配的擴展",
+    "一致する拡張機能がありません"
+  ],
+  "No matching local extensions": [
+    "没有匹配的本地扩展",
+    "沒有匹配的本地擴展",
+    "一致するローカル拡張機能がありません"
+  ],
+  "No matching settings": [
+    "没有匹配的设置",
+    "沒有匹配的設定",
+    "一致する設定がありません"
+  ],
+  "No results": [
+    "没有结果",
+    "沒有結果",
+    "結果がありません"
+  ],
+  "No shared items. Share a Quicklink or Snippet with this team.": [
+    "没有分享项目。向此团队分享快捷链接或片段。",
+    "沒有分享項目。向此團隊分享快捷鏈接或片段。",
+    "共有項目がありません。チームにクイックリンクやスニペットを共有してください。"
+  ],
+  "No subscription": [
+    "无订阅",
+    "無訂閱",
+    "サブスクリプションなし"
+  ],
+  "No sync attempted in this session.": [
+    "本次会话尚未尝试同步。",
+    "本次會話尚未嘗試同步。",
+    "このセッションではまだ同期していません。"
+  ],
+  "No teams found": [
+    "没有团队",
+    "沒有團隊",
+    "チームがありません"
+  ],
+  "No unreferenced volumes match": [
+    "没有匹配的未引用数据卷",
+    "沒有匹配的未引用資料卷",
+    "一致する未参照ボリュームがありません"
+  ],
+  "Not required": [
+    "不需要",
+    "不需要",
+    "不要"
+  ],
+  "Not specified": [
+    "未指定",
+    "未指定",
+    "指定なし"
+  ],
+  "Note": [
+    "笔记",
+    "筆記",
+    "ノート"
+  ],
+  "Note body": [
+    "笔记正文",
+    "筆記正文",
+    "ノートの本文"
+  ],
+  "Note body exceeds 1 MiB": [
+    "笔记正文超过 1 MiB",
+    "筆記正文超過 1 MiB",
+    "ノートの本文が 1 MiB を超えています"
+  ],
+  "Note title": [
+    "笔记标题",
+    "筆記標題",
+    "ノートのタイトル"
+  ],
+  "Note title is required": [
+    "笔记标题不能为空",
+    "筆記標題不能為空",
+    "ノートのタイトルを入力してください"
+  ],
+  "Notification failed: {error}": [
+    "通知失败：{error}",
+    "通知失敗：{error}",
+    "通知に失敗しました：{error}"
+  ],
+  "Off": [
+    "关闭",
+    "關閉",
+    "オフ"
+  ],
+  "On": [
+    "开启",
+    "開啟",
+    "オン"
+  ],
+  "On this Mac": [
+    "在此 Mac 上",
+    "在此 Mac 上",
+    "この Mac 上"
+  ],
+  "Online catalog": [
+    "在线目录",
+    "在線目錄",
+    "オンラインカタログ"
+  ],
+  "Online catalog error": [
+    "在线目录错误",
+    "在線目錄錯誤",
+    "オンラインカタログのエラー"
+  ],
+  "Online install / update": [
+    "在线安装 / 更新",
+    "在線安裝 / 更新",
+    "オンラインでインストール・更新"
+  ],
+  "Only data unused by all containers is listed. Deletion is permanent.": [
+    "仅列出未被任何容器使用的数据。删除后无法恢复。",
+    "僅列出未被任何容器使用的資料。刪除後無法恢復。",
+    "どのコンテナも使用していないデータのみ表示します。削除は取り消せません。"
+  ],
+  "Open": [
+    "打开",
+    "打開",
+    "開く"
+  ],
+  "Open File": [
+    "打开文件",
+    "打開檔案",
+    "ファイルを開く"
+  ],
+  "Open Settings": [
+    "打开设置",
+    "打開設定",
+    "設定を開く"
+  ],
+  "Open billing portal": [
+    "打开账单门户",
+    "打開帳單門戶",
+    "請求ポータルを開く"
+  ],
+  "Opening billing…": [
+    "正在打开账单…",
+    "正在打開帳單…",
+    "請求を開いています…"
+  ],
+  "Optional account sync · local features work offline": [
+    "可选账号同步 · 本地功能支持离线",
+    "可選帳號同步 · 本地功能支持離線",
+    "任意のアカウント同期 · ローカル機能はオフラインで利用可能"
+  ],
+  "Optional cloud services": [
+    "可选云服务",
+    "可選雲服務",
+    "任意のクラウドサービス"
+  ],
+  "Organize": [
+    "整理",
+    "整理",
+    "整理"
+  ],
+  "Password": [
+    "密码",
+    "密碼",
+    "パスワード"
+  ],
+  "Passwords are hidden here; scripts receive arguments through their process command line.": [
+    "此处隐藏密码；脚本通过进程命令行接收参数。",
+    "此處隱藏密碼；腳本通過進程命令行接收參數。",
+    "ここではパスワードを隠します。スクリプトはプロセスのコマンドラインから引数を受け取ります。"
+  ],
+  "Paste": [
+    "粘贴",
+    "粘貼",
+    "ペースト"
+  ],
+  "Paste sent to the previous application": [
+    "已向前一个应用发送粘贴",
+    "已向前一個應用發送粘貼",
+    "直前のアプリにペーストを送信しました"
+  ],
+  "Pasting…": [
+    "正在粘贴…",
+    "正在粘貼…",
+    "ペースト中…"
+  ],
+  "Pause": [
+    "暂停",
+    "暫停",
+    "一時停止"
+  ],
+  "Pause capture ⌘E": [
+    "暂停采集 ⌘E",
+    "暫停採集 ⌘E",
+    "記録を一時停止 ⌘E"
+  ],
+  "Pause this snippet’s expansion": [
+    "暂停此片段的扩展",
+    "暫停此片段的擴展",
+    "このスニペットの展開を一時停止"
+  ],
+  "Paused": [
+    "已暂停",
+    "已暫停",
+    "一時停止"
+  ],
+  "Payment required": [
+    "需要付款",
+    "需要付款",
+    "支払いが必要"
+  ],
+  "Permanent deletion requires confirmation. Esc cancels.": [
+    "永久删除需要确认。Esc 取消。",
+    "永久刪除需要確認。Esc 取消。",
+    "完全な削除には確認が必要です。Esc でキャンセルします。"
+  ],
+  "Permanently Delete Retained Data": [
+    "永久删除保留数据",
+    "永久刪除保留資料",
+    "保持したデータを完全に削除"
+  ],
+  "Permanently Delete Volume": [
+    "永久删除数据卷",
+    "永久刪除資料卷",
+    "ボリュームを完全に削除"
+  ],
+  "Permanently Delete Volume…": [
+    "永久删除数据卷…",
+    "永久刪除資料卷…",
+    "ボリュームを完全に削除…"
+  ],
+  "Permanently delete all data in this volume? It may contain a historical version or failed migration needed for manual recovery. This cannot be undone. Data used by any container cannot be deleted.": [
+    "永久删除此卷中的全部数据？它可能包含手动恢复需要的历史版本或失败的迁移。此操作无法撤销；容器仍在使用的数据不能删除。",
+    "永久刪除此卷中的全部資料？它可能包含手動恢復需要的歷史版本或失敗的遷移。此操作無法撤銷；容器仍在使用的資料不能刪除。",
+    "このボリュームのすべてのデータを完全に削除しますか？手動復旧に必要な旧バージョンや失敗した移行のデータが含まれる場合があります。元に戻せません。使用中のデータは削除できません。"
+  ],
+  "Permissions · application exclusions": [
+    "权限 · 排除应用",
+    "權限 · 排除應用",
+    "権限 · 除外アプリ"
+  ],
+  "Pin": [
+    "固定",
+    "固定",
+    "固定"
+  ],
+  "Pin or unpin": [
+    "固定或取消固定",
+    "固定或取消固定",
+    "固定または固定解除"
+  ],
+  "Plan": [
+    "套餐",
+    "方案",
+    "プラン"
+  ],
+  "Plan, usage and entitlements": [
+    "方案、用量和权益",
+    "方案、用量和權益",
+    "プラン、使用量、利用権限"
+  ],
+  "Preferences saved on this Mac": [
+    "偏好已保存在此 Mac 上",
+    "偏好已保存在此 Mac 上",
+    "設定をこの Mac に保存しました"
+  ],
+  "Preferences · appearance · shortcuts · ⌘,": [
+    "偏好 · 外观 · 快捷键 · ⌘,",
+    "偏好 · 外觀 · 快捷鍵 · ⌘,",
+    "設定 · 外観 · ショートカット · ⌘,"
+  ],
+  "Press Return to delete, Escape to cancel": [
+    "回车删除，Esc 取消",
+    "回車刪除，Esc 取消",
+    "Return で削除、Esc でキャンセル"
+  ],
+  "Private Sync": [
+    "私有同步",
+    "私有同步",
+    "プライベート同期"
+  ],
+  "Private Sync Encryption": [
+    "私有同步加密",
+    "私有同步加密",
+    "プライベート同期の暗号化"
+  ],
+  "Pro": [
+    "专业版",
+    "專業版",
+    "Pro"
+  ],
+  "Prompt": [
+    "提示词",
+    "提示詞",
+    "プロンプト"
+  ],
+  "Publisher (unverified)": [
+    "发布者（未验证）",
+    "發佈者（未驗證）",
+    "公開者（未検証）"
+  ],
+  "Publisher account": [
+    "发布者账号",
+    "發佈者帳號",
+    "公開者のアカウント"
+  ],
+  "Quicklink": [
+    "快捷链接",
+    "快捷鏈接",
+    "クイックリンク"
+  ],
+  "Quicklink name": [
+    "快捷链接名称",
+    "快捷鏈接名稱",
+    "クイックリンクの名前"
+  ],
+  "Read from package.json": [
+    "读取自 package.json",
+    "讀取自 package.json",
+    "package.json から取得"
+  ],
+  "Recent": [
+    "最近使用",
+    "最近使用",
+    "最近使った項目"
+  ],
+  "Recovering": [
+    "恢复",
+    "復原",
+    "復旧"
+  ],
+  "Recovery Key": [
+    "恢复密钥",
+    "恢復密鑰",
+    "復旧キー"
+  ],
+  "Refresh Connection": [
+    "刷新连接",
+    "刷新連線",
+    "接続を更新"
+  ],
+  "Refresh Docker Extensions": [
+    "刷新 Docker 扩展",
+    "刷新 Docker 擴展",
+    "Docker 拡張機能を更新"
+  ],
+  "Refresh Sessions": [
+    "刷新会话",
+    "刷新會話",
+    "セッションを更新"
+  ],
+  "Refresh Store": [
+    "刷新商店",
+    "刷新商店",
+    "ストアを更新"
+  ],
+  "Refresh shared items": [
+    "刷新分享项目",
+    "刷新分享項目",
+    "共有項目を更新"
+  ],
+  "Register": [
+    "注册",
+    "註冊",
+    "登録"
+  ],
+  "Registration warning": [
+    "注册警告",
+    "註冊警告",
+    "登録の警告"
+  ],
+  "Remove": [
+    "移除",
+    "移除",
+    "削除"
+  ],
+  "Remove Connection": [
+    "移除连接",
+    "移除連線",
+    "接続を削除"
+  ],
+  "Remove Extension?": [
+    "移除扩展？",
+    "移除擴充功能？",
+    "拡張機能を削除しますか？"
+  ],
+  "Remove from Favorites": [
+    "从收藏中移除",
+    "從收藏中移除",
+    "お気に入りから削除"
+  ],
+  "Remove shared copy": [
+    "移除分享副本",
+    "移除分享副本",
+    "共有したコピーを削除"
+  ],
+  "Removing a share blocks future imports. Sync tracked imports removes unchanged tracked copies; edited and older independent copies remain.": [
+    "移除分享会阻止之后的导入。同步跟踪导入项将移除未修改的跟踪副本，已编辑及之前的独立副本会保留。",
+    "移除分享會阻止之後的導入。同步跟蹤導入項將移除未修改的跟蹤副本，已編輯及之前的獨立副本會保留。",
+    "共有を削除すると新たな読み込みができなくなります。追跡項目の同期では未変更のコピーを削除します。編集済みのコピーや以前の独立したコピーは維持されます。"
+  ],
+  "Rename This Device": [
+    "重命名此设备",
+    "重命名此設備",
+    "このデバイスの名前を変更"
+  ],
+  "Rename This Device…": [
+    "重命名此设备…",
+    "重命名此設備…",
+    "このデバイスの名前を変更…"
+  ],
+  "Request completed": [
+    "请求已完成",
+    "請求已完成",
+    "リクエストが完了しました"
+  ],
+  "Requires Accessibility (replace typed text) and Input Monitoring (match keywords). Grant only when you want system-wide expansion. Keywords and settings stay local.": [
+    "需要辅助功能权限（替换输入文本）与输入监控权限（匹配关键词）。仅在需要跨应用展开时授权。关键词和设置保存在本地。",
+    "需要輔助功能權限（替換輸入文本）與輸入監控權限（匹配關鍵詞）。僅在需要跨應用展開時授權。關鍵詞和設定保存在本地。",
+    "アクセシビリティ（入力の置換）と入力監視（キーワードの検出）が必要です。アプリ間の展開を使う場合に許可してください。キーワードと設定はローカルに保存されます。"
+  ],
+  "Reset password": [
+    "重置密码",
+    "重置密碼",
+    "パスワードをリセット"
+  ],
+  "Reset token": [
+    "重置令牌",
+    "重置令牌",
+    "リセットトークン"
+  ],
+  "Resource": [
+    "资源",
+    "資源",
+    "リソース"
+  ],
+  "Restart or Recover Container": [
+    "重启或恢复容器",
+    "重啓或恢復容器",
+    "コンテナを再起動または復旧"
+  ],
+  "Restore Previous Container and Data": [
+    "恢复之前的容器及数据",
+    "恢復之前的容器及資料",
+    "前のコンテナとデータを復元"
+  ],
+  "Restore Previous Version": [
+    "恢复上一版本",
+    "恢復上一版本",
+    "前のバージョンを復元"
+  ],
+  "Restore the previous container together with its data? Esc cancels.": [
+    "恢复之前的容器及其数据？Esc 取消。",
+    "恢復之前的容器及其資料？Esc 取消。",
+    "前のコンテナとそのデータを復元しますか？Esc でキャンセルします。"
+  ],
+  "Restore the previous version and its data": [
+    "恢复上一版本及其数据",
+    "恢復上一版本及其資料",
+    "前のバージョンとデータを復元"
+  ],
+  "Retained Container Data": [
+    "保留的容器数据",
+    "保留的容器資料",
+    "保持したコンテナデータ"
+  ],
+  "Retention updated · pinned items are exempt": [
+    "保留期限已更新 · 固定项目不受影响",
+    "保留期限已更新 · 固定項目不受影響",
+    "保存期間を更新しました · 固定項目は対象外です"
+  ],
+  "Retry Installation…": [
+    "重试安装…",
+    "重試安裝…",
+    "インストールを再試行…"
+  ],
+  "Return paste · ⌘ Return copy · ⌘P pin · ⌘D delete · Esc back": [
+    "回车粘贴 · ⌘ 回车复制 · ⌘P 固定 · ⌘D 删除 · Esc 返回",
+    "回車粘貼 · ⌘ 回車複製 · ⌘P 固定 · ⌘D 刪除 · Esc 返回",
+    "Return でペースト · ⌘ Return でコピー · ⌘P で固定 · ⌘D で削除 · Esc で戻る"
+  ],
+  "Return permanently deletes this volume; Esc cancels": [
+    "回车永久删除此数据卷；Esc 取消",
+    "回車永久刪除此資料卷；Esc 取消",
+    "Return でボリュームを完全に削除、Esc でキャンセル"
+  ],
+  "Return restores the previous version; Esc cancels": [
+    "回车恢复上一版本；Esc 取消",
+    "回車恢復上一版本；Esc 取消",
+    "Return で前のバージョンを復元、Esc でキャンセル"
+  ],
+  "Return save keyword · empty removes keyword · Esc cancel": [
+    "回车保存关键词 · 留空移除 · Esc 取消",
+    "回車保存關鍵詞 · 留空移除 · Esc 取消",
+    "Return で保存 · 空欄で解除 · Esc でキャンセル"
+  ],
+  "Return to Search": [
+    "返回搜索",
+    "返回搜尋",
+    "検索に戻る"
+  ],
+  "Reveal failed: {error}": [
+    "显示位置失败：{error}",
+    "顯示位置失敗：{error}",
+    "場所の表示に失敗しました：{error}"
+  ],
+  "Review Container Update": [
+    "检查容器更新",
+    "檢查容器更新",
+    "コンテナ更新を確認"
+  ],
+  "Revocation": [
+    "撤销",
+    "撤銷",
+    "取り消し"
+  ],
+  "Revoke All Other Sessions": [
+    "撤销其他所有会话",
+    "撤銷其他所有會話",
+    "ほかのすべてのセッションを取り消す"
+  ],
+  "Revoke Session": [
+    "撤销会话",
+    "撤銷會話",
+    "セッションを取り消す"
+  ],
+  "Revoked": [
+    "已撤销",
+    "已撤銷",
+    "失効済み"
+  ],
+  "Role": [
+    "角色",
+    "角色",
+    "役割"
+  ],
+  "Roll Back Container": [
+    "回滚容器",
+    "回滾容器",
+    "コンテナをロールバック"
+  ],
+  "Rolling back": [
+    "回滚",
+    "回復",
+    "ロールバック"
+  ],
+  "Run": [
+    "运行",
+    "執行",
+    "実行"
+  ],
+  "Run \"{}\" in XCast? Only continue if you trust the source of this link.": [
+    "在 XCast 中运行“{}”？请仅在信任此链接来源时继续。",
+    "在 XCast 中執行「{}」？請僅在信任此連結來源時繼續。",
+    "XCast で「{}」を実行しますか？リンクの送信元を信頼できる場合のみ続行してください。"
+  ],
+  "Run Command": [
+    "运行命令",
+    "運行命令",
+    "コマンドを実行"
+  ],
+  "Run Script": [
+    "运行脚本",
+    "執行指令稿",
+    "スクリプトを実行"
+  ],
+  "Run Script?": [
+    "运行脚本？",
+    "執行指令稿？",
+    "スクリプトを実行しますか？"
+  ],
+  "Run command from link?": [
+    "运行链接中的命令？",
+    "執行連結中的命令？",
+    "リンクのコマンドを実行しますか？"
+  ],
+  "Run installed Raycast AI tools with confirmation": [
+    "确认后运行已安装的 Raycast AI 工具",
+    "確認後運行已安裝的 Raycast AI 工具",
+    "確認後にインストール済みの Raycast AI ツールを実行"
+  ],
+  "Run {}?\n\nThis local script can use its registered filesystem and network permissions.": [
+    "运行 {}？\n\n此本地脚本可使用已注册的文件系统和网络权限。",
+    "執行 {}？\n\n此本機指令稿可使用已註冊的檔案系統和網路權限。",
+    "{} を実行しますか？\n\nこのローカルスクリプトは登録済みのファイルシステムとネットワークの権限を使用できます。"
+  ],
+  "Running {selected}…": [
+    "正在运行 {selected}…",
+    "正在運行 {selected}…",
+    "{selected} を実行中…"
+  ],
+  "Running {title}…": [
+    "正在运行 {title}…",
+    "正在運行 {title}…",
+    "{title} を実行中…"
+  ],
+  "Running {title}… · Esc cancels": [
+    "正在运行 {title}… · Esc 取消",
+    "正在運行 {title}… · Esc 取消",
+    "{title} を実行中… · Esc でキャンセル"
+  ],
+  "Runtime URL": [
+    "运行时地址",
+    "運行時地址",
+    "ランタイム URL"
+  ],
+  "Runtime token": [
+    "运行时令牌",
+    "運行時令牌",
+    "ランタイムトークン"
+  ],
+  "SaaS AI": [
+    "云服务 AI",
+    "雲服務 AI",
+    "クラウド AI"
+  ],
+  "SaaS AI result": [
+    "云服务 AI 结果",
+    "雲服務 AI 結果",
+    "クラウド AI の結果"
+  ],
+  "SaaS Account": [
+    "云服务账号",
+    "雲服務帳號",
+    "クラウドアカウント"
+  ],
+  "SaaS Billing": [
+    "云服务账单",
+    "雲服務帳單",
+    "クラウドの請求"
+  ],
+  "SaaS Teams": [
+    "云服务团队",
+    "雲服務團隊",
+    "クラウドのチーム"
+  ],
+  "Save": [
+    "保存",
+    "保存",
+    "保存"
+  ],
+  "Save Cloud Connection": [
+    "保存云服务连接",
+    "保存雲服務連線",
+    "クラウド接続を保存"
+  ],
+  "Save Command Settings": [
+    "保存命令设置",
+    "保存命令設定",
+    "コマンド設定を保存"
+  ],
+  "Save Device Name": [
+    "保存设备名称",
+    "保存設備名稱",
+    "デバイス名を保存"
+  ],
+  "Save Exclusions": [
+    "保存排除项",
+    "保存排除項",
+    "除外設定を保存"
+  ],
+  "Save Note": [
+    "保存笔记",
+    "保存筆記",
+    "ノートを保存"
+  ],
+  "Save Preferences": [
+    "保存偏好",
+    "保存偏好",
+    "設定を保存"
+  ],
+  "Save Shortcut": [
+    "保存快捷键",
+    "保存快捷鍵",
+    "ショートカットを保存"
+  ],
+  "Save a keyword before enabling expansion": [
+    "启用扩展前请先保存关键词",
+    "啓用擴展前請先保存關鍵詞",
+    "展開を有効にする前にキーワードを保存してください"
+  ],
+  "Save a keyword first": [
+    "请先保存关键词",
+    "請先保存關鍵詞",
+    "先にキーワードを保存してください"
+  ],
+  "Save and Connect": [
+    "保存并连接",
+    "保存並連線",
+    "保存して接続"
+  ],
+  "Save excluded applications": [
+    "保存排除应用",
+    "保存排除應用",
+    "除外アプリを保存"
+  ],
+  "Save exclusions": [
+    "保存排除项",
+    "保存排除項",
+    "除外設定を保存"
+  ],
+  "Saved history cleared. The system clipboard is unchanged.": [
+    "已清空保存的历史，系统剪贴板保持不变。",
+    "已清空保存的歷史，系統剪貼簿保持不變。",
+    "保存した履歴を消去しました。システムのクリップボードは変更されません。"
+  ],
+  "Script": [
+    "脚本",
+    "腳本",
+    "スクリプト"
+  ],
+  "Script argument": [
+    "脚本参数",
+    "腳本參數",
+    "スクリプトの引数"
+  ],
+  "Script output": [
+    "脚本输出",
+    "腳本輸出",
+    "スクリプトの出力"
+  ],
+  "Search": [
+    "搜索",
+    "搜尋",
+    "検索"
+  ],
+  "Search Files": [
+    "搜索文件",
+    "搜尋檔案",
+    "ファイルを検索"
+  ],
+  "Search Files · Spotlight": [
+    "搜索文件 · Spotlight",
+    "搜尋檔案 · Spotlight",
+    "ファイルを検索 · Spotlight"
+  ],
+  "Search Spotlight · filenames or indexed contents": [
+    "搜索 Spotlight · 文件名或索引内容",
+    "搜尋 Spotlight · 檔案名或索引內容",
+    "Spotlight でファイル名や索引済みの内容を検索"
+  ],
+  "Search apps and commands": [
+    "搜索应用和命令",
+    "搜尋應用和命令",
+    "アプリとコマンドを検索"
+  ],
+  "Search clipboard history": [
+    "搜索剪贴板历史",
+    "搜尋剪貼簿歷史",
+    "クリップボード履歴を検索"
+  ],
+  "Search clipboard text, file or source app": [
+    "搜索剪贴板文本、文件或来源应用",
+    "搜尋剪貼簿文本、檔案或來源應用",
+    "テキスト、ファイル、コピー元アプリを検索"
+  ],
+  "Search commands": [
+    "搜索命令",
+    "搜尋命令",
+    "コマンドを検索"
+  ],
+  "Search extensions…": [
+    "搜索扩展…",
+    "搜尋擴展…",
+    "拡張機能を検索…"
+  ],
+  "Search failed: {error}": [
+    "搜索失败：{error}",
+    "搜尋失敗：{error}",
+    "検索に失敗しました：{error}"
+  ],
+  "Search for actions...": [
+    "搜索操作…",
+    "搜尋操作…",
+    "アクションを検索…"
+  ],
+  "Search indexed filenames · content: searches indexed contents": [
+    "搜索已索引文件名 · content: 搜索索引内容",
+    "搜尋已索引檔案名 · content: 搜尋索引內容",
+    "索引済みのファイル名を検索 · content: で内容を検索"
+  ],
+  "Search retained volumes": [
+    "搜索保留的数据卷",
+    "搜尋保留的資料卷",
+    "保持したボリュームを検索"
+  ],
+  "Search settings": [
+    "搜索设置",
+    "搜尋設定",
+    "設定を検索"
+  ],
+  "Search...": [
+    "搜索…",
+    "搜尋…",
+    "検索…"
+  ],
+  "Select a Quicklink, Snippet or Note to edit": [
+    "请选择要编辑的快捷链接、片段或笔记",
+    "請選擇要編輯的快捷鏈接、片段或筆記",
+    "編集するクイックリンク、スニペット、ノートを選択"
+  ],
+  "Select a Quicklink, Snippet, Note or Extension to delete": [
+    "请选择要删除的快捷链接、片段、笔记或扩展",
+    "請選擇要刪除的快捷鏈接、片段、筆記或擴展",
+    "削除するクイックリンク、スニペット、ノート、拡張機能を選択"
+  ],
+  "Select a Snippet to assign its expansion keyword": [
+    "选择要设置展开关键词的片段",
+    "選擇要設定展開關鍵詞的片段",
+    "展開キーワードを設定するスニペットを選択"
+  ],
+  "Select a connection to edit; use Actions to refresh or remove it.": [
+    "选择要编辑的连接；通过“操作”刷新或移除。",
+    "選擇要編輯的連線；通過“操作”刷新或移除。",
+    "接続を選んで編集し、「アクション」で更新や削除を行います。"
+  ],
+  "Select a snippet first": [
+    "请先选择片段",
+    "請先選擇片段",
+    "先にスニペットを選択してください"
+  ],
+  "Self-hosted account · sync · signed extension catalog": [
+    "自托管账号 · 同步 · 签名扩展目录",
+    "自托管帳號 · 同步 · 簽名擴展目錄",
+    "セルフホストのアカウント · 同期 · 署名済み拡張カタログ"
+  ],
+  "Send prompt": [
+    "发送提示词",
+    "發送提示詞",
+    "プロンプトを送信"
+  ],
+  "Set Snippet Keyword": [
+    "设置片段关键词",
+    "設定片段關鍵詞",
+    "スニペットのキーワードを設定"
+  ],
+  "Share Quicklink or Snippet": [
+    "分享快捷链接或片段",
+    "分享快捷鏈接或片段",
+    "クイックリンクまたはスニペットを共有"
+  ],
+  "Share Quicklinks and Snippets with a team": [
+    "与团队分享快捷链接和片段",
+    "與團隊分享快捷鏈接和片段",
+    "クイックリンクやスニペットをチームで共有"
+  ],
+  "Share copy with team": [
+    "与团队分享副本",
+    "與團隊分享副本",
+    "コピーをチームで共有"
+  ],
+  "Share local item…": [
+    "分享本地项目…",
+    "分享本地項目…",
+    "ローカル項目を共有…"
+  ],
+  "Shared Items": [
+    "分享项目",
+    "分享項目",
+    "共有項目"
+  ],
+  "Shared copy removed · Refresh to reload": [
+    "分享副本已移除 · 刷新后重新加载",
+    "分享副本已移除 · 刷新後重新加載",
+    "共有したコピーを削除しました · 更新して再読み込みしてください"
+  ],
+  "Sharing request in progress…": [
+    "分享请求正在进行中…",
+    "分享請求正在進行中…",
+    "共有リクエストを処理中…"
+  ],
+  "Sharing request stopped unexpectedly": [
+    "分享请求意外中断",
+    "分享請求意外中斷",
+    "共有リクエストが予期せず停止しました"
+  ],
+  "Shortcut": [
+    "快捷键",
+    "快捷鍵",
+    "ショートカット"
+  ],
+  "Show Extension Folder": [
+    "显示扩展文件夹",
+    "顯示擴展資料夾",
+    "拡張機能のフォルダを表示"
+  ],
+  "Show in Finder": [
+    "在访达中显示",
+    "在訪達中顯示",
+    "Finder に表示"
+  ],
+  "Show or hide actions, Command K": [
+    "显示或隐藏操作，Command K",
+    "顯示或隱藏操作，Command K",
+    "アクションを表示・非表示、Command K"
+  ],
+  "Signed catalog · Review trust before installing · No account needed": [
+    "签名目录 · 安装前确认是否信任 · 无需账号",
+    "簽名目錄 · 安裝前確認是否信任 · 無需帳號",
+    "署名付きカタログ · インストール前に信頼性を確認 · アカウント不要"
+  ],
+  "Signed in": [
+    "已登录",
+    "已登入",
+    "ログイン済み"
+  ],
+  "Signed in successfully.": [
+    "登录成功。",
+    "登錄成功。",
+    "ログインしました。"
+  ],
+  "Signed updates are checked daily. Enabling automatic updates also allows background download and installation when XCast quits. Your local data is kept. No account is required.": [
+    "每天检查签名更新。启用自动更新也会允许后台下载，并在 XCast 退出时安装。保留本地数据。无需账号。",
+    "每天檢查簽名更新。啓用自動更新也會允許後台下載，並在 XCast 退出時安裝。保留本地資料。無需帳號。",
+    "署名済みアップデートを毎日確認します。自動更新を有効にすると、バックグラウンドでダウンロードし、XCast の終了時にインストールします。ローカルデータは保持されます。アカウントは不要です。"
+  ],
+  "Signed updates · installation preferences": [
+    "签名更新 · 安装偏好",
+    "簽名更新 · 安裝偏好",
+    "署名付きアップデート · インストール設定"
+  ],
+  "Signing in…": [
+    "正在登录…",
+    "正在登錄…",
+    "ログイン中…"
+  ],
+  "Signing out…": [
+    "正在退出登录…",
+    "正在退出登錄…",
+    "ログアウト中…"
+  ],
+  "Snippet": [
+    "文本片段",
+    "文本片段",
+    "スニペット"
+  ],
+  "Snippet keyword · {title}": [
+    "片段关键词 · {title}",
+    "片段關鍵詞 · {title}",
+    "スニペットのキーワード · {title}"
+  ],
+  "Snippet keywords · permissions and excluded applications": [
+    "片段关键词 · 权限和排除应用",
+    "片段關鍵詞 · 權限和排除應用",
+    "スニペットのキーワード · 権限と除外アプリ"
+  ],
+  "Snippet name": [
+    "片段名称",
+    "片段名稱",
+    "スニペットの名前"
+  ],
+  "Snippet text": [
+    "片段文本",
+    "片段文本",
+    "スニペットのテキスト"
+  ],
+  "Some command shortcuts could not be registered: {}": [
+    "部分命令快捷键无法注册：{}",
+    "部分命令快捷鍵無法註冊：{}",
+    "一部のコマンドショートカットを登録できませんでした：{}"
+  ],
+  "Space for next option": [
+    "空格选择下一项",
+    "空格選擇下一項",
+    "Space で次の選択肢へ"
+  ],
+  "Space to choose files": [
+    "空格选择文件",
+    "空格選擇檔案",
+    "Space でファイルを選択"
+  ],
+  "Space to toggle": [
+    "空格切换",
+    "空格切換",
+    "Space で切り替え"
+  ],
+  "Starting Text Expansion…": [
+    "正在启动文本展开…",
+    "正在啟動文字展開…",
+    "テキスト展開を開始中…"
+  ],
+  "Starting clipboard capture · local only": [
+    "正在启动剪贴板捕获 · 仅本地",
+    "正在啟動剪貼簿擷取 · 僅本機",
+    "クリップボードの記録を開始中 · ローカルのみ"
+  ],
+  "Status": [
+    "状态",
+    "狀態",
+    "状態"
+  ],
+  "Status unavailable": [
+    "状态不可用",
+    "狀態不可用",
+    "状態を取得できません"
+  ],
+  "Submit": [
+    "提交",
+    "提交",
+    "送信"
+  ],
+  "Submitting…": [
+    "正在提交…",
+    "正在提交…",
+    "送信中…"
+  ],
+  "Suggested": [
+    "建议",
+    "建議",
+    "おすすめ"
+  ],
+  "Suspended": [
+    "隐藏后",
+    "隱藏後",
+    "非表示の後"
+  ],
+  "Sync": [
+    "同步",
+    "同步",
+    "同期"
+  ],
+  "Sync Now": [
+    "立即同步",
+    "立即同步",
+    "今すぐ同期"
+  ],
+  "Sync Quicklinks, Snippets and Notes; background sync is opt-in": [
+    "同步快捷链接、片段和笔记；后台同步需手动启用",
+    "同步快捷鏈接、片段和筆記；後台同步需手動啓用",
+    "クイックリンク、スニペット、ノートを同期。バックグラウンド同期は任意です"
+  ],
+  "Sync tracked imports": [
+    "同步跟踪导入项",
+    "同步跟蹤導入項",
+    "追跡する読み込み項目を同期"
+  ],
+  "Sync worker stopped. Local changes are retained.": [
+    "同步任务已停止，本地更改已保留。",
+    "同步任務已停止，本地更改已保留。",
+    "同期処理が停止しました。ローカルの変更は維持されます。"
+  ],
+  "Synchronizing…": [
+    "正在同步…",
+    "正在同步…",
+    "同期中…"
+  ],
+  "System": [
+    "跟随系统",
+    "跟隨系統",
+    "システム"
+  ],
+  "Team": [
+    "团队",
+    "團隊",
+    "チーム"
+  ],
+  "Team Shared Items": [
+    "团队分享项目",
+    "團隊分享項目",
+    "チームの共有項目"
+  ],
+  "Team billing": [
+    "团队账单",
+    "團隊帳單",
+    "チームの請求"
+  ],
+  "Team created": [
+    "团队已创建",
+    "團隊已創建",
+    "チームを作成しました"
+  ],
+  "Team members": [
+    "团队成员",
+    "團隊成員",
+    "チームのメンバー"
+  ],
+  "Team name": [
+    "团队名称",
+    "團隊名稱",
+    "チーム名"
+  ],
+  "Teams and members": [
+    "团队和成员",
+    "團隊和成員",
+    "チームとメンバー"
+  ],
+  "Text": [
+    "文本",
+    "文本",
+    "テキスト"
+  ],
+  "Text Expansion": [
+    "文本扩展",
+    "文本擴展",
+    "テキスト展開"
+  ],
+  "Text Expansion cancelled: {error}": [
+    "文本扩展已取消：{error}",
+    "文本擴展已取消：{error}",
+    "テキスト展開をキャンセルしました：{error}"
+  ],
+  "Text Expansion cancelled; original text kept": [
+    "文本扩展已取消，保留原文",
+    "文本擴展已取消，保留原文",
+    "テキスト展開をキャンセルし、元のテキストを保持しました"
+  ],
+  "Text Expansion helper stopped; check the original text": [
+    "文本扩展助手已停止，请检查原文",
+    "文本擴展助手已停止，請檢查原文",
+    "テキスト展開ヘルパーが停止しました。元のテキストを確認してください"
+  ],
+  "Text Expansion helper stopped; original text kept": [
+    "文本扩展助手已停止，保留原文",
+    "文本擴展助手已停止，保留原文",
+    "テキスト展開ヘルパーが停止し、元のテキストを保持しました"
+  ],
+  "Text Expansion helper stopped; restarting…": [
+    "文本展开助手已停止；正在重启…",
+    "文字展開輔助程式已停止；正在重新啟動…",
+    "テキスト展開ヘルパーが停止しました。再起動中…"
+  ],
+  "Text Expansion needs Accessibility and Input Monitoring. Grant access, then click Enable / retry.": [
+    "文本展开需要辅助功能和输入监控权限。授权后点击启用／重试。",
+    "文字展開需要輔助使用及輸入監控權限。授權後點選啟用／重試。",
+    "テキスト展開にはアクセシビリティと入力監視の権限が必要です。許可後に有効化／再試行を選んでください。"
+  ],
+  "Text Expansion paused": [
+    "文本展开已暂停",
+    "文字展開已暫停",
+    "テキスト展開は一時停止中"
+  ],
+  "Text Expansion stopped: {error}": [
+    "文本展开已停止：{error}",
+    "文字展開已停止：{error}",
+    "テキスト展開が停止しました：{error}"
+  ],
+  "Text Expansion · excluded applications": [
+    "文本扩展 · 排除应用",
+    "文本擴展 · 排除應用",
+    "テキスト展開 · 除外アプリ"
+  ],
+  "These preferences stay on this Mac. No account is required.": [
+    "这些偏好仅保存在此 Mac 上，无需账号。",
+    "這些偏好僅保存在此 Mac 上，無需帳號。",
+    "これらの設定はこの Mac に保存されます。アカウントは不要です。"
+  ],
+  "This command is no longer installed. Remove its shortcut in Command Settings.": [
+    "此命令已卸载。请在命令设置中移除其快捷键。",
+    "此命令已卸載。請在命令設定中移除其快捷鍵。",
+    "このコマンドはインストールされていません。コマンド設定でショートカットを削除してください。"
+  ],
+  "This device · ": [
+    "此设备 · ",
+    "此裝置 · ",
+    "このデバイス · "
+  ],
+  "This extension requires a newer XCast version": [
+    "此扩展需要更高版本的 XCast",
+    "此擴展需要更高版本的 XCast",
+    "この拡張機能には新しいバージョンの XCast が必要です"
+  ],
+  "Title": [
+    "标题",
+    "標題",
+    "タイトル"
+  ],
+  "Tool": [
+    "工具",
+    "工具",
+    "ツール"
+  ],
+  "Tool JSON input": [
+    "工具 JSON 输入",
+    "工具 JSON 輸入",
+    "ツールの JSON 入力"
+  ],
+  "Tool or resource": [
+    "工具或资源",
+    "工具或資源",
+    "ツールまたはリソース"
+  ],
+  "Tool {} requested permission.": [
+    "工具 {} 请求权限。",
+    "工具 {} 請求權限。",
+    "ツール {} が権限を要求しています。"
+  ],
+  "Trial": [
+    "试用中",
+    "試用中",
+    "試用中"
+  ],
+  "Try a different name or keyword.": [
+    "请尝试其他名称或关键词。",
+    "請嘗試其他名稱或關鍵詞。",
+    "別の名前やキーワードをお試しください。"
+  ],
+  "Unavailable · package.json missing or invalid": [
+    "不可用 · package.json 缺失或无效",
+    "不可用 · package.json 缺失或無效",
+    "利用不可 · package.json がないか無効です"
+  ],
+  "Unknown": [
+    "未知",
+    "未知",
+    "不明"
+  ],
+  "Unknown source": [
+    "未知来源",
+    "未知來源",
+    "不明なコピー元"
+  ],
+  "Unnamed": [
+    "未命名",
+    "未命名",
+    "名称未設定"
+  ],
+  "Unnamed team": [
+    "未命名团队",
+    "未命名團隊",
+    "名称未設定のチーム"
+  ],
+  "Unpin": [
+    "取消固定",
+    "取消固定",
+    "固定を解除"
+  ],
+  "Unreferenced data · may be needed for manual recovery": [
+    "未引用的数据 · 手动恢复时可能需要",
+    "未引用的資料 · 手動恢復時可能需要",
+    "未参照のデータ · 手動復旧に必要な場合があります"
+  ],
+  "Update": [
+    "更新",
+    "更新",
+    "更新"
+  ],
+  "Update Extension?": [
+    "更新扩展？",
+    "更新擴充功能？",
+    "拡張機能を更新しますか？"
+  ],
+  "Update available": [
+    "有可用更新",
+    "有可用更新",
+    "アップデートがあります"
+  ],
+  "Updating member…": [
+    "正在更新成员…",
+    "正在更新成員…",
+    "メンバーを更新中…"
+  ],
+  "Updating sessions…": [
+    "正在更新会话…",
+    "正在更新會話…",
+    "セッションを更新中…"
+  ],
+  "Upgrade / checkout": [
+    "升级 / 结算",
+    "升級 / 結算",
+    "アップグレード / 支払い"
+  ],
+  "Upgrade Container": [
+    "升级容器",
+    "升級容器",
+    "コンテナをアップグレード"
+  ],
+  "Upgrade Container…": [
+    "升级容器…",
+    "升級容器…",
+    "コンテナをアップグレード…"
+  ],
+  "Upgrade copies the current data into a separate volume. Copying may take up to 15 minutes; the previous version and its data remain available for rollback.": [
+    "升级会将当前数据复制到独立数据卷，最多可能需要 15 分钟。旧版本及其数据会保留以供回滚。",
+    "升級會將當前資料複製到獨立資料卷，最多可能需要 15 分鐘。舊版本及其資料會保留以供回滾。",
+    "アップグレード時に現在のデータを別のボリュームへコピーします。最大 15 分かかる場合があります。旧バージョンとそのデータはロールバック用に保持されます。"
+  ],
+  "Upgrading": [
+    "升级",
+    "升級",
+    "更新"
+  ],
+  "Use the connection file from the Docker setup. Leave both fields empty to disconnect. Local features work without an account. Environment overrides take precedence.": [
+    "使用 Docker 配置生成的连接信息，两个字段均留空可断开连接。本地功能无需账号，环境变量优先。",
+    "使用 Docker 配置生成的連線資訊，兩個字段均留空可斷開連線。本地功能無需帳號，環境變量優先。",
+    "Docker のセットアップで生成した接続情報を使用します。両方を空欄にすると接続を解除します。ローカル機能にアカウントは不要です。環境変数が優先されます。"
+  ],
+  "Value": [
+    "值",
+    "值",
+    "値"
+  ],
+  "Value is required": [
+    "值不能为空",
+    "值不能為空",
+    "値を入力してください"
+  ],
+  "Verification token": [
+    "验证令牌",
+    "驗證令牌",
+    "確認トークン"
+  ],
+  "Verify email": [
+    "验证邮箱",
+    "驗證郵箱",
+    "メールを確認"
+  ],
+  "Version": [
+    "版本",
+    "版本",
+    "バージョン"
+  ],
+  "Volume deleted; cannot refresh: {error}": [
+    "卷已删除；无法刷新：{error}",
+    "卷已刪除；無法刷新：{error}",
+    "ボリュームを削除しましたが更新できません：{error}"
+  ],
+  "Window Behavior": [
+    "窗口行为",
+    "窗口行為",
+    "ウィンドウの動作"
+  ],
+  "XCast Settings": [
+    "XCast 设置",
+    "XCast 設定",
+    "XCast 設定"
+  ],
+  "XCast Settings, Command comma": [
+    "XCast 设置，Command 逗号",
+    "XCast 設定，Command 逗號",
+    "XCast 設定、Command カンマ"
+  ],
+  "admin": [
+    "管理员",
+    "管理員",
+    "管理者"
+  ],
+  "body": [
+    "正文",
+    "正文",
+    "本文"
+  ],
+  "member": [
+    "成员",
+    "成員",
+    "メンバー"
+  ],
+  "moving the listed paths to Trash": [
+    "将列出的路径移到废纸篓",
+    "將列出的路徑移到垃圾桶",
+    "一覧のパスをゴミ箱に移動"
+  ],
+  "name": [
+    "名称",
+    "名稱",
+    "名前"
+  ],
+  "opening a file, application, or URL handler": [
+    "打开文件、应用或网址处理程序",
+    "開啟檔案、應用程式或網址處理程式",
+    "ファイル、アプリ、または URL ハンドラーを開く"
+  ],
+  "owner": [
+    "所有者",
+    "擁有者",
+    "所有者"
+  ],
+  "process execution": [
+    "执行进程",
+    "執行程序",
+    "プロセスの実行"
+  ],
+  "text": [
+    "文本",
+    "文本",
+    "テキスト"
+  ],
+  "title": [
+    "标题",
+    "標題",
+    "タイトル"
+  ],
+  "{count} local extension(s)": [
+    "{count} 个本地扩展",
+    "{count} 個本地擴展",
+    "ローカル拡張機能 {count} 件"
+  ],
+  "{invalid} command registration(s) could not be read": [
+    "无法读取 {invalid} 个命令注册信息",
+    "無法讀取 {invalid} 個命令註冊資訊",
+    "{invalid} 件のコマンド登録を読み取れません"
+  ],
+  "{}\n\nThe registry signature authenticates catalog metadata; it does not establish that extension code is safe. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions. Background and menu commands may run after installation. Only install extensions you trust.": [
+    "{}\n\n目录签名验证的是目录元数据，无法保证扩展代码安全。命令在受限进程中运行，但可通过 XCast 请求操作和数据；文件读取隔离依赖 Node 权限。安装后可能运行后台和菜单命令。请只安装信任的扩展。",
+    "{}\n\n目錄簽章驗證的是目錄中繼資料，無法保證擴充程式碼安全。命令在受限程序中執行，但可透過 XCast 請求操作和資料；檔案讀取隔離依賴 Node 權限。安裝後可能執行背景和選單命令。請只安裝信任的擴充功能。",
+    "{}\n\nレジストリの署名はカタログ情報を認証しますが、コードの安全性は保証しません。コマンドは制限されたワーカーで動作しますが、XCast 経由で操作やデータを要求できます。ファイル読み取りの隔離は Node の権限に依存します。インストール後にバックグラウンドやメニューのコマンドが動作する場合があります。信頼できる拡張機能のみインストールしてください。"
+  ],
+  "{}\n\nThis local package is unverified. Commands run in a restricted worker but can request actions and data through XCast; file read isolation depends on Node permissions. Background and menu commands may run after restart. Only add extensions you trust.": [
+    "{}\n\n此本地扩展包未经验证。命令在受限进程中运行，但可通过 XCast 请求操作和数据；文件读取隔离依赖 Node 权限。重启后可能运行后台和菜单命令。请只添加信任的扩展。",
+    "{}\n\n此本機擴充套件未經驗證。命令在受限程序中執行，但可透過 XCast 請求操作和資料；檔案讀取隔離依賴 Node 權限。重新啟動後可能執行背景和選單命令。請只加入信任的擴充功能。",
+    "{}\n\nこのローカルパッケージは未検証です。コマンドは制限されたワーカーで動作しますが、XCast 経由で操作やデータを要求できます。ファイル読み取りの隔離は Node の権限に依存します。再起動後にバックグラウンドやメニューのコマンドが動作する場合があります。信頼できる拡張機能のみ追加してください。"
+  ],
+  "{} Note · {}": [
+    "{}笔记 · {}",
+    "{}筆記 · {}",
+    "{}ノート · {}"
+  ],
+  "{} container…": [
+    "正在{}容器…",
+    "正在{}容器…",
+    "コンテナを{}中…"
+  ],
+  "{} extension(s) in signed catalog": [
+    "签名目录中有 {} 个扩展",
+    "簽名目錄中有 {} 個擴展",
+    "署名済みカタログの拡張機能 {} 件"
+  ],
+  "{} {} · name": [
+    "{}{} · 名称",
+    "{}{} · 名稱",
+    "{}{} · 名前"
+  ],
+  "{} {} · {}": [
+    "{}{} · {}",
+    "{}{} · {}",
+    "{}{} · {}"
+  ],
+  "{} · argument {}/{} · {}": [
+    "{} · 参数 {}/{} · {}",
+    "{} · 參數 {}/{} · {}",
+    "{} · 引数 {}/{} · {}"
+  ],
+  "{}{} · Expires {}": [
+    "{}{} · 到期 {}",
+    "{}{} · 到期 {}",
+    "{}{} · 有効期限 {}"
+  ],
+  "Search Directories": [
+    "搜索目录",
+    "搜尋目錄",
+    "検索フォルダ"
+  ],
+  "Choose Search Directories…": [
+    "选择搜索目录…",
+    "選擇搜尋目錄…",
+    "検索フォルダを選択…"
+  ],
+  "Check Spotlight Indexing": [
+    "检查 Spotlight 索引",
+    "檢查 Spotlight 索引",
+    "Spotlight の索引を確認"
+  ],
+  "Reset to Home Directory": [
+    "重置为主目录",
+    "重設為個人目錄",
+    "ホームフォルダに戻す"
+  ],
+  "Choose up to 16 directories. Environment overrides take precedence. Spotlight must index these directories. Search returns up to 1000 results; narrow the query when this limit is reached.": [
+    "最多选择 16 个目录，环境变量配置优先。这些目录必须由 Spotlight 建立索引。最多返回 1000 个结果，达到上限时请缩小搜索范围。",
+    "最多選擇 16 個目錄，環境變數設定優先。這些目錄必須由 Spotlight 建立索引。最多傳回 1000 個結果，達到上限時請縮小搜尋範圍。",
+    "最大16個のフォルダを選択できます。環境変数の設定が優先されます。Spotlight による索引作成が必要です。検索結果は最大1000件です。上限に達したら検索条件を絞ってください。"
+  ],
+  "{count} results (up to 1000) · Return open · ⌘Return reveal in Finder": [
+    "{count} 个结果（最多 1000 个）· 回车打开 · ⌘回车在 Finder 显示",
+    "{count} 個結果（最多 1000 個）· Return 開啟 · ⌘Return 在 Finder 顯示",
+    "{count}件（最大1000件）· Return で開く · ⌘Return で Finder に表示"
+  ],
+  "Checking Spotlight indexing…": [
+    "正在检查 Spotlight 索引…",
+    "正在檢查 Spotlight 索引…",
+    "Spotlight の索引を確認中…"
+  ],
+  "Read file search directories": [
+    "读取文件搜索目录",
+    "讀取檔案搜尋目錄",
+    "ファイル検索フォルダの読み取り"
+  ],
+  "Configure between 1 and 16 file search roots": [
+    "请配置 1 至 16 个文件搜索目录",
+    "請設定 1 至 16 個檔案搜尋目錄",
+    "ファイル検索フォルダを1〜16個設定してください"
+  ],
+  "File search root must be an existing absolute directory: {path}": [
+    "搜索目录必须为存在的绝对路径：{path}",
+    "搜尋目錄必須為存在的絕對路徑：{path}",
+    "検索フォルダは実在する絶対パスである必要があります：{path}"
+  ],
+  "File search settings exceed size limit": [
+    "文件搜索设置超过大小上限",
+    "檔案搜尋設定超過大小上限",
+    "ファイル検索設定がサイズ上限を超えています"
+  ],
+  "Export Recovery Key…": [
+    "导出恢复密钥…",
+    "匯出復原金鑰…",
+    "復旧キーをエクスポート…"
+  ],
+  "Exporting recovery key…": [
+    "正在导出恢复密钥…",
+    "正在匯出復原金鑰…",
+    "復旧キーをエクスポート中…"
+  ],
+  "Recovery key exported. Keep this file private.": [
+    "恢复密钥已导出，请妥善保密。",
+    "復原金鑰已匯出，請妥善保密。",
+    "復旧キーをエクスポートしました。このファイルを安全に保管してください。"
+  ],
+  "Recovery key export failed: {error}": [
+    "恢复密钥导出失败：{error}",
+    "復原金鑰匯出失敗：{error}",
+    "復旧キーのエクスポートに失敗しました：{error}"
+  ],
+  "Recovery key export worker stopped.": [
+    "恢复密钥导出进程已停止。",
+    "復原金鑰匯出程序已停止。",
+    "復旧キーのエクスポート処理が停止しました。"
+  ],
+  "Recovery key path must be valid UTF-8": [
+    "恢复密钥的保存路径必须为有效 UTF-8",
+    "復原金鑰的儲存路徑必須為有效 UTF-8",
+    "復旧キーの保存先は有効な UTF-8 パスである必要があります"
+  ],
+  "Conversations": [
+    "对话记录",
+    "對話記錄",
+    "会話履歴"
+  ],
+  "Continue Conversation…": [
+    "继续对话…",
+    "繼續對話…",
+    "会話を続ける…"
+  ],
+  "Delete Conversation": [
+    "删除对话",
+    "刪除對話",
+    "会話を削除"
+  ],
+  "New Conversation…": [
+    "新建对话…",
+    "新增對話…",
+    "新しい会話…"
+  ],
+  "Open Conversation": [
+    "打开对话",
+    "開啟對話",
+    "会話を開く"
+  ],
+  "No conversations yet": [
+    "暂无对话",
+    "暫無對話",
+    "会話はまだありません"
+  ],
+  "Stop Generating": [
+    "停止生成",
+    "停止產生",
+    "生成を停止"
+  ],
+  "Team AI": [
+    "团队 AI",
+    "團隊 AI",
+    "チーム AI"
+  ],
+  "You": [
+    "你",
+    "你",
+    "あなた"
+  ],
+  "Assistant": [
+    "助手",
+    "助手",
+    "アシスタント"
+  ],
+  "{count} messages": [
+    "{count} 条消息",
+    "{count} 則訊息",
+    "{count}件のメッセージ"
+  ],
+  "Conversations are stored as local plaintext. Continuing sends this conversation to the selected team AI. Delete conversations to remove local history.": [
+    "对话以明文保存在本机。继续对话会将本次对话发送给选定团队的 AI。删除对话可移除本机记录。",
+    "對話以明文儲存在本機。繼續對話會將本次對話傳送給選定團隊的 AI。刪除對話可移除本機記錄。",
+    "会話はローカルに平文で保存されます。会話を続けると、この会話が選択したチームの AI に送信されます。会話を削除するとローカルの履歴が消去されます。"
+  ],
+  "AI history could not be read. The original file has been preserved; repair or move it and restart XCast.": [
+    "无法读取 AI 历史，原文件已保留。请修复或移走该文件后重启 XCast。",
+    "無法讀取 AI 歷史，原檔案已保留。請修復或移走該檔案後重新啟動 XCast。",
+    "AI の履歴を読み取れません。元のファイルは保持されています。修復または移動して XCast を再起動してください。"
+  ],
+  "AI history could not be read; original file preserved": [
+    "无法读取 AI 历史，原文件已保留",
+    "無法讀取 AI 歷史，原檔案已保留",
+    "AI の履歴を読み取れません。元のファイルは保持されています"
+  ],
+  "Conversation no longer available": [
+    "对话已不可用",
+    "對話已無法使用",
+    "会話を利用できません"
+  ],
+  "AI prompt must contain 1–50000 bytes": [
+    "AI 提示内容必须为 1–50000 字节",
+    "AI 提示內容必須為 1–50000 位元組",
+    "AI への入力は1〜50000バイトで指定してください"
+  ],
+  "Conversation reached 20 turns; start a new conversation": [
+    "对话已达 20 轮，请新建对话",
+    "對話已達 20 輪，請新增對話",
+    "会話が20往復に達しました。新しい会話を開始してください"
+  ],
+  "AI response exceeds 50000 bytes": [
+    "AI 回复超过 50000 字节上限",
+    "AI 回覆超過 50000 位元組上限",
+    "AI の応答が50000バイトを超えています"
+  ],
+  "AI connection closed": [
+    "AI 连接已关闭",
+    "AI 連線已關閉",
+    "AI への接続が閉じられました"
+  ],
+  "Cloud server changed; start a new conversation": [
+    "云服务地址已变更，请新建对话",
+    "雲端服務位址已變更，請新增對話",
+    "クラウドサーバーが変更されました。新しい会話を開始してください"
+  ],
+  "Allow this extension to sign in and access its OAuth tokens for this session? Tokens are shared with this extension runtime. End the extension to discard approval.": [
+    "允许此扩展在本次会话中登录并访问其 OAuth 令牌吗？令牌会交给此扩展运行环境。结束扩展即清除本次授权。",
+    "允許此擴充功能在本次工作階段登入並存取其 OAuth 權杖嗎？權杖會交給此擴充功能執行環境。結束擴充功能即清除本次授權。",
+    "このセッションで拡張機能によるログインと OAuth トークンへのアクセスを許可しますか？トークンは拡張機能の実行環境に渡されます。拡張機能を終了すると、この承認は破棄されます。"
+  ],
+  "Existing server data will be encrypted. Older clients must upgrade. Use Export Recovery Key… in Encryption Settings to save a private backup. Password reset cannot recover it. Local data, sharing and AI remain outside E2EE.": [
+    "服务器现有数据将被加密，旧客户端必须升级。请在加密设置中用「导出恢复密钥…」保存私密备份。重置密码无法恢复密钥。本地数据、团队分享和 AI 不受端到端加密保护。",
+    "伺服器現有資料將被加密，舊用戶端必須升級。請在加密設定中用「匯出復原金鑰…」儲存私密備份。重設密碼無法復原金鑰。本機資料、團隊分享和 AI 不受端對端加密保護。",
+    "サーバー上の既存データを暗号化します。古いクライアントは更新が必要です。暗号化設定の「復旧キーをエクスポート…」から安全なバックアップを保存してください。パスワードのリセットではキーを復旧できません。ローカルデータ、共有、AI は E2EE の対象外です。"
+  ],
+  "## Private Sync Encryption\n\n{}\n\nE2EE encrypts Quicklinks, Snippets, Notes and their item IDs before upload. Enabling atomically replaces existing server records and rejects older plaintext clients. There is no disable or key rotation control.\n\nKeys stay in Keychain. Use Export Recovery Key… to save a private backup file; import it on each new device. Existing files are never overwritten. Losing every copy makes synced data unrecoverable, including after a password reset.\n\nLocal SQLite, team sharing and AI are outside E2EE. The server still sees account, collection, ciphertext size, timing and deletion status. Old backups may contain pre-upgrade plaintext.": [
+    "## 私有同步加密\n\n{}\n\n端到端加密会在上传前加密快捷链接、片段、笔记和项目 ID。启用时原子替换服务器现有记录，并拒绝旧版明文客户端。暂不支持停用或轮换密钥。\n\n密钥保存在钥匙串。通过「导出恢复密钥…」保存私密备份，并在每台新设备导入。不会覆盖已有文件。丢失全部副本将无法恢复同步数据，重置密码也无效。\n\n本地 SQLite、团队分享和 AI 不在加密范围内。服务器仍可看到账号、集合、密文大小、时间和删除状态。旧备份可能含升级前的明文。",
+    "## 私有同步加密\n\n{}\n\n端對端加密會在上傳前加密快速連結、片段、筆記和項目 ID。啟用時以不可分割操作取代伺服器現有記錄，並拒絕舊版明文用戶端。暫不支援停用或輪替金鑰。\n\n金鑰儲存在鑰匙圈。透過「匯出復原金鑰…」儲存私密備份，並在每台新裝置匯入。不會覆寫現有檔案。遺失全部副本將無法復原同步資料，重設密碼也無效。\n\n本機 SQLite、團隊分享和 AI 不在加密範圍內。伺服器仍可看到帳號、集合、密文大小、時間和刪除狀態。舊備份可能含升級前的明文。",
+    "## プライベート同期の暗号化\n\n{}\n\nE2EE はアップロード前にクイックリンク、スニペット、メモと項目 ID を暗号化します。有効にすると既存のサーバーレコードを一括で置き換え、古い平文クライアントを拒否します。無効化とキーのローテーションには対応していません。\n\nキーはキーチェーンに保存されます。「復旧キーをエクスポート…」から安全なバックアップを保存し、新しいデバイスごとにインポートしてください。既存ファイルは上書きしません。すべてのコピーを失うと、パスワードをリセットしても同期データを復旧できません。\n\nローカル SQLite、チーム共有、AI は E2EE の対象外です。サーバーからはアカウント、コレクション、暗号文サイズ、時刻、削除状態を確認できます。古いバックアップには更新前の平文が残る場合があります。"
+  ],
+  "Search directories · Spotlight indexing": [
+    "搜索目录 · Spotlight 索引",
+    "搜尋目錄 · Spotlight 索引",
+    "検索フォルダ · Spotlight の索引"
+  ],
+  "Extension Authorizations": [
+    "扩展授权",
+    "擴充功能授權",
+    "拡張機能の認可"
+  ],
+  "Connected": [
+    "已连接",
+    "已連線",
+    "接続済み"
+  ],
+  "Revoke access on the provider website": [
+    "请前往服务商网站撤销访问权限",
+    "請前往服務商網站撤銷存取權限",
+    "サービス提供元のサイトでアクセス権を取り消してください"
+  ],
+  "Disconnected locally · revocation pending": [
+    "已在本地停用 · 待撤销",
+    "已在本機停用 · 待撤銷",
+    "ローカルで切断済み · 取り消し待ち"
+  ],
+  "Retry Provider Revocation": [
+    "重试服务商撤销",
+    "重試服務商撤銷",
+    "サービス側の取り消しを再試行"
+  ],
+  "Disconnect Authorization": [
+    "断开授权",
+    "中斷授權",
+    "認可を解除"
+  ],
+  "No extension authorizations": [
+    "暂无扩展授权",
+    "尚無擴充功能授權",
+    "拡張機能の認可はありません"
+  ],
+  "Enable Conversation History": [
+    "启用对话历史",
+    "啟用對話記錄",
+    "会話履歴を有効にする"
+  ],
+  "Use AI Without Saving History": [
+    "使用 AI 但不保存历史",
+    "使用 AI 但不儲存記錄",
+    "履歴を保存せずに AI を使用"
+  ],
+  "Clear All AI History": [
+    "清除全部 AI 历史",
+    "清除所有 AI 記錄",
+    "AI 履歴をすべて消去"
+  ],
+  "This conversation is kept in memory only. Continuing sends it to the selected team AI. Existing saved history is retained until you clear it.": [
+    "此对话仅保留在内存中。继续对话会将内容发送给所选团队 AI。已保存的历史会保留，直到手动清除。",
+    "此對話僅保留在記憶體中。繼續對話會將內容傳送給所選團隊 AI。已儲存的記錄會保留，直到手動清除。",
+    "この会話はメモリ内にのみ保持されます。続けると選択したチーム AI に送信されます。保存済みの履歴は消去するまで残ります。"
+  ],
+  "Conversations are encrypted locally with a separate Keychain key. Continuing sends this conversation to the selected team AI. You can disable saving or clear all history.": [
+    "对话使用独立钥匙串密钥在本地加密。继续对话会将内容发送给所选团队 AI。可关闭保存或清除全部历史。",
+    "對話使用獨立鑰匙圈金鑰在本機加密。繼續對話會將內容傳送給所選團隊 AI。可關閉儲存或清除所有記錄。",
+    "会話は専用のキーチェーンキーでローカルに暗号化されます。続けると選択したチーム AI に送信されます。保存の無効化や履歴の全消去が可能です。"
+  ],
+  "High-risk permission: OAuth tokens will be shared with this extension runtime. It can copy them and use them outside XCast until revoked.": [
+    "高风险权限：OAuth 令牌会交给此扩展运行环境。扩展可以复制令牌，并在撤销前于 XCast 外使用。",
+    "高風險權限：OAuth 權杖會交給此擴充功能執行環境。擴充功能可以複製權杖，並在撤銷前於 XCast 外使用。",
+    "高リスク権限：OAuth トークンが拡張機能の実行環境に渡されます。トークンはコピーされ、取り消されるまで XCast の外でも使用される可能性があります。"
+  ],
+  "Tokens stay on this Mac. Allow this extension to sign in and request the declared API scopes and destinations for this session?": [
+    "令牌保留在此 Mac 上。允许此扩展在本次会话中登录并请求声明的 API 权限和目标吗？",
+    "權杖保留在此 Mac 上。允許此擴充功能在本次工作階段登入並請求宣告的 API 權限與目標嗎？",
+    "トークンはこの Mac に保持されます。このセッションで宣言済みの API 権限と宛先へのログインおよびリクエストを許可しますか？"
+  ],
+  "Disconnecting authorization…": [
+    "正在断开授权…",
+    "正在中斷授權…",
+    "認可を解除しています…"
+  ],
+  "Connections · disconnect · retry revocation": [
+    "连接 · 断开授权 · 重试撤销",
+    "連線 · 中斷授權 · 重試撤銷",
+    "接続 · 認可解除 · 取り消し再試行"
+  ],
+  "Window Size": [
+    "窗口大小",
+    "視窗大小",
+    "ウィンドウサイズ"
+  ],
+  "Compact": [
+    "紧凑",
+    "緊湊",
+    "コンパクト"
+  ],
+  "Standard": [
+    "标准",
+    "標準",
+    "標準"
+  ],
+  "Spacious": [
+    "宽敞",
+    "寬敞",
+    "広め"
+  ],
+  "Calculator History": [
+    "计算历史",
+    "計算記錄",
+    "計算履歴"
+  ],
+  "Recent results · copy and manage calculations": [
+    "最近结果 · 复制和管理计算记录",
+    "最近結果 · 複製和管理計算記錄",
+    "最近の結果 · 計算のコピーと管理"
+  ],
+  "Search calculations": [
+    "搜索计算记录",
+    "搜尋計算記錄",
+    "計算履歴を検索"
+  ],
+  "Copy a calculation result to save it here. History stays on this Mac.": [
+    "复制计算结果后将保存到这里。历史记录仅保存在此 Mac。",
+    "複製計算結果後將儲存於此。記錄僅保存在此 Mac。",
+    "計算結果をコピーするとここに保存されます。履歴はこの Mac にのみ保存されます。"
+  ],
+  "Delete Calculation": [
+    "删除计算记录",
+    "刪除計算記錄",
+    "計算を削除"
+  ],
+  "Clear Calculation History": [
+    "清空计算历史",
+    "清除計算記錄",
+    "計算履歴を消去"
+  ],
+  "AI Model": [
+    "AI 模型",
+    "AI 模型",
+    "AI モデル"
+  ],
+  "Server Default": [
+    "服务器默认",
+    "伺服器預設",
+    "サーバーのデフォルト"
+  ],
+  "Retry Last Reply": [
+    "重试上次回复",
+    "重試上次回覆",
+    "直前の回答を再試行"
+  ],
+  "Docker Diagnostics": [
+    "Docker 诊断",
+    "Docker 診斷",
+    "Docker 診断"
+  ],
+  "Check Docker and find recovery steps": [
+    "检查 Docker 并查看恢复步骤",
+    "檢查 Docker 並查看復原步驟",
+    "Docker の確認と復旧手順"
+  ],
+  "Checking Docker…": [
+    "正在检查 Docker…",
+    "正在檢查 Docker…",
+    "Docker を確認中…"
+  ],
+  "Run Diagnostics Again": [
+    "重新运行诊断",
+    "重新執行診斷",
+    "診断を再実行"
+  ],
+  "Open Docker Desktop": [
+    "打开 Docker Desktop",
+    "開啟 Docker Desktop",
+    "Docker Desktop を開く"
+  ],
+  "Install Docker Desktop…": [
+    "安装 Docker Desktop…",
+    "安裝 Docker Desktop…",
+    "Docker Desktop をインストール…"
+  ],
+  "Docker CLI was not found. Install Docker Desktop, open it, then retry.": [
+    "未找到 Docker 命令行工具。请安装并打开 Docker Desktop，然后重试。",
+    "找不到 Docker 命令列工具。請安裝並開啟 Docker Desktop，然後重試。",
+    "Docker CLI が見つかりません。Docker Desktop をインストールして開き、再試行してください。"
+  ],
+  "Docker is ready. You can install containers or manage existing connections.": [
+    "Docker 已就绪。可以安装容器或管理现有连接。",
+    "Docker 已就緒。可以安裝容器或管理現有連線。",
+    "Docker は使用可能です。コンテナのインストールや既存の接続を管理できます。"
+  ],
+  "Docker is not responding. Open Docker Desktop, wait for it to start, check your Docker context, then retry.": [
+    "Docker 未响应。请打开 Docker Desktop，等待启动，检查 Docker 上下文后重试。",
+    "Docker 未回應。請開啟 Docker Desktop，等候啟動，檢查 Docker 上下文後重試。",
+    "Docker が応答しません。Docker Desktop の起動を待ち、Docker コンテキストを確認して再試行してください。"
+  ],
+  "Docker could not be checked within 8 seconds. Check the CLI and Docker context, then retry.": [
+    "未能在 8 秒内完成检查。请检查 Docker 命令行工具和上下文后重试。",
+    "未能在 8 秒內完成檢查。請檢查 Docker 命令列工具和上下文後重試。",
+    "8 秒以内に確認できませんでした。Docker CLI とコンテキストを確認して再試行してください。"
+  ],
+  "File Search": [
+    "文件搜索",
+    "檔案搜尋",
+    "ファイル検索"
+  ],
+  "Docs": [
+    "文档",
+    "文件",
+    "ドキュメント"
+  ],
+  "## Private Sync\n\nBackground sync: **{}**\n\n{}\n\nEnabling uploads your Quicklinks, Snippets, Notes, favorites and aliases to the configured server and checks every minute while XCast is open. Failures retry on the next interval. Shortcuts and usage counts stay on this Mac. Concurrent changes to different settings fields merge; changes to the same field keep the local pending value. Alias collisions stop sync until you resolve them.\n\nUses your signed-in Keychain session. Configure the server in Cloud Services in Settings. Local features work without an account. Disabling stops future runs; a running sync may finish.": [
+    "## 私有同步\n\n后台同步：**{}**\n\n{}\n\n启用后会将快捷链接、文本片段、笔记、收藏和别名上传至配置的服务器，并在 XCast 运行时每分钟检查一次。失败后会在下一周期重试。 快捷键和使用计数仅保存在此 Mac。并发修改不同设置字段时会合并；同一字段保留本机待上传的值。别名冲突会暂停同步，请先解决冲突。\n\n使用已登录的钥匙串会话。可在设置的云服务中配置服务器。本地功能无需账号。禁用后停止后续同步，正在执行的同步可能仍会完成。",
+    "## 私有同步\n\n後台同步：**{}**\n\n{}\n\n啓用後會將快速連結、文字片段、筆記、收藏和別名上傳至配置的伺服器，並在 XCast 運行時每分鐘檢查一次。失敗後會在下一週期重試。 快速鍵和使用次數僅保存在此 Mac。同時修改不同設定欄位時會合併；同一欄位保留本機待上傳的值。別名衝突會暫停同步，請先解決衝突。\n\n使用已登錄的鑰匙串會話。可在設定的雲服務中配置伺服器。本地功能無需帳號。禁用後停止後續同步，正在執行的同步可能仍會完成。",
+    "## プライベート同期\n\nバックグラウンド同期：**{}**\n\n{}\n\n有効にするとクイックリンク、スニペット、ノート、お気に入り、エイリアスを設定済みサーバーへアップロードし、XCast の起動中は毎分確認します。失敗時は次の周期に再試行します。 ショートカットと使用回数はこの Mac にのみ保存します。異なる設定項目への同時変更は統合し、同じ項目はローカルの未送信値を優先します。エイリアスが重複すると同期を停止するため、重複を解消してください。\n\nログイン済みのキーチェーンセッションを使います。設定のクラウドサービスでサーバーを指定してください。ローカル機能はアカウントなしで利用できます。無効にすると以後の実行は停止しますが、実行中の同期は完了する場合があります。"
+  ],
+  "## Private Sync Encryption\n\n{}\n\nE2EE encrypts Quicklinks, Snippets, Notes, favorites, aliases and their item IDs before upload. Enabling atomically replaces existing server records and rejects older plaintext clients. There is no disable or key rotation control.\n\nKeys stay in Keychain. Use Export Recovery Key… to save a private backup file; import it on each new device. Existing files are never overwritten. Losing every copy makes synced data unrecoverable, including after a password reset.\n\nLocal SQLite, team sharing and AI are outside E2EE. The server still sees account, collection, ciphertext size, timing and deletion status. Old backups may contain pre-upgrade plaintext.": [
+    "## 私有同步加密\n\n{}\n\n端到端加密会在上传前加密快捷链接、片段、笔记、收藏、别名和项目 ID。启用时原子替换服务器现有记录，并拒绝旧版明文客户端。暂不支持停用或轮换密钥。\n\n密钥保存在钥匙串。通过「导出恢复密钥…」保存私密备份，并在每台新设备导入。不会覆盖已有文件。丢失全部副本将无法恢复同步数据，重置密码也无效。\n\n本地 SQLite、团队分享和 AI 不在加密范围内。服务器仍可看到账号、集合、密文大小、时间和删除状态。旧备份可能含升级前的明文。",
+    "## 私有同步加密\n\n{}\n\n端對端加密會在上傳前加密快速連結、片段、筆記、收藏、別名和項目 ID。啟用時以不可分割操作取代伺服器現有記錄，並拒絕舊版明文用戶端。暫不支援停用或輪替金鑰。\n\n金鑰儲存在鑰匙圈。透過「匯出復原金鑰…」儲存私密備份，並在每台新裝置匯入。不會覆寫現有檔案。遺失全部副本將無法復原同步資料，重設密碼也無效。\n\n本機 SQLite、團隊分享和 AI 不在加密範圍內。伺服器仍可看到帳號、集合、密文大小、時間和刪除狀態。舊備份可能含升級前的明文。",
+    "## プライベート同期の暗号化\n\n{}\n\nE2EE はアップロード前にクイックリンク、スニペット、メモ、お気に入り、エイリアスと項目 ID を暗号化します。有効にすると既存のサーバーレコードを一括で置き換え、古い平文クライアントを拒否します。無効化とキーのローテーションには対応していません。\n\nキーはキーチェーンに保存されます。「復旧キーをエクスポート…」から安全なバックアップを保存し、新しいデバイスごとにインポートしてください。既存ファイルは上書きしません。すべてのコピーを失うと、パスワードをリセットしても同期データを復旧できません。\n\nローカル SQLite、チーム共有、AI は E2EE の対象外です。サーバーからはアカウント、コレクション、暗号文サイズ、時刻、削除状態を確認できます。古いバックアップには更新前の平文が残る場合があります。"
+  ],
+  "AI Commands": [
+    "AI 命令",
+    "AI 指令",
+    "AI コマンド"
+  ],
+  "AI Command": [
+    "AI 命令",
+    "AI 指令",
+    "AI コマンド"
+  ],
+  "Ask AI": [
+    "询问 AI",
+    "詢問 AI",
+    "AI に質問"
+  ],
+  "Summarize": [
+    "总结",
+    "摘要",
+    "要約"
+  ],
+  "Translate": [
+    "翻译",
+    "翻譯",
+    "翻訳"
+  ],
+  "Rewrite": [
+    "改写",
+    "改寫",
+    "書き換え"
+  ],
+  "Instructions": [
+    "指令",
+    "指令",
+    "指示"
+  ],
+  "Input Preview": [
+    "输入预览",
+    "輸入預覽",
+    "入力プレビュー"
+  ],
+  "AI Configuration": [
+    "AI 配置",
+    "AI 設定",
+    "AI 設定"
+  ],
+  "Tool Permission": [
+    "工具授权",
+    "工具授權",
+    "ツールの許可"
+  ],
+  "Allow calculator and search within shared attachments": [
+    "允许计算和搜索已分享的附件",
+    "允許計算及搜尋已分享的附件",
+    "計算と共有添付ファイル内の検索を許可"
+  ],
+  "Attachments": [
+    "附件",
+    "附件",
+    "添付ファイル"
+  ],
+  "No attachments. Choose text files using the action menu.": [
+    "尚无附件。请从操作菜单选择文本文件。",
+    "尚無附件。請從操作選單選擇文字檔案。",
+    "添付ファイルはありません。アクションメニューからテキストファイルを選択してください。"
+  ],
+  "Privacy": [
+    "隐私",
+    "隱私",
+    "プライバシー"
+  ],
+  "Sending shares this conversation and selected attachment excerpts with the configured provider. API keys stay in the private config file.": [
+    "发送会将本次对话和选定的附件片段分享给已配置的服务。API 密钥仅保存在私有配置文件中。",
+    "傳送會將本次對話和選定的附件片段分享給已設定的服務。API 金鑰僅儲存在私有設定檔中。",
+    "送信すると、この会話と選択した添付ファイルの抜粋が設定済みのサービスに共有されます。API キーは非公開の設定ファイルにのみ保存されます。"
+  ],
+  "Continuing sends this conversation and selected attachment excerpts to the configured provider. Saved history is encrypted locally; private mode keeps new conversations in memory.": [
+    "继续会将本次对话和选定的附件片段发送给已配置的服务。历史记录在本机加密保存；隐私模式仅在内存中保留新对话。",
+    "繼續會將本次對話和選定的附件片段傳送給已設定的服務。歷史記錄在本機加密儲存；隱私模式僅在記憶體中保留新對話。",
+    "続けると、この会話と選択した添付ファイルの抜粋が設定済みのサービスに送信されます。履歴はローカルで暗号化され、プライベートモードでは新しい会話をメモリにのみ保持します。"
+  ],
+  "Send to AI": [
+    "发送给 AI",
+    "傳送給 AI",
+    "AI に送信"
+  ],
+  "Use Selected Text": [
+    "使用选中文本",
+    "使用選取文字",
+    "選択したテキストを使用"
+  ],
+  "Use Clipboard Text": [
+    "使用剪贴板文本",
+    "使用剪貼簿文字",
+    "クリップボードのテキストを使用"
+  ],
+  "Choose Text Attachments…": [
+    "选择文本附件…",
+    "選擇文字附件…",
+    "テキストファイルを選択…"
+  ],
+  "Remove Attachments": [
+    "移除附件",
+    "移除附件",
+    "添付ファイルを削除"
+  ],
+  "Open AI Configuration": [
+    "打开 AI 配置",
+    "開啟 AI 設定",
+    "AI 設定を開く"
+  ],
+  "Check Models": [
+    "检查模型",
+    "檢查模型",
+    "モデルを確認"
+  ],
+  "Checking AI models…": [
+    "正在检查 AI 模型…",
+    "正在檢查 AI 模型…",
+    "AI モデルを確認中…"
+  ],
+  "Generating AI response…": [
+    "正在生成 AI 回复…",
+    "正在產生 AI 回覆…",
+    "AI の回答を生成中…"
+  ],
+  "Copy Answer": [
+    "复制回答",
+    "複製回答",
+    "回答をコピー"
+  ],
+  "Insert Answer": [
+    "插入回答",
+    "插入回答",
+    "回答を挿入"
+  ],
+  "Shared Sources": [
+    "已分享的来源",
+    "已分享的來源",
+    "共有した参照元"
+  ],
+  "Read-only Tool": [
+    "只读工具",
+    "唯讀工具",
+    "読み取り専用ツール"
+  ],
+  "Services": [
+    "服务",
+    "服務",
+    "サービス"
+  ],
+  "Hide XCast": [
+    "隐藏 XCast",
+    "隱藏 XCast",
+    "XCast を隠す"
+  ],
+  "Quit XCast": [
+    "退出 XCast",
+    "結束 XCast",
+    "XCast を終了"
+  ],
+  "Window": [
+    "窗口",
+    "視窗",
+    "ウインドウ"
+  ],
+  "Close Window": [
+    "关闭窗口",
+    "關閉視窗",
+    "ウインドウを閉じる"
+  ],
+  "Minimize": [
+    "最小化",
+    "縮小",
+    "しまう"
+  ],
+  "Show Main Window": [
+    "显示主窗口",
+    "顯示主視窗",
+    "メインウインドウを表示"
+  ],
+  "Undo": [
+    "撤销",
+    "還原",
+    "取り消す"
+  ],
+  "Redo": [
+    "重做",
+    "重做",
+    "やり直す"
+  ],
+  "Cut": [
+    "剪切",
+    "剪下",
+    "カット"
+  ],
+  "Select All": [
+    "全选",
+    "全選",
+    "すべてを選択"
+  ]
+}

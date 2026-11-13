@@ -1,0 +1,13 @@
+{
+  "result": "failed",
+  "checks": [],
+  "error": "connection list",
+  "executable_sha256": "43f20f64fe7a6a8843df67a72c798743fc971f64ad60f6ac7236ce5ae25708ea",
+  "failure_state": {
+    "search_input_matches": true,
+    "docker_extensions_entry_visible_and_selected": true,
+    "install_container_action_visible": false,
+    "ax_press_helper_returned_success": true,
+    "upgrade_started": false
+  }
+}

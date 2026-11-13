@@ -1,0 +1,278 @@
+{
+  "ncpu": 12,
+  "maximum_concurrent_invocations": 3,
+  "decoys_per_burst": 2,
+  "workspace_contention": [
+    {
+      "command": "cargo test --workspace",
+      "burst": 1,
+      "worker": 1,
+      "role": "target",
+      "started_at": "2026-11-11T09:47:33.061455+00:00",
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 24.33,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.73s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "contention-1-1.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 1,
+      "worker": 2,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:47:33.061761+00:00",
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 24.351,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.59s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "contention-1-2.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 1,
+      "worker": 3,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:47:33.061840+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 23.784,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.87s"
+      ],
+      "log": "contention-1-3.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 2,
+      "worker": 1,
+      "role": "target",
+      "started_at": "2026-11-11T09:47:57.414947+00:00",
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 24.356,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.88s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "contention-2-1.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 2,
+      "worker": 2,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:47:57.415058+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.01,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.15s"
+      ],
+      "log": "contention-2-2.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 2,
+      "worker": 3,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:47:57.415140+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.008,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.00s"
+      ],
+      "log": "contention-2-3.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 3,
+      "worker": 1,
+      "role": "target",
+      "started_at": "2026-11-11T09:48:21.773145+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.055,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.04s"
+      ],
+      "log": "contention-3-1.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 3,
+      "worker": 2,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:48:21.773227+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 23.977,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.14s"
+      ],
+      "log": "contention-3-2.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 3,
+      "worker": 3,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:48:21.773314+00:00",
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 24.254,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.82s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "contention-3-3.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 4,
+      "worker": 1,
+      "role": "target",
+      "started_at": "2026-11-11T09:48:46.029793+00:00",
+      "result": "passed",
+      "exit_code": 0,
+      "elapsed_seconds": 24.341,
+      "failures": [],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: ok. 237 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.86s",
+        "test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s",
+        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s"
+      ],
+      "log": "contention-4-1.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 4,
+      "worker": 2,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:48:46.029871+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.028,
+      "failures": [
+        "extension::tests::oauth_callback_checks_state_and_returns_code",
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+        "test result: FAILED. 235 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.03s"
+      ],
+      "log": "contention-4-2.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 4,
+      "worker": 3,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:48:46.029938+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.023,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.16s"
+      ],
+      "log": "contention-4-3.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 5,
+      "worker": 1,
+      "role": "target",
+      "started_at": "2026-11-11T09:49:10.373103+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.112,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.24s"
+      ],
+      "log": "contention-5-1.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 5,
+      "worker": 2,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:49:10.373198+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.034,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.91s"
+      ],
+      "log": "contention-5-2.log"
+    },
+    {
+      "command": "cargo test --workspace",
+      "burst": 5,
+      "worker": 3,
+      "role": "decoy",
+      "started_at": "2026-11-11T09:49:10.373268+00:00",
+      "result": "failed",
+      "exit_code": 101,
+      "elapsed_seconds": 24.092,
+      "failures": [
+        "container_runtime::tests::verify_respects_total_budget_when_catalog_body_stalls"
+      ],
+      "test_summaries": [
+        "test result: ok. 49 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s",
+        "test result: FAILED. 236 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.09s"
+      ],
+      "log": "contention-5-3.log"
+    }
+  ]
+}

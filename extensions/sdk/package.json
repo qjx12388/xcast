@@ -1,0 +1,12 @@
+{
+  "name": "@xcast/sdk",
+  "version": "0.1.0",
+  "description": "XCast extension SDK for the XCast host and container runtime",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {"node": ">=22.15.0"},
+  "exports": {".": {"types": "./index.d.ts", "import": "./dist/sdk.mjs"}, "./utils": "./dist/utils.mjs", "./package.json": "./package.json"},
+  "files": ["dist", "index.d.ts", "README.md", "LICENSE"],
+  "scripts": {"prepack": "node prepare.mjs"},
+  "dependencies": {"react": "19.2.9", "react-dom": "19.2.9", "react-test-renderer": "19.2.9", "@types/react": "^19.2.0"}
+}

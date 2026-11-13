@@ -1,0 +1,6 @@
+{
+  "result": "failed",
+  "checks": [],
+  "error": "slow upgrade",
+  "executable_sha256": "147718a75e07a78c03e14d367320aa13faab38d1647db64d1eb2bfc859b637de"
+}
