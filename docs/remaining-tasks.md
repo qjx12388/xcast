@@ -5,6 +5,16 @@ currently unimplemented. Check the linked documentation and dated evidence for
 the exact behavior already delivered. Raycast is an experience reference;
 running Raycast extensions or matching its SDK is not a project requirement.
 
+## Cross-platform desktop preview — 2026-11-12
+
+The separate [Windows/Linux entry](cross-platform.md) delivers local application
+search/launch, favorites, Quicklink/Snippet/Note editing, calculation and shared
+language/appearance. Next steps are real Windows/Linux GPU/input/accessibility
+acceptance, native list icons, single-instance/tray/autostart integration, and
+porting AI/sync/extension screens and system tools. Wayland global shortcuts
+need compositor/portal support. Phone/tablet clients follow desktop work; no
+mobile client is implemented. See the feature matrix for current boundaries.
+
 ## Scoped domain completion — 2026-11-12
 
 The [eight-domain delivery](domain-completion-2026-11-12.md) adds saved responsive

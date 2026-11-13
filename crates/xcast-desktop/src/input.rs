@@ -42,6 +42,22 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", End, None),
         KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, None),
     ]);
+    #[cfg(not(target_os = "macos"))]
+    cx.bind_keys([
+        KeyBinding::new("ctrl-a", SelectAll, None),
+        KeyBinding::new("ctrl-c", Copy, None),
+        KeyBinding::new("ctrl-v", Paste, None),
+        KeyBinding::new("ctrl-x", Cut, None),
+        KeyBinding::new("ctrl-z", Undo, None),
+        KeyBinding::new("ctrl-shift-z", Redo, None),
+        KeyBinding::new("ctrl-y", Redo, None),
+        KeyBinding::new("ctrl-left", WordLeft, None),
+        KeyBinding::new("ctrl-right", WordRight, None),
+        KeyBinding::new("ctrl-shift-left", SelectWordLeft, None),
+        KeyBinding::new("ctrl-shift-right", SelectWordRight, None),
+        KeyBinding::new("ctrl-backspace", DeleteWordLeft, None),
+        KeyBinding::new("ctrl-delete", DeleteWordRight, None),
+    ]);
 }
 
 actions!(
@@ -1046,7 +1062,7 @@ impl Element for TextElement {
         let ranges = if input.multiline && !input.content.is_empty() {
             line_ranges(&display_text)
         } else {
-            vec![0..display_text.len()]
+            std::iter::once(0..display_text.len()).collect()
         };
         let line_height = window.line_height();
         let mut lines = Vec::with_capacity(ranges.len());
@@ -1265,6 +1281,12 @@ impl Render for TextInput {
     }
 }
 
+impl Focusable for TextInput {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -1381,11 +1403,5 @@ mod tests {
             assert_eq!(content_index(password, display), byte);
         }
         assert_eq!(content_index(password, 99), password.len());
-    }
-}
-
-impl Focusable for TextInput {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus_handle.clone()
     }
 }

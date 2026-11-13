@@ -10,6 +10,24 @@ A local-first macOS launcher built with Rust and GPUI, with optional Docker serv
 
 XCast is under active development. Raycast is an experience reference; full Raycast parity and compatibility with its extensions are not promised. Local launcher features work without an account. The current target is local Mac use and self-hosted ecosystem rehearsal, with public hosting deferred.
 
+## Windows and Linux desktop preview
+
+A new `xcast-launcher` entry provides local application search/launch, favorites,
+Quicklinks, Snippets, Notes and calculator results on Windows/Linux. It shares
+the Rust core, four interface languages and light/dark appearance with macOS.
+Windows/X11 use Ctrl+Alt+Space; Wayland global activation is pending.
+
+```sh
+cargo run --locked -p xcast-launcher
+```
+
+Build this package on its target OS. See [platform setup, portable packages and
+feature boundaries](docs/cross-platform.md). The feature table below describes
+the full **macOS** client: AI, sync, Docker extensions, clipboard history and
+system integrations are not connected to the preview yet. Phone/tablet clients
+follow Windows/Linux and are not implemented. CI artifacts are development
+builds, not signed releases or evidence of real-device acceptance.
+
 ## Features
 
 | Area | Current capabilities |

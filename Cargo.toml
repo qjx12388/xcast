@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/xcast-core", "crates/xcast-desktop", "crates/xcast-server"]
+members = ["crates/xcast-core", "crates/xcast-desktop", "crates/xcast-server", "crates/xcast-launcher"]
 resolver = "2"
 
 [workspace.package]

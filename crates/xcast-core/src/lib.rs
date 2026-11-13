@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 mod arguments;
 pub use arguments::{
@@ -760,17 +760,8 @@ pub fn note_preview(body: &str) -> String {
         .collect()
 }
 
-pub fn default_db_path() -> PathBuf {
-    let base = std::env::var_os("XCAST_DATA_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let home = std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| PathBuf::from("."));
-            home.join("Library/Application Support/XCast")
-        });
-    base.join("xcast.sqlite")
-}
+mod paths;
+pub use paths::default_db_path;
 
 #[cfg(test)]
 mod tests {

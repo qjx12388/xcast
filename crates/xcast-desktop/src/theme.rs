@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn builtin_icons_load_only_named_svg_assets() {
         use gpui::AssetSource;
-        let icons = BuiltinIcons(crate::extension::bridge_root().join("icons"));
+        let icons = BuiltinIcons(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/bridge/icons"));
         assert!(icons.load("chevron-left-16.svg").unwrap().is_some());
         for name in [
             "../package.json",

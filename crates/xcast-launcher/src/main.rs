@@ -1,0 +1,805 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+use anyhow::Result;
+use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use gpui::{
+    div, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
+    Entity, Focusable, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
+    Window, WindowBounds, WindowOptions,
+};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
+use xcast_core::{default_db_path, Entry, EntryKind, LauncherUsage, SearchIndex, Store};
+use xcast_launcher::{scan_applications, validate_local_entry};
+
+// Share the shipped controls/catalog directly so fixes reach both desktop clients.
+#[allow(dead_code)]
+#[path = "../../xcast-desktop/src/i18n.rs"]
+mod i18n;
+#[allow(dead_code)]
+#[path = "../../xcast-desktop/src/input.rs"]
+mod input;
+#[allow(dead_code)]
+#[path = "../../xcast-desktop/src/theme.rs"]
+mod theme;
+use input::TextInput;
+
+#[derive(Clone, Copy)]
+enum Action {
+    Link,
+    Snippet,
+    Note,
+    Edit,
+    Delete,
+    Favorite,
+    Refresh,
+    Language,
+    Theme,
+    Save,
+    Cancel,
+    ConfirmDelete,
+}
+struct Editor {
+    id: String,
+    kind: EntryKind,
+    title: Entity<TextInput>,
+    body: Entity<TextInput>,
+}
+struct Launcher {
+    store: Store,
+    input: Entity<TextInput>,
+    index: SearchIndex,
+    applications: Vec<Entry>,
+    results: Vec<Entry>,
+    usage: HashMap<String, LauncherUsage>,
+    selected: usize,
+    scroll: UniformListScrollHandle,
+    editor: Option<Editor>,
+    pending_delete: Option<Entry>,
+    status: String,
+    scanning: bool,
+    launching: bool,
+    hotkey_status: String,
+    _hotkeys: Option<GlobalHotKeyManager>,
+    _input_observer: Subscription,
+}
+
+impl Launcher {
+    fn new(store: Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(TextInput::new);
+        input.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text("Search apps and commands"), cx)
+        });
+        window.focus(&input.focus_handle(cx));
+        let observer = cx.observe(&input, |this, _, cx| {
+            this.selected = 0;
+            this.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            this.refresh(cx);
+        });
+        let shortcut = std::env::var("XCAST_HOTKEY").unwrap_or_else(|_| "ctrl+alt+Space".into());
+        let hotkeys = (|| -> Result<GlobalHotKeyManager> {
+            anyhow::ensure!(
+                !(cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()),
+                "Global shortcut unavailable on Wayland; use your desktop's window switcher"
+            );
+            let key: HotKey = shortcut.parse()?;
+            anyhow::ensure!(!key.mods.is_empty(), "Global shortcut requires a modifier");
+            let manager = GlobalHotKeyManager::new()?;
+            manager.register(key)?;
+            Ok(manager)
+        })();
+        let (hotkeys, hotkey_status) = match hotkeys {
+            Ok(manager) => (Some(manager), shortcut),
+            Err(error) => (None, error.to_string()),
+        };
+        let mut this = Self {
+            store,
+            input,
+            index: SearchIndex::default(),
+            applications: vec![],
+            results: vec![],
+            usage: HashMap::new(),
+            selected: 0,
+            scroll: UniformListScrollHandle::new(),
+            editor: None,
+            pending_delete: None,
+            status: String::new(),
+            scanning: false,
+            launching: false,
+            hotkey_status,
+            _hotkeys: hotkeys,
+            _input_observer: observer,
+        };
+        this.refresh(cx);
+        this.scan(cx);
+        this
+    }
+
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let result = (|| -> Result<()> {
+            let mut entries = self.applications.clone();
+            entries.extend(self.store.list()?.into_iter().filter(|e| {
+                matches!(
+                    e.kind,
+                    EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+                )
+            }));
+            self.index.update(entries);
+            self.usage = self.store.launcher_usage()?;
+            let query = self.input.read(cx).text();
+            self.results = self.index.search(
+                query,
+                usize::MAX,
+                &self.usage,
+                &self.store.launcher_preferences()?,
+            );
+            if let Some(calculator) = xcast_core::calculator_entry(query) {
+                self.results.insert(0, calculator);
+            }
+            self.selected = self.selected.min(self.results.len().saturating_sub(1));
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.status = error.to_string();
+        }
+        cx.notify();
+    }
+
+    fn scan(&mut self, cx: &mut Context<Self>) {
+        if self.scanning {
+            return;
+        }
+        self.scanning = true;
+        let locale = i18n::preference();
+        let locale = if locale == "system" {
+            sys_locale::get_locale().unwrap_or_else(|| "en".into())
+        } else {
+            locale
+        };
+        let task = cx
+            .background_executor()
+            .spawn(async move { scan_applications(&locale) });
+        cx.spawn(async move |this, cx| {
+            let catalog = task.await;
+            let _ = this.update(cx, |this, cx| {
+                this.scanning = false;
+                this.status = catalog.warnings.join(" · ");
+                // Keep the previous catalog when a scan fails completely.
+                if !catalog.entries.is_empty() || catalog.warnings.is_empty() {
+                    this.applications = catalog.entries;
+                }
+                this.refresh(cx);
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn edit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        let title = cx.new(TextInput::new);
+        title.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text("Title"), cx);
+            input.set_text(&entry.title, cx);
+        });
+        let body = cx.new(TextInput::new);
+        body.update(cx, |input, cx| {
+            input.set_multiline(entry.kind != EntryKind::Quicklink, cx);
+            input.set_placeholder(
+                &i18n::text(if entry.kind == EntryKind::Quicklink {
+                    "URL"
+                } else {
+                    "Content"
+                }),
+                cx,
+            );
+            input.set_text(&entry.target, cx);
+        });
+        window.focus(&title.focus_handle(cx));
+        self.editor = Some(Editor {
+            id: entry.id,
+            kind: entry.kind,
+            title,
+            body,
+        });
+        self.pending_delete = None;
+    }
+
+    fn run_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(entry) = self.results.get(self.selected).cloned() else {
+            return;
+        };
+        if entry.kind == EntryKind::Note {
+            self.edit(entry, window, cx);
+            cx.notify();
+            return;
+        }
+        if self.launching {
+            return;
+        }
+        if matches!(entry.kind, EntryKind::Application | EntryKind::Quicklink) {
+            self.launching = true;
+            let task_entry = entry.clone();
+            let task = cx.background_executor().spawn(async move {
+                if task_entry.kind == EntryKind::Application {
+                    xcast_launcher::launch_application(&task_entry)
+                } else {
+                    xcast_launcher::open_quicklink(&task_entry)
+                }
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let result = task.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.launching = false;
+                    match result {
+                        Ok(()) => {
+                            if let Err(error) = this.store.record_launcher_use(&entry.id) {
+                                this.status = error.to_string();
+                            }
+                            window.minimize_window();
+                        }
+                        Err(error) => this.status = error.to_string(),
+                    }
+                    this.refresh(cx);
+                });
+            })
+            .detach();
+        } else if matches!(entry.kind, EntryKind::Snippet | EntryKind::Calculator) {
+            cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
+            self.status = i18n::text("Copied");
+            if let Err(error) = self.store.record_launcher_use(&entry.id) {
+                self.status = error.to_string();
+            }
+        }
+        self.refresh(cx);
+    }
+
+    fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        self.status.clear();
+        let result = (|| -> Result<()> {
+            match action {
+                Action::Link | Action::Snippet | Action::Note => {
+                    let kind = match action {
+                        Action::Link => EntryKind::Quicklink,
+                        Action::Snippet => EntryKind::Snippet,
+                        _ => EntryKind::Note,
+                    };
+                    self.edit(
+                        Entry {
+                            id: uuid::Uuid::new_v4().to_string(),
+                            kind,
+                            title: String::new(),
+                            subtitle: String::new(),
+                            target: String::new(),
+                        },
+                        window,
+                        cx,
+                    );
+                }
+                Action::Edit => {
+                    if let Some(entry) = self.results.get(self.selected).cloned().filter(|e| {
+                        matches!(
+                            e.kind,
+                            EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+                        )
+                    }) {
+                        self.edit(entry, window, cx);
+                    }
+                }
+                Action::Save => {
+                    if let Some(editor) = &self.editor {
+                        let entry = Entry {
+                            id: editor.id.clone(),
+                            kind: editor.kind,
+                            title: editor.title.read(cx).text().trim().into(),
+                            subtitle: String::new(),
+                            target: editor.body.read(cx).text().into(),
+                        };
+                        validate_local_entry(&entry)?;
+                        self.store.upsert(&entry)?;
+                        self.editor = None;
+                        window.focus(&self.input.focus_handle(cx));
+                    }
+                }
+                Action::Cancel => {
+                    self.editor = None;
+                    self.pending_delete = None;
+                    window.focus(&self.input.focus_handle(cx));
+                }
+                Action::Delete => {
+                    self.pending_delete = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| {
+                            matches!(
+                                e.kind,
+                                EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+                            )
+                        })
+                        .cloned()
+                }
+                Action::ConfirmDelete => {
+                    if let Some(entry) = &self.pending_delete {
+                        self.store.delete(&entry.id)?;
+                        self.pending_delete = None;
+                    }
+                }
+                Action::Favorite => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        self.store.set_launcher_favorite(
+                            &entry.id,
+                            !self
+                                .usage
+                                .get(&entry.id)
+                                .is_some_and(|usage| usage.favorite),
+                        )?;
+                    }
+                }
+                Action::Refresh => self.scan(cx),
+                Action::Language => {
+                    let languages = ["system", "en", "zh-CN", "zh-TW", "ja"];
+                    let position = languages
+                        .iter()
+                        .position(|v| *v == i18n::preference())
+                        .unwrap_or(0);
+                    i18n::save(languages[(position + 1) % languages.len()])?;
+                    self.input.update(cx, |input, cx| {
+                        input.set_placeholder(&i18n::text("Search apps and commands"), cx)
+                    });
+                    self.scan(cx);
+                }
+                Action::Theme => {
+                    let appearance = match cx.global::<theme::Theme>().appearance {
+                        theme::Appearance::System => theme::Appearance::Dark,
+                        theme::Appearance::Dark => theme::Appearance::Light,
+                        theme::Appearance::Light => theme::Appearance::System,
+                    };
+                    appearance.save(&default_db_path().with_file_name("appearance.json"))?;
+                    cx.global_mut::<theme::Theme>().appearance = appearance;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = result {
+            self.status = error.to_string();
+        }
+        self.refresh(cx);
+    }
+
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let key = &event.keystroke;
+        let composing = self.editor.as_ref().map_or_else(
+            || self.input.read(cx).is_composing(),
+            |e| e.title.read(cx).is_composing() || e.body.read(cx).is_composing(),
+        );
+        if composing {
+            return;
+        }
+        if key.modifiers.control || key.modifiers.platform {
+            let action = match key.key.as_str() {
+                "q" => {
+                    cx.quit();
+                    return;
+                }
+                "enter" if self.editor.is_some() => Some(Action::Save),
+                "l" if key.modifiers.shift => Some(Action::Language),
+                "t" if self.editor.is_none() => Some(Action::Theme),
+                "l" if self.editor.is_none() => Some(Action::Link),
+                "s" if self.editor.is_none() => Some(Action::Snippet),
+                "n" if self.editor.is_none() => Some(Action::Note),
+                "e" if self.editor.is_none() => Some(Action::Edit),
+                "d" if self.editor.is_none() => Some(Action::Delete),
+                "f" if self.editor.is_none() => Some(Action::Favorite),
+                "r" if self.editor.is_none() => Some(Action::Refresh),
+                _ => None,
+            };
+            if let Some(action) = action {
+                self.action(action, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if key.key == "escape" {
+            if self.editor.is_some() || self.pending_delete.is_some() {
+                self.action(Action::Cancel, window, cx);
+            } else if !self.input.read(cx).text().is_empty() {
+                self.input.update(cx, |input, cx| input.set_text("", cx));
+            } else {
+                window.minimize_window();
+            }
+            cx.stop_propagation();
+            return;
+        }
+        if let Some(editor) = &self.editor {
+            if key.key == "tab" {
+                let handle = if editor.title.focus_handle(cx).is_focused(window) {
+                    editor.body.focus_handle(cx)
+                } else {
+                    editor.title.focus_handle(cx)
+                };
+                window.focus(&handle);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.pending_delete.is_some() {
+            if key.key == "enter" {
+                self.action(Action::ConfirmDelete, window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        match key.key.as_str() {
+            "enter" => self.run_selected(window, cx),
+            "up" => self.selected = self.selected.saturating_sub(1),
+            "down" => self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1)),
+            _ => return,
+        }
+        self.scroll
+            .scroll_to_item(self.selected, ScrollStrategy::Top);
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn button(&self, label: &'static str, action: Action, cx: &Context<Self>) -> impl IntoElement {
+        let colors = theme::palette(cx);
+        div()
+            .id(label)
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .cursor_pointer()
+            .bg(colors.surface)
+            .hover(move |style| style.bg(colors.selected))
+            .child(i18n::text(label))
+            .on_click(cx.listener(move |this, _, window, cx| this.action(action, window, cx)))
+    }
+}
+
+impl Render for Launcher {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        cx.global_mut::<theme::Theme>().system = window.appearance();
+        let colors = theme::palette(cx);
+        let mut content = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(colors.background)
+            .text_color(colors.text)
+            .on_key_down(cx.listener(Self::key))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .px_4()
+                    .py_3()
+                    .border_b_1()
+                    .border_color(colors.divider)
+                    .child(div().text_lg().child("XCast"))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .text_sm()
+                            .child(self.button("Language", Action::Language, cx))
+                            .child(i18n::preference())
+                            .child(self.button("Appearance", Action::Theme, cx)),
+                    ),
+            );
+        if let Some(editor) = &self.editor {
+            content = content.child(
+                div()
+                    .id("editor")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(i18n::text("Title"))
+                    .child(editor.title.clone())
+                    .child(i18n::text(if editor.kind == EntryKind::Quicklink {
+                        "URL"
+                    } else {
+                        "Content"
+                    }))
+                    .child(editor.body.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(self.button("Save", Action::Save, cx))
+                            .child(self.button("Cancel", Action::Cancel, cx)),
+                    )
+                    .child(
+                        div()
+                            .px_4()
+                            .text_sm()
+                            .text_color(colors.muted)
+                            .child(format!(
+                                "Ctrl+Enter · {}    Esc · {}",
+                                i18n::text("Save"),
+                                i18n::text("Cancel")
+                            )),
+                    ),
+            );
+        } else {
+            content = content
+                .child(
+                    div()
+                        .px_4()
+                        .py_3()
+                        .border_b_1()
+                        .border_color(colors.divider)
+                        .child(self.input.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .child(self.button("Quicklink", Action::Link, cx))
+                        .child(self.button("Snippet", Action::Snippet, cx))
+                        .child(self.button("Note", Action::Note, cx))
+                        .child(self.button("Refresh", Action::Refresh, cx)),
+                );
+            content = content.child(
+                uniform_list(
+                    "results",
+                    self.results.len(),
+                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+                        let colors = theme::palette(cx);
+                        range
+                            .map(|index| {
+                                let entry = &this.results[index];
+                                let selected = this.selected == index;
+                                let favorite = this
+                                    .usage
+                                    .get(&entry.id)
+                                    .is_some_and(|usage| usage.favorite);
+                                let symbol = if favorite {
+                                    "★".into()
+                                } else {
+                                    entry
+                                        .title
+                                        .chars()
+                                        .next()
+                                        .unwrap_or('X')
+                                        .to_uppercase()
+                                        .to_string()
+                                };
+                                div()
+                                    .id(index)
+                                    .w_full()
+                                    .h(px(64.))
+                                    .px_4()
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .cursor_pointer()
+                                    .bg(if selected {
+                                        colors.selected
+                                    } else {
+                                        colors.background
+                                    })
+                                    .hover(move |style| style.bg(colors.surface))
+                                    .child(
+                                        div()
+                                            .size_8()
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .rounded_md()
+                                            .bg(colors.card)
+                                            .child(symbol),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .child(div().truncate().child(entry.title.clone()))
+                                            .child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(colors.muted)
+                                                    .truncate()
+                                                    .child(
+                                                        if matches!(
+                                                            entry.kind,
+                                                            EntryKind::Note | EntryKind::Snippet
+                                                        ) {
+                                                            i18n::text(
+                                                                if entry.kind == EntryKind::Note {
+                                                                    "Note"
+                                                                } else {
+                                                                    "Snippet"
+                                                                },
+                                                            )
+                                                        } else {
+                                                            entry.subtitle.clone()
+                                                        },
+                                                    ),
+                                            ),
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.selected = index;
+                                        this.run_selected(window, cx);
+                                    }))
+                            })
+                            .collect::<Vec<_>>()
+                    }),
+                )
+                .w_full()
+                .flex_1()
+                .min_h_0()
+                .track_scroll(self.scroll.clone()),
+            );
+            if self.results.is_empty() {
+                content = content.child(div().p_4().text_color(colors.muted).child(i18n::text(
+                    if self.scanning {
+                        "Scanning applications"
+                    } else {
+                        "No results"
+                    },
+                )));
+            }
+            content = content.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .px_4()
+                    .py_2()
+                    .text_sm()
+                    .border_t_1()
+                    .border_color(colors.divider)
+                    .child(self.button("Edit", Action::Edit, cx))
+                    .child(self.button("Delete", Action::Delete, cx))
+                    .child(self.button("Favorite", Action::Favorite, cx)),
+            );
+            if self.pending_delete.is_some() {
+                content = content.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .p_3()
+                        .bg(colors.card)
+                        .child(format!(
+                            "{} {}",
+                            i18n::text("Delete selected item?"),
+                            self.pending_delete
+                                .as_ref()
+                                .map(|e| e.title.as_str())
+                                .unwrap_or_default()
+                        ))
+                        .child(self.button("Confirm", Action::ConfirmDelete, cx))
+                        .child(self.button("Cancel", Action::Cancel, cx)),
+                );
+            }
+        }
+        if !self.status.is_empty() {
+            content = content.child(div().px_4().py_2().text_sm().child(self.status.clone()));
+        }
+        content = content.child(
+            div()
+                .px_4()
+                .pb_2()
+                .text_xs()
+                .text_color(colors.muted)
+                .child(format!(
+                    "Ctrl+L/S/N · {} / {} / {}   ↑↓ · {}   Enter · {}",
+                    i18n::text("Quicklink"),
+                    i18n::text("Snippet"),
+                    i18n::text("Note"),
+                    i18n::text("Select"),
+                    i18n::text("Open")
+                )),
+        );
+        content.child(
+            div()
+                .px_4()
+                .py_2()
+                .text_sm()
+                .text_color(colors.muted)
+                .border_t_1()
+                .border_color(colors.divider)
+                .child(format!(
+                    "{} · {} · {}",
+                    self.results.len(),
+                    i18n::text(if self.scanning {
+                        "Scanning applications"
+                    } else {
+                        "Local · No account required"
+                    }),
+                    self.hotkey_status
+                )),
+        )
+    }
+}
+
+fn main() -> Result<()> {
+    i18n::initialize();
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    if args == ["--list-apps"] {
+        let catalog = scan_applications(&sys_locale::get_locale().unwrap_or_else(|| "en".into()));
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &serde_json::json!({ "applications": catalog.entries, "warnings": catalog.warnings })
+            )?
+        );
+        return Ok(());
+    }
+    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
+    let store = Store::open(&default_db_path())?;
+    Application::new().run(move |cx: &mut App| {
+        input::bind_keys(cx);
+        cx.set_global(theme::Theme {
+            appearance: theme::Appearance::load(
+                &default_db_path().with_file_name("appearance.json"),
+            ),
+            system: gpui::WindowAppearance::Dark,
+        });
+        cx.on_window_closed(|cx| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+        let bounds = Bounds::centered(None, size(px(750.), px(540.)), cx);
+        let handle = match cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(620.), px(440.))),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("XCast".into()),
+                    ..Default::default()
+                }),
+                app_id: Some("cc.corrin.xcast".into()),
+                ..Default::default()
+            },
+            |window, cx| cx.new(|cx| Launcher::new(store, window, cx)),
+        ) {
+            Ok(handle) => handle,
+            Err(error) => {
+                eprintln!("Cannot open XCast: {error:#}");
+                cx.quit();
+                return;
+            }
+        };
+        cx.spawn(async move |cx| {
+            let mut last_scan = Instant::now();
+            loop {
+                Timer::after(Duration::from_millis(100)).await;
+                if handle
+                    .update(cx, |this, window, cx| {
+                        while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
+                            if event.state == HotKeyState::Pressed {
+                                window.activate_window();
+                                window.focus(&this.editor.as_ref().map_or_else(
+                                    || this.input.focus_handle(cx),
+                                    |e| e.title.focus_handle(cx),
+                                ));
+                            }
+                        }
+                        if last_scan.elapsed() >= Duration::from_secs(60) {
+                            this.scan(cx);
+                            last_scan = Instant::now();
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.activate(true);
+    });
+    Ok(())
+}

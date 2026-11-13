@@ -12,6 +12,25 @@ historical evidence, not release gates. New Docker support and its actual
 permission boundary is documented below. Native and real Docker acceptance
 are recorded in the [integration evidence](evidence/2026-11-10-independent-integration/README.md).
 
+### 2026-11-12 — Windows/Linux desktop preview
+
+`xcast-launcher` adds a separate GPUI entry for Windows/Linux, reusing the Rust
+search/SQLite core, input, four-language catalog and appearance. It implements
+native application catalogs/launching, local Quicklink/Snippet/Note CRUD,
+favorites, usage ranking and ephemeral calculator results. Windows uses
+Get-StartApps plus Start menu shortcuts; Linux uses XDG Desktop Entries and GIO.
+Empty search keeps all indexed applications. Startup, periodic and manual
+scans run in the background. Local actions require no account or server.
+
+Ctrl+Alt+Space activation is implemented for Windows/X11; Wayland global
+shortcuts are pending. The list currently uses initials/favorite markers,
+not OS application icons. AI, sync, Docker extensions and macOS-specific local
+tools are not connected to this entry. No new extension execution/permission
+boundary is introduced. Phone/tablet clients remain deferred. Native display,
+GPU, IME, accessibility and clean-system acceptance are not established by a
+container build. See [platform setup and feature matrix](cross-platform.md) and
+[actual verification](evidence/2026-11-12-cross-platform/README.md).
+
 ### 2026-11-12 — Complete launcher application list
 
 Empty search retains every indexed application. Favorites and recently used
@@ -961,7 +980,7 @@ Host-side environment metadata is injected on every command, tool, and resource 
 | Teams | Create/list teams; owner/admin/member roles; list, add, remove and change members with role checks. Adding a member requires an existing account. Desktop CLI can list teams. | Client team administration, invitations, ownership transfer, richer administration |
 | Billing | Stripe Checkout and Customer Portal endpoints when configured. Checkout requests persist a Stripe idempotency key/session; signed webhooks deduplicate event IDs, reject older events, and use the current Stripe subscription snapshot to resolve same-second delivery; only `active`/`trialing` subscriptions grant pro, while unpaid/async states remain free. Free/pro plan state is stored per team. Desktop CLI can read billing status. | Client Checkout/Portal flow, live Stripe payment acceptance, and provider reconciliation |
 | AI | Team-scoped OpenAI-compatible chat proxy with configured endpoint/model, optional API key, and atomic monthly request quotas (free 20, pro 1000). Provider failures release quota. Desktop CLI can submit one prompt from stdin. Extension `AI.ask` accepts OpenAI-compatible SSE chunks from a configured host provider and emits `data` events; local-provider streaming was accepted in a macOS window. | SaaS AI streaming, model controls, client AI UI, external provider acceptance testing |
-| Windows/Linux | Not implemented | Separate platform plans after macOS baseline |
+| Windows/Linux | Separate local `xcast-launcher` preview; see [platform scope](cross-platform.md) | Full macOS feature parity and real-device acceptance pending |
 
 “Full compatibility” remains a final target. The current shim covers the pinned public `@raycast/api` 2.11.1 runtime names, with the behavioral and acceptance limits in the authoritative summary above; this does not establish that arbitrary Raycast extensions will work. Each release must publish the exact API baseline, test samples, passing behavior and known differences. XCast cloud services are independent of Raycast services.
 

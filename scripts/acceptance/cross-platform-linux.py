@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Isolated X11 acceptance. Needs xdotool, GIO and a built launcher; no user data."""
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+REPO = Path(__file__).resolve().parents[2]
+BINARY = Path(sys.argv[1]).resolve()
+
+
+def run(*args, **kwargs):
+    return subprocess.check_output(args, text=True, **kwargs).strip()
+
+
+def wait_for(check):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if check():
+            return
+        time.sleep(0.1)
+    raise AssertionError("Acceptance condition timed out")
+
+
+with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
+    root = Path(temporary)
+    profile = root / "data"
+    applications = root / "xdg/applications"
+    applications.mkdir(parents=True)
+    app_marker = root / "application-opened"
+    app_script = root / "fixture.py"
+    app_script.write_text(f"from pathlib import Path\nPath({str(app_marker)!r}).touch()\n")
+    (applications / "xcast-acceptance.desktop").write_text(
+        "[Desktop Entry]\nType=Application\nName=XCastAcceptanceApp\n"
+        f"Exec=/usr/bin/python3 {app_script}\n")
+    env = dict(os.environ, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en",
+               XCAST_HOTKEY="ctrl+alt+F12", XDG_DATA_HOME=str(root / "xdg"))
+    process = None
+
+    def query(sql):
+        with sqlite3.connect(profile / "xcast.sqlite") as db:
+            return db.execute(sql).fetchall()
+
+    def key(value):
+        run("xdotool", "key", "--clearmodifiers", value)
+        time.sleep(0.3)
+
+    def text(value):
+        run("xdotool", "type", "--clearmodifiers", "--delay", "10", value)
+
+    def search(value):
+        key("ctrl+a")
+        text(value)
+
+    def start(log):
+        global process
+        process = subprocess.Popen([str(BINARY)], env=env, stdout=log, stderr=log)
+        window = []
+
+        def found():
+            result = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid", str(process.pid),
+                                     "--name", "XCast"], capture_output=True, text=True)
+            window[:] = result.stdout.splitlines()
+            assert process.poll() is None, "Launcher exited during startup"
+            return bool(window)
+
+        wait_for(found)
+        run("xdotool", "windowfocus", "--sync", window[0])
+        time.sleep(1.5)
+
+    with (root / "launcher.log").open("w") as log:
+        try:
+            start(log)
+            key("ctrl+n")
+            text("AcceptanceNote")
+            key("Tab")
+            text("Persistent body")
+            key("ctrl+Return")
+            wait_for(lambda: query("SELECT title,target FROM entries") ==
+                     [("AcceptanceNote", "Persistent body")])
+            search("AcceptanceNote")
+            key("ctrl+f")
+            wait_for(lambda: query("SELECT favorite FROM launcher_usage") == [(1,)])
+            process.terminate()
+            process.wait(timeout=10)
+            start(log)
+            search("AcceptanceNote")
+            key("ctrl+e")
+            key("ctrl+a")
+            text("UpdatedNote")
+            key("ctrl+Return")
+            wait_for(lambda: query("SELECT title FROM entries") == [("UpdatedNote",)])
+            search("UpdatedNote")
+            key("ctrl+d")
+            assert query("SELECT count(*) FROM entries") == [(1,)]
+            key("Escape")
+            assert query("SELECT count(*) FROM entries") == [(1,)]
+            key("ctrl+d")
+            key("Return")
+            wait_for(lambda: query("SELECT count(*) FROM entries") == [(0,)])
+            key("Escape")
+            search("2+2")
+            key("Return")
+            key("ctrl+n")
+            text("CalculatorCopy")
+            key("Tab")
+            key("ctrl+v")
+            key("ctrl+Return")
+            wait_for(lambda: query("SELECT target FROM entries") == [("4",)])
+            key("Escape")
+            search("XCastAcceptanceApp")
+            key("Return")
+            wait_for(app_marker.exists)
+            key("ctrl+alt+F12")
+            search("CalculatorCopy")
+            key("ctrl+e")
+            key("ctrl+a")
+            text("AfterAppLaunch")
+            key("ctrl+Return")
+            wait_for(lambda: query("SELECT title FROM entries") == [("AfterAppLaunch",)])
+            print("PASS: X11 create/save/search/favorite/restart/edit/delete confirmation/calculator clipboard/native application launch/hotkey input")
+        except Exception:
+            print("Database at failure:", query("SELECT kind,title,target FROM entries"))
+            print((root / "launcher.log").read_text())
+            raise
+        finally:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
+    package = root / "package"
+    package.mkdir()
+    for name in ["install.sh", "cc.corrin.xcast.desktop"]:
+        shutil.copy(REPO / "packaging/linux" / name, package)
+    shutil.copy(REPO / "packaging/macos/AppIcon.png", package)
+    marker = root / "launched.json"
+    (package / "xcast-launcher").write_text(
+        "#!/usr/bin/python3\nimport json,sys\n"
+        f"open({str(marker)!r}, 'w').write(json.dumps(sys.argv))\n")
+    home = root / 'profile $money %u \\literal "quote"'
+    data = home / "custom data"
+    install_env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(data))
+    run("sh", str(package / "install.sh"), env=install_env)
+    desktop = data / "applications/cc.corrin.xcast.desktop"
+    run("gio", "launch", str(desktop), env=install_env)
+    wait_for(marker.exists)
+    assert json.loads(marker.read_text()) == [str(home / ".local/bin/xcast-launcher")]
+    print("PASS: per-user Linux installer and GIO launch with spaces, $, %, backslash and quotes in HOME")

@@ -3617,9 +3617,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
 name = "libfuzzer-sys"
@@ -8408,11 +8408,32 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sys-locale",
  "tar",
  "tempfile",
  "tray-icon",
  "unicode-segmentation",
  "uuid",
+ "xcast-core",
+]
+
+[[package]]
+name = "xcast-launcher"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "embed-resource",
+ "global-hotkey",
+ "gpui",
+ "objc",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "tempfile",
+ "unicode-segmentation",
+ "url",
+ "uuid",
+ "windows-sys 0.61.2",
  "xcast-core",
 ]
 

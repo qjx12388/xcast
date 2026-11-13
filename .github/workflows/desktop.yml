@@ -1,0 +1,62 @@
+name: Windows and Linux desktop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libudev-dev libssl-dev libegl1-mesa-dev libvulkan-dev clang cmake pkg-config mesa-vulkan-drivers libglib2.0-bin xdg-utils xvfb xauth xdotool fonts-dejavu-core
+      - name: Locate Windows shader compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $Compiler = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\fxc.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$Compiler) { throw 'Windows SDK fxc.exe is required by GPUI' }
+          "GPUI_FXC_PATH=$($Compiler.FullName)" >> $env:GITHUB_ENV
+      - run: cargo test --locked -p xcast-core -p xcast-launcher
+      - run: cargo clippy --locked -p xcast-launcher --all-targets -- -D warnings
+      - run: cargo build --locked --release -p xcast-launcher
+      - name: Check Linux UI and per-user installation
+        if: runner.os == 'Linux'
+        run: xvfb-run -a python3 scripts/acceptance/cross-platform-linux.py target/release/xcast-launcher
+      - name: Package Windows portable app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/xcast-launcher.exe, packaging/windows/install.ps1, LICENSE, docs/cross-platform.md dist
+      - name: Package Linux portable app
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          cp target/release/xcast-launcher packaging/linux/install.sh packaging/linux/cc.corrin.xcast.desktop LICENSE docs/cross-platform.md dist/
+          cp packaging/macos/AppIcon.png dist/AppIcon.png
+          chmod +x dist/install.sh dist/xcast-launcher
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcast-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

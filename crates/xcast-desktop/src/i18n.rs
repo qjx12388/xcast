@@ -18,11 +18,15 @@ fn resolve(value: &str) -> usize {
 }
 
 fn system_language() -> String {
-    std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"])
+    #[cfg(target_os = "macos")]
+    if let Some(value) = std::process::Command::new("/usr/bin/defaults").args(["read", "-g", "AppleLanguages"])
         .output().ok().filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).split([',', '\n']).map(|s| s.trim_matches(|c: char| c.is_whitespace() || "()\"".contains(c)))
-            .find(|s| !s.is_empty()).unwrap_or("en").to_owned())
-        .unwrap_or_else(|| std::env::var("LANG").unwrap_or_else(|_| "en".into()))
+        .and_then(|o| String::from_utf8_lossy(&o.stdout).split([',', '\n'])
+            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || "()\"".contains(c)))
+            .find(|s| !s.is_empty()).map(str::to_owned)) {
+        return value;
+    }
+    sys_locale::get_locale().unwrap_or_else(|| "en".into())
 }
 
 pub fn initialize() {

@@ -10,6 +10,16 @@
 
 XCast 正在持續開發。Raycast 是體驗參考，目前不承諾完整對齊 Raycast 或相容其擴充功能。啟動器的本機功能無需帳號。目前目標是在本機 Mac 使用，並透過自架服務模擬生態系營運，公網託管暫緩。
 
+## Windows 與 Linux 桌面預覽版
+
+新增 `xcast-launcher` 入口，提供本機應用程式搜尋與啟動、收藏、快速連結、片段、筆記及計算機結果，沿用 macOS 的 Rust 核心、四種介面語言與明暗主題。Windows/X11 預設使用 Ctrl+Alt+Space；Wayland 全域喚起尚未實作。
+
+```sh
+cargo run --locked -p xcast-launcher
+```
+
+請在目標系統上建置此套件，參閱[平台安裝、可攜套件及功能界線](docs/cross-platform.md)。下方功能表描述完整的 **macOS** 用戶端；預覽版尚未接入 AI、同步、Docker 擴充功能、剪貼簿歷史及其他系統整合。手機和平板用戶端將在 Windows/Linux 之後實作，目前尚未提供。CI 產物屬於開發建置，尚未簽署，也不代表實機驗收通過。
+
 ## 功能
 
 | 領域 | 目前能力 |

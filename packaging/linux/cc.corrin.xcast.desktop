@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=XCast
+Comment=Search applications, quicklinks, snippets and notes
+Exec=xcast-launcher
+Icon=cc.corrin.xcast
+Terminal=false
+Categories=Utility;
+StartupWMClass=cc.corrin.xcast

@@ -1,0 +1,152 @@
+# Windows / Linux desktop preview
+
+XCast now has a separate `xcast-launcher` desktop entry for Windows and Linux.
+The existing `xcast-desktop` remains the full macOS client. Both use GPUI, the
+same Rust search/storage core, input control, message catalog and colors.
+This is a local desktop preview; it does not yet match every macOS feature.
+Mobile and tablet clients follow the desktop work and are not implemented.
+
+## Scope
+
+| Capability | macOS `xcast-desktop` | Windows/Linux `xcast-launcher` |
+| --- | --- | --- |
+| Application search, favorites, usage ranking | Yes | Yes, native application catalogs |
+| Quicklinks, snippets, notes | Yes | Local create/edit/delete; browser launch or clipboard copy |
+| Calculator | Yes, with history | Results and copy; no history screen |
+| English / 简体中文 / 繁體中文 / 日本語 / system | Yes | Yes |
+| System/light/dark appearance | Yes | Yes |
+| Global shortcut | Option+Space, configurable | Ctrl+Alt+Space; Windows and X11 only |
+| Native application icons | Yes | Initials/favorite marker in the list; branded executable/menu icon |
+| Clipboard history, text expansion, file indexing | Yes | Not connected |
+| AI, private sync, Docker extensions, account/team screens | Yes | Not connected |
+| Phone/tablet | No | Deferred |
+
+Local features require no account, service or Docker. This client does not
+request AI endpoints. Existing Docker services remain available separately;
+their existence does not imply that the new desktop entry can use them yet.
+
+## Build and run
+
+Use Rust **1.99.1** and build on the target OS. Do not use `cargo build --workspace`
+on Windows/Linux: `xcast-desktop` contains macOS-specific integrations.
+Keep `--locked`: GPUI 0.2.2 pulls an old `xattr` that needs the compatible
+`libc` version recorded in `Cargo.lock` on Linux.
+
+```sh
+cargo test --locked -p xcast-core -p xcast-launcher
+cargo build --locked --release -p xcast-launcher
+cargo run --locked -p xcast-launcher
+```
+
+Windows builds need the MSVC C++ toolchain and Windows SDK, including `fxc.exe`.
+If GPUI cannot find the shader compiler, set `GPUI_FXC_PATH` to the SDK's
+`bin/<version>/x64/fxc.exe`. Use a Windows 10/11 desktop with a working Direct3D
+driver; minimum-version and clean-machine compatibility are not yet certified.
+
+Linux builds target a glibc desktop with X11 or Wayland and a working Vulkan
+driver. On Debian/Ubuntu install build dependencies:
+
+```sh
+sudo apt-get install libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  libfontconfig1-dev libudev-dev libssl-dev libegl1-mesa-dev libvulkan-dev \
+  clang cmake pkg-config
+```
+
+Running needs the corresponding runtime libraries, a Vulkan driver,
+`gio` (Debian/Ubuntu: `libglib2.0-bin`) to launch Desktop Entries, and
+`xdg-open` (`xdg-utils`) for browser links. Distribution, GPU and compositor
+compatibility still need real-machine acceptance. A Docker build cannot prove
+that a user's display server, GPU, global shortcuts or IME work.
+
+The [desktop CI workflow](../.github/workflows/desktop.yml) builds and tests
+Windows x86_64 and Ubuntu x86_64, then uploads portable artifact folders.
+Workflow configuration alone is not a successful run or a signed release.
+After downloading an artifact, extract it before running the app. On Linux,
+restore executable permission with `chmod +x xcast-launcher install.sh`.
+
+The Windows folder includes `install.ps1`: run it in PowerShell to copy the
+executable into `%LOCALAPPDATA%\Programs\XCast` and create a per-user Start menu
+shortcut. Follow the machine's PowerShell execution policy; no administrator
+access is needed. There is no Authenticode signature or automatic updater.
+
+The Linux folder includes `install.sh`: run `sh install.sh` (requires Python 3)
+to install into `~/.local/bin` and the XDG application/icon directories. This
+does not need root. Uninstall by deleting the installed binary, desktop entry
+and icon; user data is retained. Windows uninstall likewise removes the installed
+program folder and Start menu shortcut, keeping user data.
+
+## Search and controls
+
+Empty search shows all indexed applications and saved local items. Search
+retains the shared pinyin, token, Unicode and typo ranking. Application scans run
+in the background at startup, every 60 seconds, and on **Refresh**.
+
+Windows uses `Get-StartApps` for registered Win32/UWP applications plus shortcuts
+in user/system Start menu Programs folders. Portable programs that have no
+registered application or Start menu shortcut are outside the catalog.
+PowerShell catalog errors are displayed and shortcuts remain the fallback.
+Native `ShellExecuteW` opens the selected application without passing it through
+`cmd.exe`.
+
+Linux scans the user/system XDG `applications` directories, honors desktop IDs,
+user overrides, `Hidden`, `NoDisplay`, desktop visibility and `TryExec`, and uses
+localized names. These are launchable application entries, not every package
+or executable on disk. GIO handles `Exec` field codes without a shell parser in
+XCast. Directory symlinks are skipped; file symlinks such as Flatpak exports are
+read. Scans are limited to 16 directory levels and 20,000 catalog entries.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+Alt+Space | Activate the running app on Windows/X11 |
+| Up / Down / Enter | Select / open or copy |
+| Ctrl+L / Ctrl+S / Ctrl+N | Create link / snippet / note |
+| Ctrl+E / Ctrl+D / Ctrl+F | Edit / request deletion / toggle favorite |
+| Ctrl+Enter / Escape | Save form / cancel, clear query, or minimize |
+| Tab in a form | Switch title/content focus |
+| Ctrl+R | Refresh applications |
+| Ctrl+Shift+L | Cycle system, English, 简体中文, 繁體中文, 日本語 |
+| Ctrl+T | Cycle system, dark, light appearance |
+| Ctrl+Q | Quit |
+
+Language and appearance also have visible buttons. Forms preserve local changes
+after validation failure, and deletion requires confirmation naming the item.
+Escape/Cancel discards the open form. Snippets copy text; they do not paste into
+another application or perform text expansion. Quicklinks accept HTTP(S) URLs
+only. Application/browser launches run off the GUI thread and show errors.
+
+Set `XCAST_HOTKEY` before launch to replace the default shortcut, for example
+`ctrl+shift+Space`. Registration conflicts are shown in the footer. Wayland
+global shortcuts are not implemented: launch from the desktop menu or use the
+compositor's window switcher. Closing the window quits this preview; there is no
+tray/autostart integration or single-instance activation yet.
+
+## Data
+
+| OS | Default directory |
+| --- | --- |
+| macOS | `~/Library/Application Support/XCast` (unchanged) |
+| Windows | `%LOCALAPPDATA%\XCast` (`APPDATA` fallback) |
+| Linux | `$XDG_DATA_HOME/xcast` or `~/.local/share/xcast` |
+
+The directory holds `xcast.sqlite`, `language.json` and `appearance.json`.
+`XCAST_DATA_DIR` overrides it for an isolated profile, including tests. The new
+entry does not automatically migrate files across machines and does not sync.
+It shares the existing SQLite schema. Do not copy a live database: quit XCast
+first or use a proper SQLite backup, including outstanding WAL changes.
+
+For catalog diagnostics without opening a window:
+
+```sh
+cargo run --locked -p xcast-launcher -- --list-apps
+```
+
+This prints application titles and local paths; review it before sharing.
+Raw OS errors and application names are not translated.
+
+## Acceptance boundary
+
+See [verification evidence](evidence/2026-11-12-cross-platform/README.md) for actual
+checks. Windows/Linux CI checks compilation and automated logic; native GPU,
+physical keyboard/IME, screen reader, multi-monitor, packaged installation on a
+clean system and long-running acceptance remain separate work. Phone/tablet UI,
+cross-device sync and desktop feature parity remain follow-up implementation.
