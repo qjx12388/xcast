@@ -69,7 +69,7 @@ pub fn claim(data_dir: &Path) -> Result<Claim> {
 }
 
 /// Stable FNV-1a (64-bit) profile identifier for one data directory.
-#[allow(dead_code)] // Later tasks use it for profile-scoped resource names.
+#[allow(dead_code)] // Used by the Linux D-Bus bus name; unused on other Unix targets.
 pub(crate) fn profile_id(data_dir: &Path) -> String {
     let canonical = data_dir
         .canonicalize()
