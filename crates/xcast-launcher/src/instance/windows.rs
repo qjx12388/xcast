@@ -24,7 +24,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, LocalFree, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND,
-        ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+        ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
     },
     Security::{
         Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
@@ -209,29 +209,31 @@ fn create_pipe(data_dir: &Path) -> Result<OwnedHandle> {
 fn activate_with_deadline(data_dir: &Path, deadline: Instant) -> Result<()> {
     let name = pipe_name(data_dir);
     let wide_name = wide(&name);
-    loop {
+    let mut pipe = loop {
         let wait = remaining(deadline)?;
         let timeout = wait.as_millis().clamp(1, u32::MAX as u128) as u32;
         // SAFETY: `wide_name` is a valid null-terminated UTF-16 buffer.
-        if unsafe { WaitNamedPipeW(wide_name.as_ptr(), timeout) } != 0 {
-            break;
+        if unsafe { WaitNamedPipeW(wide_name.as_ptr(), timeout) } == 0 {
+            // SAFETY: valid immediately after the WaitNamedPipeW call above.
+            let error = unsafe { GetLastError() };
+            ensure!(
+                error == ERROR_FILE_NOT_FOUND,
+                "Wait for the primary instance: {}",
+                IoError::from_raw_os_error(error as i32)
+            );
+            // The mutex is held but the pipe is not up yet; the primary is
+            // still starting, so poll until the shared deadline expires.
+            thread::sleep(POLL_INTERVAL.min(wait));
+            continue;
         }
-        // SAFETY: valid immediately after the WaitNamedPipeW call above.
-        let error = unsafe { GetLastError() };
-        ensure!(
-            error == ERROR_FILE_NOT_FOUND,
-            "Wait for the primary instance: {}",
-            IoError::from_raw_os_error(error as i32)
-        );
-        // The mutex is held but the pipe is not up yet; the primary is still
-        // starting, so poll until the shared deadline expires.
-        thread::sleep(POLL_INTERVAL.min(wait));
-    }
-    let mut pipe = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&name)
-        .context("Connect to the primary instance")?;
+        match OpenOptions::new().read(true).write(true).open(&name) {
+            Ok(pipe) => break pipe,
+            // Another secondary claimed the single instance between
+            // WaitNamedPipeW and the open; wait for it to free up again.
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => continue,
+            Err(error) => return Err(error).context("Connect to the primary instance"),
+        }
+    };
     pipe.write_all(ACTIVATE_REQUEST)
         .context("Send the activation request")?;
     let mut reply = [0u8; 16];
@@ -364,6 +366,20 @@ fn handle_client(pipe: HANDLE, events: &SyncSender<()>) {
             null_mut(),
         )
     };
+    // Deliver the reply before DisconnectNamedPipe, which discards data the
+    // client has not read yet (observed as client-side error 233). Wait,
+    // bounded by the local I/O budget, for the peer to close after reading;
+    // FlushFileBuffers would be unbounded when a client never reads, so poll
+    // for the peer close instead and cut the client off at the deadline.
+    while let Ok(wait) = remaining(deadline) {
+        // SAFETY: `pipe` is live; a failed peek means the peer has closed.
+        let peer_open =
+            unsafe { PeekNamedPipe(pipe, null_mut(), 0, null_mut(), null_mut(), null_mut()) };
+        if peer_open == 0 {
+            break;
+        }
+        thread::sleep(POLL_INTERVAL.min(wait));
+    }
 }
 
 fn wide(value: &str) -> Vec<u16> {
@@ -473,6 +489,25 @@ mod tests {
         // claim waits via WaitNamedPipeW, so no PIPE_BUSY race with the server
         // resetting the instance after the vanished client.
         assert!(matches!(claim(dir.path()).unwrap(), Claim::Forwarded));
+        assert!(receiver.try_recv().is_ok());
+    }
+
+    #[test]
+    fn windows_busy_instance_is_awaited_within_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_primary, receiver) = claim_platform(dir.path());
+        // Occupy the single pipe instance without writing; the server drops
+        // it after LOCAL_IO_TIMEOUT while the secondary keeps waiting.
+        let _busy = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pipe_name(dir.path()))
+            .unwrap();
+        let path = dir.path().to_path_buf();
+        let started = Instant::now();
+        let forwarded = thread::spawn(move || claim(&path).unwrap());
+        assert!(matches!(forwarded.join().unwrap(), Claim::Forwarded));
+        assert!(started.elapsed() < ACTIVATION_DEADLINE + Duration::from_secs(1));
         assert!(receiver.try_recv().is_ok());
     }
 
