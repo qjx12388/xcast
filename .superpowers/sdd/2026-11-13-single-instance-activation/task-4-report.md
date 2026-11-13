@@ -43,7 +43,7 @@ GREEN_EXIT=0
 
 命令形态：`docker run --rm -v <worktree>:/build -v xcast-linux-cargo:/cache/cargo -v xcast-linux-target:/build/target -w /build -e CARGO_HOME=/cache/cargo -e RUSTUP_TOOLCHAIN=1.99.1-aarch64-unknown-linux-gnu xcast-linux-test:1.99.1`,cargo 全部 `--offline --locked`，未 apt、未更新 index、未访问网络/AI 服务。
 
-（结果待填）
+本机镜像缺 Xvfb/xdotool,Linux 真实窗口验收未在本机执行,由 Task 5 Ubuntu CI 验证;不得视为已通过。
 
 实际输出（2026-11-13，容器内真实执行）:
 
