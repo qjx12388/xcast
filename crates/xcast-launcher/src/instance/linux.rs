@@ -249,16 +249,20 @@ mod tests {
         })
         .unwrap();
         assert!(started.elapsed() < ACTIVATION_DEADLINE);
-        match claim {
-            PlatformClaim::Primary(primary) => assert!(primary._dbus.is_none()),
+        let primary = match claim {
+            PlatformClaim::Primary(primary) => {
+                assert!(primary._dbus.is_none());
+                primary
+            }
             PlatformClaim::Forwarded => panic!("first claim was forwarded"),
-        }
-        // The local flock+socket primary still owns the profile.
+        };
+        // The local flock+socket primary still owns the profile while alive.
         let (events, _receiver) = mpsc::sync_channel(16);
         assert!(matches!(
             unix::claim_local(dir.path(), events).unwrap(),
             LocalClaim::Secondary
         ));
+        drop(primary);
     }
 
     #[test]
