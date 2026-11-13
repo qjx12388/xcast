@@ -1,5 +1,6 @@
 //! Platform catalog and safe local actions, independent of the GUI/event loop.
 mod catalog;
+pub mod instance;
 use anyhow::{bail, ensure, Context, Result};
 pub use catalog::{scan_applications, Catalog};
 use std::path::Path;
