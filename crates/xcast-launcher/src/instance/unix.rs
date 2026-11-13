@@ -15,11 +15,13 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[allow(dead_code)] // Fields are read by the non-Linux Unix platform claim.
 pub(crate) enum PlatformClaim {
     Primary(LocalPrimary),
     Forwarded,
 }
 
+#[allow(dead_code)] // Used as the platform primary on non-Linux Unix.
 pub(crate) type PlatformPrimary = LocalPrimary;
 
 pub(crate) enum LocalClaim {
@@ -110,6 +112,7 @@ pub(crate) fn activate_with_deadline(data_dir: &Path, deadline: Instant) -> Resu
 
 /// Non-Linux Unix platform claim: forward to the primary, retrying the whole
 /// claim once against the same three-second deadline when activation fails.
+#[allow(dead_code)] // On Linux the platform claim lives in linux.rs.
 pub(crate) fn claim(data_dir: &Path, events: SyncSender<()>) -> Result<PlatformClaim> {
     let deadline = Instant::now() + ACTIVATION_DEADLINE;
     let mut retried = false;
