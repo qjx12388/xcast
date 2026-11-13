@@ -1,5 +1,5 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{
     div, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
@@ -8,10 +8,11 @@ use gpui::{
 };
 use std::{
     collections::HashMap,
+    path::Path,
     time::{Duration, Instant},
 };
 use xcast_core::{default_db_path, Entry, EntryKind, LauncherUsage, SearchIndex, Store};
-use xcast_launcher::{scan_applications, validate_local_entry};
+use xcast_launcher::{instance::Claim, scan_applications, validate_local_entry};
 
 // Share the shipped controls/catalog directly so fixes reach both desktop clients.
 #[allow(dead_code)]
@@ -722,6 +723,14 @@ impl Render for Launcher {
     }
 }
 
+fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
+    window.activate_window();
+    window.focus(&this.editor.as_ref().map_or_else(
+        || this.input.focus_handle(cx),
+        |editor| editor.title.focus_handle(cx),
+    ));
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -736,6 +745,14 @@ fn main() -> Result<()> {
         return Ok(());
     }
     anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
+    let data_dir = default_db_path()
+        .parent()
+        .map(Path::to_path_buf)
+        .context("XCast data directory is missing")?;
+    let primary = match xcast_launcher::instance::claim(&data_dir)? {
+        Claim::Primary(primary) => primary,
+        Claim::Forwarded => return Ok(()),
+    };
     let store = Store::open(&default_db_path())?;
     Application::new().run(move |cx: &mut App| {
         input::bind_keys(cx);
@@ -778,14 +795,14 @@ fn main() -> Result<()> {
                 Timer::after(Duration::from_millis(100)).await;
                 if handle
                     .update(cx, |this, window, cx| {
+                        let mut activate = primary.activation_pending();
                         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
                             if event.state == HotKeyState::Pressed {
-                                window.activate_window();
-                                window.focus(&this.editor.as_ref().map_or_else(
-                                    || this.input.focus_handle(cx),
-                                    |e| e.title.focus_handle(cx),
-                                ));
+                                activate = true;
                             }
+                        }
+                        if activate {
+                            activate_launcher(this, window, cx);
                         }
                         if last_scan.elapsed() >= Duration::from_secs(60) {
                             this.scan(cx);
