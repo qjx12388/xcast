@@ -24,7 +24,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{
         CloseHandle, GetLastError, LocalFree, ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND,
-        ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
+        ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, INVALID_HANDLE_VALUE,
     },
     Security::{
         Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
@@ -138,9 +138,12 @@ fn claim_primary(data_dir: &Path, events: SyncSender<()>) -> Result<PrimaryClaim
     let pipe_name = pipe_name(data_dir);
     let stop = Arc::new(AtomicBool::new(false));
     let worker = thread::spawn({
-        let pipe = pipe.as_raw_handle();
+        // HANDLE is a raw pointer and not Send; pass it as usize and rebuild
+        // it only inside the worker. PlatformPrimary keeps the OwnedHandle
+        // and joins this worker before the handle is closed.
+        let pipe = pipe.as_raw_handle() as usize;
         let stop = Arc::clone(&stop);
-        move || accept_loop(pipe, events, stop)
+        move || accept_loop(pipe as HANDLE, events, stop)
     });
     Ok(PrimaryClaim::Primary(PlatformPrimary {
         _mutex: unsafe { OwnedHandle::from_raw_handle(mutex) },
@@ -279,6 +282,13 @@ fn accept_loop(pipe: HANDLE, events: SyncSender<()>, stop: Arc<AtomicBool>) {
         if connected == 0 {
             // SAFETY: valid immediately after the ConnectNamedPipe call above.
             let error = unsafe { GetLastError() };
+            if error == ERROR_NO_DATA {
+                // The client connected and closed before we accepted; reset
+                // the instance and keep listening for the next one.
+                // SAFETY: `pipe` is still live; disconnect before reuse.
+                unsafe { DisconnectNamedPipe(pipe) };
+                continue;
+            }
             // The client connected between CreateNamedPipeW and this call.
             if error != ERROR_PIPE_CONNECTED {
                 break;
@@ -447,6 +457,23 @@ mod tests {
             mutex_name(dir.path()),
             format!("Local\\cc.corrin.xcast.{profile}")
         );
+    }
+
+    #[test]
+    fn windows_vanished_client_does_not_block_activation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_primary, receiver) = claim_platform(dir.path());
+        // A client that connects and closes without writing must not stop the
+        // listener (ERROR_NO_DATA on accept, or a failed peek in handle_client).
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(pipe_name(dir.path()))
+            .unwrap();
+        // claim waits via WaitNamedPipeW, so no PIPE_BUSY race with the server
+        // resetting the instance after the vanished client.
+        assert!(matches!(claim(dir.path()).unwrap(), Claim::Forwarded));
+        assert!(receiver.try_recv().is_ok());
     }
 
     #[test]
