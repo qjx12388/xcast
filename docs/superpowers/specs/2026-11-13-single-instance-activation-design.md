@@ -37,10 +37,10 @@ The GUI consumes activation events through the existing 100 ms window update
 loop and uses the same `activate_window()` and input-focus path as the global
 shortcut.
 
-A stable, non-cryptographic hash of the canonical data-directory path names the
-native resources. The hash prevents collisions and is not a security boundary.
-Native resource names must remain valid when the path contains spaces, shell
-characters, percent signs, or non-ASCII text.
+A stable FNV-1a 64-bit hash of the canonical data-directory path names the
+native resources. The hash reduces name collisions and is not a security
+boundary. Native resource names must remain valid when the path contains
+spaces, shell characters, percent signs, or non-ASCII text.
 
 ### Linux: D-Bus first, local lock and socket always available
 
@@ -96,17 +96,18 @@ kernel object lifetime handles process crashes without stale lock files.
    used by the global shortcut. Do not modify the current model, query,
    selection, or form.
 
-The activation queue is bounded. Repeated requests may coalesce while an
-activation is already pending. The D-Bus, socket, and pipe implementations do
-not accept arbitrary commands or user content.
+The activation queue holds at most 16 notifications. Repeated requests may
+coalesce while an activation is already pending. The D-Bus, socket, and pipe
+implementations do not accept arbitrary commands or user content.
 
 ## Errors and lifecycle
 
 - Unknown, oversized, or malformed local messages are rejected without an
   activation event.
 - One bad client or timed-out request does not terminate the primary listener.
-- Activation delivery uses bounded waits; startup handoff retries are limited
-  to the same overall deadline.
+- Socket and pipe reads/writes time out after two seconds. Secondary activation
+  delivery, including startup handoff retries, has a three-second overall
+  deadline.
 - If the primary exits between detection and delivery, the secondary retries
   the claim once. It opens a new window only after acquiring the primary lock
   itself.
