@@ -79,6 +79,15 @@ checks. For application source commit `fe7651c32dbf488276da034fcec4dea251b956b2`
 - [macOS run 43378424012](https://github.com/qjx12388/xcast/actions/runs/43378424012):
   existing workspace and bridge CI passed.
 
+For the final acceptance update `b52a349a948843f08ef820fda5d84afbb889ae9a`:
+
+- [Desktop run 43388188502](https://github.com/qjx12388/xcast/actions/runs/43388188502):
+  **passed on Windows and Ubuntu**, including tests, strict launcher clippy,
+  release builds, portable packaging and upload. Ubuntu's X11 acceptance also
+  passed the new interior nonblank-frame check and all behavior/installer checks.
+- [macOS run 43388188605](https://github.com/qjx12388/xcast/actions/runs/43388188605):
+  **passed** the existing workspace and bridge CI.
+
 Portable artifacts are development builds retained for 14 days, not signed
 releases. The Linux artifact was built on Ubuntu 24.04; other distribution
 versions have not been certified. Artifact copies are also available locally
