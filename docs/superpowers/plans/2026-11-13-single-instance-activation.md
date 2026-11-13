@@ -356,7 +356,7 @@ pub(crate) struct PlatformPrimary {
 }
 ```
 
-D-Bus setup failure is logged and leaves the Task 1 lock/socket primary fully operational; it does not prevent local GUI startup.
+D-Bus connection, service registration, and name acquisition run in one worker with a three-second overall setup deadline. Setup failure or timeout is logged and leaves the Task 1 lock/socket primary fully operational with `_dbus: None`; it never prevents local GUI startup. Add injected success and timeout tests that keep the local primary guard alive and verify a second local claim is secondary.
 
 - [ ] **Step 4: Implement preferred D-Bus forwarding and retry**
 

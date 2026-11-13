@@ -56,7 +56,10 @@ profile-specific well-known name derived from `cc.corrin.xcast` and the data
 directory hash. It exposes `org.freedesktop.Application` at
 `/cc/corrin/xcast`; `Activate` accepts an empty platform-data dictionary and
 queues one activation event. D-Bus is the preferred activation route in a
-normal desktop session.
+normal desktop session. Primary connection, service registration, and name
+acquisition share a three-second setup deadline. If setup times out or fails,
+the primary continues with the local lock and socket instead of blocking GUI
+startup.
 
 A second process first fails to acquire the same `flock`. It calls the primary's
 D-Bus `Activate` method when the profile-specific name has an owner. If D-Bus
