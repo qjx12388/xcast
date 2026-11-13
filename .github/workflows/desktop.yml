@@ -27,7 +27,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libudev-dev libssl-dev libegl1-mesa-dev libvulkan-dev clang cmake pkg-config mesa-vulkan-drivers libglib2.0-bin xdg-utils xvfb xauth xdotool fonts-dejavu-core
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libudev-dev libssl-dev libegl1-mesa-dev libvulkan-dev clang cmake pkg-config mesa-vulkan-drivers libglib2.0-bin xdg-utils xvfb xauth xdotool imagemagick fonts-dejavu-core
       - name: Locate Windows shader compiler
         if: runner.os == 'Windows'
         shell: pwsh

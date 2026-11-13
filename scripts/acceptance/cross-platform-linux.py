@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated X11 acceptance. Needs xdotool, GIO and a built launcher; no user data."""
+"""Isolated X11 acceptance. Needs xdotool, ImageMagick, GIO and a built launcher."""
 import json
 import os
 from pathlib import Path
@@ -72,6 +72,12 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
         wait_for(found)
         run("xdotool", "windowfocus", "--sync", window[0])
         time.sleep(1.5)
+        # Exclude window borders: resizing a black frame can expose white strips.
+        run("import", "-window", window[0], str(root / "frame.png"))
+        deviation = float(run("convert", str(root / "frame.png"), "-gravity", "center",
+                              "-crop", "80%x70%+0+0", "+repage", "-format",
+                              "%[fx:standard_deviation]", "info:"))
+        assert deviation > 0.01, f"Blank rendered content (pixel deviation {deviation})"
 
     with (root / "launcher.log").open("w") as log:
         try:
@@ -123,7 +129,7 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
             text("AfterAppLaunch")
             key("ctrl+Return")
             wait_for(lambda: query("SELECT title FROM entries") == [("AfterAppLaunch",)])
-            print("PASS: X11 create/save/search/favorite/restart/edit/delete confirmation/calculator clipboard/native application launch/hotkey input")
+            print("PASS: nonblank rendered content/X11 create/save/search/favorite/restart/edit/delete confirmation/calculator clipboard/native application launch/hotkey input")
         except Exception:
             print("Database at failure:", query("SELECT kind,title,target FROM entries"))
             print((root / "launcher.log").read_text())

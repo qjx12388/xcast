@@ -31,6 +31,11 @@ GPU, IME, accessibility and clean-system acceptance are not established by a
 container build. See [platform setup and feature matrix](cross-platform.md) and
 [actual verification](evidence/2026-11-12-cross-platform/README.md).
 
+Linux Xvfb rendering was verified with Mesa 25.0.7 software Vulkan on Debian 12
+ARM64. Mesa 22.3.6 produced black frames in both this client and GPUI's minimal
+example; updating the test driver fixed the same executable. Automated Linux
+acceptance now rejects blank content as well as checking data and actions.
+
 ### 2026-11-12 — Complete launcher application list
 
 Empty search retains every indexed application. Favorites and recently used

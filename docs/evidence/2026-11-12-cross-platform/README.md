@@ -15,10 +15,11 @@ Rust 1.99.1, locked dependency versions:
 | Debian 12 ARM64 Docker | `cargo build --offline --locked -p xcast-launcher` | Passed |
 | Debian 12 ARM64 Docker | `cargo test --offline --locked -p xcast-core -p xcast-launcher` | 58 + 4 + 14 passed |
 | Debian 12 ARM64 Docker | `cargo clippy --offline --locked -p xcast-launcher --all-targets -- -D warnings` | Passed |
-| Debian 12 ARM64, Xvfb X11, Mesa software Vulkan | `python3 scripts/acceptance/cross-platform-linux.py /build/debug/xcast-launcher` | Passed |
+| Debian 12 ARM64, Xvfb X11, Mesa 25.0.7 software Vulkan | `python3 scripts/acceptance/cross-platform-linux.py /build/debug/xcast-launcher` | Passed, including nonblank content check |
 
 The isolated X11 harness creates its own temporary data directory and checks:
 
+- Rendered window content is nonblank, excluding borders from the pixel check.
 - Create note, Tab between title/content, save and search.
 - Favorite, quit/restart, retain data, edit existing title.
 - Deletion request leaves data intact; Escape cancels; explicit confirmation deletes.
@@ -44,11 +45,44 @@ before assigning focus to avoid startup races.
 - Do not hide system XDG data directories in the GUI harness: the Vulkan
   software driver is discovered there, independently of the application catalog.
 
+## Software Vulkan black-frame diagnosis
+
+The same debug executable rendered uniformly black under Debian 12 ARM64's
+Mesa 22.3.6 llvmpipe driver. An ordinary X11 image window captured correctly,
+while GPUI 0.2.2's official `hello_world` example also rendered black. Window
+manager/compositor changes, present-mode changes and a valid XDG_RUNTIME_DIR did
+not fix it. Updating the test container's Mesa packages to 25.0.7 from Debian
+bookworm-backports fixed the original reproduction without rebuilding XCast;
+removing Openbox and xcompmgr afterward retained the working display.
+
+The content check rejects the archived black frame (interior pixel deviation
+0.0) and accepts the new frame (0.0813). It crops to the central 80% by 70% to
+exclude exposed window-border strips, which otherwise gave a false positive
+after resizing. The complete behavior harness passed again on Mesa 25.0.7.
+This establishes the tested driver combination, not a universal minimum Mesa
+version or acceptance of every physical GPU.
+
+The following screenshot contains only an isolated fixture note:
+
+![Linux X11 preview with Mesa 25.0.7](linux-mesa25-note.png)
+
 ## CI and acceptance limits
 
-The new [desktop workflow](../../../.github/workflows/desktop.yml) targets Windows
+The [desktop workflow](../../../.github/workflows/desktop.yml) targets Windows
 x86_64 and Ubuntu 24.04 x86_64 and uploads portable folders after successful
-checks. Actual CI results must be checked separately from this local evidence.
+checks. For application source commit `fe7651c32dbf488276da034fcec4dea251b956b2`:
+
+- [Desktop run 43378424151](https://github.com/qjx12388/xcast/actions/runs/43378424151):
+  both platforms passed tests, strict launcher clippy, release builds, packaging
+  and artifact upload. Linux also passed X11 behavior and installer acceptance.
+  This initial run predates the blank-content check.
+- [macOS run 43378424012](https://github.com/qjx12388/xcast/actions/runs/43378424012):
+  existing workspace and bridge CI passed.
+
+Portable artifacts are development builds retained for 14 days, not signed
+releases. The Linux artifact was built on Ubuntu 24.04; other distribution
+versions have not been certified. Artifact copies are also available locally
+under ignored `output/cross-platform-validation/`.
 
 No real Windows desktop, Linux GPU/compositor, physical keyboard/IME, human
 screen reader, clean-machine installation or signing acceptance is claimed.

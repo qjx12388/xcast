@@ -58,6 +58,12 @@ Running needs the corresponding runtime libraries, a Vulkan driver,
 compatibility still need real-machine acceptance. A Docker build cannot prove
 that a user's display server, GPU, global shortcuts or IME work.
 
+On Debian 12 ARM64 with Xvfb, Mesa 22.3.6's software Vulkan driver produced a
+black window in both this client and GPUI's official minimal example. Updating
+Mesa to 25.0.7 fixed the same reproduction, including without a window manager.
+Use a current Vulkan driver; a successful build alone does not verify rendering.
+The Linux acceptance script requires ImageMagick and rejects blank window content.
+
 The [desktop CI workflow](../.github/workflows/desktop.yml) builds and tests
 Windows x86_64 and Ubuntu x86_64, then uploads portable artifact folders.
 Workflow configuration alone is not a successful run or a signed release.
