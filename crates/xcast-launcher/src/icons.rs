@@ -334,6 +334,8 @@ pub fn resolve_windows_batch(
         candidates: Option<Vec<String>>,
         #[serde(rename = "Package")]
         package: Option<String>,
+        #[serde(rename = "Error")]
+        error: Option<String>,
     }
     const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
@@ -386,7 +388,7 @@ foreach ($record in @($records)) {
         $icon.Dispose()
         $results += @{ Id = $record.Id; Path = $extracted }
     } catch {
-        continue
+        $results += @{ Id = $record.Id; Error = $_.Exception.Message }
     }
 }
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
@@ -419,12 +421,18 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
     })();
     let records = match result {
         Ok(records) => records,
-        Err(_) => return fallback(),
+        Err(error) => {
+            eprintln!("xcast: Windows icon batch failed: {error:#}");
+            return fallback();
+        }
     };
     sources
         .iter()
         .map(|(id, _)| {
             let record = records.iter().find(|record| record.id == *id);
+            if let Some(error) = record.and_then(|record| record.error.as_ref()) {
+                eprintln!("xcast: icon {id} failed: {error}");
+            }
             let source = record.and_then(|record| {
                 if let Some(path) = &record.path {
                     Some(PathBuf::from(path))
@@ -444,7 +452,13 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
                     })
                 }
             });
-            let cached = source.and_then(|path| cache_icon_file(&path, cache_dir).ok());
+            let cached = source.and_then(|path| match cache_icon_file(&path, cache_dir) {
+                Ok(path) => Some(path),
+                Err(error) => {
+                    eprintln!("xcast: icon {id} cache failed: {error:#}");
+                    None
+                }
+            });
             if let Some(path) = record.and_then(|record| record.path.as_ref()) {
                 let _ = std::fs::remove_file(path);
             }
