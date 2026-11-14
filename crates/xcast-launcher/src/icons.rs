@@ -81,7 +81,7 @@ pub fn cache_icon_file(source: &Path, cache_dir: &Path) -> Result<PathBuf> {
 }
 
 pub fn resolve_linux_icon(roots: &[PathBuf], source: &str) -> Option<PathBuf> {
-    if source.starts_with('/') {
+    if Path::new(source).is_absolute() {
         return validate_icon_file(Path::new(source)).ok();
     }
     if source.is_empty()
@@ -237,14 +237,14 @@ pub fn resolve_batch(
     }
     #[cfg(target_os = "linux")]
     {
-        return sources
+        sources
             .into_iter()
             .map(|(id, source)| {
                 let path = resolve_linux_icon(roots, &source)
                     .and_then(|path| cache_icon_file(&path, cache_dir).ok());
                 (id, path)
             })
-            .collect();
+            .collect()
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
@@ -262,6 +262,7 @@ pub fn resolve_windows_batch(
     struct Input<'a> {
         id: &'a str,
         target: &'a str,
+        cache: &'a str,
     }
     #[derive(serde::Deserialize)]
     struct Output {
@@ -278,10 +279,10 @@ pub fn resolve_windows_batch(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $records = Get-Content -Raw -LiteralPath $args[0] | ConvertFrom-Json
-$cache = $args[1]
 $results = @()
 foreach ($record in @($records)) {
     try {
+        $cache = [string]$record.Cache
         $target = [string]$record.Target
         $appId = if ($target.StartsWith('shell:AppsFolder\')) { $target.Substring(17) } else { $target }
         if ($appId.Contains('!')) {
@@ -326,9 +327,10 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
     let result = (|| -> Result<Vec<Output>> {
         std::fs::create_dir_all(cache_dir)?;
         let input = cache_dir.join(format!("sources-{}.json", uuid::Uuid::new_v4()));
+        let cache = cache_dir.to_string_lossy();
         let inputs = sources
             .iter()
-            .map(|(id, target)| Input { id, target })
+            .map(|(id, target)| Input { id, target, cache: &cache })
             .collect::<Vec<_>>();
         std::fs::OpenOptions::new()
             .write(true)
