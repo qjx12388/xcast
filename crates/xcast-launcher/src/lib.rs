@@ -5,7 +5,7 @@ pub mod icons;
 pub mod instance;
 use anyhow::{bail, ensure, Context, Result};
 pub use catalog::{scan_applications, Catalog};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "windows"))]
 use std::process::Command;
 use xcast_core::{Entry, EntryKind};
@@ -149,6 +149,22 @@ fn shell_open(target: &str) -> Result<()> {
         result as isize
     );
     Ok(())
+}
+
+pub fn open_ai_configuration() -> Result<PathBuf> {
+    let path = xcast_core::ai::init()?;
+    #[cfg(target_os = "windows")]
+    let mut command = std::process::Command::new("explorer.exe");
+    #[cfg(not(target_os = "windows"))]
+    let mut command = if cfg!(target_os = "macos") {
+        std::process::Command::new("/usr/bin/open")
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    #[cfg(target_os = "macos")]
+    command.arg("-t");
+    command.arg(&path).spawn().context("Open AI configuration")?;
+    Ok(path)
 }
 
 #[cfg(test)]

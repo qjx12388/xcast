@@ -832,6 +832,59 @@ fn show_activation_error(error: &anyhow::Error) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum AiCli {
+    Init,
+    Models,
+    Ask { tools: bool, documents: Vec<PathBuf> },
+}
+
+fn parse_ai_cli(args: &[String]) -> Result<AiCli> {
+    match args {
+        [command] if command == "init" => Ok(AiCli::Init),
+        [command] if command == "models" => Ok(AiCli::Models),
+        [command, rest @ ..] if command == "ask" => {
+            let tools = rest.first().is_some_and(|value| value == "--tools");
+            let documents = rest[usize::from(tools)..].iter().map(PathBuf::from).collect();
+            Ok(AiCli::Ask { tools, documents })
+        }
+        _ => anyhow::bail!("Usage: xcast-launcher ai-provider init | models | ask [--tools] [ATTACHMENT ...]"),
+    }
+}
+
+fn run_ai_cli(args: &[String]) -> Result<()> {
+    match parse_ai_cli(args)? {
+        AiCli::Init => println!("{}", xcast_core::ai::init()?.display()),
+        AiCli::Models => {
+            let settings = xcast_core::ai::load()?;
+            println!("{}", serde_json::to_string(&xcast_core::ai::models(&settings)?)?);
+        }
+        AiCli::Ask { tools, documents } => {
+            use std::io::{Read, Write};
+            let settings = xcast_core::ai::load()?;
+            let documents = xcast_core::ai_attach::documents(&documents)?;
+            let mut prompt = String::new();
+            std::io::stdin().take(40_001).read_to_string(&mut prompt)?;
+            let prompt = xcast_core::ai::prompt("ask", &prompt, "")?;
+            xcast_core::ai::run(
+                &settings,
+                &[xcast_core::ai_history::Message { role: "user".into(), content: prompt }],
+                &documents,
+                tools,
+                &xcast_core::ai::RunLabels { shared_sources: "Shared Sources", read_only_tool: "Read-only Tool" },
+                || true,
+                |chunk| {
+                    print!("{chunk}");
+                    std::io::stdout().flush()?;
+                    Ok(())
+                },
+            )?;
+            println!();
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -844,6 +897,9 @@ fn main() -> Result<()> {
             )?
         );
         return Ok(());
+    }
+    if args.first().is_some_and(|argument| argument == "ai-provider") {
+        return run_ai_cli(&args[1..]);
     }
     anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
     let data_dir = default_db_path()
@@ -925,4 +981,22 @@ fn main() -> Result<()> {
         cx.activate(true);
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod ai_cli_tests {
+    use super::*;
+
+    #[test]
+    fn parses_provider_commands_and_literal_attachment_paths() {
+        assert_eq!(parse_ai_cli(&["init".into()]).unwrap(), AiCli::Init);
+        assert_eq!(parse_ai_cli(&["models".into()]).unwrap(), AiCli::Models);
+        assert_eq!(
+            parse_ai_cli(&["ask".into(), "--tools".into(), "folder with spaces/note.md".into()]).unwrap(),
+            AiCli::Ask { tools: true, documents: vec![PathBuf::from("folder with spaces/note.md")] },
+        );
+        assert!(parse_ai_cli(&[]).is_err());
+        assert!(parse_ai_cli(&["unknown".into()]).is_err());
+        assert!(parse_ai_cli(&["init".into(), "extra".into()]).is_err());
+    }
 }
