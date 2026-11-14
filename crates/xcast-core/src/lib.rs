@@ -7,6 +7,10 @@ use std::path::Path;
 pub mod ai;
 #[cfg(feature = "ai")]
 pub mod ai_history;
+#[cfg(feature = "ai")]
+pub mod ai_key;
+#[cfg(feature = "ai")]
+pub mod ai_attach;
 
 mod arguments;
 pub use arguments::{

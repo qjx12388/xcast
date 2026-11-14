@@ -4,6 +4,8 @@ use reqwest::{blocking::Client, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{io::Read, path::PathBuf, time::{Duration, Instant}};
+#[cfg(windows)]
+use std::path::Path;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,7 +41,7 @@ fn client() -> Result<Client> {
 }
 pub fn settings_path() -> PathBuf { crate::default_db_path().with_file_name("ai-provider.json") }
 #[cfg(windows)]
-fn secure_config(path: &PathBuf) -> Result<()> {
+pub(crate) fn secure_config(path: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{
         Foundation::LocalFree,
