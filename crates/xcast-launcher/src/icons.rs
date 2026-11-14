@@ -291,7 +291,7 @@ pub fn resolve_batch(
     #[cfg(target_os = "windows")]
     {
         let _ = roots;
-        return resolve_windows_batch(&sources, cache_dir);
+        resolve_windows_batch(&sources, cache_dir)
     }
     #[cfg(target_os = "linux")]
     {
