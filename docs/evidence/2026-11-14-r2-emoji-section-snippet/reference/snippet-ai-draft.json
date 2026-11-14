@@ -1,0 +1,421 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "focused": false,
+    "frame": [
+      525,
+      187,
+      750,
+      475
+    ],
+    "role": "AXWindow",
+    "selected": false,
+    "title": "Main Window"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": true,
+    "frame": [
+      525,
+      187,
+      750,
+      475
+    ],
+    "label": "Raycast",
+    "role": "AXWebArea",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "label": "Back",
+    "role": "AXButton",
+    "selected": false,
+    "title": "Back"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1178,
+      212,
+      82,
+      14
+    ],
+    "role": "AXLink",
+    "selected": false,
+    "title": "Snippets Guide"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1178,
+      212,
+      81,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Snippets Guide"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      581,
+      251,
+      41,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Snippet"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      581,
+      251,
+      41,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Snippet"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      581,
+      275,
+      307,
+      232
+    ],
+    "label": "Snippet",
+    "role": "AXTextArea",
+    "selected": false,
+    "selection": [
+      108,
+      0
+    ],
+    "title": "Snippet",
+    "value": "👍🏻"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      593,
+      283,
+      19,
+      17
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "👍🏻"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      581,
+      555,
+      42,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Include "
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      623,
+      555,
+      128,
+      14
+    ],
+    "role": "AXLink",
+    "selected": false,
+    "title": "{Dynamic Placeholders}"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      622,
+      555,
+      129,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "{Dynamic Placeholders}"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      581,
+      555,
+      272,
+      28
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "for context like the copied text or the current date"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      912,
+      251,
+      67,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Name & Icon"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      912,
+      251,
+      68,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Name & Icon"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": true,
+    "frame": [
+      924,
+      275,
+      235,
+      32
+    ],
+    "label": "Name & Icon",
+    "role": "AXTextField",
+    "selected": false,
+    "selection": [
+      0,
+      4
+    ],
+    "title": "Name & Icon",
+    "value": "👍🏻"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      912,
+      331,
+      46,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Keyword"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      912,
+      331,
+      47,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Keyword"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      924,
+      355,
+      283,
+      32
+    ],
+    "label": "Keyword",
+    "role": "AXTextField",
+    "selected": false,
+    "selection": [
+      0,
+      0
+    ],
+    "title": "Keyword"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      912,
+      411,
+      26,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Tags"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      912,
+      411,
+      26,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Tags"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      924,
+      443,
+      263,
+      16
+    ],
+    "label": "Tags",
+    "role": "AXTextField",
+    "selected": false,
+    "selection": [
+      0,
+      0
+    ],
+    "title": "Tags"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      537,
+      622,
+      128,
+      28
+    ],
+    "role": "AXButton",
+    "selected": false,
+    "title": "Create Snippet"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1125,
+      622,
+      139,
+      28
+    ],
+    "role": "AXButton",
+    "selected": false,
+    "title": "Save Snippet ⌘\n↵"
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "Main Window"
+  }
+]

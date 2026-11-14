@@ -120,6 +120,10 @@ A [native AI transition comparison](evidence/2026-11-14-r2-emoji-ai-transitions/
 corrects both clients to simultaneous local/AI sections, repeated-Tab refresh
 and AI output preserved across local category changes. Duplicate selection
 provenance and selection retention protect keyword learning and open actions.
+Both clients now implement section-wide space-separated copy and prefilled
+snippet drafts with preserved picker state and distinct same-name records
+([reference and acceptance](evidence/2026-11-14-r2-emoji-section-snippet/README.md)).
+The existing snippet editors are reused; full editor fidelity remains open.
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -137,9 +141,12 @@ open. R1's outstanding acceptance gates remain release gates.
   now have the bounded implementation and [acceptance above](evidence/2026-11-14-r2-emoji-ai/README.md).
   AI section/category/refresh behavior now follows the installed 2.12.1.0 build
   within the [retained probe scope](evidence/2026-11-14-r2-emoji-ai-transitions/README.md).
-  Next, compare exact tone actions and keep-open state against Raycast using a
-  disposable paste target; verify keyboard section boundaries, then implement
-  the observed Copy All Emojis from Section and Save as Snippet actions.
+  Copy All Emojis from Section and Save as Snippet now follow the bounded
+  [copy/draft comparison](evidence/2026-11-14-r2-emoji-section-snippet/README.md).
+  Next, resolve exact tone actions and keep-open state using a disposable paste
+  target, verify keyboard section boundaries and in-flight Tab behavior, then
+  compare successful snippet-save return and the richer editor workflow.
+  Current keep-open probes were inconclusive; do not infer behavior from them.
   Do not infer model/ranking fidelity from fixture responses.
   Account/provider/default-setting equivalence remains unverified.
   Continue reference inventory probes for

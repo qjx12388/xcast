@@ -399,6 +399,15 @@ fn save_emoji_ai_keyword_and_reload(store: &Store, preferences: &mut xcast_core:
     Ok(saved)
 }
 
+fn emoji_section_text(entries: &[Entry], selected: usize, local_count: usize) -> Option<String> {
+    if selected >= entries.len() { return None; }
+    let split = local_count.min(entries.len());
+    let section = if selected < split { &entries[..split] } else { &entries[split..] };
+    Some(section.iter().map(|entry| entry.target.as_str()).collect::<Vec<_>>().join(" "))
+}
+
+fn new_emoji_snippet_id() -> String { format!("snippet:{}", uuid::Uuid::new_v4()) }
+
 fn emoji_selection_is_ai(selected: usize, local_count: usize, count: usize) -> bool {
     selected >= local_count && selected < count
 }
@@ -496,6 +505,11 @@ fn can_dispatch_command_shortcut(mode: &Mode, action_panel_open: bool) -> bool {
     matches!(mode, Mode::Search) && !action_panel_open
 }
 
+fn abandons_emoji_snippet_draft(from: &Mode, to: &Mode) -> bool {
+    matches!(from, Mode::Name { .. } | Mode::Value { .. })
+        && !matches!((from, to), (Mode::Name { kind: EntryKind::Snippet, .. }, Mode::Value { kind: EntryKind::Snippet, .. }))
+}
+
 fn inline_emoji_enabled(mode: &Mode, selected: usize, extension_active: bool) -> bool {
     match mode {
         Mode::Search | Mode::Note { .. } => true,
@@ -519,6 +533,18 @@ fn inline_emoji_enabled(mode: &Mode, selected: usize, extension_active: bool) ->
 #[cfg(test)]
 mod inline_emoji_eligibility_tests {
     use super::*;
+
+    #[test]
+    fn emoji_snippet_parent_is_kept_only_while_advancing_the_draft() {
+        let name = |kind| Mode::Name { kind, id: None, existing_target: String::new(), quicklink_icon: None, quicklink_application: None, snippet_keyword: None };
+        let value = |kind| Mode::Value { kind, id: None, name: String::new(), quicklink_icon: None, quicklink_application: None, snippet_keyword: None };
+        assert!(!abandons_emoji_snippet_draft(&Mode::EmojiSearch, &name(EntryKind::Snippet)));
+        assert!(!abandons_emoji_snippet_draft(&name(EntryKind::Snippet), &value(EntryKind::Snippet)));
+        assert!(abandons_emoji_snippet_draft(&name(EntryKind::Snippet), &name(EntryKind::Snippet)));
+        assert!(abandons_emoji_snippet_draft(&value(EntryKind::Snippet), &name(EntryKind::Quicklink)));
+        assert!(abandons_emoji_snippet_draft(&name(EntryKind::Snippet), &Mode::Search));
+        assert!(abandons_emoji_snippet_draft(&name(EntryKind::Quicklink), &value(EntryKind::Quicklink)));
+    }
 
     #[test]
     fn completion_is_limited_to_plain_text_surfaces() {
@@ -1807,6 +1833,26 @@ mod action_tests {
     }
 
     #[test]
+    fn emoji_section_copy_preserves_section_order_and_duplicates() {
+        let entry = |value: &str| super::Entry { id: value.into(), kind: xcast_core::EntryKind::Command, title: value.into(), subtitle: String::new(), target: value.into() };
+        let entries = vec![entry("🚀"), entry("👩‍🚀"), entry("🚀"), entry("✨")];
+        assert_eq!(super::emoji_section_text(&entries, 0, 2).as_deref(), Some("🚀 👩‍🚀"));
+        assert_eq!(super::emoji_section_text(&entries, 2, 2).as_deref(), Some("🚀 ✨"));
+        assert!(super::emoji_section_text(&entries, 4, 2).is_none());
+    }
+
+    #[test]
+    fn emoji_snippets_with_same_name_do_not_overwrite() {
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let entry = |target: &str| super::Entry { id: super::new_emoji_snippet_id(), kind: xcast_core::EntryKind::Snippet, title: "same".into(), subtitle: "Copy snippet".into(), target: target.into() };
+        let first = entry("👍");
+        let second = entry("🚀");
+        store.upsert(&first).unwrap(); store.upsert(&second).unwrap();
+        assert_eq!(store.get(&first.id).unwrap().unwrap().target, "👍");
+        assert_eq!(store.get(&second.id).unwrap().unwrap().target, "🚀");
+    }
+
+    #[test]
     fn emoji_grid_navigation_respects_section_boundaries() {
         assert!(!super::emoji_selection_is_ai(0, 4, 12));
         assert!(super::emoji_selection_is_ai(4, 4, 12));
@@ -3065,6 +3111,18 @@ fn extension_detail_rows(
     rendered
 }
 
+struct EmojiSnippetReturn {
+    query: String,
+    category: Option<String>,
+    entries: Vec<Entry>,
+    selected: usize,
+    local_count: usize,
+    ai: xcast_core::emoji_ai::Suggestions,
+    ai_mode: bool,
+    ai_displayed: bool,
+    status: Option<String>,
+}
+
 struct Launcher {
     pending_layout: Option<theme::Layout>,
     ai_history: ai_history::History,
@@ -3120,10 +3178,12 @@ struct Launcher {
     emoji_category: Option<String>,
     emoji_action_pending: bool,
     emoji_generation: u64,
+    emoji_watch_epoch: u64,
     emoji_ai: xcast_core::emoji_ai::Suggestions,
     emoji_ai_mode: bool,
     emoji_ai_displayed: bool,
     emoji_local_count: usize,
+    emoji_snippet_return: Option<EmojiSnippetReturn>,
     tag_option_selection: usize,
     dropdown_popup: Option<DropdownPopup>,
     selected_text: Option<String>,
@@ -3321,6 +3381,8 @@ impl Launcher {
             actions.push(serde_json::json!({"id":"paste_tone", "title":i18n::text("Paste with Skin Tone"),"shortcut":{"modifiers":["cmd","opt"],"key":"v"}}));
             actions.push(serde_json::json!({"id":"copy_tone", "title":i18n::text("Copy with Skin Tone"),"shortcut":{"modifiers":["cmd","opt"],"key":"c"}}));
         }
+        actions.push(serde_json::json!({"id":"emoji_copy_section", "title":i18n::text("Copy All Emojis from Section"), "shortcut":{"modifiers":["ctrl","cmd"],"key":"c"}}));
+        actions.push(serde_json::json!({"id":"emoji_snippet", "title":i18n::text("Save as Snippet"), "shortcut":{"modifiers":["cmd"],"key":"s"}}));
         actions.push(serde_json::json!({"id":"emoji_keywords", "title":i18n::text("Edit Custom Keywords"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
         actions.push(serde_json::json!({"id":"default_tone", "title":i18n::text("Default Skin Tone")}));
         actions.push(serde_json::json!({"id":"primary_action", "title":i18n::text("Primary Action")}));
@@ -3413,6 +3475,86 @@ impl Launcher {
         cx.notify();
     }
 
+    fn watch_emoji_ai(&mut self, select_first: bool, cx: &mut Context<Self>) {
+        let request_query = self.emoji_ai.query().to_owned();
+        let epoch = self.emoji_watch_epoch;
+        cx.spawn(async move |this, cx| loop {
+            Timer::after(Duration::from_millis(40)).await;
+            let keep_waiting = this.update(cx, |launcher, cx| {
+                if !matches!(launcher.mode, Mode::EmojiSearch) || launcher.emoji_watch_epoch != epoch || launcher.emoji_ai.query() != request_query { return false; }
+                if launcher.emoji_ai.poll() {
+                    let query = launcher.query.clone();
+                    launcher.refresh_emoji(&query, cx);
+                    if select_first && launcher.emoji_ai_displayed && !launcher.action_panel_open {
+                        launcher.selected = launcher.emoji_local_count;
+                        launcher.notify_item_selection();
+                    }
+                    cx.notify();
+                }
+                launcher.emoji_ai.loading()
+            }).unwrap_or(false);
+            if !keep_waiting { break; }
+        }).detach();
+    }
+
+    fn copy_emoji_section(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_action_pending { return Ok(()); }
+        let value = emoji_section_text(&self.entries, self.selected, self.emoji_local_count).context("No emoji section selected")?;
+        let generation = self.emoji_generation;
+        self.emoji_action_pending = true;
+        self.status = Some(i18n::text("Copying…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move {
+                clipboard::request(&serde_json::json!({"method":"write", "text":value})).map(|_| ()).map_err(|error| error.to_string())
+            }).await;
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.emoji_action_pending = false;
+                let current = matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation;
+                match result {
+                    Ok(()) => {
+                        if current { cx.hide(); }
+                        launcher.show_notification(serde_json::json!({"type":"hud", "title":i18n::text("Copied to clipboard")}), cx);
+                    }
+                    Err(error) if current => launcher.status = Some(format!("Clipboard write failed: {error}")),
+                    Err(_) => {}
+                }
+                cx.notify();
+            });
+        }).detach();
+        Ok(())
+    }
+
+    fn begin_emoji_snippet(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let entry = self.entries.get(self.selected).context("No emoji or symbol selected")?.clone();
+        let is_ai = emoji_selection_is_ai(self.selected, self.emoji_local_count, self.entries.len());
+        let name = if is_ai { entry.target.clone() } else { entry.title.clone() };
+        self.emoji_watch_epoch = self.emoji_watch_epoch.wrapping_add(1);
+        self.emoji_snippet_return = Some(EmojiSnippetReturn {
+            query: self.query.clone(), category: self.emoji_category.clone(), entries: self.entries.clone(),
+            selected: self.selected, local_count: self.emoji_local_count, ai: std::mem::take(&mut self.emoji_ai),
+            ai_mode: self.emoji_ai_mode, ai_displayed: self.emoji_ai_displayed, status: self.status.clone(),
+        });
+        self.begin_create_prefilled(EntryKind::Snippet, name, entry.target, cx);
+        Ok(())
+    }
+
+    fn return_to_emoji_snippet_parent(&mut self, cx: &mut Context<Self>) {
+        let Some(parent) = self.emoji_snippet_return.take() else { return; };
+        self.set_mode(Mode::EmojiSearch, &parent.query, "Search emoji and symbols", cx);
+        self.query = parent.query;
+        self.emoji_category = parent.category;
+        self.entries = parent.entries;
+        self.selected = parent.selected;
+        self.emoji_local_count = parent.local_count;
+        self.emoji_ai = parent.ai;
+        self.emoji_ai_mode = parent.ai_mode;
+        self.emoji_ai_displayed = parent.ai_displayed;
+        self.status = parent.status;
+        self.notify_item_selection();
+        if self.emoji_ai.loading() { self.watch_emoji_ai(false, cx); }
+        cx.notify();
+    }
+
     fn refresh_emoji(&mut self, query: &str, cx: &mut Context<Self>) {
         if self.query != query {
             self.emoji_generation = self.emoji_generation.wrapping_add(1);
@@ -3428,24 +3570,8 @@ impl Launcher {
             let was_loading = self.emoji_ai.loading();
             self.emoji_ai.request(query);
             if self.emoji_ai.loading() && (!was_loading || previous != self.emoji_ai.query()) {
-                let request_query = self.emoji_ai.query().to_owned();
-                cx.spawn(async move |this, cx| loop {
-                    Timer::after(Duration::from_millis(40)).await;
-                    let keep_waiting = this.update(cx, |launcher, cx| {
-                        if !matches!(launcher.mode, Mode::EmojiSearch) || launcher.emoji_ai.query() != request_query { return false; }
-                        if launcher.emoji_ai.poll() {
-                            let query = launcher.query.clone();
-                            launcher.refresh_emoji(&query, cx);
-                            if launcher.emoji_ai_displayed && !launcher.action_panel_open {
-                                launcher.selected = launcher.emoji_local_count;
-                                launcher.notify_item_selection();
-                            }
-                            cx.notify();
-                        }
-                        launcher.emoji_ai.loading()
-                    }).unwrap_or(false);
-                    if !keep_waiting { break; }
-                }).detach();
+                self.emoji_watch_epoch = self.emoji_watch_epoch.wrapping_add(1);
+                self.watch_emoji_ai(true, cx);
             }
         } else {
             self.emoji_ai.clear();
@@ -3643,6 +3769,8 @@ impl Launcher {
             "default_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::DefaultTone, cx),
             "primary_action" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PrimaryAction, cx),
             "emoji_keywords" if matches!(self.mode, Mode::EmojiSearch) => self.open_emoji_keywords(cx)?,
+            "emoji_snippet" if matches!(self.mode, Mode::EmojiSearch) => self.begin_emoji_snippet(cx)?,
+            "emoji_copy_section" if matches!(self.mode, Mode::EmojiSearch) => self.copy_emoji_section(cx)?,
             "emoji_category" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Category, cx),
             "emoji_columns" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Columns, cx),
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
@@ -4043,7 +4171,8 @@ impl Launcher {
                     }
                 }
                 "l" => self.begin_create(EntryKind::Quicklink, cx),
-                "s" => self.begin_create(EntryKind::Snippet, cx),
+                "s" if matches!(self.mode, Mode::EmojiSearch) && !event.keystroke.modifiers.shift && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control => { if let Err(error) = self.begin_emoji_snippet(cx) { self.status = Some(error.to_string()); } },
+                "s" if !matches!(self.mode, Mode::EmojiSearch) => self.begin_create(EntryKind::Snippet, cx),
                 "n" if matches!(self.mode, Mode::Search) => self.begin_note(None, cx),
                 "k" if matches!(self.mode, Mode::Search) && event.keystroke.modifiers.shift => {
                     if let Err(error) = self.begin_snippet_keyword(cx) {
@@ -6262,6 +6391,8 @@ impl Launcher {
         if self.expansion_request.is_some() {
             self.set_mode(Mode::Search, "", "Search apps and commands", cx);
             cx.hide();
+        } else if self.emoji_snippet_return.is_some() && matches!(self.mode, Mode::Name { .. } | Mode::Value { .. }) {
+            self.return_to_emoji_snippet_parent(cx);
         } else if matches!(self.mode, Mode::ClipboardHistory) && self.clipboard_confirm_clear {
             self.clipboard_confirm_clear = false;
         } else if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
@@ -6371,6 +6502,9 @@ impl Launcher {
     }
 
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
+        if abandons_emoji_snippet_draft(&self.mode, &mode) {
+            self.emoji_snippet_return = None;
+        }
         let changed_surface = std::mem::discriminant(&self.mode) != std::mem::discriminant(&mode)
             || match (&self.mode, &mode) {
                 (Mode::Note { id: a, field: af, .. }, Mode::Note { id: b, field: bf, .. }) => a != b || af != bf,
@@ -8433,6 +8567,9 @@ impl Launcher {
                 let kind = *kind;
                 let name = name.clone();
                 let id = id.clone().unwrap_or_else(|| {
+                    if kind == EntryKind::Snippet && self.emoji_snippet_return.is_some() {
+                        return new_emoji_snippet_id();
+                    }
                     format!(
                         "{}:{name}",
                         if kind == EntryKind::Quicklink {
@@ -8466,8 +8603,12 @@ impl Launcher {
                         self.store.set_snippet_keyword(&entry_id, keyword)?;
                     }
                 }
-                self.set_mode(Mode::Search, "", "Search apps and commands", cx);
-                self.refresh();
+                if self.emoji_snippet_return.is_some() {
+                    self.return_to_emoji_snippet_parent(cx);
+                } else {
+                    self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                    self.refresh();
+                }
             }
             Mode::ConfirmDelete { id, .. } => {
                 if let Some(hotkeys) = &mut self.hotkeys {
@@ -12465,10 +12606,12 @@ fn main() -> Result<()> {
                             emoji_category: None,
                             emoji_action_pending: false,
                             emoji_generation: 0,
+                            emoji_watch_epoch: 0,
                             emoji_ai: Default::default(),
                             emoji_ai_mode: false,
                             emoji_ai_displayed: false,
                             emoji_local_count: 0,
+                            emoji_snippet_return: None,
                             tag_option_selection: 0,
                             dropdown_popup: None,
                             selected_text: initial_selected_text,
@@ -12553,6 +12696,24 @@ fn main() -> Result<()> {
                     {
                         launcher.open_settings(cx);
                         return true;
+                    }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
+                        && launcher.input.read(cx).focus_handle(cx).is_focused(window)
+                        && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
+                        && !event.keystroke.modifiers.alt && event.keystroke.modifiers.control
+                        && event.keystroke.key == "c"
+                    {
+                        if let Err(error) = launcher.copy_emoji_section(cx) { launcher.status = Some(format!("Action failed: {error}")); }
+                        cx.notify(); return true;
+                    }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
+                        && launcher.input.read(cx).focus_handle(cx).is_focused(window)
+                        && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
+                        && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control
+                        && event.keystroke.key == "s"
+                    {
+                        if let Err(error) = launcher.begin_emoji_snippet(cx) { launcher.status = Some(format!("Action failed: {error}")); }
+                        cx.notify(); return true;
                     }
                     if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
                         && launcher.emoji_preferences.ai_results && !launcher.query.trim().is_empty()

@@ -162,6 +162,26 @@ def count_requests():
         return len(requests)
 
 
+def snippets():
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        return db.execute("SELECT id,title,target FROM entries WHERE kind='snippet' ORDER BY id").fetchall()
+
+
+def input_value():
+    return next((row.get('value') for row in tree() if row.get('id') == 'input'), None)
+
+
+def picker_hidden():
+    return subprocess.run([str(fixture_bin), 'window', str(gui.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0
+
+
+def browse_reset():
+    rows = tree()
+    return (any(row.get('id') == 'input' and row.get('value') == '' for row in rows)
+            and not any(str(row.get('id', '')).startswith('entry:emoji-ai:') for row in rows)
+            and any('Offline catalog · up to 500 results' in str(row) for row in rows))
+
+
 def check_owned():
     current = f.board({'op': 'read'})
     if current['count'] != owned or current['items'] != owned_items:
@@ -271,8 +291,67 @@ try:
     assert prefs()['custom_keywords']['🚀'] == 'existing words'
     copy('🚀', ai=True)
     assert prefs()['custom_keywords']['🚀'] == 'existing words'
+    # Copy each section exactly as displayed without teaching the search query.
+    set_flag('emoji-ai-save-toggle', 'save_ai_keywords', True)
+    query('rocket')
+    find('🚀')
+    keywords_before_bulk = dict(prefs()['custom_keywords'])
+    local_values = [row['id'].removeprefix('entry:emoji:') for row in results() if row['id'].startswith('entry:emoji:')]
+    assert local_values and local_values[0] == '🚀'
+    check_owned()
+    key(8, 'using {command down, control down}')
+    wrote = True
+    wait_write(' '.join(local_values))
+    wait(picker_hidden, 'local section copy hides picker')
+    assert prefs()['custom_keywords'] == keywords_before_bulk, 'local section copy learned a keyword'
+    stop()
+    start()
+    query('rocket')
+    find('🚀')
+    key(48)
+    find('❤️', ai=True)
+    ai_values = [row['id'].removeprefix('entry:emoji-ai:') for row in results() if row['id'].startswith('entry:emoji-ai:')]
+    assert ai_values == ['❤️', '🚀']
+    check_owned()
+    key(8, 'using {command down, control down}')
+    wrote = True
+    wait_write(' '.join(ai_values))
+    wait(picker_hidden, 'AI section copy hides picker')
+    assert prefs()['custom_keywords'] == keywords_before_bulk, 'AI section copy learned a keyword'
+    stop()
+    start()
+    query('rocket')
+    find('🚀')
+    key(48)
+    find('❤️', ai=True)
+    # A canceled snippet returns to the exact AI selection and does not persist.
+    category('Flags', 9)
+    find('❤️', ai=True)
+    before_snippets = snippets()
+    key(1, 'using command down')
+    wait(lambda: input_value() == '❤️', 'AI snippet name draft')
+    key(53)
+    find('❤️', ai=True)
+    assert input_value() == 'rocket' and snippets() == before_snippets
+    assert any(row.get('id') == 'emoji-category' and row.get('value') == 'Flags' for row in tree())
+    # Two equal names create separate snippets and never teach emoji keywords.
+    for count in (1, 2):
+        key(1, 'using command down')
+        wait(lambda: input_value() == '❤️', 'AI snippet name')
+        key(36)
+        wait(lambda: input_value() == '❤️' and has('Snippet · text'), 'AI snippet body')
+        key(36)
+        wait(lambda: len(snippets()) == len(before_snippets) + count, 'snippet saved')
+        find('❤️', ai=True)
+    added_snippets = [row for row in snippets() if row not in before_snippets]
+    assert len(added_snippets) == 2 and len({row[0] for row in added_snippets}) == 2
+    assert all(row[1:] == ('❤️', '❤️') for row in added_snippets)
+    assert prefs()['custom_keywords'] == keywords_before_bulk, 'snippet creation learned a keyword'
+    category('All Categories', 0)
     # Local and AI copies of the same glyph have distinct learning behavior.
     set_flag('emoji-ai-save-toggle', 'save_ai_keywords', True)
+    query('')
+    wait(browse_reset, 'browse reset after snippet')
     query('rocket')
     find('🚀')
     before = count_requests()
@@ -313,11 +392,6 @@ try:
     assert count_requests() == before, 'category reset requested AI again'
     # Completing a request while an action menu is open must retain local selection.
     query('')
-    def browse_reset():
-        rows = tree()
-        return (any(row.get('id') == 'input' and row.get('value') == '' for row in rows)
-                and not any(str(row.get('id', '')).startswith('entry:emoji-ai:') for row in rows)
-                and any('Offline catalog · up to 500 results' in str(row) for row in rows))
     wait(browse_reset, 'browse reset before delayed request')
     query('rocket')
     find('🚀')
@@ -410,7 +484,7 @@ try:
         messages = body.get('messages', [])
         assert len(messages) == 2 and [m.get('role') for m in messages] == ['system', 'user']
         assert all('User explicitly shared these attachment excerpts' not in m.get('content', '') for m in messages)
-    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'paste_keep_open_twice': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
+    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'paste_keep_open_twice': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)
 finally:

@@ -158,10 +158,30 @@ prevents a local duplicate from learning an AI phrase, and learning preserves
 the selected AI result as new local matches appear.
 
 The reference observation covers synthetic queries and selected-window AX/pixel
-captures, not reference clipboard/paste execution. Copy All Emojis from Section,
-Save as Snippet, exact tone-menu/keep-open transitions and full keyboard boundary
-equivalence remain open. Package/native fixture coverage is recorded in the
+captures, not reference clipboard/paste execution. The subsequent
+[section-copy and snippet-draft comparison](evidence/2026-11-14-r2-emoji-section-snippet/README.md)
+executes those two actions. Exact tone-menu/keep-open transitions and full keyboard
+boundary equivalence remain open. Package/native fixture coverage is recorded in the
 linked evidence; Windows remains unverified by user choice.
+
+### 2026-11-14 — Emoji section copy and snippet drafts (partial R2)
+
+Both clients add **Copy All Emojis from Section** and **Save as Snippet**,
+following a [bounded native reference comparison](evidence/2026-11-14-r2-emoji-section-snippet/README.md).
+Section copy preserves the selected local/AI section's displayed order and exact
+glyphs, joins them with single spaces and dismisses the picker. macOS uses
+Ctrl+Cmd+C and displays its copied HUD after successful clipboard completion;
+Windows/Linux use Ctrl+Shift+C and the existing minimized-window dismissal path,
+without a separate HUD. Save as Snippet uses Cmd+S / Ctrl+S, prefills the exact
+glyph body and uses the local name or AI glyph as its title. Existing editors
+are reused; save/cancel restore picker state, and same-name saves keep distinct
+records. Abandoning a draft through another create shortcut/settings clears its
+return state. Neither action saves AI keywords or increments emoji usage.
+
+Reference draft cancellation is verified; successful Raycast snippet saving and
+the richer editor's fields/layout remain unverified. XCast's return after a
+successful save is an explicit choice pending that comparison. The linked
+evidence records package and native checks; Windows remains an open gate.
 
 ### 2026-11-14 — File Search actions (partial R2)
 

@@ -1,0 +1,354 @@
+[
+  {
+    "actions": [
+      "AXRaise"
+    ],
+    "focused": false,
+    "frame": [
+      525,
+      187,
+      750,
+      475
+    ],
+    "role": "AXWindow",
+    "selected": false,
+    "title": "Main Window"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": true,
+    "frame": [
+      525,
+      187,
+      750,
+      475
+    ],
+    "label": "Raycast",
+    "role": "AXWebArea",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "label": "Back",
+    "role": "AXButton",
+    "selected": false,
+    "title": "Back"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": true,
+    "frame": [
+      575,
+      203,
+      517,
+      32
+    ],
+    "label": "Search Emoji & Symbols…",
+    "role": "AXTextField",
+    "selected": false,
+    "selection": [
+      0,
+      9
+    ],
+    "title": "Search Emoji & Symbols…",
+    "value": "thumbs up"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1103,
+      203,
+      157,
+      32
+    ],
+    "role": "AXButton",
+    "selected": false,
+    "title": "All Categories"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      541,
+      255,
+      39,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Results"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      591,
+      255,
+      6,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "1"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      560,
+      294,
+      44,
+      44
+    ],
+    "label": "👍",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      541,
+      370,
+      53,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "AI Results"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      605,
+      370,
+      8,
+      14
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "8"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      560,
+      409,
+      44,
+      44
+    ],
+    "label": "👍🏻",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      651,
+      409,
+      44,
+      44
+    ],
+    "label": "👍🏽",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      742,
+      409,
+      44,
+      44
+    ],
+    "label": "👍🏿",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      833,
+      409,
+      44,
+      44
+    ],
+    "label": "🫶",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      923,
+      409,
+      44,
+      44
+    ],
+    "label": "👌",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1014,
+      409,
+      44,
+      44
+    ],
+    "label": "🤙",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1105,
+      409,
+      44,
+      44
+    ],
+    "label": "✅",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1196,
+      409,
+      44,
+      44
+    ],
+    "label": "👏",
+    "role": "AXImage",
+    "selected": false
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      537,
+      622,
+      212,
+      28
+    ],
+    "role": "AXButton",
+    "selected": false,
+    "title": "Search Emoji & Symbols – 👍🏻"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1028,
+      622,
+      130,
+      28
+    ],
+    "role": "AXButton",
+    "selected": false,
+    "title": "Paste to Finder ↵"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "role": "AXButton",
+    "selected": false,
+    "title": "Actions ⌘\nK"
+  },
+  {
+    "role": "FocusedWindow",
+    "title": "Main Window"
+  }
+]

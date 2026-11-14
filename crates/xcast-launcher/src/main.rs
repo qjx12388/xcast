@@ -60,6 +60,8 @@ enum Action {
     EmojiKeywords,
     EmojiAiToggle,
     EmojiAiSaveToggle,
+    EmojiSaveSnippet,
+    EmojiCopySection,
 }
 struct EmojiKeywordEditor {
     value: String,
@@ -106,6 +108,7 @@ struct Launcher {
     emoji_ai_showing: bool,
     emoji_ai_alternatives: bool,
     emoji_local_count: usize,
+    emoji_editor_selection: Option<(bool, String)>,
     root_query: String,
     root_selected_id: Option<String>,
     pending_delete: Option<Entry>,
@@ -211,6 +214,7 @@ impl Launcher {
             emoji_ai_showing: false,
             emoji_ai_alternatives: false,
             emoji_local_count: 0,
+            emoji_editor_selection: None,
             root_query: String::new(),
             root_selected_id: None,
             pending_delete: None,
@@ -569,6 +573,24 @@ impl Launcher {
         self.scroll.scroll_to_item(self.selected_scroll_index(), ScrollStrategy::Top);
     }
 
+    fn leave_emoji_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.emoji_picker = false;
+        self.emoji_ai.clear();
+        self.emoji_ai_query.clear();
+        self.emoji_ai_showing = false;
+        self.emoji_ai_alternatives = false;
+        self.configure_inline_emoji(&self.input.clone(), true, cx);
+        let query = std::mem::take(&mut self.root_query);
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text("Search apps and commands"), cx);
+            input.set_text(&query, cx);
+        });
+        self.refresh(cx);
+        self.selected = selection_after_refresh(&self.results, self.root_selected_id.take().as_deref(), 0);
+        self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
+        window.focus(&self.input.focus_handle(cx));
+    }
+
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         let selected_ai = self.emoji_picker && self.emoji_ai_showing && self.selected >= self.emoji_local_count;
         let pinned_id = if matches!(action, Action::EmojiPin) || (matches!(action, Action::Save | Action::Cancel) && self.emoji_keyword_editor.is_some()) {
@@ -577,6 +599,25 @@ impl Launcher {
         self.status.clear();
         let result = (|| -> Result<()> {
             match action {
+                Action::EmojiSaveSnippet => {
+                    if let Some(entry) = self.results.get(self.selected).cloned() {
+                        let is_ai = self.emoji_ai_showing && self.emoji_variant_source.is_none() && self.selected >= self.emoji_local_count;
+                        self.emoji_editor_selection = Some((is_ai, entry.id.clone()));
+                        self.edit(Entry { id: uuid::Uuid::new_v4().to_string(), kind: EntryKind::Snippet,
+                            title: if is_ai { entry.target.clone() } else { entry.title },
+                            subtitle: String::new(), target: entry.target }, window, cx);
+                    }
+                }
+                Action::EmojiCopySection => {
+                    if self.results.get(self.selected).is_some() {
+                        let (start, end) = emoji_section_bounds(self.selected, self.results.len(), self.emoji_local_count, self.emoji_ai_showing && self.emoji_variant_source.is_none());
+                        let content = emoji_section_text(&self.results[start..end]);
+                        cx.write_to_clipboard(ClipboardItem::new_string(content));
+                        self.leave_emoji_picker(window, cx);
+                        self.status = i18n::text("Copied");
+                        window.minimize_window();
+                    }
+                }
                 Action::EmojiAiToggle | Action::EmojiAiSaveToggle => {
                     let mut preferences = self.store.emoji_preferences()?;
                     if matches!(action, Action::EmojiAiToggle) {
@@ -839,6 +880,13 @@ impl Launcher {
             self.status = error.to_string();
         }
         self.refresh(cx);
+        if matches!(action, Action::Save | Action::Cancel) && self.editor.is_none() {
+            if let Some((is_ai, id)) = self.emoji_editor_selection.take() {
+                let (start, end) = emoji_section_bounds(if is_ai { self.emoji_local_count } else { 0 }, self.results.len(), self.emoji_local_count, self.emoji_ai_showing);
+                self.selected = start + selection_after_refresh(&self.results[start..end], Some(&id), 0);
+                self.scroll.scroll_to_item(self.selected_scroll_index(), ScrollStrategy::Top);
+            }
+        }
         if pinned_id.is_some() {
             let start = if selected_ai && self.emoji_ai_showing { self.emoji_local_count } else { 0 };
             let end = if !selected_ai && self.emoji_ai_showing { self.emoji_local_count } else { self.results.len() };
@@ -897,6 +945,22 @@ impl Launcher {
             if let Some(action) = action { self.action(action, window, cx); cx.stop_propagation(); }
             return;
         }
+        if self.editor.is_some() && self.emoji_picker {
+            let editor = self.editor.as_ref().unwrap();
+            if editor.title.read(cx).is_composing() || editor.body.read(cx).is_composing() { return; }
+            if key.key == "escape" || (key.key == "enter" && (key.modifiers.control || key.modifiers.platform) && !key.modifiers.alt) {
+                self.action(if key.key == "escape" { Action::Cancel } else { Action::Save }, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if key.key == "tab" {
+                let editor = self.editor.as_ref().unwrap();
+                let focus = if editor.title.focus_handle(cx).is_focused(window) { editor.body.focus_handle(cx) } else { editor.title.focus_handle(cx) };
+                window.focus(&focus);
+                cx.stop_propagation();
+            }
+            return;
+        }
         let composing = self.alias_editor.as_ref().map_or_else(
             || {
                 self.editor.as_ref().map_or_else(
@@ -911,6 +975,17 @@ impl Launcher {
         }
         if key.modifiers.control || key.modifiers.platform {
             if self.emoji_picker {
+                if key.key == "c" && !key.modifiers.alt && ((cfg!(target_os = "macos") && key.modifiers.control && key.modifiers.platform && !key.modifiers.shift)
+                    || (!cfg!(target_os = "macos") && key.modifiers.control && !key.modifiers.platform && key.modifiers.shift)) {
+                    self.action(Action::EmojiCopySection, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if key.key == "s" && !key.modifiers.alt && !key.modifiers.shift && (if cfg!(target_os = "macos") { key.modifiers.platform && !key.modifiers.control } else { key.modifiers.control && !key.modifiers.platform }) {
+                    self.action(Action::EmojiSaveSnippet, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 if !key.modifiers.control || key.modifiers.platform { return; }
                 let action = if key.modifiers.alt && key.modifiers.shift && key.key == "c"
                     && self.editor.is_none() && self.alias_editor.is_none() && self.pending_delete.is_none() {
@@ -977,22 +1052,8 @@ impl Launcher {
             if self.emoji_picker && self.emoji_variant_source.is_some() {
                 self.leave_emoji_variants(cx);
             } else if self.emoji_picker {
-                self.emoji_picker = false;
-                self.emoji_ai.clear();
-                self.emoji_ai_query.clear();
-                self.emoji_ai_showing = false;
-                self.emoji_ai_alternatives = false;
                 self.status.clear();
-                self.configure_inline_emoji(&self.input.clone(), true, cx);
-                let query = std::mem::take(&mut self.root_query);
-                self.input.update(cx, |input, cx| {
-                    input.set_placeholder(&i18n::text("Search apps and commands"), cx);
-                    input.set_text(&query, cx);
-                });
-                self.refresh(cx);
-                self.selected = selection_after_refresh(&self.results, self.root_selected_id.take().as_deref(), 0);
-                self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
-                window.focus(&self.input.focus_handle(cx));
+                self.leave_emoji_picker(window, cx);
             } else if self.editor.is_some() || self.alias_editor.is_some() || self.pending_delete.is_some()
             {
                 self.action(Action::Cancel, window, cx);
@@ -1375,8 +1436,10 @@ impl Render for Launcher {
                 content = content.child(div().p_4().text_color(colors.muted).child(message));
             }
             if self.emoji_picker {
-                content = content.child(div().px_4().py_2().text_sm()
-                    .child(self.button("Copy Unicode", Action::EmojiCopyUnicode, cx)));
+                content = content.child(div().flex().gap_2().px_4().py_2().text_sm()
+                    .child(self.button("Copy Unicode", Action::EmojiCopyUnicode, cx))
+                    .child(self.button("Copy All Emojis from Section", Action::EmojiCopySection, cx))
+                    .child(self.button("Save as Snippet", Action::EmojiSaveSnippet, cx)));
             }
             if self.emoji_picker && self.emoji_variant_source.is_none() {
                 content = content.child(div().flex().gap_2().px_4().py_1().text_sm()
@@ -1450,7 +1513,7 @@ impl Render for Launcher {
                 .text_xs()
                 .text_color(colors.muted)
                 .child(if self.emoji_picker {
-                    format!("{}\n{}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"))
+                    format!("{}\n{}\n{} · {}   {} · {}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"), if cfg!(target_os = "macos") { "Ctrl+Cmd+C" } else { "Ctrl+Shift+C" }, i18n::text("Copy All Emojis from Section"), if cfg!(target_os = "macos") { "Cmd+S" } else { "Ctrl+S" }, i18n::text("Save as Snippet"))
                 } else { format!(
                     "Ctrl+L/S/N · {} / {} / {}   ↑↓ · {}   Enter · {}",
                     i18n::text("Quicklink"),
@@ -1546,6 +1609,15 @@ fn emoji_ai_selection(results: &[Entry], local: usize, id: &str) -> Option<usize
     results.get(local..)?.iter().position(|entry| entry.id == id).map(|index| local + index)
 }
 
+fn emoji_section_bounds(selected: usize, len: usize, local: usize, sections: bool) -> (usize, usize) {
+    let local = local.min(len);
+    if !sections { (0, len) } else if selected < local { (0, local) } else { (local, len) }
+}
+
+fn emoji_section_text(results: &[Entry]) -> String {
+    results.iter().map(|entry| entry.target.as_str()).collect::<Vec<_>>().join(" ")
+}
+
 fn emoji_tone_name(tone: Option<xcast_core::emoji_symbols::SkinTone>) -> &'static str {
     use xcast_core::emoji_symbols::SkinTone;
     match tone {
@@ -1589,6 +1661,7 @@ fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<
         window.focus(&this.input.focus_handle(cx));
     }
 }
+
 
 #[cfg(target_os = "windows")]
 fn show_activation_error(error: &anyhow::Error) {
@@ -1803,7 +1876,7 @@ fn main() -> Result<()> {
                         }
                         if this.emoji_ai.poll() && this.emoji_picker {
                             this.refresh(cx);
-                            if this.emoji_ai_showing && this.emoji_keyword_editor.is_none() && this.emoji_variant_source.is_none() && this.results.len() > this.emoji_local_count {
+                            if this.emoji_ai_showing && this.editor.is_none() && this.emoji_keyword_editor.is_none() && this.emoji_variant_source.is_none() && this.results.len() > this.emoji_local_count {
                                 this.selected = this.emoji_local_count;
                                 this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
                                 cx.notify();
@@ -1875,6 +1948,18 @@ mod ai_cli_tests {
         results.extend(emoji_ai_entries(&values, English));
         assert_eq!(emoji_ai_selection(&results, 1, &results[0].id), Some(1));
         assert_eq!(emoji_ai_selection(&results, 1, "missing"), None);
+    }
+
+    #[test]
+    fn emoji_section_copy_preserves_order_and_section_identity() {
+        use xcast_core::emoji_symbols::EmojiLocale::English;
+        let values = vec!["🚀".to_owned(), "👍🏻".to_owned(), "🚀".to_owned()];
+        let results = emoji_ai_entries(&values, English);
+        let (start, end) = emoji_section_bounds(0, results.len(), 1, true);
+        assert_eq!(emoji_section_text(&results[start..end]), "🚀");
+        let (start, end) = emoji_section_bounds(2, results.len(), 1, true);
+        assert_eq!(emoji_section_text(&results[start..end]), "👍🏻 🚀");
+        assert_eq!(emoji_section_bounds(0, 3, 0, false), (0, 3));
     }
 
     #[test]

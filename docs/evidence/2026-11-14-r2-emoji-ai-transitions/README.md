@@ -22,6 +22,10 @@ remains a roadmap item. Tone submenu execution, reference keep-open insertion,
 keyboard navigation at every section boundary and Tab during an in-flight
 request remain unverified. No clipboard or paste action was invoked in Raycast.
 
+A subsequent [section-copy and snippet-draft comparison](../2026-11-14-r2-emoji-section-snippet/README.md)
+executes those two actions and supersedes their pending status above. The tone,
+keep-open and keyboard-boundary limits remain open.
+
 REA opened the selected executable, but its native UI capture rejected this
 window: the helper selects CG layer 0 while Raycast's Main Window is layer 8.
 Observation therefore used the existing process-scoped

@@ -1,0 +1,53 @@
+[
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      851,
+      985,
+      123,
+      16
+    ],
+    "role": "AXHeading",
+    "selected": false,
+    "title": "Copied to clipboard",
+    "value": 1
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      851,
+      985,
+      123,
+      16
+    ],
+    "role": "AXStaticText",
+    "selected": false,
+    "value": "Copied to clipboard"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "focused": false,
+    "frame": [
+      814,
+      979,
+      28,
+      28
+    ],
+    "label": "Dismiss HUD",
+    "role": "AXButton",
+    "selected": false,
+    "title": "Dismiss HUD"
+  }
+]

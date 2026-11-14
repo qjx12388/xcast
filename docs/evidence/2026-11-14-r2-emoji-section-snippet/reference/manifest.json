@@ -1,0 +1,29 @@
+{
+  "reference": "Raycast 2.12.1.0 macOS arm64",
+  "binary_sha256": "0408c879737a9c6dbab2101d633f1caf4d0bf9308095e01899d1dcb3a1002696",
+  "date": "2026-11-14",
+  "method": "Process-scoped AX via scripts/acceptance/native-ax.swift; CG selected-window screenshots; guarded clipboard read/write with full restoration",
+  "files": {
+    "actions.json": "83727271b782224659b12e0e68888925e63498a76cf9fa4725a4072ccf6c14c3",
+    "actions.png": "05507d94a0c1f342805a2441a39e3f759c0104e2f29b4c11ea350f8cae157a59",
+    "copy-ai-before.json": "5273350bef99dc4d9bffb92ce742ba52b7bf8cdf20c2a209a870ae88c91592fe",
+    "copy-ai-before.png": "34ab8b81130e9aeed0c485b00e568234bb692ec0172fff105343860f16ab90d1",
+    "copy-ai-clipboard.json": "5cf12cfb3fd845675d9f9119e8042ece8a8de78b486a594841374b7e8046a4a3",
+    "copy-ai-hud.json": "f693b71ff6ed0a2e3fffc24c58a481e8a253361401104a9b467bdfb077c312a3",
+    "copy-local-before.json": "87e838f56415c27b1d08471ad981b0481aa11338d9178540ff47ec6a3c6f1a74",
+    "copy-local-before.png": "79e7fd0a8756d360d0759f9424085c6bcb620d10b0c767052939f00019548935",
+    "copy-local-clipboard.json": "6aa9b7ed62fde2963fb3882aae85237eca25efcd7f8ac13bfa16e7a43838deaa",
+    "copy-local-hud.json": "f693b71ff6ed0a2e3fffc24c58a481e8a253361401104a9b467bdfb077c312a3",
+    "copy-singleton-clipboard.json": "b52f93e8f0059e6adb089ac9882256cac6c41b66fadd5b1537e2c797ea7fd3b7",
+    "snippet-ai-cancel.json": "b699cbb320b865d0983aca9b202a13ac499ff14fb9fb2314a6c6bd01001620c7",
+    "snippet-ai-cancel.png": "ce4842e546e287a66cf2311b7ffe3cf8c9b6154e82cbe95a73bd6a4a0725125a",
+    "snippet-ai-draft.json": "3df66d7a847e8ac2fc46f36c74f9523dc36bc6ee15dc6464bc27b9737d7a1fb0",
+    "snippet-ai-draft.png": "a035cb171d0187873c13285f68a282d6821ba4821071901b66c32b4cb78a98f4",
+    "snippet-local-before.json": "8a17323a0b681cd3df6681107e9f018c7cabdff70cdedce1be4569c7c1406db4",
+    "snippet-local-before.png": "5e3dc522eaade07387a67ede019ea763f28f936daf6671ec8e3d5339231b26e4",
+    "snippet-local-cancel.json": "8a17323a0b681cd3df6681107e9f018c7cabdff70cdedce1be4569c7c1406db4",
+    "snippet-local-cancel.png": "5e3dc522eaade07387a67ede019ea763f28f936daf6671ec8e3d5339231b26e4",
+    "snippet-local-draft.json": "a7d87fa400c1a7677a133974d711b24627d2cd98913deb917739cca10ec546f4",
+    "snippet-local-draft.png": "3d512f483776f4e908ab618483246ae34b3000a63d7f57dac9ba308ec53c1597"
+  }
+}
