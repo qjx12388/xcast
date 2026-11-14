@@ -671,6 +671,11 @@ impl Launcher {
             let count = self.entries.len().saturating_sub(self.emoji_local_count);
             let label = if count > 0 { format!("{} {}", crate::i18n::text("AI Results"), count) } else { crate::i18n::text("AI Results") };
             nodes.push(node("emoji-ai-results-heading", "AXStaticText", &label, ""));
+            if self.emoji_ai.loading() {
+                let mut item = node("emoji-ai-loading", "AXStaticText", &crate::i18n::text("Loading AI suggestions…"), "");
+                item["selected"] = json!(self.emoji_loading_selected());
+                nodes.push(item);
+            }
         }
         if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open {
             for (id, label) in [("emoji-category", "Category"), ("emoji-columns", "Grid Columns")] {
@@ -713,6 +718,7 @@ impl Launcher {
             ("back", "Back or close"),
             ("actions", "Show or hide actions, Command K"),
         ] {
+            if id == "submit" && matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open && self.emoji_loading_selected() { continue; }
             if id == "submit" && self.action_panel_open && matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if filtered_action_indices(extension_actions(view, self.selected), &self.action_query).is_empty()) { continue; }
             if id == "submit" && matches!(&self.mode, Mode::ExtensionView { view, .. }

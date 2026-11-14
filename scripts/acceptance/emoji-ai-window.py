@@ -39,6 +39,7 @@ requests = []
 request_lock = threading.Lock()
 provider_mode = {"rocket_failure": False, "rocket_delay": False}
 release_rocket = threading.Event()
+release_loading = threading.Event()
 class Provider(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -53,7 +54,10 @@ class Provider(BaseHTTPRequestHandler):
         with request_lock:
             requests.append(body)
         prompt = ' '.join(str(message.get('content', '')) for message in messages)
-        if 'xcastaislow' in prompt:
+        if 'xcastaiload' in prompt:
+            release_loading.wait(timeout=60)
+            values = ['🚀', '👍']
+        elif 'xcastaislow' in prompt:
             time.sleep(3)
             values = ['❄️']
         elif 'xcastaifail' in prompt:
@@ -68,13 +72,10 @@ class Provider(BaseHTTPRequestHandler):
             return
         elif 'rocket' in prompt:
             if provider_mode['rocket_delay']:
-                release_rocket.wait(timeout=10)
+                release_rocket.wait(timeout=60)
             values = ['❤️', '🚀']
         else:
             values = ['🚀', '👍']
-        # Delay the first normal response enough to observe the loading state.
-        if 'xcastaiload' in prompt:
-            time.sleep(1)
         payload = json.dumps(values, ensure_ascii=False)
         event = json.dumps({'choices': [{'delta': {'content': payload}}]}, ensure_ascii=False)
         wire = ('data: ' + event + '\n\ndata: [DONE]\n\n').encode()
@@ -141,6 +142,25 @@ def results():
 
 def selected():
     return next((row['id'] for row in results() if row.get('selected')), None)
+
+
+def loading_selected():
+    return any(row.get('id') == 'emoji-ai-loading' and row.get('selected') for row in tree())
+
+
+def usage():
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        return dict(db.execute("SELECT id, launches FROM launcher_usage WHERE id LIKE 'emoji:%'"))
+
+
+def assert_loading_actions_noop():
+    before_usage, before_prefs = usage(), prefs()
+    check_owned()
+    for modifiers in ('', 'using command down'):
+        key(36, modifiers)
+        wait(loading_selected, 'loading tile remains selected after Enter')
+        check_owned()
+        assert usage() == before_usage and prefs() == before_prefs, 'loading action changed usage or preferences'
 
 
 def category(value, index):
@@ -297,8 +317,10 @@ try:
     assert has('sends searches to your configured AI provider'), 'opt-in must disclose provider query use'
     set_flag('emoji-ai-toggle', 'ai_results', True)
     query('xcastaiload')
-    wait(lambda: has('Loading AI suggestions'), 'distinct loading state')
+    wait(loading_selected, 'no-local loading tile selected')
+    assert_loading_actions_noop()
     screenshot('loading.png')
+    release_loading.set()
     find('🚀', ai=True)
     screenshot('ai-results.png')
     assert selected() == 'entry:emoji-ai:🚀'
@@ -452,15 +474,42 @@ try:
     category('All Categories', 0)
     assert [row['id'] for row in results() if row['id'].startswith('entry:emoji-ai:')] == ai_before
     assert count_requests() == before, 'category reset requested AI again'
+    # The loading tile follows local results and completion selects the first AI
+    # result even if the user navigates back to a local item while waiting.
+    query('')
+    wait(browse_reset, 'browse reset before loading navigation')
+    query('rocket')
+    find('🚀')
+    provider_mode['rocket_delay'] = True
+    release_rocket.clear()
+    before = count_requests()
+    key(48)
+    wait(lambda: count_requests() > before and loading_selected(), 'selected loading tile after local results')
+    local_ids = [row['id'] for row in results() if row['id'].startswith('entry:emoji:')]
+    assert local_ids
+    assert_loading_actions_noop()
+    key(123)
+    wait(lambda: selected() == local_ids[-1], 'left from loading selects last local')
+    key(124)
+    wait(loading_selected, 'right returns to loading tile')
+    key(126)
+    wait(lambda: selected() == local_ids[((len(local_ids) - 1) // 8) * 8], 'up from loading selects first item of last local row')
+    release_rocket.set()
+    find('❤️', ai=True)
+    provider_mode['rocket_delay'] = False
     # Completing a request while an action menu is open must retain local selection.
     query('')
     wait(browse_reset, 'browse reset before delayed request')
     query('rocket')
     find('🚀')
     provider_mode['rocket_delay'] = True
+    release_rocket.clear()
     before = count_requests()
     key(48)
-    wait(lambda: count_requests() > before and has('Loading AI suggestions'), 'delayed rocket request')
+    wait(lambda: count_requests() > before and loading_selected(), 'delayed rocket request')
+    key(126)
+    for _ in range((len(local_ids) - 1) // 8):
+        key(126)
     find('🚀')
     key(40, 'using command down')
     wait(lambda: has('Copy to Clipboard') and has('Paste into Previous Application'), 'action menu open')
@@ -510,6 +559,18 @@ try:
     wait(result_path.exists, 'editor started')
     editor_front()
     start()
+    # A real captured target remains unchanged when Enter or Cmd-Enter acts on
+    # the loading tile, including the no-local-results case.
+    release_loading.clear()
+    query('xcastailoadtarget')
+    wait(loading_selected, 'loading tile with captured target')
+    before_target = result_path.read_text()
+    assert_loading_actions_noop()
+    assert result_path.read_text() == before_target, 'loading tile wrote to captured editor'
+    release_loading.set()
+    find('🚀', ai=True)
+    query('')
+    wait(browse_reset, 'browse reset before paste query')
     query('xcastaipaste')
     find('🚀', ai=True)
     check_owned()
@@ -570,11 +631,12 @@ try:
         messages = body.get('messages', [])
         assert len(messages) == 2 and [m.get('role') for m in messages] == ['system', 'user']
         assert all('User explicitly shared these attachment excerpts' not in m.get('content', '') for m in messages)
-    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'ordinary_copy_hides_and_reopens': True, 'tone_copy_variant_learning_and_default': True, 'tone_paste_target_dismissal_learning_and_default': True, 'horizontal_row_section_and_endpoint_navigation': True, 'paste_keep_open_twice_and_restores_focus': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
+    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'ordinary_copy_hides_and_reopens': True, 'tone_copy_variant_learning_and_default': True, 'tone_paste_target_dismissal_learning_and_default': True, 'horizontal_row_section_and_endpoint_navigation': True, 'loading_tile_noop_navigation_and_completion': True, 'loading_tile_keeps_target_unchanged': True, 'paste_keep_open_twice_and_restores_focus': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)
 finally:
     release_rocket.set()
+    release_loading.set()
     stop()
     if fixture and fixture.poll() is None:
         fixture.terminate()

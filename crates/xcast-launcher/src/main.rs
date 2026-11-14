@@ -265,7 +265,12 @@ impl Launcher {
                 let composing = self.input.read(cx).is_composing();
                 self.emoji_ai_showing = should_show_emoji_ai(self.emoji_preferences.ai_results, composing, &query, local.is_empty(), self.emoji_ai_showing, self.emoji_ai_alternatives);
                 if self.emoji_ai_showing {
+                    let was_loading = self.emoji_ai.loading();
                     self.emoji_ai.request(query.trim());
+                    if !was_loading && self.emoji_ai.loading() {
+                        self.selected = local.len();
+                        self.scroll.scroll_to_item(emoji_scroll_index(self.selected, local.len(), true, self.emoji_preferences.grid_columns as usize), ScrollStrategy::Top);
+                    }
                     local.extend(emoji_ai_entries(self.emoji_ai.values(), locale));
                     local
                 } else {
@@ -273,7 +278,7 @@ impl Launcher {
                     local
                 }
             };
-            self.selected = self.selected.min(self.results.len().saturating_sub(1));
+            self.selected = self.selected.min(self.emoji_navigation_len().saturating_sub(1));
             cx.notify();
             return;
         }
@@ -360,8 +365,10 @@ impl Launcher {
                     this.request_icons(cx);
                 }
                 let selected_id = this.results.get(this.selected).map(|entry| entry.id.clone());
+                let selected_loading = this.emoji_loading_tile() && this.selected == this.results.len();
                 this.refresh(cx);
-                this.selected = selection_after_refresh(&this.results, selected_id.as_deref(), this.selected);
+                this.selected = if selected_loading && this.emoji_loading_tile() { this.results.len() }
+                    else { selection_after_refresh(&this.results, selected_id.as_deref(), this.selected) };
                 this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
                 cx.notify();
             });
@@ -449,6 +456,14 @@ impl Launcher {
             return;
         };
         self.run_entry(entry, window, cx);
+    }
+
+    fn emoji_loading_tile(&self) -> bool {
+        self.emoji_picker && self.emoji_variant_source.is_none() && self.emoji_ai_showing && self.emoji_ai.loading()
+    }
+
+    fn emoji_navigation_len(&self) -> usize {
+        self.results.len() + usize::from(self.emoji_loading_tile())
     }
 
     fn run_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -1117,7 +1132,7 @@ impl Launcher {
         match key.key.as_str() {
             "enter" => self.run_selected(window, cx),
             "up" | "down" | "left" | "right" if self.emoji_picker => {
-                self.selected = emoji_grid_move(self.selected, self.results.len(), self.emoji_local_count, self.emoji_ai_showing, self.emoji_preferences.grid_columns as usize, &key.key);
+                self.selected = emoji_grid_move(self.selected, self.emoji_navigation_len(), self.emoji_local_count, self.emoji_ai_showing, self.emoji_preferences.grid_columns as usize, &key.key);
             }
             "up" => self.selected = self.selected.saturating_sub(1),
             "down" => self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1)),
@@ -1287,7 +1302,7 @@ impl Render for Launcher {
                 let local_count = self.emoji_local_count;
                 let local_rows = local_count.div_ceil(columns);
                 let local_header = usize::from(local_count > 0);
-                let rows = if sections { local_header + local_rows + 1 + (self.results.len() - local_count).div_ceil(columns) } else { self.results.len().div_ceil(columns) };
+                let rows = if sections { local_header + local_rows + 1 + (self.emoji_navigation_len() - local_count).div_ceil(columns) } else { self.results.len().div_ceil(columns) };
                 content = content.child(uniform_list("emoji-grid", rows,
                     cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                         let colors = theme::palette(cx);
@@ -1317,6 +1332,11 @@ impl Render for Launcher {
                                             this.selected = index;
                                             this.run_selected(window, cx);
                                         })));
+                                } else if this.emoji_loading_tile() && row > local_header + local_rows && index == this.results.len() {
+                                    line = line.child(div().id(index).flex_1().min_w_0().h_full().flex().items_center().justify_center()
+                                        .text_2xl().text_color(colors.muted)
+                                        .bg(if index == this.selected { colors.selected } else { colors.background })
+                                        .child("…"));
                                 } else {
                                     line = line.child(div().flex_1().min_w_0());
                                 }
@@ -1443,7 +1463,7 @@ impl Render for Launcher {
                 else { i18n::text("No results") };
                 content = content.child(div().p_4().text_color(colors.muted).child(message));
             }
-            if self.emoji_picker {
+            if self.emoji_picker && self.results.get(self.selected).is_some() {
                 content = content.child(div().flex().gap_2().px_4().py_2().text_sm()
                     .child(self.button("Copy Unicode", Action::EmojiCopyUnicode, cx))
                     .child(self.button("Copy All Emojis from Section", Action::EmojiCopySection, cx))
@@ -1848,7 +1868,7 @@ fn main() -> Result<()> {
             let handled = shortcut_view.update(cx, |this, cx| {
                 if !this.emoji_picker || this.input.read(cx).is_composing()
                     || !this.input.read(cx).focus_handle(cx).is_focused(window) { return false; }
-                this.selected = emoji_grid_move(this.selected, this.results.len(), this.emoji_local_count, this.emoji_ai_showing, this.emoji_preferences.grid_columns as usize, &key.key);
+                this.selected = emoji_grid_move(this.selected, this.emoji_navigation_len(), this.emoji_local_count, this.emoji_ai_showing, this.emoji_preferences.grid_columns as usize, &key.key);
                 this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
                 cx.notify();
                 true
@@ -1964,6 +1984,17 @@ mod ai_cli_tests {
         assert_eq!(emoji_grid_move(7, 18, 18, false, 8, "right"), 8);
         assert_eq!(emoji_grid_move(8, 18, 18, false, 8, "left"), 7);
         assert_eq!(emoji_grid_move(0, 0, 0, false, 8, "right"), 0);
+    }
+
+    #[test]
+    fn emoji_loading_virtual_tile_navigates_without_a_catalog_entry() {
+        let entries = emoji_ai_entries(&["🚀".into(), "👍".into(), "🎉".into(), "😀".into()], xcast_core::emoji_symbols::EmojiLocale::English);
+        let tile = entries.len();
+        assert!(entries.get(tile).is_none());
+        assert_eq!(emoji_grid_move(tile, tile + 1, tile, true, 8, "left"), 3);
+        assert_eq!(emoji_grid_move(tile, tile + 1, tile, true, 8, "up"), 0);
+        assert_eq!(emoji_grid_move(0, 1, 0, true, 8, "left"), 0);
+        assert_eq!(emoji_scroll_index(tile, tile, true, 8), 3);
     }
 
     #[test]

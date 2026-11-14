@@ -1,0 +1,310 @@
+[
+  {
+    "role": "AXButton",
+    "title": "Back",
+    "label": "Back",
+    "value": "",
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXTextField",
+    "title": "Search Emoji & Symbols…",
+    "label": "Search Emoji & Symbols…",
+    "value": "rocket",
+    "frame": [
+      575,
+      203,
+      517,
+      32
+    ],
+    "focused": true,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "All Categories",
+    "label": "",
+    "value": "",
+    "frame": [
+      1103,
+      203,
+      157,
+      32
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Results",
+    "frame": [
+      541,
+      255,
+      39,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "4",
+    "frame": [
+      591,
+      255,
+      8,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🚀",
+    "value": "",
+    "frame": [
+      560,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🧑‍🚀",
+    "value": "",
+    "frame": [
+      651,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "👨‍🚀",
+    "value": "",
+    "frame": [
+      742,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "👩‍🚀",
+    "value": "",
+    "frame": [
+      833,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "AI Results",
+    "frame": [
+      541,
+      370,
+      53,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "8",
+    "frame": [
+      605,
+      370,
+      8,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🚀",
+    "value": "",
+    "frame": [
+      560,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🛰️",
+    "value": "",
+    "frame": [
+      651,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🌌",
+    "value": "",
+    "frame": [
+      742,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "👨‍🚀",
+    "value": "",
+    "frame": [
+      833,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🛸",
+    "value": "",
+    "frame": [
+      923,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "✨",
+    "value": "",
+    "frame": [
+      1014,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🔥",
+    "value": "",
+    "frame": [
+      1105,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🪐",
+    "value": "",
+    "frame": [
+      1196,
+      409,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Search Emoji & Symbols – Rocket",
+    "label": "",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      234,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Paste to XCast Emoji AI Acceptance ↵",
+    "label": "",
+    "value": "",
+    "frame": [
+      909,
+      622,
+      249,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Actions ⌘\nK",
+    "label": "",
+    "value": "",
+    "frame": [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  }
+]

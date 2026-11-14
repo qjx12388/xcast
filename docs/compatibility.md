@@ -59,8 +59,13 @@ behavior. Vertical arrows retain the column and clamp to the available item in
 a partial destination row. These observations cover eight-column examples,
 not every layout or modifier combination. A second Tab while reference loading
 was visible retained loading and eventually showed results; its request handling
-is unverified. The reference's selected loading tile differs from XCast's
-loading-text presentation; loading selection/layout parity remains open.
+is unverified. The subsequent [loading-state comparison](evidence/2026-11-14-r2-emoji-loading/README.md)
+adds a selected, non-result loading tile in both clients. Arrows can move between
+it and local items; Enter and copy do nothing while the tile is selected.
+Completion selects the first AI result, while existing open-menu target capture
+is preserved. The tile is excluded from catalog entries, section copying,
+snippets, usage and learning. Its styling follows XCast's existing selected-cell
+presentation; pixel-level Raycast animation/outline fidelity is not established.
 Exact keep-open visibility remains open: the reference delivered
 the paste but hid its window in the single retained keep-open run.
 

@@ -1,0 +1,7 @@
+# macOS AI loading acceptance
+
+Command: `python3 scripts/acceptance/emoji-ai-window.py` (unlocked macOS desktop, Accessibility enabled, isolated loopback provider). The release desktop binary SHA-256 was `6ee044a12ec083fd13efecdd05658cb3db3fe881b0d1092c307a0a4d9893be59`. The final run passed; `result.json` records the checks. The original clipboard was restored and verified. No native clipboard restoration-failure injection was performed.
+
+The selected loading tile appeared in the accessibility tree and its screenshot shows an unclipped, one-grid-cell ellipsis under AI Results. Return and Command-Return left clipboard, usage, preferences and the captured editor unchanged. With local results, Left moved to the final local item and Up moved to the same column in the preceding local row; the 29-result, eight-column fixture selected index 24. Provider completion selected the first AI item after local navigation, and preserved a local action menu when open.
+
+Two earlier full runs passed the loading checks but failed a subsequent keep-open paste assertion. A focused loading-and-paste probe passed, including with keyword saving enabled. An instrumented full run passed and exposed a transient empty selection immediately after the test observed the same AI result ID from consecutive queries. This supports a test timing race, though does not prove the cause of each failure. The final script waits for browse reset between those queries before checking the new AI selection; the complete run then passed without diagnostic instrumentation.

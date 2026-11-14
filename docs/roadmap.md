@@ -139,7 +139,12 @@ keyboard boundaries. Both clients now traverse horizontally across rows and
 local/AI sections, stopping at the overall ends; vertical column/clamping behavior
 is preserved. Repeated Tab during visible reference loading retained that state
 until results arrived; the underlying request semantics remain unverified.
-The reference's selected loading tile still differs from XCast's loading text.
+The subsequent [loading-state slice](evidence/2026-11-14-r2-emoji-loading/README.md)
+adds a selected non-result tile, arrows to local results, no-op placeholder
+actions and first-AI selection on completion in both clients, while preserving
+captured open-menu targets. The tile never enters catalog results, usage,
+learning or snippet content. Provider request internals and pixel-level loading
+animation/outline fidelity remain unverified.
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -159,8 +164,7 @@ open. R1's outstanding acceptance gates remain release gates.
   within the [retained probe scope](evidence/2026-11-14-r2-emoji-ai-transitions/README.md).
   Copy All Emojis from Section and Save as Snippet now follow the bounded
   [copy/draft comparison](evidence/2026-11-14-r2-emoji-section-snippet/README.md).
-  Next, close selected loading-tile presentation and interaction, then compare
-  successful snippet-save return and the richer editor workflow.
+  Next, compare successful snippet-save return and the richer editor workflow.
   The [navigation/tone-paste run](evidence/2026-11-14-r2-emoji-navigation/README.md)
   establishes exact 👍🏽 target receipt and sampled eight-column keyboard
   boundaries. Other widths/modifiers and in-flight Tab request semantics remain

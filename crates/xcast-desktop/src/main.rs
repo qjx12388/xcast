@@ -429,6 +429,10 @@ fn emoji_selection_is_ai(selected: usize, local_count: usize, count: usize) -> b
     selected >= local_count && selected < count
 }
 
+fn emoji_loading_selected(loading: bool, selected: usize, count: usize) -> bool {
+    loading && selected == count
+}
+
 fn emoji_grid_move(selected: usize, count: usize, local_count: usize, columns: usize, key: &str) -> usize {
     if count == 0 { return 0; }
     let split = local_count.min(count);
@@ -1890,6 +1894,19 @@ mod action_tests {
             assert_eq!(super::emoji_grid_move(selected, 12, 4, 6, key), expected, "{key} from {selected}");
         }
         assert_eq!(super::emoji_grid_scroll_index(4, 4, 6, true), 3);
+    }
+
+    #[test]
+    fn emoji_loading_tile_is_navigable_but_not_a_result() {
+        assert!(super::emoji_loading_selected(true, 4, 4));
+        assert!(!super::emoji_loading_selected(false, 4, 4));
+        assert!(!super::emoji_loading_selected(true, 3, 4));
+        assert_eq!(super::emoji_grid_move(4, 5, 4, 8, "left"), 3);
+        assert_eq!(super::emoji_grid_move(4, 5, 4, 8, "up"), 0);
+        assert_eq!(super::emoji_grid_move(3, 5, 4, 8, "right"), 4);
+        assert_eq!(super::emoji_grid_move(0, 1, 0, 8, "left"), 0);
+        assert_eq!(super::emoji_section_text(&[], 0, 0), None);
+        assert!(!super::emoji_selection_is_ai(4, 4, 4));
     }
 
     #[test]
@@ -3453,13 +3470,19 @@ impl Launcher {
         cx.notify();
     }
 
+    fn emoji_loading_selected(&self) -> bool {
+        emoji_loading_selected(self.emoji_ai.loading(), self.selected, self.entries.len())
+    }
+
     fn emoji_move_selection(&mut self, key: &str) {
         let previous = self.selected;
-        self.selected = emoji_grid_move(self.selected, self.entries.len(), self.emoji_local_count, usize::from(self.emoji_preferences.grid_columns), key);
+        let count = self.entries.len() + usize::from(self.emoji_ai.loading());
+        self.selected = emoji_grid_move(self.selected, count, self.emoji_local_count, usize::from(self.emoji_preferences.grid_columns), key);
         if self.selected != previous { self.notify_item_selection(); }
     }
 
     fn open_emoji_keywords(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_loading_selected() { return Ok(()); }
         let entry = self.entries.get(self.selected).context("No emoji or symbol selected")?.clone();
         let preferences = self.store.emoji_preferences()?;
         let keywords = preferences.custom_keywords.get(&entry.target).cloned().unwrap_or_default();
@@ -3493,6 +3516,7 @@ impl Launcher {
     }
 
     fn emoji_toggle_pin(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_loading_selected() { return Ok(()); }
         let value = self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone();
         let mut preferences = self.store.emoji_preferences()?;
         if let Some(index) = preferences.favorites.iter().position(|item| item == &value) { preferences.favorites.remove(index); }
@@ -3548,6 +3572,7 @@ impl Launcher {
     }
 
     fn copy_emoji_section(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_loading_selected() { return Ok(()); }
         if self.emoji_action_pending { return Ok(()); }
         let value = emoji_section_text(&self.entries, self.selected, self.emoji_local_count).context("No emoji section selected")?;
         let generation = self.emoji_generation;
@@ -3575,6 +3600,7 @@ impl Launcher {
     }
 
     fn begin_emoji_snippet(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_loading_selected() { return Ok(()); }
         let entry = self.entries.get(self.selected).context("No emoji or symbol selected")?.clone();
         let is_ai = emoji_selection_is_ai(self.selected, self.emoji_local_count, self.entries.len());
         let name = if is_ai { entry.target.clone() } else { entry.title.clone() };
@@ -3606,6 +3632,8 @@ impl Launcher {
     }
 
     fn refresh_emoji(&mut self, query: &str, cx: &mut Context<Self>) {
+        let loading_selected = self.emoji_loading_selected();
+        let mut request_started = false;
         if self.query != query {
             self.emoji_generation = self.emoji_generation.wrapping_add(1);
             self.emoji_ai.clear();
@@ -3620,6 +3648,7 @@ impl Launcher {
             let was_loading = self.emoji_ai.loading();
             self.emoji_ai.request(query);
             if self.emoji_ai.loading() && (!was_loading || previous != self.emoji_ai.query()) {
+                request_started = true;
                 self.emoji_watch_epoch = self.emoji_watch_epoch.wrapping_add(1);
                 self.watch_emoji_ai(true, cx);
             }
@@ -3634,6 +3663,7 @@ impl Launcher {
         self.entries = local.into_iter().map(|item| (item, false)).chain(ai_items.into_iter().filter(|_| use_ai).map(|item| (item, true)))
             .map(|(item, ai)| Entry { id: format!("{}:{}", if ai { "emoji-ai" } else { "emoji" }, item.value), kind: EntryKind::Command, title: i18n::emoji_name(item).to_owned(), subtitle: item.category.clone(), target: item.value.clone() }).collect();
         self.selected = selected.and_then(|id| self.entries.iter().position(|entry| entry.id == id)).unwrap_or(0);
+        if self.emoji_ai.loading() && (request_started || loading_selected) { self.selected = self.entries.len(); }
         self.results_scroll.scroll_to_item(emoji_grid_scroll_index(self.selected, self.emoji_local_count, usize::from(self.emoji_preferences.grid_columns), self.emoji_ai_mode));
         self.status = Some(if let Some(error) = &self.emoji_preferences_error { format!("Emoji preferences could not be loaded: {error}") }
             else if use_ai && self.emoji_ai.loading() { i18n::text("Loading AI suggestions…") }
@@ -3676,6 +3706,7 @@ impl Launcher {
     }
 
     fn emoji_action(&mut self, action: EmojiAction, value: Option<String>, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_loading_selected() { return Ok(()); }
         let paste = matches!(action, EmojiAction::Paste | EmojiAction::PasteKeepOpen);
         if self.emoji_action_pending {
             self.status = Some("Another clipboard action is in progress".into());
@@ -10208,6 +10239,16 @@ impl Render for Launcher {
                     }).collect::<Vec<_>>();
                     rows.push(div().flex().px_2().flex_shrink_0().children(cells).children((entries.len()..columns).map(|_| div().flex_1())));
                 }
+                if title == "AI Results" && self.emoji_ai.loading() {
+                    let selected = self.emoji_loading_selected();
+                    rows.push(div().flex().px_2().flex_shrink_0().child(
+                        div().id("emoji-ai-loading").relative().child(accessibility::frame("emoji-ai-loading"))
+                            .flex_1().min_w_0().h(px(48.)).flex().items_center().justify_center().rounded(px(8.))
+                            .when(selected, |cell| cell.bg(colors.surface))
+                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| { this.selected = this.entries.len(); this.notify_item_selection(); cx.notify(); }))
+                            .child(div().text_size(px(20.)).text_color(colors.muted).child("…"))
+                    ).children((1..columns).map(|_| div().flex_1())));
+                }
             }
             rows
         } else { Vec::new() };
@@ -11875,7 +11916,7 @@ impl Render for Launcher {
                             .flex_col()
                             .children(rows)
                             .children(emoji_rows)
-                            .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |list| list.child(
+                            .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading()), |list| list.child(
                                 div().flex().flex_1().flex_col().items_center().justify_center().gap_2().text_size(px(13.))
                                     .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text(if matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading() { "Loading AI suggestions…" } else { "No results" })))
                                     .when(!matches!(self.mode, Mode::EmojiSearch) || !self.emoji_ai.loading(), |empty| empty.child(div().text_color(colors.muted).child(crate::i18n::text("Try a different name or keyword."))))))
@@ -11932,7 +11973,7 @@ impl Render for Launcher {
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings(cx)))
                             ))
                             .when(!matches!(self.mode, Mode::Search), |label| label.child(mode_label.clone())))
-                        .when(!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || !self.entries.is_empty(), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
+                        .when((!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || !self.entries.is_empty()) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_loading_selected()), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
                             .flex().items_center().gap_2().h(px(30.)).px_2().rounded_md().cursor_pointer()
                             .hover(|button| button.bg(colors.surface))
                             .text_size(px(12.)).text_color(colors.text)

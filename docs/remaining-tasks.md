@@ -27,10 +27,13 @@ reporting and Linux tone-menu provenance. The subsequent
 [navigation comparison](evidence/2026-11-14-r2-emoji-navigation/README.md)
 verifies reference Medium-tone paste and sampled horizontal/vertical boundaries;
 both clients now traverse horizontally across rows and sections. In-flight Tab
-has visible-state evidence only; selected loading-tile presentation, provider
-request semantics, other layouts and modifiers, exact keep-open visibility,
-successful snippet-save return and richer
-editor fidelity remain open. The installed macOS reference matches the latest public ARM64
+has visible-state evidence only. The subsequent
+[loading-state slice](evidence/2026-11-14-r2-emoji-loading/README.md) adds a selected
+non-result tile, local navigation, no-op placeholder actions and first-AI
+selection on completion. Provider request semantics, pixel-level loading
+presentation, other layouts and modifiers, exact keep-open visibility,
+successful snippet-save return and richer editor fidelity remain open.
+The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 
 This is a product and acceptance inventory, not a statement that every item is

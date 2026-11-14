@@ -153,6 +153,7 @@ try:
                 search("thumbs up")
                 key("Tab")
                 wait_for(started.is_set, "AI request started")
+                key("Up")  # Leave the selected loading tile for the first local result.
                 key("ctrl+alt+c")
                 screenshot("variant-loading.png")
                 release.set()
@@ -245,7 +246,56 @@ try:
                 start(log)
                 assert preferences().get("custom_keywords", {}) == saved
                 assert preferences().get("default_skin_tone") == default
-                print("PASS: Linux X11 pending AI completion, variant cancellation and source, explicit tone, per-use tone, horizontal navigation and persistence")
+                # Delay a fresh request so the virtual loading selection can be
+                # exercised before completion, including a trip out and back.
+                release.clear()
+                started.clear()
+                search("rocket")
+                before_nav = request_count()
+                key("Tab")
+                wait_for(lambda: request_count() > before_nav, "delayed rocket request")
+                sentinel = "xcast-loading-sentinel"
+                subprocess.run(["xclip", "-selection", "clipboard"], input=sentinel, text=True, check=True)
+                keywords_before = preferences().get("custom_keywords", {}).copy()
+                usage_before = query("SELECT id, launches FROM launcher_usage ORDER BY id")
+                screenshot("loading-selected.png")
+                key("Tab")
+                key("Return")
+                key("ctrl+Return")
+                assert run("xclip", "-selection", "clipboard", "-o") == sentinel, "loading copied a value"
+                assert query("SELECT id, launches FROM launcher_usage ORDER BY id") == usage_before
+                assert preferences().get("custom_keywords", {}) == keywords_before, "loading learned a keyword"
+                key("Left")
+                screenshot("loading-left.png")
+                copy("👩🏿‍🚀")
+                key("Right")
+                screenshot("loading-return.png")
+                key("Up")
+                screenshot("loading-up.png")
+                copy("👨🏿‍🚀")
+                release.set()
+                time.sleep(1)
+                copy("👍")
+                wait_for(lambda: "rocket" in preferences().get("custom_keywords", {}).get("👍", ""), "completed AI result selected")
+                # No local matches: the loading tile is still selected and inert.
+                release.clear()
+                started.clear()
+                search("zzxcastnomatchqv")
+                before_nav = request_count()
+                key("Tab")
+                wait_for(lambda: request_count() > before_nav, "no-local AI request")
+                subprocess.run(["xclip", "-selection", "clipboard"], input=sentinel, text=True, check=True)
+                keywords_before = preferences().get("custom_keywords", {}).copy()
+                screenshot("loading-no-local.png")
+                key("Return")
+                key("ctrl+Return")
+                assert run("xclip", "-selection", "clipboard", "-o") == sentinel, "empty loading copied a value"
+                assert preferences().get("custom_keywords", {}) == keywords_before
+                release.set()
+                time.sleep(1)
+                copy("👍")
+                wait_for(lambda: "zzxcastnomatchqv" in preferences().get("custom_keywords", {}).get("👍", ""), "no-local AI result selected")
+                print("PASS: Linux X11 emoji tone, AI provenance, horizontal navigation, loading tile and persistence")
             except Exception:
                 log.flush()
                 print((root / "launcher.log").read_text(), file=sys.stderr)
