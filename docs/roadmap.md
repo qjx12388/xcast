@@ -123,7 +123,13 @@ provenance and selection retention protect keyword learning and open actions.
 Both clients now implement section-wide space-separated copy and prefilled
 snippet drafts with preserved picker state and distinct same-name records
 ([reference and acceptance](evidence/2026-11-14-r2-emoji-section-snippet/README.md)).
-The existing snippet editors are reused; full editor fidelity remains open.
+The subsequent [snippet-editor slice](evidence/2026-11-14-r2-emoji-snippet-editor/README.md)
+establishes successful reference save-return for a local example and observed
+multiline/keyword persistence. Both clients provide simultaneous name, multiline
+content and keyword fields with atomic persistence and draft retention on error.
+Linux ARM64 native acceptance passed; final-build macOS native acceptance
+remains open after Secure Keyboard Entry stopped preflight. Tags, icons, rich
+formatting, two-pane layout and exact validation remain open.
 The subsequent [tone/copy comparison](evidence/2026-11-14-r2-emoji-tone-keyboard/README.md)
 confirms macOS copy dismissal, the six tone labels/order and Option-Return for
 keep-open. XCast implements these bounded behaviors and reports paste dispatch
@@ -164,7 +170,11 @@ open. R1's outstanding acceptance gates remain release gates.
   within the [retained probe scope](evidence/2026-11-14-r2-emoji-ai-transitions/README.md).
   Copy All Emojis from Section and Save as Snippet now follow the bounded
   [copy/draft comparison](evidence/2026-11-14-r2-emoji-section-snippet/README.md).
-  Next, compare successful snippet-save return and the richer editor workflow.
+  The [editor comparison](evidence/2026-11-14-r2-emoji-snippet-editor/README.md)
+  now establishes a bounded successful save-return and multiline/keyword reopen.
+  Next compare tags, icons and rich formatting, paragraph serialization and
+  submitted invalid values; retain current validation until that contract is
+  established. Broaden source/category return cases separately.
   The [navigation/tone-paste run](evidence/2026-11-14-r2-emoji-navigation/README.md)
   establishes exact 👍🏽 target receipt and sampled eight-column keyboard
   boundaries. Other widths/modifiers and in-flight Tab request semantics remain
@@ -203,7 +213,9 @@ and Auto Quit. Local launch/search remains available offline.
 - Clipboard: preserve supported original representations, choose paste-as,
   search/filter types, OCR/QR, edit/rename, pins, sequential paste, bulk deletion
   and AI handoff. Keep exclusions, retention and storage/payload limits explicit.
-- Snippets/Quicklinks: rich editor, tags/filters, nested snippets, cursor, UUID,
+- Snippets/Quicklinks: simultaneous plain name/body/keyword editing now exists
+  with atomic saves ([scope](evidence/2026-11-14-r2-emoji-snippet-editor/README.md));
+  continue rich editor, tags/filters, nested snippets, cursor, UUID,
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.

@@ -187,6 +187,20 @@ def snippets():
         return db.execute("SELECT id,title,target FROM entries WHERE kind='snippet' ORDER BY id").fetchall()
 
 
+def field(index):
+    return next((row for row in tree() if row.get('id') == f'field:{index}'), {})
+
+
+def snippet_keywords():
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        return dict(db.execute('SELECT id, keyword FROM snippet_keywords'))
+
+
+def sync_items():
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        return db.execute('SELECT * FROM sync_items ORDER BY rowid').fetchall()
+
+
 def input_value():
     return next((row.get('value') for row in tree() if row.get('id') == 'input'), None)
 
@@ -370,7 +384,8 @@ try:
     find('❤️', ai=True)
     before_snippets = snippets()
     key(1, 'using command down')
-    wait(lambda: input_value() == '❤️', 'AI snippet name draft')
+    wait(lambda: field(0).get('value') == '❤️' and field(1).get('value') == '❤️' and field(2).get('value') == '', 'AI snippet form draft')
+    wait(lambda: field(0).get('focused') and field(0).get('selection') == [0, 2], 'new snippet name selected')
     key(53)
     find('❤️', ai=True)
     assert input_value() == 'rocket' and snippets() == before_snippets
@@ -378,15 +393,47 @@ try:
     # Two equal names create separate snippets and never teach emoji keywords.
     for count in (1, 2):
         key(1, 'using command down')
-        wait(lambda: input_value() == '❤️', 'AI snippet name')
-        key(36)
-        wait(lambda: input_value() == '❤️' and has('Snippet · text'), 'AI snippet body')
-        key(36)
+        wait(lambda: field(0).get('value') == '❤️' and field(1).get('value') == '❤️', 'AI snippet form')
+        key(36, 'using command down')
         wait(lambda: len(snippets()) == len(before_snippets) + count, 'snippet saved')
         find('❤️', ai=True)
     added_snippets = [row for row in snippets() if row not in before_snippets]
     assert len(added_snippets) == 2 and len({row[0] for row in added_snippets}) == 2
     assert all(row[1:] == ('❤️', '❤️') for row in added_snippets)
+    # Save a multiline body and keyword, then reject invalid and duplicate
+    # keywords atomically while retaining the editor and its draft.
+    key(1, 'using command down')
+    wait(lambda: field(0).get('focused'), 'new snippet name focus')
+    act('set', 'field:0', 'XCast acceptance multiline')
+    key(48)
+    wait(lambda: field(1).get('focused'), 'Tab moves name to body')
+    act('set', 'field:1', 'First line\nSecond line ❤️')
+    key(48)
+    wait(lambda: field(2).get('focused'), 'Tab moves body to keyword')
+    act('set', 'field:2', ';xcastacceptance')
+    key(36, 'using command down')
+    wait(lambda: len(snippets()) == len(before_snippets) + 3, 'multiline snippet saved')
+    find('❤️', ai=True)
+    saved_snippet = next(row for row in snippets() if row[1] == 'XCast acceptance multiline')
+    assert saved_snippet[2] == 'First line\nSecond line ❤️'
+    assert snippet_keywords()[saved_snippet[0]] == ';xcastacceptance'
+    key(1, 'using command down')
+    wait(lambda: field(0).get('focused'), 'validation editor')
+    act('set', 'field:0', 'XCast rejected snippet')
+    wait(lambda: field(0).get('value') == 'XCast rejected snippet', 'validation name draft')
+    act('set', 'field:1', 'rejected body')
+    wait(lambda: field(1).get('value') == 'rejected body', 'validation body draft')
+    for keyword in ('x', ';xcastacceptance'):
+        before_state = (snippets(), snippet_keywords(), sync_items())
+        act('set', 'field:2', keyword)
+        wait(lambda: field(2).get('value') == keyword, 'validation keyword draft')
+        key(36, 'using command down')
+        expected_error = 'keyword must' if keyword == 'x' else 'keyword is already assigned'
+        wait(lambda: any(row.get('id') == 'status' and expected_error in row.get('label', '').lower() for row in tree()), 'keyword validation error')
+        wait(lambda: field(0).get('value') == 'XCast rejected snippet' and field(1).get('value') == 'rejected body' and field(2).get('value') == keyword, 'validation retains draft')
+        assert (snippets(), snippet_keywords(), sync_items()) == before_state, 'rejected save mutated stored state'
+    key(53)
+    find('❤️', ai=True)
     assert prefs()['custom_keywords'] == keywords_before_bulk, 'snippet creation learned a keyword'
     category('All Categories', 0)
     # Local and AI copies of the same glyph have distinct learning behavior.
@@ -552,6 +599,15 @@ try:
     query('xcastaisaved')
     find('🚀')
     assert prefs().get('ai_results') and prefs().get('save_ai_keywords'), 'settings survive restart'
+    key(53)
+    wait(lambda: not field(0) and any(row.get('id') == 'input' for row in tree()), 'return to launcher')
+    query('XCast acceptance multiline')
+    wait(lambda: any(row.get('id') == 'entry:' + saved_snippet[0] and row.get('selected') for row in tree()), 'saved snippet searchable after restart')
+    key(14, 'using command down')
+    wait(lambda: field(1).get('focused'), 'edit snippet focuses body')
+    assert field(0).get('value') == 'XCast acceptance multiline' and field(1).get('value') == 'First line\nSecond line ❤️' and field(2).get('value') == ';xcastacceptance'
+    screenshot('snippet-edit.png')
+    key(53)
     # Use a disposable focused editor to verify paste-and-keep-open remains stable.
     stop()
     result_path = out / 'paste.json'

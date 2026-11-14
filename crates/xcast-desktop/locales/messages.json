@@ -1254,6 +1254,11 @@
     "JSON 輸入或資源 URI",
     "JSON 入力またはリソース URI"
   ],
+  "Keyword": [
+    "关键词",
+    "關鍵詞",
+    "キーワード"
+  ],
   "Keyword saved locally. Search Text Expansion to enable or manage permissions.": [
     "关键词已保存到本地。搜索“文本扩展”可启用或管理权限。",
     "關鍵詞已保存到本地。搜尋“文本擴展”可啓用或管理權限。",

@@ -202,15 +202,35 @@ glyphs, joins them with single spaces and dismisses the picker. macOS uses
 Ctrl+Cmd+C and displays its copied HUD after successful clipboard completion;
 Windows/Linux use Ctrl+Shift+C and the existing minimized-window dismissal path,
 without a separate HUD. Save as Snippet uses Cmd+S / Ctrl+S, prefills the exact
-glyph body and uses the local name or AI glyph as its title. Existing editors
-are reused; save/cancel restore picker state, and same-name saves keep distinct
+glyph body and uses the local name or AI glyph as its title. The subsequent editor slice provides simultaneous name, multiline content and
+keyword fields; save/cancel restore picker state, and same-name saves keep distinct
 records. Abandoning a draft through another create shortcut/settings clears its
 return state. Neither action saves AI keywords or increments emoji usage.
 
-Reference draft cancellation is verified; successful Raycast snippet saving and
-the richer editor's fields/layout remain unverified. XCast's return after a
-successful save is an explicit choice pending that comparison. The linked
-evidence records package and native checks; Windows remains an open gate.
+The [subsequent reference and editor slice](evidence/2026-11-14-r2-emoji-snippet-editor/README.md)
+verifies successful reference save-return for one local `thumbs up` example:
+the query/category and selected emoji remain, with search focus restored.
+A second synthetic reference snippet retained a multiline body and unique keyword
+through save and reopen. AX exposed paragraph breaks; underlying rich-text
+serialization was not established.
+
+Both XCast clients now provide simultaneous name, multiline content and keyword
+fields. Create focuses/selects the name; edit focuses the body. Tab/Shift-Tab
+traverse the fields, Cmd/Ctrl-Return saves and Escape cancels. Snippet content,
+sync tracking and keyword changes commit in one transaction; validation or
+uniqueness errors retain the draft and leave the saved entry unchanged. Empty
+keywords remove the association; changing one preserves its expansion-enabled
+state. Local editing remains account-free. The preview persists keywords but
+still has no system-wide expansion.
+
+XCast retains its existing keyword rule of 2–64 visible, non-whitespace
+characters and bounded valid expansion content. The reference probe only blurred
+invalid candidates without submitting them, so exact validation equivalence is
+unknown. Tags, icons, formatting, the reference two-pane layout, rich paragraph
+serialization and broader return cases remain open. The linked evidence records
+package and native checks: Linux ARM64 passed, while final-build macOS native
+acceptance stopped at Secure Keyboard Entry preflight and remains open. Windows
+remains an open gate by user choice.
 
 ### 2026-11-14 — File Search actions (partial R2)
 

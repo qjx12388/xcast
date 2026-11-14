@@ -1,0 +1,372 @@
+[
+  {
+    "role": "AXButton",
+    "title": "Back",
+    "label": "Back",
+    "value": "",
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXTextField",
+    "title": "Search snippets…",
+    "label": "Search snippets…",
+    "value": "XCast multiline probe 20261114 1431",
+    "frame": [
+      575,
+      203,
+      555,
+      32
+    ],
+    "focused": true,
+    "selected": false,
+    "selection": [
+      35,
+      0
+    ],
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "All Tags",
+    "label": "",
+    "value": "",
+    "frame": [
+      1141,
+      203,
+      119,
+      32
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "XCast multiline probe 20261114 1431",
+    "frame": [
+      575,
+      262,
+      29,
+      16
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": ";;xcastprobe202611141431",
+    "frame": [
+      625,
+      262,
+      163,
+      16
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "1",
+    "frame": [
+      803,
+      263,
+      5,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "first line",
+    "frame": [
+      830,
+      259,
+      50,
+      16
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "second line",
+    "frame": [
+      830,
+      275,
+      71,
+      16
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Information",
+    "frame": [
+      834,
+      483,
+      61,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Name",
+    "frame": [
+      834,
+      510,
+      31,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "XCast multiline probe 20261114 1431",
+    "frame": [
+      1059,
+      510,
+      192,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Content Type",
+    "frame": [
+      834,
+      538,
+      72,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Text",
+    "frame": [
+      1228,
+      538,
+      23,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Modified",
+    "frame": [
+      834,
+      566,
+      47,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Today at 2:30:40 PM",
+    "frame": [
+      1140,
+      566,
+      111,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Created",
+    "frame": [
+      834,
+      594,
+      43,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Today at 2:30:40 PM",
+    "frame": [
+      1140,
+      594,
+      111,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Search Snippets",
+    "label": "",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      136,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Paste to Finder ↵",
+    "label": "",
+    "value": "",
+    "frame": [
+      1028,
+      622,
+      130,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Actions ⌘\nK",
+    "label": "",
+    "value": "",
+    "frame": [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  }
+]

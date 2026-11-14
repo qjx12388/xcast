@@ -73,6 +73,21 @@ struct Editor {
     kind: EntryKind,
     title: Entity<TextInput>,
     body: Entity<TextInput>,
+    keyword: Option<Entity<TextInput>>,
+}
+impl Editor {
+    fn is_composing(&self, cx: &Context<Launcher>) -> bool {
+        self.title.read(cx).is_composing() || self.body.read(cx).is_composing()
+            || self.keyword.as_ref().is_some_and(|input| input.read(cx).is_composing())
+    }
+
+    fn tab(&self, reverse: bool, window: &mut Window, cx: &Context<Launcher>) {
+        let mut fields = vec![self.title.focus_handle(cx), self.body.focus_handle(cx)];
+        if let Some(keyword) = &self.keyword { fields.push(keyword.focus_handle(cx)); }
+        let current = fields.iter().position(|field| field.is_focused(window)).unwrap_or(0);
+        let next = if reverse { (current + fields.len() - 1) % fields.len() } else { (current + 1) % fields.len() };
+        window.focus(&fields[next]);
+    }
 }
 struct AliasEditor {
     id: String,
@@ -418,11 +433,20 @@ impl Launcher {
         .detach();
     }
 
-    fn edit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+    fn edit(&mut self, entry: Entry, keyword_value: &str, editing: bool, window: &mut Window, cx: &mut Context<Self>) {
         let title = cx.new(TextInput::new);
         title.update(cx, |input, cx| {
             input.set_placeholder(&i18n::text("Title"), cx);
             input.set_text(&entry.title, cx);
+            if entry.kind == EntryKind::Snippet && !editing { input.set_accessible_selection(0, entry.title.encode_utf16().count(), cx); }
+        });
+        let keyword = (entry.kind == EntryKind::Snippet).then(|| {
+            let input = cx.new(TextInput::new);
+            input.update(cx, |input, cx| {
+                input.set_placeholder(&i18n::text("Keyword"), cx);
+                input.set_text(keyword_value, cx);
+            });
+            input
         });
         let body = cx.new(TextInput::new);
         body.update(cx, |input, cx| {
@@ -441,12 +465,13 @@ impl Launcher {
         if entry.kind != EntryKind::Quicklink {
             self.enable_inline_emoji(&body, cx);
         }
-        window.focus(&title.focus_handle(cx));
+        window.focus(&if entry.kind == EntryKind::Snippet && editing { body.focus_handle(cx) } else { title.focus_handle(cx) });
         self.editor = Some(Editor {
             id: entry.id,
             kind: entry.kind,
             title,
             body,
+            keyword,
         });
         self.pending_delete = None;
     }
@@ -538,7 +563,7 @@ impl Launcher {
             return;
         }
         if entry.kind == EntryKind::Note {
-            self.edit(entry, window, cx);
+            self.edit(entry, "", true, window, cx);
             cx.notify();
             return;
         }
@@ -627,7 +652,7 @@ impl Launcher {
                         self.emoji_editor_selection = Some((is_ai, entry.id.clone()));
                         self.edit(Entry { id: uuid::Uuid::new_v4().to_string(), kind: EntryKind::Snippet,
                             title: if is_ai { entry.target.clone() } else { entry.title },
-                            subtitle: String::new(), target: entry.target }, window, cx);
+                            subtitle: String::new(), target: entry.target }, "", false, window, cx);
                     }
                 }
                 Action::EmojiCopySection => {
@@ -751,7 +776,7 @@ impl Launcher {
                             subtitle: String::new(),
                             target: String::new(),
                         },
-                        window,
+                        "", false, window,
                         cx,
                     );
                 }
@@ -762,7 +787,8 @@ impl Launcher {
                             EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
                         )
                     }) {
-                        self.edit(entry, window, cx);
+                        let keyword = if entry.kind == EntryKind::Snippet { self.store.snippet_keyword(&entry.id)?.unwrap_or_default() } else { String::new() };
+                        self.edit(entry, &keyword, true, window, cx);
                     }
                 }
                 Action::Alias | Action::Shortcut => {
@@ -827,7 +853,8 @@ impl Launcher {
                             target: editor.body.read(cx).text().into(),
                         };
                         validate_local_entry(&entry)?;
-                        self.store.upsert(&entry)?;
+                        if let Some(keyword) = &editor.keyword { self.store.upsert_snippet_with_keyword(&entry, keyword.read(cx).text())?; }
+                        else { self.store.upsert(&entry)?; }
                         self.editor = None;
                         window.focus(&self.input.focus_handle(cx));
                     }
@@ -970,16 +997,14 @@ impl Launcher {
         }
         if self.editor.is_some() && self.emoji_picker {
             let editor = self.editor.as_ref().unwrap();
-            if editor.title.read(cx).is_composing() || editor.body.read(cx).is_composing() { return; }
+            if editor.is_composing(cx) { return; }
             if key.key == "escape" || (key.key == "enter" && (key.modifiers.control || key.modifiers.platform) && !key.modifiers.alt) {
                 self.action(if key.key == "escape" { Action::Cancel } else { Action::Save }, window, cx);
                 cx.stop_propagation();
                 return;
             }
             if key.key == "tab" {
-                let editor = self.editor.as_ref().unwrap();
-                let focus = if editor.title.focus_handle(cx).is_focused(window) { editor.body.focus_handle(cx) } else { editor.title.focus_handle(cx) };
-                window.focus(&focus);
+                editor.tab(key.modifiers.shift, window, cx);
                 cx.stop_propagation();
             }
             return;
@@ -988,7 +1013,7 @@ impl Launcher {
             || {
                 self.editor.as_ref().map_or_else(
                     || self.input.read(cx).is_composing(),
-                    |e| e.title.read(cx).is_composing() || e.body.read(cx).is_composing(),
+                    |e| e.is_composing(cx),
                 )
             },
             |e| e.input.read(cx).is_composing(),
@@ -1093,12 +1118,7 @@ impl Launcher {
         }
         if let Some(editor) = &self.editor {
             if key.key == "tab" {
-                let handle = if editor.title.focus_handle(cx).is_focused(window) {
-                    editor.body.focus_handle(cx)
-                } else {
-                    editor.title.focus_handle(cx)
-                };
-                window.focus(&handle);
+                editor.tab(key.modifiers.shift, window, cx);
                 cx.stop_propagation();
             }
             return;
@@ -1255,6 +1275,7 @@ impl Render for Launcher {
                         "Content"
                     }))
                     .child(editor.body.clone())
+                    .when_some(editor.keyword.as_ref(), |view, keyword| view.child(i18n::text("Keyword")).child(keyword.clone()))
                     .child(
                         div()
                             .flex()

@@ -31,8 +31,15 @@ has visible-state evidence only. The subsequent
 [loading-state slice](evidence/2026-11-14-r2-emoji-loading/README.md) adds a selected
 non-result tile, local navigation, no-op placeholder actions and first-AI
 selection on completion. Provider request semantics, pixel-level loading
-presentation, other layouts and modifiers, exact keep-open visibility,
-successful snippet-save return and richer editor fidelity remain open.
+presentation, other layouts and modifiers and exact keep-open visibility remain open.
+The [snippet-editor slice](evidence/2026-11-14-r2-emoji-snippet-editor/README.md)
+adds bounded successful reference save-return and multiline/keyword persistence
+observations. Both clients provide simultaneous name/content/keyword editing
+with atomic saves and retained drafts on errors. Linux ARM64 native acceptance
+passed; final-build macOS acceptance remains open after Secure Keyboard Entry
+stopped preflight. Tags, icons, rich formatting,
+two-pane layout, paragraph serialization, exact validation equivalence and
+broader return cases remain open.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 

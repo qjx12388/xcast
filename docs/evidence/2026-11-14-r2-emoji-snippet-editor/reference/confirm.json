@@ -1,0 +1,446 @@
+[
+  {
+    "role": "AXButton",
+    "title": "Back",
+    "label": "Back",
+    "value": "",
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXTextField",
+    "title": "Search snippets…",
+    "label": "Search snippets…",
+    "value": "XCast parity probe 20261114 1447",
+    "frame": [
+      575,
+      203,
+      555,
+      32
+    ],
+    "focused": false,
+    "selected": false,
+    "selection": [
+      0,
+      32
+    ],
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "All Tags",
+    "label": "",
+    "value": "",
+    "frame": [
+      1141,
+      203,
+      119,
+      32
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "XCast parity probe 20261114 1447",
+    "frame": [
+      575,
+      262,
+      212,
+      16
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "1",
+    "frame": [
+      803,
+      263,
+      5,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "👍",
+    "frame": [
+      830,
+      259,
+      19,
+      17
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Information",
+    "frame": [
+      834,
+      483,
+      61,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Name",
+    "frame": [
+      834,
+      510,
+      31,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "XCast parity probe 20261114 1447",
+    "frame": [
+      1071,
+      510,
+      180,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Content Type",
+    "frame": [
+      834,
+      538,
+      72,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Text",
+    "frame": [
+      1228,
+      538,
+      23,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Modified",
+    "frame": [
+      834,
+      566,
+      47,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Today at 2:27:04 PM",
+    "frame": [
+      1141,
+      566,
+      110,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Created",
+    "frame": [
+      834,
+      594,
+      43,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Today at 2:27:04 PM",
+    "frame": [
+      1141,
+      594,
+      110,
+      14
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Search Snippets",
+    "label": "",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      136,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Paste to Finder ↵",
+    "label": "",
+    "value": "",
+    "frame": [
+      1028,
+      622,
+      130,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Actions ⌘\nK",
+    "label": "",
+    "value": "",
+    "frame": [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXHeading",
+    "title": "Delete Snippet?",
+    "label": "",
+    "value": 1,
+    "frame": [
+      792,
+      381,
+      98,
+      17
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Delete Snippet?",
+    "frame": [
+      792,
+      381,
+      99,
+      17
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Warning: this operation cannot be undone.",
+    "frame": [
+      792,
+      405,
+      179,
+      29
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Do not show this message again",
+    "frame": [
+      812,
+      445,
+      169,
+      15
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Cancel",
+    "label": "",
+    "value": "",
+    "frame": [
+      786,
+      477,
+      110,
+      33
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Delete",
+    "label": "",
+    "value": "",
+    "frame": [
+      902,
+      477,
+      110,
+      33
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  }
+]

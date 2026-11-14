@@ -1,6 +1,6 @@
 use crate::{parse_arguments, EntryKind, Store};
 use anyhow::{bail, Context, Result};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -95,17 +95,30 @@ impl Store {
     }
 
     pub fn set_snippet_keyword(&self, id: &str, keyword: &str) -> Result<()> {
-        let entry = self
-            .list()?
-            .into_iter()
-            .find(|e| e.id == id)
-            .context("snippet not found")?;
+        Self::set_snippet_keyword_in(&self.db, id, keyword)
+    }
+
+    pub fn upsert_snippet_with_keyword(&self, entry: &crate::Entry, keyword: &str) -> Result<()> {
         if entry.kind != EntryKind::Snippet {
             bail!("keywords can only be assigned to snippets");
         }
+        let tx = self.db.unchecked_transaction()?;
+        Self::upsert_entry(&tx, entry)?;
+        Self::set_snippet_keyword_in(&tx, &entry.id, keyword)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn set_snippet_keyword_in(db: &Connection, id: &str, keyword: &str) -> Result<()> {
+        let (kind, target): (String, String) = db.query_row(
+            "SELECT kind, target FROM entries WHERE id=?1", [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).optional()?.context("snippet not found")?;
+        if kind != EntryKind::Snippet.as_str() {
+            bail!("keywords can only be assigned to snippets");
+        }
         if keyword.is_empty() {
-            self.db
-                .execute("DELETE FROM snippet_keywords WHERE id=?1", [id])?;
+            db.execute("DELETE FROM snippet_keywords WHERE id=?1", [id])?;
             return Ok(());
         }
         if !(2..=64).contains(&keyword.chars().count())
@@ -113,12 +126,20 @@ impl Store {
         {
             bail!("keyword must contain 2–64 visible characters without spaces");
         }
-        validate_expansion(&entry.target)?;
-        self.db.execute(
+        validate_expansion(&target)?;
+        let result = db.execute(
             "INSERT INTO snippet_keywords(id,keyword) VALUES(?1,?2)
              ON CONFLICT(id) DO UPDATE SET keyword=excluded.keyword",
             params![id, keyword],
-        )?;
+        );
+        match result {
+            Err(rusqlite::Error::SqliteFailure(ref error, _))
+                if error.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+            {
+                bail!("keyword is already assigned to another snippet")
+            }
+            result => { result?; }
+        }
         Ok(())
     }
 
@@ -203,7 +224,8 @@ mod tests {
         let pending = store.pending(EntryKind::Snippet).unwrap().len();
         store.set_snippet_keyword("s1", ";hello").unwrap();
         assert_eq!(store.pending(EntryKind::Snippet).unwrap().len(), pending);
-        assert!(store.set_snippet_keyword("s2", ";hello").is_err());
+        assert_eq!(store.set_snippet_keyword("s2", ";hello").unwrap_err().to_string(),
+            "keyword is already assigned to another snippet");
         assert_eq!(store.snippet_expansions().unwrap()[0].text, "你好 👋");
         store.set_snippet_keyword("s1", ";hi").unwrap();
         store.set_snippet_keyword("s2", ";hello").unwrap();
@@ -245,6 +267,40 @@ mod tests {
         assert!(store.snippet_expansions().unwrap().is_empty());
         store.set_snippet_expansion_enabled("s", true).unwrap();
         assert_eq!(store.snippet_expansions().unwrap()[0].keyword, "你好");
+    }
+
+    #[test]
+    fn snippet_and_keyword_save_rolls_back_together() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = |id: &str, target: &str| Entry {
+            id: id.into(), kind: EntryKind::Snippet, title: id.into(),
+            subtitle: String::new(), target: target.into(),
+        };
+        let original = entry("existing", "original");
+        store.upsert_snippet_with_keyword(&original, ";existing").unwrap();
+        store.set_snippet_expansion_enabled("existing", false).unwrap();
+        let sync_version = || -> i64 {
+            store.db.query_row("SELECT local_version FROM sync_items WHERE id='existing'", [], |r| r.get(0)).unwrap()
+        };
+        let version = sync_version();
+        for keyword in ["x", ";existing"] {
+            assert!(store.upsert_snippet_with_keyword(&entry("new", "new body"), keyword).is_err());
+            assert!(!store.list().unwrap().iter().any(|e| e.id == "new"));
+            assert_eq!(store.db.query_row("SELECT count(*) FROM sync_items WHERE id='new'", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        }
+        store.upsert_snippet_with_keyword(&entry("other", "other"), ";other").unwrap();
+        for keyword in ["x", ";other"] {
+            assert!(store.upsert_snippet_with_keyword(&entry("existing", "changed"), keyword).is_err());
+            assert_eq!(store.list().unwrap().into_iter().find(|e| e.id == "existing"), Some(original.clone()));
+            assert_eq!(store.snippet_keyword("existing").unwrap().as_deref(), Some(";existing"));
+            assert_eq!(sync_version(), version);
+        }
+        store.upsert_snippet_with_keyword(&entry("existing", "changed"), ";changed").unwrap();
+        assert_eq!(store.snippet_expansion_enabled("existing").unwrap(), Some(false));
+        assert_eq!(store.snippet_keyword("existing").unwrap().as_deref(), Some(";changed"));
+        store.upsert_snippet_with_keyword(&entry("existing", "changed again"), "").unwrap();
+        assert_eq!(store.snippet_keyword("existing").unwrap(), None);
+        assert!(sync_version() > version);
     }
     #[test]
     fn expansion_settings_are_opt_in_and_persist() {

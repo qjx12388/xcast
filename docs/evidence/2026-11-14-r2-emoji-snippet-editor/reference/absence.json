@@ -1,0 +1,138 @@
+[
+  {
+    "role": "AXButton",
+    "title": "Back",
+    "label": "Back",
+    "value": "",
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXTextField",
+    "title": "Search snippets…",
+    "label": "Search snippets…",
+    "value": "XCast parity probe 20261114 1447",
+    "frame": [
+      575,
+      203,
+      555,
+      32
+    ],
+    "focused": true,
+    "selected": false,
+    "selection": [
+      0,
+      32
+    ],
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "All Tags",
+    "label": "",
+    "value": "",
+    "frame": [
+      1141,
+      203,
+      119,
+      32
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "No Snippets Found",
+    "frame": [
+      840,
+      467,
+      120,
+      17
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Deleted Snippet",
+    "label": "",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      132,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Dismiss Toast",
+    "label": "Dismiss Toast",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      28,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  },
+  {
+    "role": "AXButton",
+    "title": "Create Snippet ↵",
+    "label": "",
+    "value": "",
+    "frame": [
+      1135,
+      622,
+      129,
+      28
+    ],
+    "focused": false,
+    "selected": false,
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ]
+  }
+]

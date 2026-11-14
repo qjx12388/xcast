@@ -295,7 +295,59 @@ try:
                 time.sleep(1)
                 copy("👍")
                 wait_for(lambda: "zzxcastnomatchqv" in preferences().get("custom_keywords", {}).get("👍", ""), "no-local AI result selected")
-                print("PASS: Linux X11 emoji tone, AI provenance, horizontal navigation, loading tile and persistence")
+                # Save a multiline snippet and keyword from the selected AI emoji.
+                def paste(value):
+                    subprocess.run(["xclip", "-selection", "clipboard"], input=value, text=True, check=True)
+                    key("ctrl+v")
+
+                def snippets():
+                    return query("SELECT e.id,e.title,e.target,k.keyword FROM entries e LEFT JOIN snippet_keywords k ON e.id=k.id WHERE e.kind='snippet' ORDER BY e.id")
+
+                key("ctrl+s")
+                run("xdotool", "type", "--clearmodifiers", "Snippet acceptance")
+                key("Tab")
+                key("ctrl+a")
+                paste("first line\nsecond line")
+                key("Tab")
+                run("xdotool", "type", "--clearmodifiers", ";acceptance")
+                screenshot("snippet-create.png")
+                key("ctrl+Return")
+                wait_for(lambda: len(snippets()) == 1, "snippet saved")
+                first_snippet = snippets()[0]
+                assert first_snippet[1:] == ("Snippet acceptance", "first line\nsecond line", ";acceptance"), first_snippet
+                # An invalid keyword and then an already-used keyword must leave
+                # the same draft open and leave the database untouched.
+                key("ctrl+s")
+                run("xdotool", "type", "--clearmodifiers", "Rejected draft")
+                key("Tab")
+                key("Tab")
+                run("xdotool", "type", "--clearmodifiers", "bad keyword")
+                key("ctrl+Return")
+                time.sleep(0.5)
+                assert snippets() == [first_snippet], "invalid keyword partially saved"
+                screenshot("snippet-invalid.png")
+                key("ctrl+a")
+                run("xdotool", "type", "--clearmodifiers", ";acceptance")
+                key("ctrl+Return")
+                time.sleep(0.5)
+                assert snippets() == [first_snippet], "duplicate keyword partially saved"
+                screenshot("snippet-duplicate.png")
+                key("Escape")
+                # Search the saved entry, reopen it and edit its initially focused body.
+                key("Escape")
+                search("Snippet acceptance")
+                key("ctrl+e")
+                screenshot("snippet-edit.png")
+                key("ctrl+a")
+                paste("edited first line\nedited second line")
+                key("ctrl+Return")
+                wait_for(lambda: snippets()[0][2] == "edited first line\nedited second line", "edited snippet saved")
+                edited = snippets()
+                assert edited[0][0] == first_snippet[0] and edited[0][3] == ";acceptance"
+                stop()
+                start(log)
+                assert snippets() == edited, "snippet and keyword did not persist after restart"
+                print("PASS: Linux X11 emoji tone, AI provenance, horizontal navigation, loading tile, snippet editor and persistence")
             except Exception:
                 log.flush()
                 print((root / "launcher.log").read_text(), file=sys.stderr)

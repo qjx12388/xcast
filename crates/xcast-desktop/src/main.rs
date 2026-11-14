@@ -534,7 +534,8 @@ fn can_dispatch_command_shortcut(mode: &Mode, action_panel_open: bool) -> bool {
 }
 
 fn abandons_emoji_snippet_draft(from: &Mode, to: &Mode) -> bool {
-    matches!(from, Mode::Name { .. } | Mode::Value { .. })
+    (matches!(from, Mode::ExtensionView { view, .. } if view["xcastSnippet"] == true)
+        || matches!(from, Mode::Name { .. } | Mode::Value { .. }))
         && !matches!((from, to), (Mode::Name { kind: EntryKind::Snippet, .. }, Mode::Value { kind: EntryKind::Snippet, .. }))
 }
 
@@ -547,7 +548,7 @@ fn inline_emoji_enabled(mode: &Mode, selected: usize, extension_active: bool) ->
             && matches!(view["kind"].as_str(), Some("list" | "grid"))
             && view["searchBarDisabled"] != true => true,
         Mode::ExtensionView { view, .. } if view["kind"] == "form" => {
-            if !extension_active && view["xcastLocalAI"] != true { return false; }
+            if !extension_active && view["xcastLocalAI"] != true && !(view["xcastSnippet"] == true && selected < 2) { return false; }
             let field = &view["fields"][selected];
             editable_form_row(field)
                 && field["editable"] != false
@@ -572,6 +573,9 @@ mod inline_emoji_eligibility_tests {
         assert!(abandons_emoji_snippet_draft(&value(EntryKind::Snippet), &name(EntryKind::Quicklink)));
         assert!(abandons_emoji_snippet_draft(&name(EntryKind::Snippet), &Mode::Search));
         assert!(abandons_emoji_snippet_draft(&name(EntryKind::Quicklink), &value(EntryKind::Quicklink)));
+        let form = Mode::ExtensionView { title: String::new(), view: serde_json::json!({"kind":"form", "xcastSnippet":true}) };
+        assert!(!abandons_emoji_snippet_draft(&Mode::EmojiSearch, &form));
+        assert!(abandons_emoji_snippet_draft(&form, &Mode::Search));
     }
 
     #[test]
@@ -629,6 +633,7 @@ fn update_host_form_field(
             && !view["xcastSaas"].is_string()
             && view["xcastLocalSettings"] != true
             && view["xcastEmojiKeywords"] != true
+            && view["xcastSnippet"] != true
             && view["xcastLocalAI"] != true
             && view["xcastDockerSettings"] != true
             && !view["xcastScriptEntry"].is_object())
@@ -2186,6 +2191,23 @@ mod action_tests {
     }
 
     #[test]
+    fn snippet_form_keeps_each_local_field_edit() {
+        let mut view = serde_json::json!({"kind":"form", "xcastSnippet":true, "fields":[
+            {"id":"name", "kind":"textfield", "value":"old"},
+            {"id":"body", "kind":"textarea", "value":"old"},
+            {"id":"keyword", "kind":"textfield", "value":""}
+        ]});
+        for (index, value) in ["Name", "first\nsecond", ";hello"].into_iter().enumerate() {
+            assert!(super::update_host_form_field(&mut view, index, serde_json::json!(value)));
+        }
+        assert_eq!(view["fields"][1]["value"], "first\nsecond");
+        let mode = super::Mode::ExtensionView { title: String::new(), view };
+        assert!(super::inline_emoji_enabled(&mode, 0, false));
+        assert!(super::inline_emoji_enabled(&mode, 1, false));
+        assert!(!super::inline_emoji_enabled(&mode, 2, false));
+    }
+
+    #[test]
     fn native_developer_form_keeps_edits_without_a_worker() {
         let mut view = serde_json::json!({"kind":"form", "developerHub":true,
             "fields":[{"id":"tool","value":"echo"},{"id":"input","value":"{}"}]});
@@ -3280,6 +3302,7 @@ struct Launcher {
 
 enum HostForm {
     Clipboard,
+    Snippet(Option<String>),
     EmojiKeywords { query: String, target: String },
     Docker(String),
     DockerInstall(String),
@@ -4261,6 +4284,7 @@ impl Launcher {
                 }
                 "enter"
                     if matches!(&self.mode, Mode::Note { .. } | Mode::Arguments { .. })
+                        || matches!(self.host_form, Some(HostForm::Snippet(_)))
                         || matches!(&self.mode, Mode::ExtensionView { view, .. }
                             if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea") =>
                 {
@@ -6496,7 +6520,7 @@ impl Launcher {
         if self.expansion_request.is_some() {
             self.set_mode(Mode::Search, "", "Search apps and commands", cx);
             cx.hide();
-        } else if self.emoji_snippet_return.is_some() && matches!(self.mode, Mode::Name { .. } | Mode::Value { .. }) {
+        } else if self.emoji_snippet_return.is_some() && (matches!(self.mode, Mode::Name { .. } | Mode::Value { .. }) || matches!(self.host_form, Some(HostForm::Snippet(_)))) {
             self.return_to_emoji_snippet_parent(cx);
         } else if matches!(self.mode, Mode::ClipboardHistory) && self.clipboard_confirm_clear {
             self.clipboard_confirm_clear = false;
@@ -7040,6 +7064,10 @@ impl Launcher {
         keyword: Option<String>,
         cx: &mut Context<Self>,
     ) {
+        if kind == EntryKind::Snippet {
+            self.open_snippet_form(None, name, value, keyword.unwrap_or_default(), cx);
+            return;
+        }
         let placeholder = if kind == EntryKind::Quicklink {
             "Quicklink name"
         } else {
@@ -7061,12 +7089,40 @@ impl Launcher {
         self.status = None;
     }
 
+    fn open_snippet_form(&mut self, id: Option<String>, name: String, body: String, keyword: String, cx: &mut Context<Self>) {
+        let editing = id.is_some();
+        self.set_host_form(HostForm::Snippet(id), Mode::ExtensionView {
+            title: i18n::text(if editing { "Edit Snippet" } else { "Create Snippet" }),
+            view: serde_json::json!({"kind":"form", "xcastSnippet":true, "fields":[
+                {"id":"name", "kind":"textfield", "title":i18n::text("Name"), "value":name},
+                {"id":"body", "kind":"textarea", "title":i18n::text("Text"), "value":body},
+                {"id":"keyword", "kind":"textfield", "title":i18n::text("Keyword"), "value":keyword}
+            ], "actions":[{"id":"save", "title":i18n::text("Save Snippet")}]}),
+        }, &name, "Name", cx);
+        self.selected = usize::from(editing);
+        self.show_selected_form_field(cx);
+        if !editing {
+            self.input.update(cx, |input, cx| {
+                let length = input.text().encode_utf16().count();
+                input.set_accessible_selection(0, length, cx);
+            });
+        }
+        self.status = None;
+    }
+
     fn begin_edit(&mut self, cx: &mut Context<Self>) {
         let Some(entry) = self.entries.get(self.selected).cloned() else {
             return;
         };
         if entry.kind == EntryKind::Note {
             self.begin_note(Some(entry), cx);
+            return;
+        }
+        if entry.kind == EntryKind::Snippet {
+            match self.store.snippet_keyword(&entry.id) {
+                Ok(keyword) => self.open_snippet_form(Some(entry.id), entry.title, entry.target, keyword.unwrap_or_default(), cx),
+                Err(error) => self.status = Some(error.to_string()),
+            }
             return;
         }
         if !matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
@@ -7200,6 +7256,19 @@ impl Launcher {
             Mode::Search | Mode::FileSearch => return self.launch(cx),
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
+                if let Some(HostForm::Snippet(id)) = &self.host_form {
+                    let field = |index: usize| if self.selected == index { raw_value.as_str() } else { view["fields"][index]["value"].as_str().unwrap_or("") };
+                    let name = field(0).trim();
+                    let body = field(1);
+                    let keyword = field(2);
+                    if name.is_empty() { bail!("Name is required"); }
+                    if body.trim().is_empty() { bail!("Value is required"); }
+                    let id = id.clone().unwrap_or_else(new_emoji_snippet_id);
+                    self.store.upsert_snippet_with_keyword(&Entry { id, kind: EntryKind::Snippet, title: name.to_owned(), subtitle: "Copy snippet".into(), target: body.to_owned() }, keyword)?;
+                    if self.emoji_snippet_return.is_some() { self.return_to_emoji_snippet_parent(cx); }
+                    else { self.set_mode(Mode::Search, "", "Search apps and commands", cx); self.refresh(); }
+                    return Ok(());
+                }
                 if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
                     let (query, target) = (query.clone(), target.clone());
                     let cancel = extension_actions(view, self.selected).get(action_selection).and_then(|action| action["id"].as_str()) == Some("cancel");
