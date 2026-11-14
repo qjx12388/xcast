@@ -27,12 +27,18 @@ def parse_args():
     parser.add_argument("--require-dbus", action="store_true",
                         help="require the D-Bus activation route "
                              "(run under dbus-run-session)")
-    parser.add_argument("binary", help="path to the built xcast-launcher")
-    return parser.parse_args()
+    parser.add_argument("--self-test", action="store_true",
+                        help="run pure-Python helper checks and exit")
+    parser.add_argument("binary", nargs="?",
+                        help="path to the built xcast-launcher")
+    args = parser.parse_args()
+    if not args.self_test and not args.binary:
+        parser.error("binary is required unless --self-test is given")
+    return args
 
 
 ARGS = parse_args()
-BINARY = Path(ARGS.binary).resolve()
+BINARY = Path(ARGS.binary).resolve() if ARGS.binary else None
 ENV = dict(os.environ, XCAST_LANGUAGE="en", XCAST_HOTKEY="ctrl+alt+F12",
            XCAST_AI_AVAILABLE="0")
 
@@ -58,6 +64,20 @@ def probe(*args):
 xdotool_errors = []
 
 
+def classify_search(result):
+    """Classify one xdotool search result. xdotool's cmd_search exits 1 with
+    empty stderr when nothing matches: that is a true zero-window observation
+    ([]), not a tool error. Only other failures are tool errors (None), and
+    their stderr is recorded for diagnostics."""
+    if result.returncode == 0:
+        return result.stdout.split()
+    if result.returncode == 1 and not result.stderr.strip():
+        return []
+    xdotool_errors.append(
+        f"xdotool search rc={result.returncode}: {result.stderr.strip()}")
+    return None
+
+
 def wait_for(check, label, timeout=15):
     deadline = time.monotonic() + timeout
     while True:
@@ -70,14 +90,26 @@ def wait_for(check, label, timeout=15):
 
 
 def windows_for(pid):
-    """Visible windows named XCast owned by pid. None means xdotool itself
-    failed (transient X error), which must not read as zero windows."""
-    result = probe("xdotool", "search", "--onlyvisible", "--pid", str(pid),
-                   "--name", "XCast")
-    if result.returncode != 0:
-        xdotool_errors.append(result.stderr.strip())
-        return None
-    return result.stdout.split()
+    """Visible windows named XCast owned by pid: [] means the window is truly
+    gone; None means xdotool itself failed and the count is unknown."""
+    return classify_search(probe("xdotool", "search", "--onlyvisible",
+                                 "--pid", str(pid), "--name", "XCast"))
+
+
+def self_test():
+    """Pure-Python checks for xdotool search exit-code classification."""
+    def fake(rc, out="", err=""):
+        return subprocess.CompletedProcess(args=["xdotool"], returncode=rc,
+                                           stdout=out, stderr=err)
+    assert classify_search(fake(0, "123\n456\n")) == ["123", "456"]
+    assert classify_search(fake(1)) == [], \
+        "exit 1 with empty stderr is a true zero-window observation"
+    recorded = len(xdotool_errors)
+    assert classify_search(fake(1, err="X error")) is None
+    assert classify_search(fake(2)) is None
+    assert len(xdotool_errors) == recorded + 2, \
+        "tool errors must be recorded for diagnostics"
+    print("PASS: xdotool search classification self-test")
 
 
 def expect_single_window(process, label, window=None):
@@ -137,6 +169,9 @@ def stop(process):
 
 
 def main():
+    if ARGS.self_test:
+        self_test()
+        return
     if ARGS.require_dbus:
         assert os.environ.get("DBUS_SESSION_BUS_ADDRESS"), \
             "--require-dbus needs a session bus; run under dbus-run-session"
