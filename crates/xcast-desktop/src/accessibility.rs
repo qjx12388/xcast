@@ -646,6 +646,14 @@ impl Launcher {
                 }
             }
         }
+        if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open {
+            for (id, label) in [("emoji-category", "Category"), ("emoji-columns", "Grid Columns")] {
+                let mut item = node(id, "AXButton", &crate::i18n::text(label), "");
+                item["press"] = json!(true);
+                item["value"] = if id == "emoji-category" { json!(self.emoji_category.clone().unwrap_or_else(|| crate::i18n::text("All Categories"))) } else { json!(self.emoji_preferences.grid_columns.to_string()) };
+                nodes.push(item);
+            }
+        }
         if matches!(self.mode, Mode::Search) && !self.action_panel_open {
             let mut settings = node("settings", "AXButton", &crate::i18n::text("XCast Settings, Command comma"), "");
             settings["press"] = json!(true);
@@ -845,6 +853,10 @@ impl Launcher {
                         let _ = control.send(item["message"].clone());
                     }
                     Ok(())
+                } else if id == "emoji-category" && matches!(self.mode, Mode::EmojiSearch) {
+                    self.emoji_open_menu(EmojiMenu::Category, cx); Ok(())
+                } else if id == "emoji-columns" && matches!(self.mode, Mode::EmojiSearch) {
+                    self.emoji_open_menu(EmojiMenu::Columns, cx); Ok(())
                 } else if id == "settings" {
                     self.open_settings(cx);
                     Ok(())

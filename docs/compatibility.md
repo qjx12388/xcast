@@ -37,10 +37,21 @@ clipboard action runs at a time. Escape restores the root query and command.
 The Windows/Linux preview provides copying, Ctrl-period pinning, per-use tone
 choices and a default-tone control; native insertion remains open there.
 
+Both launchers display an actual grid with 6–10 columns and category filters.
+macOS uses Cmd-minus/plus to resize and Cmd-0 to reset; the Windows/Linux preview
+uses Ctrl. The preview requires at least 620×580 pixels to keep the grid and
+controls usable. XCast chooses eight columns as its default, clamps at the
+endpoints and persists the width locally. Category selection lasts for the picker session;
+the filters use the catalog's 13 group names. Filtering occurs before pins and
+the result cap. Arrow keys move between cells and rows, with selected-cell
+feedback and scrolling. The public Raycast manual documents the column range,
+resize/reset shortcuts and category filters, but does not establish its numerical
+default, persistence, complete category list or exact navigation semantics.
+See the [grid reference and evidence](evidence/2026-11-14-r2-emoji-grid/README.md).
+
 The catalog and picker require no account or network. UI labels are localized;
-catalog names and keywords are English. Category filters, the configurable
-reference grid, custom keywords, inline colon completion, AI suggestions and
-locale-specific catalog names remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
+catalog names and keywords are English. Custom keywords, inline colon completion,
+AI suggestions and locale-specific catalog names remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
 distinguishes documented behavior from unknown runtime details.
 [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
 record platform coverage; native Windows validation remains open by user choice.

@@ -371,7 +371,7 @@ fn emoji_entries(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPref
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum EmojiMenu { CopyTone, PasteTone, DefaultTone, PrimaryAction }
+enum EmojiMenu { CopyTone, PasteTone, DefaultTone, PrimaryAction, Category, Columns }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum EmojiAction { Copy, Paste, PasteKeepOpen }
@@ -2958,6 +2958,7 @@ struct Launcher {
     emoji_preferences: xcast_core::emoji_symbols::EmojiPreferences,
     emoji_preferences_error: Option<String>,
     emoji_menu: Option<EmojiMenu>,
+    emoji_category: Option<String>,
     emoji_action_pending: bool,
     emoji_generation: u64,
     tag_option_selection: usize,
@@ -3121,11 +3122,20 @@ impl Launcher {
 
     fn emoji_actions(&self) -> serde_json::Value {
         use xcast_core::emoji_symbols::EmojiPrimaryAction;
+        if self.emoji_menu == Some(EmojiMenu::Category) {
+            let mut items = vec![serde_json::json!({"id":"category:0", "title":i18n::text("All Categories")})];
+            items.extend(xcast_core::emoji_symbols::categories().iter().enumerate().map(|(index, category)| serde_json::json!({"id":format!("category:{}", index + 1), "title":category})));
+            return serde_json::Value::Array(items);
+        }
+        if self.emoji_menu == Some(EmojiMenu::Columns) {
+            return serde_json::Value::Array((6..=10).map(|n| serde_json::json!({"id":format!("columns:{n}"), "title":format!("{n}")})).collect());
+        }
         let Some(entry) = self.entries.get(self.selected) else { return serde_json::json!([]); };
         if let Some(menu) = self.emoji_menu {
             return match menu {
                 EmojiMenu::CopyTone | EmojiMenu::PasteTone => serde_json::Value::Array(emoji_tone_choices(&entry.target).iter().enumerate().map(|(index, item)| serde_json::json!({"id":format!("variant:{index}"), "title":format!("{}  {}", item.value, item.name)})).collect()),
                 EmojiMenu::DefaultTone => serde_json::Value::Array(["Default", "Light", "Medium-Light", "Medium", "Medium-Dark", "Dark"].iter().enumerate().map(|(index, title)| serde_json::json!({"id":format!("default-tone:{index}"), "title":i18n::text(title)})).collect()),
+                EmojiMenu::Category | EmojiMenu::Columns => unreachable!(),
                 EmojiMenu::PrimaryAction => serde_json::json!([{"id":"primary:paste", "title":i18n::text("Paste")}, {"id":"primary:copy", "title":i18n::text("Copy to Clipboard")}]),
             };
         }
@@ -3145,6 +3155,8 @@ impl Launcher {
         }
         actions.push(serde_json::json!({"id":"default_tone", "title":i18n::text("Default Skin Tone")}));
         actions.push(serde_json::json!({"id":"primary_action", "title":i18n::text("Primary Action")}));
+        actions.push(serde_json::json!({"id":"emoji_category", "title":i18n::text("Category")}));
+        actions.push(serde_json::json!({"id":"emoji_columns", "title":i18n::text("Grid Columns")}));
         serde_json::Value::Array(actions)
     }
 
@@ -3156,6 +3168,31 @@ impl Launcher {
         self.action_input.update(cx, |input, cx| input.set_text("", cx));
         self.action_panel_scroll.scroll_to_item(0);
         cx.notify();
+    }
+
+    fn emoji_move_selection(&mut self, key: &str) {
+        let columns = usize::from(self.emoji_preferences.grid_columns);
+        let count = self.entries.len();
+        let previous = self.selected;
+        match key {
+            "left" if self.selected % columns > 0 => self.selected -= 1,
+            "right" if self.selected % columns + 1 < columns && self.selected + 1 < count => self.selected += 1,
+            "up" if self.selected >= columns => self.selected -= columns,
+            "down" if self.selected + columns < count => self.selected += columns,
+            "down" if count > 0 && self.selected / columns < (count - 1) / columns => self.selected = count - 1,
+            _ => {}
+        }
+        if self.selected != previous { self.notify_item_selection(); }
+    }
+
+    fn emoji_set_columns(&mut self, columns: u8, cx: &mut Context<Self>) -> Result<()> {
+        let mut preferences = self.store.emoji_preferences()?;
+        preferences.grid_columns = columns.clamp(6, 10);
+        self.store.set_emoji_preferences(&preferences)?;
+        self.emoji_preferences = preferences; self.emoji_preferences_error = None;
+        self.emoji_generation = self.emoji_generation.wrapping_add(1);
+        self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
+        cx.notify(); Ok(())
     }
 
     fn emoji_toggle_pin(&mut self, cx: &mut Context<Self>) -> Result<()> {
@@ -3170,7 +3207,7 @@ impl Launcher {
         let query = self.query.clone();
         self.refresh_emoji(&query);
         self.selected = self.entries.iter().position(|item| item.target == value).unwrap_or(0);
-        self.results_scroll.scroll_to_item(self.selected);
+        self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
         cx.notify();
         Ok(())
     }
@@ -3195,7 +3232,7 @@ impl Launcher {
     fn refresh_emoji(&mut self, query: &str) {
         if self.query != query { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
         self.query = query.to_owned();
-        self.entries = emoji_entries(query, &self.emoji_preferences);
+        self.entries = xcast_core::emoji_symbols::search_in_category(query, 500, &self.emoji_preferences, self.emoji_category.as_deref()).into_iter().map(|item| Entry { id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: item.name.clone(), subtitle: item.category.clone(), target: item.value.clone() }).collect();
         self.selected = 0;
         self.results_scroll.scroll_to_item(0);
         self.status = Some(match &self.emoji_preferences_error { Some(error) => format!("Emoji preferences could not be loaded: {error}"), None => "Offline English catalog · up to 500 results".into() });
@@ -3260,6 +3297,18 @@ impl Launcher {
     fn submit_launcher_action(&mut self, index: usize, cx: &mut Context<Self>) -> Result<()> {
         let actions = self.current_actions();
         let Some(id) = actions[index]["id"].as_str() else { return Ok(()); };
+        if matches!(self.mode, Mode::EmojiSearch) && self.emoji_menu == Some(EmojiMenu::Category) {
+          if let Some(index) = id.strip_prefix("category:").and_then(|n| n.parse::<usize>().ok()) {
+            self.emoji_category = if index == 0 { None } else { Some(xcast_core::emoji_symbols::categories().get(index - 1).context("Invalid category")?.to_string()) };
+            self.emoji_menu = None; self.action_panel_open = false; self.emoji_generation = self.emoji_generation.wrapping_add(1);
+            let query = self.query.clone(); self.refresh_emoji(&query); cx.notify(); return Ok(());
+          }
+        }
+        if matches!(self.mode, Mode::EmojiSearch) && self.emoji_menu == Some(EmojiMenu::Columns) {
+          if let Some(columns) = id.strip_prefix("columns:").and_then(|n| n.parse::<u8>().ok()) {
+            self.emoji_menu = None; self.action_panel_open = false; self.emoji_set_columns(columns, cx)?; return Ok(());
+          }
+        }
         let Some(entry) = self.entries.get(self.selected).cloned() else { return Ok(()); };
         self.action_panel_open = false;
         self.action_selection = 0;
@@ -3308,6 +3357,8 @@ impl Launcher {
             "paste_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PasteTone, cx),
             "default_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::DefaultTone, cx),
             "primary_action" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PrimaryAction, cx),
+            "emoji_category" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Category, cx),
+            "emoji_columns" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Columns, cx),
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
             "reveal" => { Command::new("/usr/bin/open").arg("-R").arg(&entry.target).spawn()?; }
             "quick_look" if matches!(self.mode, Mode::FileSearch) => {
@@ -3899,6 +3950,10 @@ impl Launcher {
             {
                 self.open_form_date_picker(cx);
             }
+            "up" | "down" if matches!(self.mode, Mode::EmojiSearch) && (event.keystroke.modifiers.platform || event.keystroke.modifiers.alt || event.keystroke.modifiers.control || event.keystroke.modifiers.shift) => {}
+            "left" | "right" | "up" | "down" if matches!(self.mode, Mode::EmojiSearch) && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift => {
+                self.emoji_move_selection(&event.keystroke.key);
+            }
             "up" if matches!(
                 self.mode,
                 Mode::Search
@@ -3924,6 +3979,7 @@ impl Launcher {
                     } else {
                         self.selected = self.selected.saturating_sub(1);
                     }
+
                 } else {
                     self.selected = self.selected.saturating_sub(1);
                 }
@@ -3971,6 +4027,7 @@ impl Launcher {
                     } else {
                         self.selected = (self.selected + 1).min(count.saturating_sub(1));
                     }
+
                 } else {
                     self.selected = (self.selected + 1).min(count.saturating_sub(1));
                 }
@@ -5464,7 +5521,9 @@ impl Launcher {
     }
 
     fn notify_item_selection(&mut self) {
-        if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) {
+        if matches!(self.mode, Mode::EmojiSearch) {
+            self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
+        } else if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::ClipboardHistory) {
             self.results_scroll.scroll_to_item(self.selected);
         }
         if let Mode::ExtensionView { view, .. } = &self.mode {
@@ -8876,6 +8935,7 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:emoji-symbols" {
+            self.emoji_category = None;
             self.set_mode(Mode::EmojiSearch, "", "Search English emoji and symbols", cx);
             self.refresh_emoji("");
             return Ok(());
@@ -9538,7 +9598,7 @@ impl Render for Launcher {
             self.request_entry_icons(cx);
         }
         let rows = self.entries.iter().enumerate()
-            .filter(|_| matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch))
+            .filter(|_| matches!(self.mode, Mode::Search | Mode::FileSearch))
             .map(|(index, entry)| {
                 let selected = index == self.selected;
                 let (symbol, kind) = if matches!(self.mode, Mode::EmojiSearch) { ("text-16", "Emoji or Symbol") } else { match entry.kind {
@@ -9590,6 +9650,32 @@ impl Render for Launcher {
                         div().text_color(colors.muted).text_size(px(12.)).child("★")))
                     .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
             }).collect::<Vec<_>>();
+        let emoji_rows = if matches!(self.mode, Mode::EmojiSearch) {
+            let columns = usize::from(self.emoji_preferences.grid_columns);
+            self.entries.chunks(columns).enumerate().map(|(row_index, entries)| {
+                let cells = entries.iter().enumerate().map(|(column, entry)| {
+                    let index = row_index * columns + column;
+                    div().id(("emoji-cell", index)).relative().child(accessibility::frame(format!("entry:{}", entry.id)))
+                        .flex_1().h(px(48.)).flex().items_center().justify_center().rounded(px(8.))
+                        .when(index == self.selected, |cell| cell.bg(colors.surface))
+                        .hover(|cell| cell.bg(colors.hover))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| { this.selected = index; this.notify_item_selection(); cx.notify(); }))
+                        .child(div().flex_1().min_w_0().text_center().text_size(px(25.)).child(entry.target.clone()))
+                        .when(self.emoji_preferences.favorites.contains(&entry.target), |cell| cell.child(div().text_size(px(10.)).text_color(colors.muted).child("★")))
+                }).collect::<Vec<_>>();
+                div().flex().px_2().flex_shrink_0().children(cells).children((entries.len()..columns).map(|_| div().flex_1()))
+            }).collect::<Vec<_>>()
+        } else { Vec::new() };
+        let emoji_toolbar = matches!(self.mode, Mode::EmojiSearch).then(|| {
+            div().flex().items_center().gap_3().px_4().py_2().text_size(px(12.)).text_color(colors.muted)
+                .child(div().id("emoji-category").flex_shrink_0().relative().child(accessibility::frame("emoji-category"))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Category, cx)))
+                    .child(format!("{}: {} ▾", i18n::text("Category"), self.emoji_category.clone().unwrap_or_else(|| i18n::text("All Categories")))))
+                .child(div().id("emoji-columns").ml_3().flex_shrink_0().relative().child(accessibility::frame("emoji-columns"))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Columns, cx)))
+                    .child(format!("{}: {} ▾", i18n::text("Grid Columns"), self.emoji_preferences.grid_columns)))
+                .when_some(self.entries.get(self.selected), |row, entry| row.child(div().ml_auto().min_w_0().overflow_hidden().text_ellipsis().child(format!("{} · {}{}", entry.title, entry.subtitle, if self.emoji_preferences.favorites.contains(&entry.target) { " · ★" } else { "" }))))
+        });
         let clipboard_toolbar = matches!(self.mode, Mode::ClipboardHistory).then(|| {
             let settings = &self.clipboard_settings;
             let actions = [
@@ -11203,6 +11289,7 @@ impl Render for Launcher {
             .when_some(self.remote_permission.clone(), |view, state| view.child(
                 div().px_4().pb_2().text_sm().text_color(colors.muted).child(state)
             ))
+            .when_some(emoji_toolbar, |view, row| view.child(row))
             .when_some(clipboard_toolbar, |view, row| view.child(row))
             .when_some(snippet_expansion_panel, |view, row| view.child(row))
             .when_some(expansion_panel, |view, panel| view.child(panel))
@@ -11230,6 +11317,7 @@ impl Render for Launcher {
                             .flex()
                             .flex_col()
                             .children(rows)
+                            .children(emoji_rows)
                             .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |list| list.child(
                                 div().flex().flex_1().flex_col().items_center().justify_center().gap_2().text_size(px(13.))
                                     .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text("No results")))
@@ -12028,6 +12116,7 @@ fn main() -> Result<()> {
                             action_panel_open: false,
                             app_action_pending: false,
                             emoji_menu: None,
+                            emoji_category: None,
                             emoji_action_pending: false,
                             emoji_generation: 0,
                             tag_option_selection: 0,
@@ -12101,6 +12190,15 @@ fn main() -> Result<()> {
                         launcher.open_settings(cx);
                         return true;
                     }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
+                        && launcher.input.read(cx).focus_handle(cx).is_focused(window)
+                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt
+                        && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift
+                        && matches!(event.keystroke.key.as_str(), "left" | "right" | "up" | "down")
+                    {
+                        launcher.emoji_move_selection(&event.keystroke.key);
+                        cx.notify(); return true;
+                    }
                     // macOS can interpret Command-period as cancel before the input's
                     // bubbling key handler sees it. Handle the picker shortcut here.
                     if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open && is_emoji_pin_shortcut(&event.keystroke) {
@@ -12109,6 +12207,19 @@ fn main() -> Result<()> {
                         }
                         cx.notify();
                         return true;
+                    }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open && event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control {
+                        let columns = match event.keystroke.key.as_str() {
+                            "-" if !event.keystroke.modifiers.shift => Some(launcher.emoji_preferences.grid_columns.saturating_sub(1)),
+                            "+" => Some(launcher.emoji_preferences.grid_columns.saturating_add(1)),
+                            "=" if event.keystroke.modifiers.shift => Some(launcher.emoji_preferences.grid_columns.saturating_add(1)),
+                            "0" if !event.keystroke.modifiers.shift => Some(8),
+                            _ => None,
+                        };
+                        if let Some(columns) = columns {
+                            if let Err(error) = launcher.emoji_set_columns(columns, cx) { launcher.status = Some(format!("Emoji preferences could not be saved: {error}")); }
+                            cx.notify(); return true;
+                        }
                     }
                     let Mode::ExtensionView { view, .. } = &launcher.mode else {
                         return false;

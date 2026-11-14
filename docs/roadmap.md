@@ -99,9 +99,10 @@ verifies Open, Finder reveal, preview lifecycle and later preview failure report
 Emoji/symbol search now uses an offline Unicode 17 catalog with CLDR 48 English
 keywords, exact-sequence copy, persistent pins and default/per-use skin tones.
 macOS provides configurable primary copy/paste and paste-and-keep-open; the
-preview supports copying and tone/pin controls. Reference grid/category workflows,
-custom keywords, inline completion, localized catalog names and native Windows
-acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
+preview supports copying and tone/pin controls. Both launchers now provide a
+6–10-column grid, persisted width and catalog-derived category filters
+([grid evidence](evidence/2026-11-14-r2-emoji-grid/README.md)). Custom keywords,
+inline completion, localized catalog names and native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -110,9 +111,9 @@ open. R1's outstanding acceptance gates remain release gates.
   files, folder navigation/sort, Quick Look, duplicate, terminal, share and AI
   handoff; emoji/symbol search, variants, favorites and target-app insertion.
   For the emoji workflow, use the [documented reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md):
-  first persistent pins, default/per-use tones and copy/paste actions; then
-  category navigation and the configurable 6–10-column grid, custom keywords
-  and inline colon completion in XCast inputs. Validate optional AI suggestions
+  persistent pins, default/per-use tones, copy/paste actions, category navigation
+  and the configurable 6–10-column grid are implemented with the platform limits
+  above. Next add custom keywords, then inline colon completion in XCast inputs. Validate optional AI suggestions
   separately from the offline picker. Runtime comparison must establish any
   undocumented ordering, Unicode-copy format and exact interaction details
   before this row can close.

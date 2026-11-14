@@ -22,16 +22,31 @@ pub enum EmojiPrimaryAction {
     Copy,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EmojiPreferences {
     pub favorites: Vec<String>,
     pub default_skin_tone: Option<SkinTone>,
     pub primary_action: EmojiPrimaryAction,
+    pub grid_columns: u8,
+}
+
+impl Default for EmojiPreferences {
+    fn default() -> Self {
+        Self {
+            favorites: Vec::new(),
+            default_skin_tone: None,
+            primary_action: EmojiPrimaryAction::default(),
+            grid_columns: 8,
+        }
+    }
 }
 
 impl EmojiPreferences {
     fn validate(&self) -> Result<()> {
+        if !(6..=10).contains(&self.grid_columns) {
+            bail!("emoji grid columns must be between 6 and 10");
+        }
         let mut seen = HashSet::new();
         if self.favorites.len() > 1000
             || self.favorites.iter().any(|value| {
@@ -97,6 +112,18 @@ pub fn entries() -> &'static [EmojiSymbol] {
             })
             .collect()
     })
+}
+
+/// Catalog categories in their first-appearance order.
+pub fn categories() -> Vec<&'static str> {
+    let mut seen = HashSet::new();
+    entries()
+        .iter()
+        .filter_map(|entry| {
+            seen.insert(entry.category.as_str())
+                .then_some(entry.category.as_str())
+        })
+        .collect()
 }
 
 /// Return catalog-defined skin-tone variants, including the unmodified member.
@@ -201,6 +228,15 @@ pub fn search_with_preferences(
     limit: usize,
     prefs: &EmojiPreferences,
 ) -> Vec<&'static EmojiSymbol> {
+    search_in_category(query, limit, prefs, None)
+}
+
+pub fn search_in_category(
+    query: &str,
+    limit: usize,
+    prefs: &EmojiPreferences,
+    category: Option<&str>,
+) -> Vec<&'static EmojiSymbol> {
     if limit == 0 {
         return Vec::new();
     }
@@ -209,6 +245,7 @@ pub fn search_with_preferences(
     let mut seen = HashSet::new();
     let mut matches: Vec<_> = search(query, entries().len())
         .into_iter()
+        .filter(|entry| category.is_none_or(|category| entry.category == category))
         .filter_map(|entry| {
             let selected = if exact_query || favorites.contains(entry.value.as_str()) {
                 entry
@@ -240,13 +277,13 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static EmojiSymbol> {
         .filter_map(|(index, entry)| {
             let name = entry.name.to_lowercase();
             let keywords = entry.keywords.to_lowercase();
+            let category = entry.category.to_lowercase();
             if entry.value == original {
                 return Some((0u8, index, entry));
             }
-            if !terms
-                .iter()
-                .all(|term| name.contains(term) || keywords.contains(term))
-            {
+            if !terms.iter().all(|term| {
+                name.contains(term) || keywords.contains(term) || category.contains(term)
+            }) {
                 return None;
             }
             let rank = if name == query {
@@ -316,6 +353,7 @@ mod tests {
             favorites: vec!["👍".into()],
             default_skin_tone: Some(SkinTone::Medium),
             primary_action: EmojiPrimaryAction::Copy,
+            grid_columns: 9,
         };
         store.set_emoji_preferences(&prefs).unwrap();
         assert!(store.pending_launcher_settings().unwrap().is_empty());
@@ -335,6 +373,90 @@ mod tests {
             .unwrap();
         assert!(store.emoji_preferences().is_err());
         assert!(store.set_emoji_preferences(&prefs).is_err());
+        let saved: String = store
+            .db
+            .query_row("SELECT value FROM emoji_preferences", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, corrupt);
+    }
+    #[test]
+    fn categories_filter_before_pin_mapping_and_limit() {
+        let groups = categories();
+        assert_eq!(groups.len(), groups.iter().collect::<HashSet<_>>().len());
+        assert_eq!(groups[0], entries()[0].category);
+        assert!(entries()
+            .iter()
+            .all(|entry| groups.contains(&entry.category.as_str())));
+        let prefs = EmojiPreferences {
+            favorites: vec!["∑".into(), "👍".into()],
+            default_skin_tone: Some(SkinTone::Dark),
+            ..Default::default()
+        };
+        let results = search_in_category("", 1, &prefs, Some("People & Body"));
+        assert_eq!(results[0].value, "👍");
+        assert!(search_in_category("∑", 10, &prefs, Some("People & Body")).is_empty());
+        assert_eq!(
+            search_in_category("👍", 1, &prefs, Some("People & Body"))[0].value,
+            "👍"
+        );
+        assert_eq!(
+            search_in_category("👍🏽", 1, &prefs, Some("People & Body"))[0].value,
+            "👍🏽"
+        );
+        assert!(search_in_category("", 5, &prefs, Some("invalid category")).is_empty());
+        assert_eq!(
+            search_with_preferences("smile", 10, &prefs),
+            search_in_category("smile", 10, &prefs, None)
+        );
+        assert!(search("currency symbols", 100)
+            .iter()
+            .any(|entry| entry.value == "€"));
+        assert!(search("currency euro", 100)
+            .iter()
+            .any(|entry| entry.value == "€"));
+        assert_eq!(
+            search_in_category(
+                "thumbs up",
+                1,
+                &EmojiPreferences {
+                    default_skin_tone: Some(SkinTone::Dark),
+                    ..Default::default()
+                },
+                Some("People & Body")
+            )[0]
+            .value,
+            "👍🏿"
+        );
+    }
+
+    #[test]
+    fn grid_preferences_migrate_and_reject_invalid_values_without_overwriting() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let old = r#"{"favorites":["👍"],"default_skin_tone":null,"primary_action":"Copy"}"#;
+        store
+            .db
+            .execute("INSERT INTO emoji_preferences VALUES(1,?1)", [old])
+            .unwrap();
+        let mut prefs = store.emoji_preferences().unwrap();
+        assert_eq!(prefs.grid_columns, 8);
+        prefs.grid_columns = 6;
+        store.set_emoji_preferences(&prefs).unwrap();
+        prefs.grid_columns = 10;
+        store.set_emoji_preferences(&prefs).unwrap();
+        for invalid in [5, 11] {
+            prefs.grid_columns = invalid;
+            assert!(store.set_emoji_preferences(&prefs).is_err());
+            assert_eq!(store.emoji_preferences().unwrap().grid_columns, 10);
+        }
+        let corrupt = r#"{"grid_columns":11}"#;
+        store
+            .db
+            .execute("UPDATE emoji_preferences SET value=?1", [corrupt])
+            .unwrap();
+        assert!(store.emoji_preferences().is_err());
+        assert!(store
+            .set_emoji_preferences(&EmojiPreferences::default())
+            .is_err());
         let saved: String = store
             .db
             .query_row("SELECT value FROM emoji_preferences", [], |row| row.get(0))

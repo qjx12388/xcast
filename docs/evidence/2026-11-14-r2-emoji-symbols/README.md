@@ -115,8 +115,9 @@ Debug binary SHA-256:
 
 Catalog names/keywords remain English, though picker UI labels use the existing
 localization system. OS/font support controls visible glyphs. macOS displays up
-to 500 search matches. Category navigation, the configurable 6–10-column grid,
-custom keywords, inline colon completion, AI suggestions and localized catalog
+to 500 search matches. Category navigation and the configurable 6–10-column
+grid were added in the [following batch](../2026-11-14-r2-emoji-grid/README.md).
+Custom keywords, inline colon completion, AI suggestions and localized catalog
 names remain open. Exact reference runtime behavior has not been established.
 Native Windows validation remains open by user choice after GitHub billing
 blocked the validation job. Preview insertion, Wayland, physical keyboard/IME

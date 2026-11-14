@@ -3903,5 +3903,55 @@
     "已固定",
     "已釘選",
     "ピン留め済み"
+  ],
+  "Category": [
+    "类别",
+    "類別",
+    "カテゴリー"
+  ],
+  "All Categories": [
+    "所有类别",
+    "所有類別",
+    "すべてのカテゴリー"
+  ],
+  "Grid Columns": [
+    "网格列数",
+    "網格欄數",
+    "グリッド列数"
+  ],
+  "Previous Category": [
+    "上一个类别",
+    "上一個類別",
+    "前のカテゴリー"
+  ],
+  "Next Category": [
+    "下一个类别",
+    "下一個類別",
+    "次のカテゴリー"
+  ],
+  "Decrease Columns": [
+    "减少列数",
+    "減少欄數",
+    "列を減らす"
+  ],
+  "Increase Columns": [
+    "增加列数",
+    "增加欄數",
+    "列を増やす"
+  ],
+  "Reset Columns": [
+    "重置列数",
+    "重設欄數",
+    "列数をリセット"
+  ],
+  "←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset": [
+    "←→↑↓ · 选择   Enter · 复制   Esc · 返回   Ctrl+. · 固定/取消固定   Ctrl+Alt+←/→ · 类别   Ctrl+-/+ · 列数   Ctrl+0 · 重置",
+    "←→↑↓ · 選取   Enter · 複製   Esc · 返回   Ctrl+. · 釘選/取消釘選   Ctrl+Alt+←/→ · 類別   Ctrl+-/+ · 欄數   Ctrl+0 · 重設",
+    "←→↑↓ · 選択   Enter · コピー   Esc · 戻る   Ctrl+. · ピン留め/解除   Ctrl+Alt+←/→ · カテゴリー   Ctrl+-/+ · 列数   Ctrl+0 · リセット"
+  ],
+  "Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone": [
+    "Ctrl+Alt+C · 肤色   Ctrl+Shift+T · 默认肤色",
+    "Ctrl+Alt+C · 膚色   Ctrl+Shift+T · 預設膚色",
+    "Ctrl+Alt+C · 肌の色   Ctrl+Shift+T · 既定の肌の色"
   ]
 }

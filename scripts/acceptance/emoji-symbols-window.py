@@ -95,6 +95,32 @@ def open_setting(label, index):
     choose(index)
 def first_result():
     return next((row.get('id') for row in tree() if str(row.get('id','')).startswith('entry:emoji:')), None)
+def results():
+    return [row for row in tree() if str(row.get('id','')).startswith('entry:emoji:')]
+def selected_id():
+    return next((row['id'] for row in results() if row.get('selected')), None)
+def selected(expected, label):
+    wait(lambda:selected_id()==expected, label)
+def control_value(id):
+    return next((row.get('value') for row in tree() if row.get('id')==id), None)
+def grid_geometry(columns):
+    wait(lambda:len(results()) > columns and results()[0]['frame'][2] > 0, 'visible grid geometry')
+    rows = results()
+    assert control_value('emoji-columns') == str(columns), 'accessible column value'
+    assert len(rows) > columns, 'grid needs at least two rows'
+    first = rows[:columns+1]
+    frames = [row['frame'] for row in first]
+    assert all(frame[2] > 0 and frame[3] > 0 for frame in frames), 'grid cells must have size: ' + repr(frames)
+    assert all(abs(frame[1]-frames[0][1]) < 1 for frame in frames[:columns]), 'first grid row'
+    assert all(frames[i][0] < frames[i+1][0] for i in range(columns-1)), 'grid columns ordered'
+    assert frames[columns][1] > frames[0][1] and abs(frames[columns][0]-frames[0][0]) < 1, 'next grid row'
+    return frames
+def grid_screenshot(columns):
+    assert f.front_pid() == gui.pid, 'XCast must be frontmost for screenshot'
+    window = next(row for row in tree() if row.get('role')=='AXWindow')
+    x,y,w,h = (round(n) for n in window['frame'])
+    assert w > 0 and h > 0, 'window rectangle'
+    subprocess.run(['screencapture','-x','-R',f'{x},{y},{w},{h}',str(out/f'grid-{columns}.png')],check=True)
 def copy(query, name, value):
     global wrote
     search(query,name); check_owned(); wrote=True; key(36,'using command down')
@@ -108,6 +134,54 @@ try:
     wait(lambda:any(row.get('id')=='entry:xcast:emoji-symbols' for row in tree()),'discover command')
     key(36)
     wait(lambda:any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'browse results')
+    # Grid geometry, keyboard resizing and clamping; capture only our window.
+    grid_geometry(8); grid_screenshot(8)
+    key(27,'using command down'); key(27,'using command down')
+    wait(lambda: len(results()) > 6 and results()[6]['frame'][1] > results()[0]['frame'][1], 'six columns')
+    grid_geometry(6); grid_screenshot(6)
+    key(27,'using command down'); grid_geometry(6)  # lower clamp
+    for _ in range(4): key(24,'using {command down, shift down}')
+    wait(lambda: len(results()) > 10 and results()[10]['frame'][1] > results()[0]['frame'][1], 'ten columns')
+    grid_geometry(10); grid_screenshot(10)
+    key(24,'using {command down, shift down}'); grid_geometry(10)  # upper clamp
+    restart_picker(); grid_geometry(10)  # persisted across process restart
+    key(29,'using command down')
+    wait(lambda:len(results()) > 8 and results()[8]['frame'][1] > results()[0]['frame'][1], 'reset to eight columns')
+    grid_geometry(8)
+    # Navigate rows and stop at boundaries, including a partially filled final row.
+    search('technologist','technologist')
+    cells=results(); assert len(cells)>8 and len(cells)%8, 'need incomplete final row'
+    ids=[row['id'] for row in cells]
+    key(123); selected(ids[0], 'left edge')
+    for _ in range(7): key(124)
+    selected(ids[7], 'right across first row')
+    key(126); selected(ids[7], 'up stops in top row')
+    key(124); selected(ids[7], 'right edge')
+    key(125); selected(ids[15], 'down one row')
+    key(125); selected(ids[-1], 'down clamps to final cell')
+    key(125); selected(ids[-1], 'bottom edge')
+    key(123); selected(ids[-2], 'left in incomplete row')
+    key(126); selected(ids[-10], 'up one row')
+    key(27,'using command down')
+    wait(lambda:selected_id()==ids[-10], 'resize preserves selected cell')
+    selected=next(row for row in results() if row.get('selected'))
+    window=next(row for row in tree() if row.get('role')=='AXWindow')
+    assert selected['frame'][2] > 0 and window['frame'][1] <= selected['frame'][1] < window['frame'][1]+window['frame'][3], 'selected cell remains visible after resize'
+    key(29,'using command down')
+    # The category menu works together with search and returns to all categories.
+    act('set','input',''); wait(lambda:len(results())>10,'browse before category')
+    act('press','emoji-category'); wait(lambda:has('Flags') and has('All Categories'),'category options')
+    choose(9)  # Flags: All Categories followed by eight catalog groups.
+    wait(lambda:control_value('emoji-category')=='Flags','accessible category value')
+    search('united states','flag: United States')
+    assert all(row.get('value')=='Flags' for row in results()), 'category constrains search'
+    act('set','input','n-ary summation')
+    wait(lambda:not results(),'nonmatching category filters result')
+    assert any(row.get('id')=='emoji-category' and row['frame'][2]>0 for row in tree()), 'category control remains visible when empty'
+    act('press','emoji-category'); wait(lambda:has('All Categories'),'category reset options'); choose(0)
+    wait(lambda:control_value('emoji-category')=='All Categories','accessible category reset value')
+    search('n-ary summation','n-ary summation')
+    act('set','input',''); wait(lambda:len(results())>10,'browse after category')
     key(40,'using command down')
     wait(lambda:has('Copy to Clipboard') and has('Paste into Previous Application'),'action panel')
     key(53)
@@ -206,7 +280,7 @@ try:
     check_owned(); key(36)
     wait(lambda:has('Paste failed'), 'visible unavailable target error')
     adopt('👩‍💻')
-    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True}
+    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n'); print(json.dumps(result),flush=True); complete=True
 finally:
     for process in (gui,fixture):
