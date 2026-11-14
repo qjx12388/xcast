@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -251,11 +252,13 @@ def screenshot(name):
     subprocess.run(['screencapture', '-x', '-R', f'{x},{y},{width},{height}', str(out / name)], check=True)
 
 
-def start():
+def start(picker=True):
     global gui
     with (out / 'gui.log').open('a') as log:
         gui = subprocess.Popen([str(binary)], env=env, stdout=log, stderr=subprocess.STDOUT)
     wait(lambda: any(row.get('id') == 'input' for row in tree()), 'launcher input')
+    if not picker:
+        return
     act('set', 'input', 'Search Emoji & Symbols')
     wait(lambda: any(row.get('id') == 'entry:xcast:emoji-symbols' for row in tree()), 'picker command')
     act('focus', 'input')
@@ -310,6 +313,123 @@ def editor_front():
 
 
 try:
+    if os.environ.get('XCAST_SNIPPET_COPY_PROBE') == '1':
+        templates = {
+            'dynamic': '{date}|{time}|{clipboard}|{uuid}',
+            'arguments': '{argument name="Literal"}|{argument name="Default" default="{clipboard}"}|{argument name="UUID" default="{uuid}"}',
+            'private': '{argument name="Literal"}|{clipboard}',
+            'large': 'XCast large copy ' + 'αb' * 10000,
+        }
+        with sqlite3.connect(data / 'xcast.sqlite') as db:
+            db.execute("CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()))")
+            db.executemany("INSERT INTO entries(id,kind,title,target) VALUES (?,'snippet',?,?)", [('copy-' + name, 'Copy probe ' + name, value) for name, value in templates.items()])
+
+        def write_board(items):
+            global owned, owned_items, wrote
+            check_owned()
+            wrote = True
+            result = f.board({'op': 'write', 'expected': owned, 'items': items})
+            current = f.board({'op': 'read'})
+            if current['count'] != result['count'] or current['items'] != items:
+                raise RuntimeError('Test clipboard write could not be verified; current clipboard retained')
+            owned, owned_items = current['count'], current['items']
+
+        def open_snippet(name):
+            query('Copy probe ' + name)
+            wait(lambda: any(row.get('id') == 'entry:copy-' + name and row.get('selected') for row in tree()), 'snippet selected ' + name)
+            key(36)
+
+        def reopen_launcher():
+            subprocess.run(['osascript', '-e', 'tell application "Finder" to activate', '-e', 'tell application "System Events" to key code 106 using {control down, option down, command down}'], check=True)
+            wait(lambda: not picker_hidden() and input_value() is not None, 'reopen launcher')
+
+        write_board([[['public.utf8-plain-text', f.encoded('XCast clipboard fixture')]]])
+        start(False)
+        open_snippet('dynamic')
+        def dynamic_write():
+            current = f.board({'op': 'read'})
+            if current['count'] != owned + 1 or len(current['items']) != 1 or len(current['items'][0]) != 1:
+                return False
+            kind, value = current['items'][0][0]
+            if kind != 'public.utf8-plain-text':
+                return False
+            import base64
+            decoded = base64.b64decode(value).decode('utf-8')
+            if not re.fullmatch(r'\d{4}-\d{2}-\d{2}\|\d{2}:\d{2}:\d{2}\|XCast clipboard fixture\|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}', decoded):
+                return False
+            adopt(decoded)
+            return True
+        wait(dynamic_write, 'dynamic snippet copy')
+        wait(picker_hidden, 'dynamic copy hides launcher')
+        reopen_launcher()
+        open_snippet('arguments')
+        wait(lambda: any(row.get('id') == 'argument:0' for row in tree()), 'argument form')
+        act('set', 'input', '{uuid}')
+        key(36, 'using command down')
+        wait_write('{uuid}|{clipboard}|{uuid}')
+        wait(picker_hidden, 'argument copy hides launcher')
+        reopen_launcher()
+        # Both an empty pasteboard and an owned private marker must be rejected.
+        for items in ([], [[['public.utf8-plain-text', f.encoded('XCast private fixture')], ['org.nspasteboard.ConcealedType', f.encoded('')]]]):
+            write_board(items)
+            open_snippet('private')
+            wait(lambda: any(row.get('id') == 'argument:0' for row in tree()), 'clipboard argument form')
+            act('set', 'input', 'retained')
+            key(36, 'using command down')
+            wait(lambda: has('clipboard') or has('Clipboard'), 'unavailable clipboard error')
+            assert any(row.get('id') == 'argument:0' for row in tree()) and input_value() == 'retained'
+            check_owned()
+            key(53)
+            wait(lambda: not any(row.get('id') == 'argument:0' for row in tree()), 'cancel clipboard argument form')
+        open_snippet('large')
+        wait_write(templates['large'])
+        wait(picker_hidden, 'large copy hides launcher')
+        assert {row[1].removeprefix('Copy probe '): row[2] for row in snippets()} == templates
+        result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'dynamic_tokens': True, 'argument_defaults_literal': True, 'unavailable_and_private_clipboard_retain_form_and_clipboard': True, 'large_plain_copy': True, 'templates_unchanged': True}
+        (out / 'snippet-copy-probe.json').write_text(json.dumps(result, indent=2) + '\n')
+        print(json.dumps(result), flush=True)
+        raise SystemExit(0)
+    if os.environ.get('XCAST_SNIPPET_BODY_PROBE') == '1':
+        start()
+        set_flag('emoji-ai-toggle', 'ai_results', True)
+        query('xcastaibodyprobe')
+        find('🚀', ai=True)
+        probe_results = []
+        for variant in ('ax-immediate', 'ax-synchronized', 'keyboard'):
+            name = 'Probe ' + variant
+            body = 'First line\nSecond line' + ('' if variant == 'keyboard' else ' ❤️')
+            before = snippets()
+            key(1, 'using command down')
+            wait(lambda: field(0).get('focused') and field(1).get('value') == '🚀', 'probe snippet form')
+            act('set', 'field:0', name)
+            wait(lambda: field(0).get('value') == name, 'probe name committed')
+            key(48)
+            wait(lambda: field(1).get('focused'), 'probe body focus')
+            before_body = field(1)
+            if variant == 'keyboard':
+                key(0, 'using command down')
+                subprocess.run(['osascript', '-e', f'tell application "System Events" to tell first application process whose unix id is {gui.pid} to keystroke "First line"'], check=True)
+                key(36)
+                subprocess.run(['osascript', '-e', f'tell application "System Events" to tell first application process whose unix id is {gui.pid} to keystroke "Second line"'], check=True)
+                wait(lambda: field(1).get('value') == body, 'keyboard body visible')
+            else:
+                act('set', 'field:1', body)
+                if variant == 'ax-synchronized':
+                    wait(lambda: field(1).get('value') == body and field(1).get('focused'), 'AX body visible before Tab')
+            key(48)
+            wait(lambda: field(2).get('focused'), 'probe keyword focus')
+            after_body = field(1)
+            key(36, 'using command down')
+            wait(lambda: len(snippets()) == len(before) + 1, 'probe snippet saved')
+            find('🚀', ai=True)
+            saved = next(row for row in snippets() if row[1] == name)
+            probe_results.append({'variant': variant, 'before_focused': before_body.get('focused'), 'before_value': before_body.get('value'), 'after_tab_focused': after_body.get('focused'), 'after_tab_value': after_body.get('value'), 'expected': body, 'saved': saved[2], 'passed': saved[2] == body})
+        result = {'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'probe': probe_results}
+        (out / 'snippet-body-probe.json').write_text(json.dumps(result, indent=2, ensure_ascii=False) + '\n')
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+        if not all(row['passed'] for row in probe_results):
+            raise AssertionError('snippet body probe failed')
+        raise SystemExit(0)
     start()
     assert prefs().get('ai_results', False) is False
     # Horizontal movement crosses a visual row, then clamps at the first item.
@@ -408,6 +528,7 @@ try:
     key(48)
     wait(lambda: field(1).get('focused'), 'Tab moves name to body')
     act('set', 'field:1', 'First line\nSecond line ❤️')
+    wait(lambda: field(1).get('value') == 'First line\nSecond line ❤️' and field(1).get('focused'), 'multiline body visible before Tab')
     key(48)
     wait(lambda: field(2).get('focused'), 'Tab moves body to keyword')
     act('set', 'field:2', ';xcastacceptance')

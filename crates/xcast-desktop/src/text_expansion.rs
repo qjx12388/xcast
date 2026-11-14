@@ -240,17 +240,35 @@ impl Expander {
 }
 
 pub fn render(template: &str, values: &[String]) -> Result<String> {
-    let clock = Command::new("/bin/date").arg("+%Y-%m-%d\n%H:%M:%S").output()?;
-    if !clock.status.success() { bail!("local date unavailable"); }
-    let clock = std::str::from_utf8(&clock.stdout)?;
-    let mut parts = clock.lines();
-    let date = parts.next().context("local date unavailable")?;
-    let time = parts.next().context("local time unavailable")?;
+    render_with_context(template, values, false)
+}
+
+pub fn render_copy(template: &str, values: &[String]) -> Result<String> {
+    render_with_context(template, values, true)
+}
+
+fn render_with_context(template: &str, values: &[String], copy: bool) -> Result<String> {
+    let (date, time) = if xcast_core::snippet_template_uses_clock(template)? {
+        let clock = Command::new("/bin/date").arg("+%Y-%m-%d\n%H:%M:%S").output()?;
+        if !clock.status.success() { bail!("local date unavailable"); }
+        let clock = std::str::from_utf8(&clock.stdout)?;
+        let mut parts = clock.lines();
+        (
+            parts.next().context("local date unavailable")?.to_owned(),
+            parts.next().context("local time unavailable")?.to_owned(),
+        )
+    } else {
+        (String::new(), String::new())
+    };
     let clipboard = if xcast_core::snippet_template_uses_clipboard(template)? {
         Some(crate::clipboard::request(&json!({"method":"read_text","respect_privacy":true}))?
             ["text"].as_str().context("clipboard text unavailable")?.to_owned())
     } else { None };
-    xcast_core::render_snippet_template(template, values, date, time, clipboard.as_deref())
+    if copy {
+        xcast_core::render_snippet_copy(template, values, &date, &time, clipboard.as_deref())
+    } else {
+        xcast_core::render_snippet_template(template, values, &date, &time, clipboard.as_deref())
+    }
 }
 impl Drop for Expander {
     fn drop(&mut self) {

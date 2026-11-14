@@ -169,15 +169,29 @@ pub fn substitute_arguments(template: &str, values: &[String]) -> Result<String>
 
 /// Whether the template contains a clipboard token outside argument attributes.
 pub fn snippet_template_uses_clipboard(template: &str) -> Result<bool> {
+    snippet_template_uses_any(template, &["{clipboard}"])
+}
+
+/// Whether the template contains a date or time token outside argument attributes.
+pub fn snippet_template_uses_clock(template: &str) -> Result<bool> {
+    snippet_template_uses_any(template, &["{date}", "{time}"])
+}
+
+fn snippet_template_uses_any(template: &str, needles: &[&str]) -> Result<bool> {
     let (_, tokens) = parse(template)?;
     let mut cursor = 0;
     for token in &tokens {
-        if template[cursor..token.range.start].contains("{clipboard}") {
+        if needles
+            .iter()
+            .any(|needle| template[cursor..token.range.start].contains(needle))
+        {
             return Ok(true);
         }
         cursor = token.range.end;
     }
-    Ok(template[cursor..].contains("{clipboard}"))
+    Ok(needles
+        .iter()
+        .any(|needle| template[cursor..].contains(needle)))
 }
 
 /// Render only tokens present in the original template; inserted values stay literal.
@@ -187,6 +201,28 @@ pub fn render_snippet_template(
     date: &str,
     time: &str,
     clipboard: Option<&str>,
+) -> Result<String> {
+    render_snippet(template, values, date, time, clipboard, true)
+}
+
+/// Render a snippet for copying without the automatic expansion size limit.
+pub fn render_snippet_copy(
+    template: &str,
+    values: &[String],
+    date: &str,
+    time: &str,
+    clipboard: Option<&str>,
+) -> Result<String> {
+    render_snippet(template, values, date, time, clipboard, false)
+}
+
+fn render_snippet(
+    template: &str,
+    values: &[String],
+    date: &str,
+    time: &str,
+    clipboard: Option<&str>,
+    bounded: bool,
 ) -> Result<String> {
     let (arguments, tokens) = parse(template)?;
     if arguments.len() != values.len() {
@@ -205,15 +241,24 @@ pub fn render_snippet_template(
             date,
             time,
             clipboard,
+            bounded,
         )?;
         append_snippet(
             &mut result,
             arguments[token.index].resolved_value(&values[token.index])?,
+            bounded,
         )?;
         cursor = token.range.end;
     }
-    render_gap(&mut result, &template[cursor..], date, time, clipboard)?;
-    if result.is_empty() || result.encode_utf16().count() > 16_384 {
+    render_gap(
+        &mut result,
+        &template[cursor..],
+        date,
+        time,
+        clipboard,
+        bounded,
+    )?;
+    if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
         bail!("rendered expansion must contain 1–16384 UTF-16 units");
     }
     Ok(result)
@@ -225,9 +270,10 @@ fn render_gap(
     date: &str,
     time: &str,
     clipboard: Option<&str>,
+    bounded: bool,
 ) -> Result<()> {
     while let Some(start) = gap.find('{') {
-        append_snippet(result, &gap[..start])?;
+        append_snippet(result, &gap[..start], bounded)?;
         gap = &gap[start..];
         let (token, value) = if gap.starts_with("{date}") {
             ("{date}", date)
@@ -239,23 +285,27 @@ fn render_gap(
                 clipboard.context("clipboard text is unavailable")?,
             )
         } else if gap.starts_with("{uuid}") {
-            append_snippet(result, &uuid::Uuid::new_v4().to_string().to_uppercase())?;
+            append_snippet(
+                result,
+                &uuid::Uuid::new_v4().to_string().to_uppercase(),
+                bounded,
+            )?;
             gap = &gap["{uuid}".len()..];
             continue;
         } else {
-            append_snippet(result, "{")?;
+            append_snippet(result, "{", bounded)?;
             gap = &gap[1..];
             continue;
         };
-        append_snippet(result, value)?;
+        append_snippet(result, value, bounded)?;
         gap = &gap[token.len()..];
     }
-    append_snippet(result, gap)?;
+    append_snippet(result, gap, bounded)?;
     Ok(())
 }
 
-fn append_snippet(result: &mut String, value: &str) -> Result<()> {
-    if value.len() > (16_384 * 4usize).saturating_sub(result.len()) {
+fn append_snippet(result: &mut String, value: &str, bounded: bool) -> Result<()> {
+    if bounded && value.len() > (16_384 * 4usize).saturating_sub(result.len()) {
         bail!("rendered expansion must contain 1–16384 UTF-16 units");
     }
     result.push_str(value);
@@ -265,6 +315,41 @@ fn append_snippet(result: &mut String, value: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_copy_is_unbounded_and_inserted_values_are_literal() {
+        assert_eq!(render_snippet_copy("", &[], "", "", None).unwrap(), "");
+        let large = "😀".repeat(40_000);
+        assert_eq!(
+            render_snippet_copy("{clipboard}", &[], "", "", Some(&large)).unwrap(),
+            large
+        );
+        assert!(render_snippet_template("", &[], "", "", None).is_err());
+        assert!(render_snippet_template("{clipboard}", &[], "", "", Some(&large)).is_err());
+        let rendered = render_snippet_copy(
+            r#"{argument default="{uuid}"}|{argument}|{clipboard}|{uuid}"#,
+            &[String::new(), "{date}".into()],
+            "D",
+            "T",
+            Some("{time}"),
+        )
+        .unwrap();
+        let parts: Vec<_> = rendered.split('|').collect();
+        assert_eq!(&parts[..3], &["{uuid}", "{date}", "{time}"]);
+        assert!(uuid::Uuid::parse_str(parts[3]).is_ok());
+    }
+
+    #[test]
+    fn snippet_clock_detection_only_checks_original_tokens() {
+        assert!(snippet_template_uses_clock("{date}").unwrap());
+        assert!(snippet_template_uses_clock("before {time} after").unwrap());
+        assert!(
+            !snippet_template_uses_clock(r#"{argument name="{date}" default="{time}"}{uuid}"#)
+                .unwrap()
+        );
+        assert!(!snippet_template_uses_clock("{uuid}").unwrap());
+        assert!(snippet_template_uses_clock("{argument").is_err());
+    }
 
     #[test]
     fn snippet_uuid_tokens_are_unique_and_values_stay_literal() {

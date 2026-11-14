@@ -730,6 +730,10 @@ fn mode_name(mode: &Mode) -> &'static str {
 }
 
 fn argument_target(entry: &Entry, values: &[String]) -> Result<String> {
+    #[cfg(target_os = "macos")]
+    if entry.kind == EntryKind::Snippet {
+        return text_expansion::render_copy(&entry.target, values);
+    }
     let fields = parse_arguments(&entry.target)?;
     if fields.len() != values.len() {
         bail!("Argument count mismatch");
@@ -2456,6 +2460,29 @@ mod action_tests {
             super::argument_target(&entry, &["{argument} & 🍵".into(), "".into()]).unwrap(),
             "  {argument} & 🍵\nfallback"
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn snippet_copy_renders_original_tokens_once_without_insertion_limits() {
+        let mut entry = xcast_core::Entry {
+            id: "snippet:test".into(),
+            kind: xcast_core::EntryKind::Snippet,
+            title: "Test".into(),
+            subtitle: String::new(),
+            target: r#"{uuid}/{argument}/{argument default="{clipboard}/{uuid}"}"#.into(),
+        };
+        let output = super::argument_target(&entry, &["{date}".into(), "".into()]).unwrap();
+        let (uuid, literal) = output.split_once('/').unwrap();
+        assert!(uuid::Uuid::parse_str(uuid).is_ok());
+        assert_eq!(literal, "{date}/{clipboard}/{uuid}");
+        assert!(entry.target.starts_with("{uuid}"));
+        entry.target.clear();
+        assert_eq!(super::argument_target(&entry, &[]).unwrap(), "");
+        entry.target = "🍵".repeat(20_000);
+        assert_eq!(super::argument_target(&entry, &[]).unwrap(), entry.target);
+        entry.target = r#"{argument default="{clipboard}"}"#.into();
+        assert_eq!(super::argument_target(&entry, &["".into()]).unwrap(), "{clipboard}");
     }
 
     #[test]
@@ -9080,7 +9107,7 @@ impl Launcher {
         launch: Option<serde_json::Value>,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let Some(entry) = self.entries.get(self.selected).cloned() else {
+        let Some(mut entry) = self.entries.get(self.selected).cloned() else {
             return Ok(());
         };
         if matches!(self.mode, Mode::FileSearch) && entry.kind == EntryKind::File {
@@ -9164,6 +9191,10 @@ impl Launcher {
                 );
                 return Ok(());
             }
+        }
+        #[cfg(target_os = "macos")]
+        if entry.kind == EntryKind::Snippet {
+            entry.target = argument_target(&entry, &[])?;
         }
         self.execute_entry(entry, launch, cx)
     }

@@ -127,8 +127,11 @@ The subsequent [snippet-editor slice](evidence/2026-11-14-r2-emoji-snippet-edito
 establishes successful reference save-return for a local example and observed
 multiline/keyword persistence. Both clients provide simultaneous name, multiline
 content and keyword fields with atomic persistence and draft retention on error.
-Linux ARM64 native acceptance passed; final-build macOS native acceptance
-remains open after Secure Keyboard Entry stopped preflight. Tags, icons, rich
+Linux ARM64 native acceptance passed. The subsequent
+[macOS suite](evidence/2026-11-14-r3-snippet-launch/macos-editor/README.md)
+passed after waiting for observed accessibility input; the earlier multiline
+failure did not reproduce. A discovered authentication overlay limits its visual
+evidence. Tags, icons, rich
 formatting, two-pane layout and exact validation remain open.
 The subsequent [tone/copy comparison](evidence/2026-11-14-r2-emoji-tone-keyboard/README.md)
 confirms macOS copy dismissal, the six tone labels/order and Option-Return for
@@ -218,6 +221,13 @@ and Auto Quit. Local launch/search remains available offline.
   macOS keyword expansion now adds `{uuid}` with a
   [per-workflow placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
   and [bounded automated checks](evidence/2026-11-14-r3-snippet-uuid/README.md).
+  The subsequent [launch/copy slice](evidence/2026-11-14-r3-snippet-launch/README.md)
+  evaluates the same supported tokens from the original macOS snippet template,
+  including argument submission, while preserving literal inserted values and
+  ordinary empty/large copy behavior. Preview template execution remains open.
+  Establish reference copy output and repeated-token UUID identity/casing before
+  closing that behavior: the sampled reference preview differs from XCast's
+  current UUID choices. Resume native copy acceptance on an unlocked desktop.
   Continue rich editor, tags/filters, nested snippets, cursor,
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/

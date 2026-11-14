@@ -1,0 +1,18 @@
+[
+  {
+    "role": "AXTextArea",
+    "title": "Snippet",
+    "value": "{uuid}/{uuid}",
+    "label": "Snippet"
+  },
+  {
+    "role": "AXStaticText",
+    "value": "{uuid}/{uuid}"
+  },
+  {
+    "role": "AXTextField",
+    "title": "Name & Icon",
+    "value": "XCast UUID probe 20261114 1502",
+    "label": "Name & Icon"
+  }
+]

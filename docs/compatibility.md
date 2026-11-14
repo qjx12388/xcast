@@ -10,7 +10,27 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
-### 2026-11-14 — Snippet UUID placeholder (partial R3)
+### 2026-11-14 — macOS snippet launch/copy rendering (partial R3)
+
+Ordinary macOS snippet launch/copy now evaluates the supported `{date}`, `{time}`,
+`{clipboard}` and `{uuid}` tokens, both with and without named arguments. It
+renders the original template once; inserted argument/default/clipboard values
+stay literal and stored templates remain unchanged. Empty and large plain copies
+keep their existing behavior; the keyword expansion size limit is unchanged.
+Clipboard context uses the existing privacy-checked bridge with a 128 KiB UTF-8
+read limit. Missing, private or concurrently changed context fails before copy,
+retaining an open argument form. The clock is requested only for original
+date/time tokens. This requires no account, schema change or network access.
+
+The [evidence record](evidence/2026-11-14-r3-snippet-launch/README.md) tracks
+automated/native checks and the bounded reference comparison. The
+[placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
+distinguishes macOS copy from keyword insertion, Quicklinks and preview behavior.
+Windows/Linux template execution, rich snippets and full R3 parity remain open;
+Windows validation stays open by user choice. No extension permission boundary
+changed.
+
+### 2026-11-14 — Snippet UUID placeholder (initial partial R3 slice)
 
 macOS system-wide snippet keyword expansion evaluates `{uuid}` in both its
 ordinary helper and interactive argument/clipboard paths. Each occurrence gets
@@ -18,8 +38,8 @@ a fresh uppercase UUID v4; inserted argument/default/clipboard values stay
 literal and the 16,384 UTF-16-unit rendered limit remains enforced. This uses
 existing local generators and requires no account, schema change or network.
 The [manual reference and checks](evidence/2026-11-14-r3-snippet-uuid/README.md)
-do not establish Raycast runtime casing or repeated-token identity. Native UUID
-insertion remains unverified while macOS Secure Keyboard Entry blocks acceptance.
+did not establish Raycast runtime casing or repeated-token identity. Native UUID
+insertion remains unverified; Secure Keyboard Entry blocked that slice's acceptance.
 Windows validation remains open by user choice after GitHub Actions billing
 blocked execution. See the [placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
 for separate macOS launch/copy, Quicklink and preview boundaries; those paths
@@ -243,10 +263,13 @@ XCast retains its existing keyword rule of 2–64 visible, non-whitespace
 characters and bounded valid expansion content. The reference probe only blurred
 invalid candidates without submitting them, so exact validation equivalence is
 unknown. Tags, icons, formatting, the reference two-pane layout, rich paragraph
-serialization and broader return cases remain open. The linked evidence records
-package and native checks: Linux ARM64 passed, while final-build macOS native
-acceptance stopped at Secure Keyboard Entry preflight and remains open. Windows
-remains an open gate by user choice.
+serialization and broader return cases remain open. Linux ARM64 native checks
+passed. A subsequent [macOS suite](evidence/2026-11-14-r3-snippet-launch/macos-editor/README.md)
+passed save/reopen after synchronizing accessibility input; the earlier multiline
+failure did not reproduce and its cause remains unknown. An authentication
+overlay discovered during screenshot review limits visual evidence. This suite
+used the preceding binary, not the new snippet-copy build. Windows remains an
+open gate by user choice.
 
 ### 2026-11-14 — File Search actions (partial R2)
 

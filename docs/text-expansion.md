@@ -119,14 +119,21 @@ Queueing a reply does not acknowledge helper delivery. See the
 These are XCast implementation boundaries, not a claim of full Raycast parity.
 The [UUID evidence](evidence/2026-11-14-r3-snippet-uuid/README.md) separates
 automated rendering checks from the still-open native insertion checks.
+The [launch/copy evidence](evidence/2026-11-14-r3-snippet-launch/README.md)
+records the subsequent macOS copy-path implementation and reference observations.
+The sampled Raycast 2.12.1.0 search preview displayed two identical lowercase
+UUID-shaped strings for `{uuid}/{uuid}`. XCast currently uses fresh uppercase
+UUID v4 values per occurrence. Reference copy output, repeated invocations and
+the relation between preview and copy are still unverified; UUID fidelity is
+therefore open.
 
 | Body capability | macOS keyword expansion | macOS snippet launch/copy | Windows/Linux snippet launch/copy |
 | --- | --- | --- | --- |
 | Plain Unicode/multiline text | Supported within the limits above | Copies plain text | Copies stored plain text |
 | Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Copied literally |
-| `{date}`, `{time}` | Local fixed formats above | Copied literally | Copied literally |
-| `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Copied literally | Copied literally |
-| `{uuid}` | Fresh uppercase UUID v4 per occurrence | Copied literally | Copied literally |
+| `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Copied literally |
+| `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Copied literally |
+| `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Copied literally |
 | Cursor, selection, nested snippets, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
 
@@ -138,6 +145,12 @@ paths; snippet names and keywords are not templates.
 Malformed argument syntax is rejected by the argument parser. Other unrecognized
 brace-delimited tokens remain literal, including unsupported UUID attributes.
 Argument input/defaults and clipboard text are never recursively expanded.
+macOS ordinary launch/copy renders the original template exactly once, including
+after argument submission; the saved template stays unchanged. Empty and large
+plain copies retain their existing behavior without the keyword insertion limit.
+Clipboard context reads still have the native bridge's 128 KiB UTF-8 limit and
+reject privacy markers, missing text or a clipboard change during the read.
+Such failures abort before writing a copy; an open argument form is retained.
 Nested snippets and cycles are not evaluated. Missing clipboard text or an
 oversized rendered keyword body fails before insertion; runtime target changes
 and secure input follow the cancellation rules above. Exact Raycast validation

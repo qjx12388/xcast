@@ -1,0 +1,5 @@
+49057e27b7e493e2c797eb696db938c0b2ebbfc4e9b5e3b1de072886132fd31a  crates/xcast-core/src/arguments.rs
+e8793369dca70f1af92157b13f7c64c17821d1ccc9c546a4f622f669aa834866  crates/xcast-core/src/lib.rs
+bdfe3488500229722e8c3a285e5c87889a47e502c5e2498e5e20e9a333c4341c  crates/xcast-desktop/src/main.rs
+8d30ef6a4a419b768bc59ff70fdfddbd3aea25ee10d25169e2affdeddc0b3769  crates/xcast-desktop/src/text_expansion.rs
+a0fcc17de82ba65f93b96c726895a33f3e913c5abb1ff3dc555d719311699f54  scripts/acceptance/emoji-ai-window.py

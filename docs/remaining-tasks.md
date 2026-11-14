@@ -36,15 +36,21 @@ The [snippet-editor slice](evidence/2026-11-14-r2-emoji-snippet-editor/README.md
 adds bounded successful reference save-return and multiline/keyword persistence
 observations. Both clients provide simultaneous name/content/keyword editing
 with atomic saves and retained drafts on errors. Linux ARM64 native acceptance
-passed; final-build macOS acceptance remains open after Secure Keyboard Entry
-stopped preflight. Tags, icons, rich formatting,
+passed. A subsequent [macOS run](evidence/2026-11-14-r3-snippet-launch/macos-editor/README.md)
+passed multiline save/reopen and the full existing suite after synchronizing
+accessibility input; an earlier failure did not reproduce. An authentication
+overlay discovered in its screenshot limits visual evidence. Tags, icons, rich formatting,
 two-pane layout, paragraph serialization, exact validation equivalence and
 broader return cases remain open.
 The [R3 UUID slice](evidence/2026-11-14-r3-snippet-uuid/README.md) adds `{uuid}`
 to macOS keyword expansion and publishes a
 [per-workflow placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14).
-Native UUID insertion, other launch paths and richer placeholder/format support
-remain open.
+At that stage native UUID insertion, other launch paths and richer
+placeholder/format support remained open.
+The subsequent [R3 launch/copy slice](evidence/2026-11-14-r3-snippet-launch/README.md)
+adds supported-token rendering to ordinary macOS snippet copies, including the
+argument form, without recursively interpreting inserted values. Windows/Linux
+template execution, native UUID keyword insertion and richer formats remain open.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 

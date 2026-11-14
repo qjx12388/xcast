@@ -17,7 +17,8 @@ pub mod ai_attach;
 
 mod arguments;
 pub use arguments::{
-    parse_arguments, render_snippet_template, snippet_template_uses_clipboard,
+    parse_arguments, render_snippet_copy, render_snippet_template, snippet_template_uses_clipboard,
+    snippet_template_uses_clock,
     substitute_arguments, Argument,
 };
 mod conversion;

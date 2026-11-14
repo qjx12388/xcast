@@ -1,0 +1,35 @@
+{
+  "sha256": "215f4cea3a9dd997bc1c30eeb859c7445a3d7c18a0c609f8d03a6ac9200d7171",
+  "probe": [
+    {
+      "variant": "ax-immediate",
+      "before_focused": true,
+      "before_value": "🚀",
+      "after_tab_focused": false,
+      "after_tab_value": "First line\nSecond line ❤️",
+      "expected": "First line\nSecond line ❤️",
+      "saved": "First line\nSecond line ❤️",
+      "passed": true
+    },
+    {
+      "variant": "ax-synchronized",
+      "before_focused": true,
+      "before_value": "🚀",
+      "after_tab_focused": false,
+      "after_tab_value": "First line\nSecond line ❤️",
+      "expected": "First line\nSecond line ❤️",
+      "saved": "First line\nSecond line ❤️",
+      "passed": true
+    },
+    {
+      "variant": "keyboard",
+      "before_focused": true,
+      "before_value": "🚀",
+      "after_tab_focused": false,
+      "after_tab_value": "First line\nSecond line",
+      "expected": "First line\nSecond line",
+      "saved": "First line\nSecond line",
+      "passed": true
+    }
+  ]
+}
