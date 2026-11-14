@@ -25,8 +25,8 @@ func die(_ message:String)->Never {
  for n in all() where !id(n).isEmpty {fputs("\(id(n)) label=\(label(n)) value=\(value(n))\n",stderr)}
  exit(1)
 }
-func wait(_ name:String,_ predicate:()->Bool) {
- let deadline=Date().addingTimeInterval(8)
+func wait(_ name:String,timeout:TimeInterval=8,_ predicate:()->Bool) {
+ let deadline=Date().addingTimeInterval(timeout)
  while Date()<deadline {if predicate(){return};RunLoop.current.run(until:Date().addingTimeInterval(0.002))}
  die(name)
 }
@@ -56,6 +56,24 @@ wait("application registered"){NSRunningApplication(processIdentifier:pid) != ni
 let running = NSRunningApplication(processIdentifier:pid)!
 running.activate(options:[])
 wait("root"){node("settings") != nil}
+if let flag=CommandLine.arguments.firstIndex(of:"--catalog-refresh") {
+ set("input","R1 Catalog")
+ wait("catalog fixture"){node("entry:r1:alpha") != nil && node("entry:r1:beta") != nil}
+ let beta=node("entry:r1:beta")!
+ guard AXUIElementPerformAction(beta,kAXPickAction as CFString) == .success else {die("select beta")}
+ wait("beta selected"){node("entry:r1:beta").map{attr($0,kAXSelectedAttribute) as? Bool} == true}
+ let update=Process()
+ update.executableURL=URL(fileURLWithPath:"/usr/bin/sqlite3")
+ update.arguments=[CommandLine.arguments[flag+1],"UPDATE entries SET title='R1 Catalog Zulu' WHERE id='r1:alpha';"]
+ try update.run();update.waitUntilExit()
+ guard update.terminationStatus == 0 else {die("reorder fixture")}
+ wait("periodic catalog refresh",timeout:75){node("entry:r1:alpha").map{label($0)} == "R1 Catalog Zulu"}
+ guard node("entry:r1:beta").map({attr($0,kAXSelectedAttribute) as? Bool}) == true else {die("catalog refresh changed selection")}
+ set("input","R1 Catalog Zulu")
+ wait("new query selects first result"){node("entry:r1:alpha").map{attr($0,kAXSelectedAttribute) as? Bool} == true}
+ print("PASS: periodic catalog reorder preserves selection; new query selects first result")
+ exit(0)
+}
 if CommandLine.arguments.contains("--hidden") {
  running.hide()
  wait("hidden"){running.isHidden}

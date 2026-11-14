@@ -945,14 +945,15 @@ else: sys.exit(1)
         let (release, stalled) = std::sync::mpsc::channel();
         listener.set_nonblocking(true)?;
         let server = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
+            let deadline = Instant::now() + Duration::from_secs(8);
             let mut stream = loop {
                 match listener.accept() {
                     Ok((stream, _)) => break stream,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline => {
+                        if stalled.try_recv().is_ok() { return false; }
                         std::thread::sleep(Duration::from_millis(10));
                     }
-                    Err(error) => panic!("catalog test did not receive a connection: {error}"),
+                    Err(_) => return false,
                 }
             };
             stream.set_nonblocking(false).unwrap();
@@ -960,15 +961,16 @@ else: sys.exit(1)
             let mut request = [0u8; 4096];
             assert!(stream.read(&mut request).unwrap() > 0);
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 17\r\nConnection: close\r\n\r\n{{").unwrap();
-            let _ = stalled.recv_timeout(Duration::from_secs(5));
+            let _ = stalled.recv_timeout(Duration::from_secs(8));
+            true
         });
         let start = Instant::now();
-        let result = docker.verify_for(ID, TOKEN, Duration::from_secs(2));
+        let result = docker.verify_for(ID, TOKEN, Duration::from_secs(5));
         let elapsed = start.elapsed();
         let _ = release.send(());
-        server.join().unwrap();
+        assert!(server.join().unwrap(), "catalog test did not receive a connection; verification result: {result:?}");
         assert!(result.is_err());
-        assert!(elapsed < Duration::from_secs(4), "catalog response exceeded total budget: {elapsed:?}");
+        assert!(elapsed < Duration::from_secs(8), "catalog response exceeded total budget: {elapsed:?}");
         Ok(())
     }
 

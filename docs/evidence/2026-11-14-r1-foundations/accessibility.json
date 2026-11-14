@@ -1,0 +1,14 @@
+{
+  "layout_bounds_and_hit_testing": true,
+  "form_semantics_and_password_masking": true,
+  "forward_reverse_keyboard_focus": true,
+  "editable_values_and_choices": true,
+  "native_date_and_file_chooser_cancellation": true,
+  "action_filter_and_toast_actions": true,
+  "action_filter_selection_and_detail_focus": true,
+  "detail_links_metadata_actions_and_markdown_preview": true,
+  "long_content_loading_empty_and_error_help": true,
+  "list_grid_detail_and_search_focus": true,
+  "notification_teardown_and_back_navigation": true,
+  "account_free_notes_and_argument_forms": true
+}

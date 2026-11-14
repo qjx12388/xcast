@@ -1,29 +1,360 @@
-# XCast roadmap
+# XCast feature-parity roadmap
 
-XCast is an independently developed macOS launcher. Raycast is a reference
-for the local user experience, not an extension ABI or SDK compatibility
-requirement. Third-party XCast extensions run in Docker and connect to the local
-desktop app. Local features must remain usable without an account.
+Updated 2026-11-14 against Raycast macOS/Windows 2.12 and iOS/iPadOS 1.5.4.
+The [feature audit](raycast-feature-audit-2026-11-14.md) is the current inventory
+of reference capabilities, XCast boundaries and official sources. This roadmap
+supersedes the broad four-item roadmap and planning priorities in
+[remaining tasks](remaining-tasks.md). Dated acceptance evidence remains valid
+only for its recorded scope. Implementation progress is recorded below.
 
-The actionable inventory is in [remaining tasks](remaining-tasks.md), and the
-[current status](continuation-plan.md) links to recorded acceptance evidence.
-Historical SDK and comparison documents remain as development records; they
-are not release gates for the independent extension platform.
+The objective is equivalent user workflows across declared platforms, including
+capabilities Raycast places on paid plans. Local features remain usable without
+an account; sync, sharing, hosted AI and the registry stay optional. Preserve the
+independent `@xcast/sdk` and Docker extension architecture. Running arbitrary
+Raycast Store packages or matching its ABI is not a parity requirement;
+integration coverage must be demonstrated with XCast packages. Container
+filesystem/network access is not a hostile-code sandbox merely because host API
+calls have permissions. Linux is an additional XCast target without an identified
+Raycast client: use equivalent workflows and native OS behavior.
 
-1. **Local launcher:** complete and validate searchable applications, files,
-   clipboard history, text expansion, scripts, notes, quicklinks, calculator,
-   window management and preferences. Validate configurable global shortcuts
-   and periodic application-index refresh in real use, and measure startup and
-   search latency.
-2. **Docker extension platform:** define and document the XCast extension
-   protocol, connect a native UI to container-hosted commands, and provide a
-   usable SDK, example and lifecycle management. Host operations require
-   explicit local authorization; Docker isolation alone cannot grant access to
-   macOS resources. Verify the complete flow on an actual Docker runtime.
-3. **Optional local service:** maintain account-free local use; keep private
-   sync, sharing and the existing registry optional. A Docker account API is
-   not itself an extension execution environment.
-4. **Release quality:** verify an independently runnable local bundle on a
-   clean Mac, broader keyboard/VoiceOver and real-device interaction, resource
-   limits and independent security review. Developer ID and notarization are
-   separate distribution work, not prerequisites for local development.
+## Delivery order
+
+P0 is the next release foundation; P1 is daily desktop workflow completion;
+P2 is advanced coverage; P3 is a separate client/organization program. These are
+priorities, not dates or effort estimates. All packages remain open; existing
+scoped implementations are starting points, not work to rewrite.
+
+| Order | Package | Target and dependency |
+| --- | --- | --- |
+| 1 / P0 | R1 — release and interaction foundations | All desktop builds; begin now and gate every release. |
+| 2 / P1 | R2 — native utilities and app/file actions | macOS first; R1; feed OS adapters into R8. |
+| 2 / P1 | R3 — reusable content and clipboard | macOS first; R1; stable rich-content schema before R10/R11. |
+| 2 / P1 | R4 — calculator | Shared offline core first; R1; online services are a later slice. |
+| 3 / P1 | R5 — Notes, windows and Focus | macOS first; R1; settle document/layout schemas with R3. |
+| 3 / P1 | R6 — AI conversation workspace | All desktop clients; R1; retain account-free provider access. |
+| Alongside each desktop slice / P1 | R8 — Windows/Linux parity | R1 plus the owning feature package; no final bulk port. |
+| 4 / P2 | R7 — AI tools, agents, context and voice | R6; native context from R2/R3, extension tools from R9. |
+| 4 / P2 | R9 — extension workflows and hosted AI | R1; certify existing independent runtime paths. |
+| 5 / P2 | R10 — sync and collaboration | R3/R5/R6 schemas; R7/R9 categories follow their implementations. |
+| 6 / P3 | R11 — iOS/iPadOS | R3/R5/R6 and versioned R10 protocol; voice/tools from R7. |
+| 6 / P3 | R12 — enterprise administration | R9/R10 identity, registry and policy boundaries. |
+
+Deliver slices within each package independently. Start with app/file actions,
+emoji, snippet placeholders, offline calculator dates/units and rich Notes.
+Camera, flight data and enterprise identity need not block those releases.
+R1 gates every slice; R8 may use different native integrations, but an
+unsupported platform remains visibly open.
+
+## R1 — Release and interaction foundations
+
+**Covers:** CORE-01, CORE-03, CORE-16, CORE-30, DIST-01–03. **Priority:** P0.
+
+**2026-11-14 progress (R1 remains open):** background catalog changes preserve
+selected result identity; the preview has validated local alias and per-command
+shortcut editors, including conflict handling and restart restoration;
+Linux installer staging preserves the previous executable on failed upgrades.
+Windows executable staging has a new native CI check awaiting execution;
+uploaded GitHub assets are verified before draft publication, with mock coverage.
+The user elected to leave native Windows validation open after GitHub blocked
+its job for account billing/spending limits. macOS command shortcuts preserve
+active drafts; simulated failure tests cover registration rollback recovery.
+The [R1 evidence](evidence/2026-11-14-r1-foundations/README.md) records package,
+native and performance checks and their limits. Action-filter accessibility
+focus/selection now passes native macOS regression checks. Equivalent preview
+action UI, human accessibility, numeric performance budgets and platform
+distribution/recovery gates below still need completion.
+
+- Preserve query, selection and unsaved edits across activation, indexing and
+  background work. Complete action/alias/hotkey preferences, conflict recovery,
+  keyboard traversal and screen-reader labels in supported locales.
+- Establish cold/warm activation, search and indexing baselines on a documented
+  machine/catalog: record p50/p95, memory/CPU and numeric release budgets before
+  accepting performance changes. Exercise focus restoration, repeated invocation,
+  permissions denied/revoked and sleep/wake.
+- Deliver clean-machine installers, signing/notarization where applicable,
+  authenticated update checks, interrupted-update recovery and data-preserving
+  rollback. Publish releases/assets/checksums **only to GitHub**; never publish
+  releases to `git.corrin.cc`. Track Microsoft Store/WinGet distribution separately
+  after the standalone Windows installer.
+
+**Close when:** each advertised architecture has recorded clean-install, launch,
+upgrade, failed-update recovery and uninstall results; keyboard and VoiceOver /
+Windows screen reader / Linux accessibility checks cover shipped workflows;
+measured latency meets declared budgets. Unsigned archives and disabled updates
+remain labeled. Reproducible-build verification is an XCast quality target, not
+an audited property of Raycast.
+
+## R2 — Native utilities and application/file actions
+
+**Covers:** CORE-02, CORE-04, CORE-12–15, CORE-17, CORE-19–24,
+CORE-31–32, CORE-38–40, CORE-42; supplies context for AI-16. **Priority:** P1.
+
+**Progress (2026-11-14):** macOS application actions now include native Hide and
+normal Quit requests, with instance identity rechecks and visible unavailable
+errors. The disposable native-app acceptance passes hide, exit, unavailable
+instance and termination refusal; [evidence and limits](evidence/2026-11-14-r2-native-actions/README.md).
+File Search adds action-panel Open/Reveal/Quick Look with checked background
+Open/Reveal results and bounded preview ownership/cancellation. Native acceptance
+verifies Open, Finder reveal, preview lifecycle and later preview failure reporting.
+Platform ports,
+the remaining application actions and richer file/utilities workflows are still
+open. R1's outstanding acceptance gates remain release gates.
+
+- First slice: running-app actions; dedicated file results with metadata/recent
+  files, folder navigation/sort, Quick Look, duplicate, terminal, share and AI
+  handoff; emoji/symbol search, variants, favorites and target-app insertion.
+- Second slice: calendar agenda/join/create and meeting settings; contacts
+  search/create; screenshots with local OCR/text/date search and paste latest;
+  camera preview/remembered device. Request permissions at use time and show
+  actionable denied/unavailable states.
+- Third slice: OS-specific power/session, keep-awake, audio/mixer/devices,
+  display/appearance, storage/trash and connectivity commands; Hyper Key,
+  idle Auto Quit, general Run and Translator. Confirm shell execution and
+  destructive actions; disclose translation provider/network use.
+
+**Close each slice when:** a reference action inventory records supported and
+unsupported OS actions; real apps/files/devices demonstrate operation, failure
+and permission revocation. Cover Unicode/space-containing paths, unavailable
+volumes, unsaved apps, conflicting keys and insertion focus. Verify calendar/
+contact mutations in the native store and timer/sleep behavior for keep-awake
+and Auto Quit. Local launch/search remains available offline.
+
+## R3 — Clipboard, snippets, Quicklinks and portable settings
+
+**Covers:** CORE-05–07, CORE-16, CORE-27, CORE-29, CORE-33–37. **Priority:** P1.
+
+- Clipboard: preserve supported original representations, choose paste-as,
+  search/filter types, OCR/QR, edit/rename, pins, sequential paste, bulk deletion
+  and AI handoff. Keep exclusions, retention and storage/payload limits explicit.
+- Snippets/Quicklinks: rich editor, tags/filters, nested snippets, cursor, UUID,
+  selection, dates, calculator/browser context and modifiers; library import
+  and active-tab autofill. Specify placeholder support per field; bound recursion/
+  output and detect cycles. Handle IME, combining characters and secure input.
+- Custom theme editing/import/export/sharing, selective backup/restore, scheduled
+  backups and migration previews. Version schemas before sync; exclude credentials
+  and provide recoverable import errors.
+
+**Close when:** a published placeholder/format matrix covers positive, absent-
+context and malformed/cycle cases; rich content round-trips through storage,
+backup and target apps without silent formatting loss. Native clipboard tests
+cover text/HTML/images/files, exclusions, paste-as, retention and sequential
+order. Failed expansion/import preserves prior content and secure fields reject
+expansion. Document clipboard at-rest protection/migration: current storage must
+not be implied encrypted.
+
+## R4 — Calculator, dates and online answers
+
+**Covers:** CORE-08, CALC-01–07. **Priority:** P1 offline, P2 online.
+
+- Offline: deterministic natural-language expressions, percentages/tips/tax,
+  lists/functions, fractions/bases, compound/specialized units, constants,
+  chemistry, pace/data transfer/music and history on every desktop. Preserve
+  application-name search when expressions are ambiguous.
+- Dates: relative/absolute dates, workdays, time zones and place names; specify
+  locale, DST, holiday calendars and ambiguous-date behavior.
+- Online: currency freshness, weather/forecast values, flights, places and routed
+  travel times. Select lawful providers and document cost, coverage, rate limits,
+  attribution and caching before implementation. Use opt-in location/network
+  access; distinguish geometric distance from routed duration.
+
+**Close when:** a versioned expression corpus covers all categories, rounding,
+precision, ambiguity and invalid inputs on every client, including DST and locale
+changes. Online fixtures cover stale data, offline, timeout, cancellation and
+provider errors, followed by live checks in declared regions. An unresolved
+provider/license keeps that service open without blocking the offline slice.
+
+## R5 — Rich Notes, window workflows and Focus
+
+**Covers:** CORE-09–11, CORE-25–26, CORE-28, CORE-41. **Priority:** P1.
+
+- Notes: independent pinnable editor, Markdown/rich formatting, checklists,
+  images/GIFs, search and ordering. Migrate plain notes losslessly; define asset
+  limits and portable storage for sync/mobile.
+- Windows: named positioning commands, gaps, restore, switcher, multi-app layout
+  capture/edit/apply, launching/arguments and display/Space changes. Responsive
+  launcher-size presets do not fulfill app-window layouts.
+- Focus: categories, app/site blocking or allow lists, duration parsing,
+  pause/resume, keep-awake/calendar integration and visible status. Specify
+  enforcement scope, bypass/recovery, browser support and sleep-aware timing.
+
+**Close each workflow when:** Notes survives crash/reopen and migration with
+assets intact; layout capture/apply/restore works across displays, Spaces,
+reopened apps and disconnected monitors; Focus enforces app/site rules, expires
+correctly after sleep and releases restrictions on stop/failure. A timer alone
+does not meet Focus parity.
+
+## R6 — AI conversation workspace and providers
+
+**Covers:** AI-01–04, AI-11, AI-13–14, AI-18–20. **Priority:** P1.
+
+- Quick AI to separate floating chat, saved AI Commands, selection/copy/insert
+  actions and provider/model catalog. Add capability-aware model selection,
+  reasoning controls and optional automatic routing; support verified local
+  endpoints alongside documented remote provider protocols.
+- Search/pin/archive chats, restore recently deleted chats (reference: 60 days),
+  edit/resend, queue/steer and background completion notifications. Replace fixed
+  20-session/20-round caps with documented retention/context policy, compaction
+  and explicit export/delete/private-mode behavior.
+- Preserve encrypted history and bounded text attachments; surface provider,
+  model, context limits, token/cost estimates and unsupported capabilities.
+
+**Close when:** the conversation lifecycle works on every desktop; provider
+fixtures cover fragmented streams, cancellation, retry, compaction and failures;
+real supported providers/local models have dated results. Commands insert into
+the intended app; background runs/history recovery survive restart. Protocol
+compatibility does not certify reasoning, tools, attachments or subscriptions.
+
+## R7 — AI tools, agents, context, multimodal input and voice
+
+**Covers:** AI-04–09, AI-11–12, AI-15–18, AI-21–24. **Priority:** P2.
+
+Deliver independently after R6, with separate end-to-end evidence:
+
+1. **Tools/MCP:** stdio, HTTP and Streamable HTTP connections, discovery/execution,
+   applicable OAuth/PKCE, extension tool dispatch, scoped approvals/revocation,
+   cancellation/timeouts and browsable results. Config installation is not tool
+   execution. Model/page/tool content cannot authorize new host access.
+2. **Context/browser:** web search/fetch, explicit screen context, image/PDF/
+   document inputs and generated visuals; paired browser history/bookmarks and
+   tab operations across declared browsers. Show context before transmission;
+   citations resolve to captured sources or display failure. Verify multiple
+   browser clients rather than relying on the current single connection.
+3. **AI work organization:** Agents with role/model/tool scope, projects with
+   files/instructions, personalization and review/delete/disable memory; local/
+   catalog Skills with discovery, explicit mentions and controls. Agent grants
+   remain distinct from prompt text and imported Skill content.
+4. **Automations:** once/hourly/daily schedules, new/existing chat delivery,
+   approvals and run history. Define app-awake requirements, missed-run
+   coalescing, timezone/DST, restart and duplicate prevention.
+5. **Voice/provider integrations:** microphone dictation, transcription history,
+   styles, Dictate to AI and insertion; contacts/dictation tools after R2;
+   provider-subscription login/model discovery through supported official CLI
+   flows. API keys do not establish subscription support; no credential scraping.
+
+**Close each slice when:** real tools/providers/browsers demonstrate success,
+denial, revocation, disconnect and cancellation without cross-project/private-
+chat leakage. MCP transports/auth have separate results; schedules have restart/
+sleep/DST evidence; dictation covers devices, permissions and target focus.
+Record model/region/network limits and costs. Source markers alone do not certify
+provenance.
+
+## R8 — Windows/Linux completion and platform adapters
+
+**Covers:** every desktop-capable row: CORE-01–42, AI-01–24, CALC-01–07,
+EXT-01–04, SYNC-01–03, TEAM-01–03 and DIST-01–03. Specifically owns CORE-18;
+enterprise policy follows R12. **Priority:** P1 core, P2 advanced dependencies.
+
+- Tray/background close behavior, login startup, native focus/raise, global/
+  per-command shortcuts and conflict UI; explicit Linux X11/Wayland plans.
+  Unsupported compositor controls require visible, documented fallbacks.
+- Port clipboard/expansion, files, Notes/windows/Focus, utilities, AI context/
+  commands, extensions and optional sync/team UI alongside each owning package.
+  Reuse data/protocols and implement native boundaries explicitly. Add the
+  reference's game-launcher/library discovery and launch integrations, including
+  unavailable-drive behavior.
+- Keep separate macOS, Windows, Linux X11 and Wayland acceptance columns. Resolve
+  conflicting reference Windows marketing/manual claims against a recorded 2.12
+  binary before declaring Windows parity.
+
+**Close per feature when:** native Windows and Linux sessions demonstrate the
+full workflow, persistence and recovery. Cross-compilation or a Linux result
+cannot certify Windows. Features without an OS equivalent need an explicit
+product disposition, visible fallback and remaining parity limitation. Extend
+architectures only after their installation/update and runtime gates pass.
+
+## R9 — Independent extensions, scripts, integrations and hosted AI
+
+**Covers:** EXT-01–04, AI-10; supplies tools for AI-05/AI-22 and private packages
+for TEAM-03. **Priority:** P2.
+
+- Certify discovery/install/update/rollback/uninstall, native UI/actions,
+  preferences, arguments, storage, OAuth and host operations through the actual
+  independent Docker SDK. Close menu-bar lifecycle/refresh gaps on that path;
+  legacy sessions are separate evidence. Complete script environment/output,
+  scheduling, cancellation and native per-OS behavior.
+- Maintain a workflow/platform integration catalog. Choose an initial target set
+  from actual product needs and record operations/gaps for each package. Export
+  counts cannot substitute for working integrations and maintenance. Exhaustive
+  third-party Raycast Store equivalence is outside this first-party audit.
+- Optional hosted AI: usage/credits, entitlement, spending limits, top-ups and
+  billing reconciliation. Keep local BYOK functional without hosted login.
+  Document package trust and actual filesystem/network/host-grant boundaries.
+
+**Close when:** clean installs on a real Docker runtime exercise the integration
+catalog, interrupted updates and revoked grants; scripts/menu sessions survive
+refresh/restart without leaked processes. Contract checks and native recordings
+agree. Metering handles retries/idempotency and spending caps. Publish supported
+workflows and limitations with the SDK contract.
+
+## R10 — Opt-in sync, devices and team sharing
+
+**Covers:** SYNC-01–03, TEAM-01, TEAM-03. **Priority:** P2.
+
+- Version category-selectable sync for links/snippets/Notes and assets, AI
+  commands/Agents/chats/projects, MCP configs, themes/layouts, dictation styles
+  and extension settings as schemas stabilize. Decide explicitly which ranking/
+  hotkey/settings remain device-local. Exclude credentials, clipboard and scripts
+  unless separately designed. Preserve XCast private E2EE; reference encryption
+  claims do not establish E2EE.
+- Device rename/removal, recovery/key rotation, disable/re-enable, account changes
+  and remote deletion; define tombstones, conflicts, offline edits, quotas,
+  asset retries and mixed-version behavior.
+- Shared snippets/links/AI Commands/Agents/dictation styles/private extensions
+  with roles, invitation/revocation and ownership lifecycle. Raycast labels
+  Shared Skills Coming Soon: they are not a shipped parity gate.
+
+**Close when:** two real clients plus an offline/mixed-version client converge
+under concurrent edits/deletes and interrupted asset transfers. Recovery,
+rotation, account switching and revocation have loss/leakage checks; team tests
+prove isolation and access removal. Local content works logged out, with sync
+disabled and when services are unavailable.
+
+## R11 — iOS/iPadOS client and system surfaces
+
+**Covers:** MOB-01–03; mobile variants of CORE-06–07/10, AI and R10 sync.
+**Priority:** P3; a separate client program required for full product parity.
+
+- Mobile home/search for Notes, snippets, Quicklinks, chats, projects/Agents and
+  supported remote MCP. Keep mobile local content account-free; disclose cloud/
+  provider requirements.
+- Keyboard typing, swipe, suggestions, snippets, AI, dictation, emoji/GIF and
+  Quicklinks, with explicit language and Full Access/network boundaries. Respect
+  secure fields and keyboard microphone/background limits via app handoff.
+- Share extension, widgets/controls, App Intents/Shortcuts and Action button;
+  track iPad layout, hardware keyboard and accessibility separately.
+
+**Close when:** real iPhone/iPad and keyboard tests cover offline use, conflicts,
+app/keyboard handoff, denied permissions, secure input and background termination;
+OS entry points complete their workflows. Mobile parity does not imply desktop
+AI Extensions run on iOS. Confirm deployment targets against the current
+reference (currently iOS 18 minimum).
+
+## R12 — Enterprise identity and policy
+
+**Covers:** TEAM-02. **Priority:** P3; depends on R9/R10 boundaries.
+
+- SAML SSO, SCIM provisioning/deprovisioning, domain capture, 2FA, organization
+  roles, IP restrictions and extension allow lists.
+- Enforced sync/AI/provider policies, managed deployment/MDM, audit events,
+  retention and recovery. Define offline/local policy scope and stale clients.
+
+**Close when:** a test identity provider exercises join/change/disable/rejoin and
+session revocation; managed devices demonstrate enforced policy, denial without
+leakage, audit visibility and misconfiguration recovery. Basic roles, registry
+moderation or hidden buttons do not close enterprise IAM.
+
+## Completion ledger and baseline maintenance
+
+For each release slice, put audit IDs in the implementation issue and record:
+reference version/plan/OS, target OS/architecture, workflow/edge cases, source
+change, automated checks, dated native evidence, remaining limits and product
+disposition. Keep separate statuses for implemented, verified, externally blocked,
+intentionally different and missing. Complete a package only when all declared
+slices and platform gates pass. Accepted differences remain visible limitations.
+
+Before starting a slice and releasing, refresh official changelogs, manual,
+pricing and platform claims. Append new capabilities instead of silently moving
+the baseline. Update the audit, roadmap, [compatibility](compatibility.md) and
+current remaining-work summary together. Preserve historical evidence while
+superseding stale completion claims explicitly. Do not report an additive parity
+percentage: family/detail rows overlap and workflows have different impact.

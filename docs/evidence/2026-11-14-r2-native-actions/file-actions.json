@@ -1,0 +1,14 @@
+{
+  "passed": true,
+  "sha256": "c74e9e54dd1faba5689644810f75f0f57d6810b61ff533c3ed1131936ecc7bb6",
+  "panel_ax": true,
+  "monitor_error": true,
+  "preview_toggle": true,
+  "preview_replacement": true,
+  "mode_exit": true,
+  "host_death": true,
+  "unrelated_survived": true,
+  "finder_reveal": true,
+  "stale_error": true,
+  "open_window": true
+}

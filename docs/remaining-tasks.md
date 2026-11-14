@@ -1,5 +1,15 @@
 # Remaining work for the independent XCast launcher
 
+## Current planning baseline — 2026-11-14
+
+Use the [Raycast feature audit](raycast-feature-audit-2026-11-14.md) and
+[R1–R12 roadmap](roadmap.md) for current priorities, platform gaps and acceptance
+gates. They supersede the planning order and broad completion claims below;
+dated implementation/acceptance records remain evidence for their stated scope.
+The baseline includes Raycast macOS/Windows 2.12 and iOS/iPadOS 1.5.4, including
+advanced AI, expanded calculator, rich content, mobile and enterprise workflows.
+No feature implementation or new runtime certification accompanies this update.
+
 This is a product and acceptance inventory, not a statement that every item is
 currently unimplemented. Check the linked documentation and dated evidence for
 the exact behavior already delivered. Raycast is an experience reference;

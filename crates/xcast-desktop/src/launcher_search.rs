@@ -1,6 +1,11 @@
 use std::collections::HashMap;
 use xcast_core::{Entry, EntryKind, LauncherUsage};
 
+pub fn selection_after_refresh(entries: &[Entry], id: Option<&str>, previous: usize) -> usize {
+    id.and_then(|id| entries.iter().position(|entry| entry.id == id))
+        .unwrap_or_else(|| previous.min(entries.len().saturating_sub(1)))
+}
+
 pub fn primary_action(kind: EntryKind) -> &'static str {
     match kind {
         EntryKind::Calculator => "Copy Result",
@@ -65,6 +70,15 @@ mod tests {
             subtitle: String::new(),
             target: String::new(),
         }
+    }
+
+    #[test]
+    fn catalog_refresh_keeps_identity_after_reorder_and_clamps_removed_selection() {
+        let entries = vec![entry("new"), entry("first"), entry("selected")];
+        assert_eq!(selection_after_refresh(&entries, Some("selected"), 1), 2);
+        assert_eq!(selection_after_refresh(&entries, Some("removed"), 8), 2);
+        assert_eq!(selection_after_refresh(&entries, None, 0), 0);
+        assert_eq!(selection_after_refresh(&[], Some("selected"), 2), 0);
     }
 
     #[test]

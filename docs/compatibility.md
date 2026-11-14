@@ -1,5 +1,95 @@
 # Compatibility status
 
+## Current feature audit — 2026-11-14
+
+The [feature-by-feature audit](raycast-feature-audit-2026-11-14.md) compares
+Raycast macOS/Windows 2.12 and iOS/iPadOS 1.5.4 with XCast's source and recorded
+evidence. The [R1–R12 roadmap](roadmap.md) defines current priorities and closure
+gates. These supersede older parity/completion summaries below, preserving their
+dated evidence. This is a documentation audit, not a fresh runtime test; Windows
+reference availability conflicts and unverified workflows are explicit.
+
+### 2026-11-14 — File Search actions (partial R2)
+
+macOS File Search has an action panel with **Open File**, **Show in Finder** and
+**Quick Look**. Open and Reveal run in the background, check the OS command exit
+status and display failures; callbacks are ignored after the query or mode
+changes. Quick Look uses a bounded background worker and an owned monitor
+process. Query/mode changes invalidate pending previews; replacing or closing a
+preview and host death clean up its child without terminating unrelated previews.
+Rejected busy requests preserve accepted work. Folder previews are unsupported.
+Initial Quick Look success means the request was accepted, not that a window
+rendered. Nonzero monitor exits are reported later in File Search. Extension
+Quick Look callers still receive only initial acceptance, without later errors.
+
+These actions remain local and account-free. Dedicated metadata/recent-file
+views, folder browsing/sort, duplicate, terminal, share and AI handoff remain
+open, as do Windows/Linux file workflows. Native checks and limits are recorded
+in [R2 evidence](evidence/2026-11-14-r2-native-actions/README.md).
+
+### 2026-11-14 — Native application actions (partial R2)
+
+macOS root application actions include **Hide Application** and **Quit Application**.
+Hide uses AppKit; Quit requests normal termination and permits the app to refuse
+or show an unsaved-document dialog. Bundle paths resolve in background work,
+with PID/path/launch-date rechecks before the native action. Unavailable instances
+show an error; only one path-resolution request can be pending, and a slow
+filesystem lookup cannot be interrupted. No account is required.
+
+The native launcher fixture passed Hide, normal Quit, unavailable-instance error
+and refusal to quit; [evidence and remaining limits](evidence/2026-11-14-r2-native-actions/README.md).
+Windows/Linux equivalents, multiple instances, actual PID reuse, unavailable
+volumes and unsaved-document dialogs remain unverified. This does not close R2.
+
+### 2026-11-14 — First R1 foundation slice
+
+Background catalog refreshes now preserve the selected search result by ID on
+macOS and the Windows/Linux preview. The macOS path also covers private-sync,
+extension installation/connection, metadata and share-revocation completions.
+Removed results use the nearest remaining row; new queries still select the
+first result. The native macOS periodic-refresh regression and package tests
+are recorded in [R1 evidence](evidence/2026-11-14-r1-foundations/README.md).
+
+The preview adds local **Alias** (Ctrl+Shift+A) and **Global Shortcut**
+(Ctrl+Shift+H) editors, with save, clear, cancel and conflict validation. Each
+preserves the other preference; shortcuts restore at startup and dispatch by
+stable command ID on Windows/X11. Linux X11 automation covers create/use/edit/
+clear/restart, conflicts and deletion/reuse; native Windows and function-key
+execution remain unverified. An equivalent action panel in the preview and
+Wayland global shortcuts remain open.
+
+macOS command shortcuts dispatch only from root Search with the action panel
+closed, preserving open notes, forms, arguments and other active modes. Failed
+registration changes track unreleased reservations and remove inactive dispatch
+mappings; incomplete rollback reports that XCast must restart to recover.
+Simulated failure tests cover rollback; real OS registration failures remain
+unverified.
+
+Deleting a stored quicklink, snippet or note clears its alias and shortcut in
+the same database transaction. Failed deletion restores its OS shortcut, with
+visible errors if restoration also fails. Temporarily unavailable apps retain
+their saved preferences. Accepted remote deletions also clear the removed
+entry's device-local shortcut, preserving independent pending alias-sync edits.
+Native macOS action-filter selection and Detail action
+focus now pass the [accessibility regression](evidence/2026-11-14-r1-foundations/accessibility.md);
+human screen-reader testing remains open.
+
+Linux installation now stages required files and replaces the executable last;
+failed staging/replacement preserves the previous executable and user data.
+Installer regression runs in Linux CI. Icon/desktop metadata and the executable
+are not replaced as one transaction, and signing/updater/clean-machine recovery
+gates remain open. No account or extension-permission change is introduced.
+
+Windows installation stages the executable before replacement and retains the
+old executable when copying or replacement fails. Its missing/locked-file and
+running-process regression is added to Windows CI but has not run on this host.
+GitHub blocked the isolated Windows validation job before execution because of
+account billing/spending limits. The user elected to leave this Windows gate open;
+[the branch and rerun details](evidence/2026-11-14-r1-foundations/windows-installer.md)
+are retained. Shortcut creation is separate from binary replacement. GitHub release drafts
+now require downloaded inventory/manifest/hash verification before publication;
+14 mock-CLI cases pass, while real GitHub draft behavior remains unverified.
+
 ## Product direction
 
 XCast is an independent local launcher. Raycast SDK compatibility and running

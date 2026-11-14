@@ -115,11 +115,24 @@ jobs:
           tar -czf "dist/XCast-$RELEASE_VERSION-linux-x86_64.tar.gz" -C artifacts/xcast-linux-x86_64 .
           test "$(find dist -type f | wc -l)" -eq 4
           (cd dist && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
-      - name: Publish release
+      - name: Test release integrity gate
+        run: python3 scripts/acceptance/release-integrity.py
+      - name: Create GitHub draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_VERSION: ${{ github.ref_name }}
         run: |
           gh release create "$RELEASE_VERSION" dist/* --verify-tag --draft --title "XCast $RELEASE_VERSION" --notes-file "docs/releases/$RELEASE_VERSION.md"
-          gh release edit "$RELEASE_VERSION" --draft=false --latest
+      - name: Verify uploaded draft assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: python3 scripts/verify-release-assets.py "$RELEASE_VERSION" dist
+      - name: Publish verified GitHub draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: gh release edit "$RELEASE_VERSION" --draft=false --latest

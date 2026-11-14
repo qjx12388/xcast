@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import tempfile
 
@@ -16,6 +17,7 @@ parser.add_argument("output", type=Path)
 parser.add_argument("--rounds", type=int, default=100)
 parser.add_argument("--ax-back", action="store_true")
 parser.add_argument("--hidden", action="store_true", help="edit and save while hidden, then test visible navigation")
+parser.add_argument("--catalog-refresh", action="store_true", help="check selection through the periodic application catalog refresh")
 args = parser.parse_args()
 if args.rounds < 1:
     parser.error("--rounds must be positive")
@@ -32,11 +34,20 @@ with tempfile.TemporaryDirectory(prefix="xcast-navigation-") as temp:
     (data / "launcher-settings.json").write_text(json.dumps({"hotkey": "ctrl+alt+meta+F19"}))
     env = {**os.environ, "XCAST_DATA_DIR": str(data)}
     env.pop("XCAST_DEV_LAUNCH", None)
+    if args.catalog_refresh:
+        subprocess.run([str(binary), "list"], env=env, check=True, capture_output=True)
+        with sqlite3.connect(data / "xcast.sqlite") as db:
+            db.executemany("INSERT INTO entries (id, kind, title, subtitle, target) VALUES (?, ?, ?, ?, ?)", [
+                ("r1:alpha", "application", "R1 Catalog Alpha", "Isolated fixture", "/fixture/Alpha.app"),
+                ("r1:beta", "application", "R1 Catalog Beta", "Isolated fixture", "/fixture/Beta.app"),
+            ])
     with (output / "launcher.log").open("w") as log:
         gui = subprocess.Popen([str(binary)], env=env, stdout=log, stderr=log)
         try:
             flags = (["--ax-back"] if args.ax_back else []) + (["--hidden"] if args.hidden else [])
-            subprocess.run([str(harness), str(gui.pid), *flags, str(args.rounds)], check=True, timeout=60 + args.rounds * 10)
+            if args.catalog_refresh:
+                flags += ["--catalog-refresh", str(data / "xcast.sqlite")]
+            subprocess.run([str(harness), str(gui.pid), *flags, str(args.rounds)], check=True, timeout=90 + args.rounds * 10)
         finally:
             gui.terminate()
             try:
@@ -44,4 +55,4 @@ with tempfile.TemporaryDirectory(prefix="xcast-navigation-") as temp:
             except subprocess.TimeoutExpired:
                 gui.kill()
                 gui.wait()
-(output / "result.json").write_text(json.dumps({"passed": True, "rounds": args.rounds, "mouse_back": not args.ax_back, "hidden_setup": args.hidden, "binary": str(binary)}, indent=2) + "\n")
+(output / "result.json").write_text(json.dumps({"passed": True, "rounds": args.rounds, "mouse_back": not args.ax_back, "hidden_setup": args.hidden, "catalog_refresh": args.catalog_refresh, "binary": str(binary)}, indent=2) + "\n")

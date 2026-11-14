@@ -54,17 +54,30 @@ func walk(_ node: AXUIElement, _ depth: Int) {
     if let raw = attr(node, kAXSizeAttribute), CFGetTypeID(raw) == AXValueGetTypeID() {
         AXValueGetValue(unsafeBitCast(raw, to: AXValue.self), .cgSize, &size)
     }
+    var selection = CFRange(location: 0, length: 0)
+    let hasSelection = attr(node, kAXSelectedTextRangeAttribute).map { raw in
+        CFGetTypeID(raw) == AXValueGetTypeID() &&
+            AXValueGetValue(unsafeBitCast(raw, to: AXValue.self), .cfRange, &selection)
+    } ?? false
     rows.append(["role": role, "title": title, "label": description, "value": value, "id": identifier, "subrole": subrole,
                  "help": attr(node, kAXHelpAttribute) as? String ?? "",
                  "focused": attr(node, kAXFocusedAttribute) as? Bool ?? false,
                  "selected": attr(node, kAXSelectedAttribute) as? Bool ?? false,
                  "actions": names as? [String] ?? [], "depth": depth,
                  "frame": [position.x, position.y, size.width, size.height]])
+    if hasSelection { rows[rows.count - 1]["selection"] = [selection.location, selection.length] }
     if args.count >= 4 && !pressed && (title == args[3] || description == args[3] || identifier == args[3]) {
         switch operation {
         case "press": pressed = AXUIElementPerformAction(node, kAXPressAction as CFString) == .success
         case "set" where args.count == 5: pressed = AXUIElementSetAttributeValue(node, kAXValueAttribute as CFString, args[4] as CFString) == .success
         case "focus": pressed = AXUIElementSetAttributeValue(node, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+        case "selection" where args.count == 6:
+            if let start = Int(args[4]), let length = Int(args[5]), start >= 0, length >= 0 {
+                var range = CFRange(location: start, length: length)
+                if let value = AXValueCreate(.cfRange, &range) {
+                    pressed = AXUIElementSetAttributeValue(node, kAXSelectedTextRangeAttribute as CFString, value) == .success
+                }
+            }
         case "hit":
             var hit: AXUIElement?
             let status = AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(position.x + size.width / 2), Float(position.y + size.height / 2), &hit)

@@ -1,17 +1,17 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 use anyhow::{Context as _, Result};
-use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
+use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{
-    App, Application, Bounds, ClipboardItem, Context, Entity, Focusable, KeyDownEvent,
-    ScrollStrategy, Subscription, Timer, UniformListScrollHandle, Window, WindowBounds,
-    WindowOptions, div, img, prelude::*, px, size, uniform_list,
+    div, img, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
+    Entity, Focusable, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
+    Window, WindowBounds, WindowOptions,
 };
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use xcast_core::{Entry, EntryKind, LauncherUsage, SearchIndex, Store, default_db_path};
+use xcast_core::{default_db_path, Entry, EntryKind, LauncherUsage, SearchIndex, Store};
 use xcast_launcher::{
     icons::{self, apply_icon_results, prune_catalog_icons},
     instance::Claim,
@@ -30,6 +30,7 @@ mod input;
 mod theme;
 use input::TextInput;
 mod ai;
+mod hotkeys;
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -39,6 +40,8 @@ enum Action {
     Edit,
     Delete,
     Favorite,
+    Alias,
+    Shortcut,
     Refresh,
     Language,
     Theme,
@@ -51,6 +54,12 @@ struct Editor {
     kind: EntryKind,
     title: Entity<TextInput>,
     body: Entity<TextInput>,
+}
+struct AliasEditor {
+    id: String,
+    title: String,
+    input: Entity<TextInput>,
+    shortcut: bool,
 }
 struct Launcher {
     store: Store,
@@ -66,13 +75,14 @@ struct Launcher {
     selected: usize,
     scroll: UniformListScrollHandle,
     editor: Option<Editor>,
+    alias_editor: Option<AliasEditor>,
     ai: Option<ai::AiState>,
     pending_delete: Option<Entry>,
     status: String,
     scanning: bool,
     launching: bool,
     hotkey_status: String,
-    _hotkeys: Option<GlobalHotKeyManager>,
+    hotkeys: Option<hotkeys::Registry>,
     _input_observer: Subscription,
 }
 
@@ -101,7 +111,13 @@ impl Launcher {
             Ok(manager)
         })();
         let (hotkeys, hotkey_status) = match hotkeys {
-            Ok(manager) => (Some(manager), shortcut),
+            Ok(manager) => {
+                let key: HotKey = shortcut.parse().expect("validated shortcut");
+                let mut registry = hotkeys::Registry::new(manager, key);
+                let errors = registry.restore(&store);
+                let status = if errors.is_empty() { shortcut.clone() } else { format!("{} · {}", shortcut, errors.join(" · ")) };
+                (Some(registry), status)
+            },
             Err(error) => (None, error.to_string()),
         };
         let mut this = Self {
@@ -118,13 +134,14 @@ impl Launcher {
             selected: 0,
             scroll: UniformListScrollHandle::new(),
             editor: None,
+            alias_editor: None,
             ai: None,
             pending_delete: None,
             status: String::new(),
             scanning: false,
             launching: false,
             hotkey_status,
-            _hotkeys: hotkeys,
+            hotkeys,
             _input_observer: observer,
         };
         this.refresh(cx);
@@ -208,7 +225,11 @@ impl Launcher {
                     this.icon_pending.clear();
                     this.request_icons(cx);
                 }
+                let selected_id = this.results.get(this.selected).map(|entry| entry.id.clone());
                 this.refresh(cx);
+                this.selected = selection_after_refresh(&this.results, selected_id.as_deref(), this.selected);
+                this.scroll.scroll_to_item(this.selected, ScrollStrategy::Top);
+                cx.notify();
             });
         })
         .detach();
@@ -289,6 +310,10 @@ impl Launcher {
         let Some(entry) = self.results.get(self.selected).cloned() else {
             return;
         };
+        self.run_entry(entry, window, cx);
+    }
+
+    fn run_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
         if entry.id == "xcast:ai-commands" {
             self.ai = Some(ai::AiState::new(cx));
             if let Some(state) = &self.ai {
@@ -374,8 +399,51 @@ impl Launcher {
                         self.edit(entry, window, cx);
                     }
                 }
+                Action::Alias | Action::Shortcut => {
+                    if let Some(entry) = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| e.kind != EntryKind::Calculator)
+                    {
+                        let preference = self
+                            .store
+                            .launcher_preferences()?
+                            .remove(&entry.id)
+                            .unwrap_or_default();
+                        let input = cx.new(TextInput::new);
+                        input.update(cx, |input, cx| {
+                            input.set_placeholder(&i18n::text(if matches!(action, Action::Shortcut) { "Global Shortcut" } else { "Alias" }), cx);
+                            input.set_text(if matches!(action, Action::Shortcut) { &preference.hotkey } else { &preference.alias }, cx);
+                        });
+                        window.focus(&input.focus_handle(cx));
+                        self.alias_editor = Some(AliasEditor {
+                            id: entry.id.clone(),
+                            title: entry.title.clone(),
+                            input,
+                            shortcut: matches!(action, Action::Shortcut),
+                        });
+                        self.pending_delete = None;
+                    }
+                }
                 Action::Save => {
-                    if let Some(editor) = &self.editor {
+                    if let Some(editor) = &self.alias_editor {
+                        if editor.shortcut {
+                            let value = editor.input.read(cx).text();
+                            if let Some(registry) = self.hotkeys.as_mut() {
+                                registry.set(&self.store, &editor.id, value)?;
+                            } else if value.trim().is_empty() {
+                                let mut preference = self.store.launcher_preferences()?.remove(&editor.id).unwrap_or_default();
+                                preference.hotkey.clear();
+                                self.store.set_launcher_preference(&editor.id, &preference)?;
+                            } else {
+                                anyhow::bail!("Global shortcuts unavailable");
+                            }
+                        } else {
+                            save_alias(&self.store, &editor.id, editor.input.read(cx).text())?;
+                        }
+                        self.alias_editor = None;
+                        window.focus(&self.input.focus_handle(cx));
+                    } else if let Some(editor) = &self.editor {
                         let entry = Entry {
                             id: editor.id.clone(),
                             kind: editor.kind,
@@ -391,6 +459,7 @@ impl Launcher {
                 }
                 Action::Cancel => {
                     self.editor = None;
+                    self.alias_editor = None;
                     self.pending_delete = None;
                     window.focus(&self.input.focus_handle(cx));
                 }
@@ -408,7 +477,11 @@ impl Launcher {
                 }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
-                        self.store.delete(&entry.id)?;
+                        if let Some(registry) = &mut self.hotkeys {
+                            registry.delete(&self.store, &entry.id)?;
+                        } else {
+                            self.store.delete(&entry.id)?;
+                        }
                         self.pending_delete = None;
                     }
                 }
@@ -476,9 +549,14 @@ impl Launcher {
             ai::key(self, event, cx);
             return;
         }
-        let composing = self.editor.as_ref().map_or_else(
-            || self.input.read(cx).is_composing(),
-            |e| e.title.read(cx).is_composing() || e.body.read(cx).is_composing(),
+        let composing = self.alias_editor.as_ref().map_or_else(
+            || {
+                self.editor.as_ref().map_or_else(
+                    || self.input.read(cx).is_composing(),
+                    |e| e.title.read(cx).is_composing() || e.body.read(cx).is_composing(),
+                )
+            },
+            |e| e.input.read(cx).is_composing(),
         );
         if composing {
             return;
@@ -489,16 +567,28 @@ impl Launcher {
                     cx.quit();
                     return;
                 }
-                "enter" if self.editor.is_some() => Some(Action::Save),
+                "enter" if self.editor.is_some() || self.alias_editor.is_some() => {
+                    Some(Action::Save)
+                }
                 "l" if key.modifiers.shift => Some(Action::Language),
-                "t" if self.editor.is_none() => Some(Action::Theme),
-                "l" if self.editor.is_none() => Some(Action::Link),
-                "s" if self.editor.is_none() => Some(Action::Snippet),
-                "n" if self.editor.is_none() => Some(Action::Note),
-                "e" if self.editor.is_none() => Some(Action::Edit),
-                "d" if self.editor.is_none() => Some(Action::Delete),
-                "f" if self.editor.is_none() => Some(Action::Favorite),
-                "r" if self.editor.is_none() => Some(Action::Refresh),
+                "t" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Theme),
+                "l" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Link),
+                "s" if self.editor.is_none() && self.alias_editor.is_none() => {
+                    Some(Action::Snippet)
+                }
+                "n" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Note),
+                "e" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Edit),
+                "d" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Delete),
+                "f" if self.editor.is_none() && self.alias_editor.is_none() => {
+                    Some(Action::Favorite)
+                }
+                "a" if key.modifiers.shift && self.editor.is_none() && self.alias_editor.is_none() => {
+                    Some(Action::Alias)
+                }
+                "h" if key.modifiers.shift && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Shortcut),
+                "r" if self.editor.is_none() && self.alias_editor.is_none() => {
+                    Some(Action::Refresh)
+                }
                 _ => None,
             };
             if let Some(action) = action {
@@ -508,7 +598,8 @@ impl Launcher {
             return;
         }
         if key.key == "escape" {
-            if self.editor.is_some() || self.pending_delete.is_some() {
+            if self.editor.is_some() || self.alias_editor.is_some() || self.pending_delete.is_some()
+            {
                 self.action(Action::Cancel, window, cx);
             } else if !self.input.read(cx).text().is_empty() {
                 self.input.update(cx, |input, cx| input.set_text("", cx));
@@ -516,6 +607,9 @@ impl Launcher {
                 window.minimize_window();
             }
             cx.stop_propagation();
+            return;
+        }
+        if self.alias_editor.is_some() {
             return;
         }
         if let Some(editor) = &self.editor {
@@ -601,7 +695,37 @@ impl Render for Launcher {
                             .child(self.button("Appearance", Action::Theme, cx)),
                     ),
             );
-        if let Some(editor) = &self.editor {
+        if let Some(editor) = &self.alias_editor {
+            content = content.child(
+                div()
+                    .id("alias-editor")
+                    .flex_1()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(format!("{}: {}", i18n::text(if editor.shortcut { "Global Shortcut" } else { "Alias" }), editor.title))
+                    .child(editor.input.clone())
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(colors.muted)
+                            .child(i18n::text(if editor.shortcut { "Leave blank to remove the shortcut" } else { "Leave blank to remove the alias" })),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(self.button("Save", Action::Save, cx))
+                            .child(self.button("Cancel", Action::Cancel, cx)),
+                    )
+                    .child(div().text_sm().text_color(colors.muted).child(format!(
+                        "Ctrl+Enter · {}    Esc · {}",
+                        i18n::text("Save"),
+                        i18n::text("Cancel")
+                    ))),
+            );
+        } else if let Some(editor) = &self.editor {
             content = content.child(
                 div()
                     .id("editor")
@@ -779,7 +903,11 @@ impl Render for Launcher {
                     .border_color(colors.divider)
                     .child(self.button("Edit", Action::Edit, cx))
                     .child(self.button("Delete", Action::Delete, cx))
-                    .child(self.button("Favorite", Action::Favorite, cx)),
+                    .child(self.button("Favorite", Action::Favorite, cx))
+                    .child(self.button("Alias", Action::Alias, cx))
+                    .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+A"))
+                    .child(self.button("Global Shortcut", Action::Shortcut, cx))
+                    .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+H")),
             );
             if self.pending_delete.is_some() {
                 content = content.child(
@@ -841,6 +969,17 @@ impl Render for Launcher {
     }
 }
 
+fn selection_after_refresh(results: &[Entry], selected_id: Option<&str>, fallback: usize) -> usize {
+    selected_id.and_then(|id| results.iter().position(|entry| entry.id == id))
+        .unwrap_or_else(|| fallback.min(results.len().saturating_sub(1)))
+}
+
+fn save_alias(store: &Store, id: &str, alias: &str) -> Result<()> {
+    let mut preference = store.launcher_preferences()?.remove(id).unwrap_or_default();
+    preference.alias = alias.into();
+    store.set_launcher_preference(id, &preference)
+}
+
 fn application_marker(symbol: String, colors: theme::Palette) -> gpui::Div {
     div()
         .size_8()
@@ -857,14 +996,14 @@ fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<
     // An open editor keeps its current title/body focus; only the root search
     // field is refocused explicitly. Applies to the hotkey and single-instance
     // activation alike.
-    if this.ai.is_none() && this.editor.is_none() {
+    if this.ai.is_none() && this.editor.is_none() && this.alias_editor.is_none() {
         window.focus(&this.input.focus_handle(cx));
     }
 }
 
 #[cfg(target_os = "windows")]
 fn show_activation_error(error: &anyhow::Error) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
 
     let message: Vec<u16> = format!("XCast single-instance activation failed:\n{error:#}")
         .encode_utf16()
@@ -1031,7 +1170,23 @@ fn main() -> Result<()> {
                         let mut activate = primary.activation_pending();
                         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
                             if event.state == HotKeyState::Pressed {
-                                activate = true;
+                                if let Some(registry) = &this.hotkeys {
+                                    if registry.is_launcher(event.id) { activate = true; }
+                                    else if let Some(id) = registry.command(event.id) {
+                                        if this.editor.is_some() || this.alias_editor.is_some() || this.ai.is_some() {
+                                            this.status = "Finish editing before running a shortcut".into();
+                                            activate = true;
+                                            cx.notify();
+                                        } else if let Some(entry) = this.index.entries().iter().find(|entry| entry.id == id).cloned() {
+                                            window.activate_window();
+                                            this.run_entry(entry, window, cx);
+                                        } else {
+                                            this.status = format!("Shortcut target is no longer available: {id}");
+                                            activate = true;
+                                            cx.notify();
+                                        }
+                                    }
+                                }
                             }
                         }
                         if activate {
@@ -1060,6 +1215,35 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod ai_cli_tests {
     use super::*;
+
+    #[test]
+    fn catalog_refresh_keeps_selected_id_or_clamps_when_removed() {
+        let entry = |id: &str| Entry {
+            id: id.into(), kind: EntryKind::Application, title: id.into(),
+            subtitle: String::new(), target: String::new(),
+        };
+        let reordered = vec![entry("c"), entry("a"), entry("b")];
+        assert_eq!(selection_after_refresh(&reordered, Some("b"), 1), 2);
+        assert_eq!(selection_after_refresh(&reordered[..2], Some("b"), 2), 1);
+        assert_eq!(selection_after_refresh(&[], Some("b"), 2), 0);
+    }
+
+    #[test]
+    fn alias_updates_keep_shortcuts_and_reject_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("store.sqlite")).unwrap();
+        store.set_launcher_preference("one", &xcast_core::LauncherPreference {
+            alias: String::new(), hotkey: "alt+KeyC".into(),
+        }).unwrap();
+        save_alias(&store, "one", "chat").unwrap();
+        assert!(save_alias(&store, "two", "CHAT").is_err());
+        assert_eq!(store.launcher_preferences().unwrap()["one"].hotkey, "alt+KeyC");
+        save_alias(&store, "one", "").unwrap();
+        let saved = &store.launcher_preferences().unwrap()["one"];
+        assert_eq!(saved.alias, "");
+        assert_eq!(saved.hotkey, "alt+KeyC");
+        save_alias(&store, "two", "chat").unwrap();
+    }
 
     #[test]
     fn parses_provider_commands_and_literal_attachment_paths() {

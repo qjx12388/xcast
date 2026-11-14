@@ -133,70 +133,137 @@ pub fn save_hotkey(value: &str) -> Result<()> {
 
 pub struct Registry {
     manager: global_hotkey::GlobalHotKeyManager,
-    launcher: HotKey,
+    launcher: Option<HotKey>,
     commands: std::collections::HashMap<String, HotKey>,
+    orphaned: Vec<HotKey>,
+}
+
+struct ChangeFailure { error: anyhow::Error, lost_old: bool, orphaned: Option<HotKey> }
+
+fn change_registered(
+    old: Option<HotKey>, new: Option<HotKey>,
+    mut register: impl FnMut(HotKey) -> Result<()>,
+    mut unregister: impl FnMut(HotKey) -> Result<()>,
+    persist: impl FnOnce() -> Result<()>,
+) -> std::result::Result<(), ChangeFailure> {
+    let failure = |error| ChangeFailure { error, lost_old: false, orphaned: None };
+    if old != new {
+        if let Some(key) = new { register(key).context("Shortcut is already in use; choose another combination").map_err(failure)?; }
+        if let Some(key) = old {
+            if let Err(error) = unregister(key) {
+                if let Some(new) = new {
+                    if let Err(cleanup) = unregister(new) {
+                        return Err(ChangeFailure { error: anyhow::anyhow!("Could not release previous shortcut: {error}; could not release new shortcut: {cleanup}. Restart XCast to recover"), lost_old: false, orphaned: Some(new) });
+                    }
+                }
+                return Err(failure(error.context("Could not release previous shortcut")));
+            }
+        }
+    }
+    if let Err(error) = persist() {
+        let mut failures = Vec::new();
+        let mut orphaned = None;
+        let mut lost_old = false;
+        if old != new {
+            if let Some(key) = new {
+                if let Err(cleanup) = unregister(key) { orphaned = Some(key); failures.push(format!("could not release new shortcut: {cleanup}")); }
+            }
+            if let Some(key) = old {
+                if let Err(restore) = register(key) { lost_old = true; failures.push(format!("could not restore previous shortcut: {restore}")); }
+            }
+        }
+        return Err(ChangeFailure { error: if failures.is_empty() { error } else { anyhow::anyhow!("{error}; {}. Restart XCast to recover", failures.join("; ")) }, lost_old, orphaned });
+    }
+    Ok(())
+}
+
+fn delete_registered(
+    commands: &mut std::collections::HashMap<String, HotKey>,
+    id: &str,
+    mut unregister: impl FnMut(HotKey) -> Result<()>,
+    mut register: impl FnMut(HotKey) -> Result<()>,
+    delete: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let old = commands.get(id).copied();
+    if let Some(key) = old {
+        unregister(key).context("Could not release command shortcut")?;
+    }
+    if let Err(error) = delete() {
+        if let Some(key) = old {
+            if let Err(restore_error) = register(key) {
+                commands.remove(id);
+                return Err(error).context(format!("Could not restore command shortcut: {restore_error}"));
+            }
+        }
+        return Err(error);
+    }
+    commands.remove(id);
+    Ok(())
 }
 
 impl Registry {
     pub fn from_registered(manager: global_hotkey::GlobalHotKeyManager, launcher: HotKey) -> Self {
-        Self { manager, launcher, commands: Default::default() }
+        Self { manager, launcher: Some(launcher), commands: Default::default(), orphaned: Vec::new() }
     }
 
-    pub fn is_launcher(&self, id: u32) -> bool { self.launcher.id() == id }
+    pub fn is_launcher(&self, id: u32) -> bool { self.launcher.is_some_and(|key| key.id() == id) }
     pub fn command(&self, id: u32) -> Option<String> {
         self.commands.iter().find(|(_, key)| key.id() == id).map(|(id, _)| id.clone())
     }
 
+    pub fn delete_command(&mut self, store: &xcast_core::Store, id: &str) -> Result<()> {
+        delete_registered(
+            &mut self.commands,
+            id,
+            |key| self.manager.unregister(key).map_err(Into::into),
+            |key| self.manager.register(key).map_err(Into::into),
+            || store.delete(id),
+        )
+    }
+
+    pub fn reconcile_cleared_commands(&mut self, store: &xcast_core::Store) -> Result<Vec<String>> {
+        let preferences = store.launcher_preferences()?;
+        let cleared = self.commands.iter().filter_map(|(id, key)| {
+            if preferences.get(id).is_none_or(|preference| preference.hotkey.trim().is_empty()) {
+                Some((id.clone(), *key))
+            } else {
+                None
+            }
+        }).collect::<Vec<_>>();
+        let mut errors = Vec::new();
+        for (id, key) in cleared {
+            match self.manager.unregister(key) {
+                Ok(()) => { self.commands.remove(&id); }
+                Err(error) => errors.push(format!("{id}: {error}")),
+            }
+        }
+        Ok(errors)
+    }
+
     pub fn set_launcher(&mut self, value: &str) -> Result<()> {
         let new = parse(value)?;
-        if self.commands.values().any(|key| *key == new) { bail!("Shortcut is assigned to a command"); }
-        if new != self.launcher {
-            self.manager.register(new).context("Shortcut is already in use; choose another combination")?;
+        if self.commands.values().any(|key| *key == new) || self.orphaned.contains(&new) { bail!("Shortcut is assigned in XCast"); }
+        if let Err(failure) = change_registered(self.launcher, Some(new), |key| self.manager.register(key).map_err(Into::into), |key| self.manager.unregister(key).map_err(Into::into), || save_hotkey(value)) {
+            if failure.lost_old { self.launcher = None; }
+            if let Some(key) = failure.orphaned { self.orphaned.push(key); }
+            return Err(failure.error);
         }
-        if new != self.launcher {
-            if let Err(error) = self.manager.unregister(self.launcher) {
-                let _ = self.manager.unregister(new);
-                return Err(error).context("Could not release previous shortcut");
-            }
-        }
-        if let Err(error) = save_hotkey(value) {
-            if new != self.launcher {
-                let _ = self.manager.unregister(new);
-                self.manager.register(self.launcher).context(format!("{error}; could not restore previous shortcut"))?;
-            }
-            return Err(error);
-        }
-        if new != self.launcher {
-            self.launcher = new;
-        }
+        self.launcher = Some(new);
         Ok(())
     }
 
     pub fn set_command(&mut self, store: &xcast_core::Store, id: &str, preference: &xcast_core::LauncherPreference) -> Result<()> {
         let new = if preference.hotkey.trim().is_empty() { None } else { Some(parse(&preference.hotkey)?) };
         if let Some(key) = new {
-            if key == self.launcher || self.commands.iter().any(|(other, assigned)| other != id && *assigned == key) {
+            if Some(key) == self.launcher || self.orphaned.contains(&key) || self.commands.iter().any(|(other, assigned)| other != id && *assigned == key) {
                 bail!("Shortcut is already assigned in XCast");
             }
         }
         let old = self.commands.get(id).copied();
-        if new != old {
-            if let Some(key) = new { self.manager.register(key).context("Shortcut is already in use; choose another combination")?; }
-        }
-        if new != old {
-            if let Some(key) = old {
-                if let Err(error) = self.manager.unregister(key) {
-                    if let Some(key) = new { let _ = self.manager.unregister(key); }
-                    return Err(error).context("Could not release previous command shortcut");
-                }
-            }
-        }
-        if let Err(error) = store.set_launcher_preference(id, preference) {
-            if new != old {
-                if let Some(key) = new { let _ = self.manager.unregister(key); }
-                if let Some(key) = old { self.manager.register(key).context(format!("{error}; could not restore previous shortcut"))?; }
-            }
-            return Err(error);
+        if let Err(failure) = change_registered(old, new, |key| self.manager.register(key).map_err(Into::into), |key| self.manager.unregister(key).map_err(Into::into), || store.set_launcher_preference(id, preference)) {
+            if failure.lost_old { self.commands.remove(id); }
+            if let Some(key) = failure.orphaned { self.orphaned.push(key); }
+            return Err(failure.error);
         }
         if new != old {
             self.commands.remove(id);
@@ -223,6 +290,61 @@ impl Registry {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn shortcut_change_reports_failed_cleanup_and_restore() {
+        use std::cell::RefCell;
+        let old = parse("Alt+K").unwrap();
+        let new = parse("Alt+J").unwrap();
+        let registered = RefCell::new(vec![old]);
+        let failure = change_registered(Some(old), Some(new),
+            |key| { if key == old { bail!("restore failed") } registered.borrow_mut().push(key); Ok(()) },
+            |key| { if key == new { bail!("cleanup failed") } registered.borrow_mut().retain(|item| *item != key); Ok(()) },
+            || bail!("storage failed"),
+        ).err().unwrap();
+        assert!(failure.lost_old);
+        assert_eq!(failure.orphaned, Some(new));
+        assert!(failure.error.to_string().contains("Restart XCast"));
+        assert_eq!(*registered.borrow(), vec![new]);
+
+        let failure = change_registered(Some(old), Some(new), |_| Ok(()),
+            |_| bail!("unregister failed"), || panic!("must not persist"),
+        ).err().unwrap();
+        assert!(!failure.lost_old);
+        assert_eq!(failure.orphaned, Some(new));
+        assert!(failure.error.to_string().contains("Restart XCast"));
+    }
+
+    #[test]
+    fn deleting_a_command_rolls_back_its_shortcut_when_persistence_fails() {
+        use std::cell::RefCell;
+        let key = parse("Alt+K").unwrap();
+        let mut commands = std::collections::HashMap::from([("item".into(), key)]);
+        let events = RefCell::new(Vec::new());
+        let result = delete_registered(
+            &mut commands, "item",
+            |_| { events.borrow_mut().push("unregister"); Ok(()) },
+            |_| { events.borrow_mut().push("register"); Ok(()) },
+            || { events.borrow_mut().push("delete"); bail!("delete failed") },
+        );
+        assert!(result.is_err());
+        assert_eq!(*events.borrow(), ["unregister", "delete", "register"]);
+        assert_eq!(commands.get("item"), Some(&key));
+
+        let result = delete_registered(
+            &mut commands, "item", |_| bail!("unregister failed"), |_| Ok(()),
+            || panic!("must not delete after unregister failure"),
+        );
+        assert!(result.is_err());
+        assert_eq!(commands.get("item"), Some(&key));
+
+        let result = delete_registered(
+            &mut commands, "item", |_| Ok(()), |_| bail!("restore failed"),
+            || bail!("delete failed"),
+        );
+        assert!(format!("{:#}", result.unwrap_err()).contains("restore failed"));
+        assert!(!commands.contains_key("item"));
+    }
 
     #[test]
     fn validates_shortcuts_and_normalizes_aliases() {

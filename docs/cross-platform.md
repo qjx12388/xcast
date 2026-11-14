@@ -11,6 +11,7 @@ Mobile and tablet clients follow the desktop work and are not implemented.
 | Capability | macOS `xcast-desktop` | Windows/Linux `xcast-launcher` |
 | --- | --- | --- |
 | Application search, favorites, usage ranking | Yes | Yes, native application catalogs |
+| Command aliases and hotkeys | Preferences | Per-result Alias/Global Shortcut editors; shortcuts on Windows/X11 |
 | Quicklinks, snippets, notes | Yes | Local create/edit/delete; browser launch or clipboard copy |
 | Calculator | Yes, with history | Results and copy; no history screen |
 | English / 简体中文 / 繁體中文 / 日本語 / system | Yes | Yes |
@@ -81,6 +82,11 @@ The Windows folder includes `install.ps1`: run it in PowerShell to copy the
 executable into `%LOCALAPPDATA%\Programs\XCast` and create a per-user Start menu
 shortcut. Follow the machine's PowerShell execution policy; no administrator
 access is needed. There is no Authenticode signature or automatic updater.
+The installer stages the new executable and then replaces the old file; failed
+copying or refused replacement retains the previous executable. It does not
+stop a running app. Shortcut creation is separate from binary replacement.
+The [Windows recovery regression](evidence/2026-11-14-r1-foundations/windows-installer.md)
+is configured in CI but awaits native execution for this change.
 
 The Linux folder includes `install.sh`: run `sh install.sh` (requires Python 3)
 to install into `~/.local/bin` and the XDG application/icon directories. This
@@ -88,11 +94,20 @@ does not need root. Uninstall by deleting the installed binary, desktop entry
 and icon; user data is retained. Windows uninstall likewise removes the installed
 program folder and Start menu shortcut, keeping user data.
 
+Linux upgrades stage package files and replace the executable last. Missing or
+invalid package files and failed executable replacement preserve the previous
+executable. Replacement also works while it is running. The three installed
+files are not a single transaction: a late failure can leave newer icon/desktop
+metadata alongside the old executable. No automatic rollback or updater is implied.
+
 ## Search and controls
 
 Empty search shows all indexed applications and saved local items. Search
 retains the shared pinyin, token, Unicode and typo ranking. Application scans run
 in the background at startup, every 60 seconds, and on **Refresh**.
+Background scans preserve the selected result by ID through reordering. If it
+disappears, selection falls back to the nearest valid row; a new query starts at
+the first result.
 
 Windows uses `Get-StartApps` for registered Win32/UWP applications plus shortcuts
 in user/system Start menu Programs folders. Portable programs that have no
@@ -124,6 +139,7 @@ every installed-UWP packaging variation are not universally supported.
 | Up / Down / Enter | Select / open or copy |
 | Ctrl+L / Ctrl+S / Ctrl+N | Create link / snippet / note |
 | Ctrl+E / Ctrl+D / Ctrl+F | Edit / request deletion / toggle favorite |
+| Ctrl+Shift+A / Ctrl+Shift+H | Edit the selected result's alias / global shortcut |
 | Ctrl+Enter / Escape | Save form or send AI input / cancel, leave AI, clear query, or minimize |
 | Tab in a form | Switch title/content focus |
 | Ctrl+R | Refresh applications |
@@ -136,6 +152,18 @@ after validation failure, and deletion requires confirmation naming the item.
 Escape/Cancel discards the open form. Snippets copy text; they do not paste into
 another application or perform text expansion. Quicklinks accept HTTP(S) URLs
 only. Application/browser launches run off the GUI thread and show errors.
+Select a non-calculator result and choose **Alias** to set its search alias.
+Save with Ctrl+Enter; save an empty field to remove the alias. Duplicate aliases
+are rejected without losing the draft or changing an existing command hotkey.
+Choose **Global Shortcut** to set or clear a command shortcut with the same
+save/cancel controls. Conflicts with the launcher or another command are
+rejected; OS registration and persistence failures are shown. Saved shortcuts
+restore at startup and run their command by stable ID. An open editor or AI
+session is preserved and blocks command dispatch until closed. Deleting a local
+quicklink, snippet or note releases its alias and shortcut; unavailable apps
+retain their preferences. Linux X11 automation covers modified letter shortcuts
+including deletion/reuse/restart; native Windows and function keys remain
+unverified.
 
 Set `XCAST_HOTKEY` before launch to replace the default shortcut, for example
 `ctrl+shift+Space`. Registration conflicts are shown in the footer. Wayland

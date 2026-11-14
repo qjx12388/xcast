@@ -11,7 +11,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = Path(tempfile.mkdtemp(prefix="xcast-accessibility-", dir="/tmp")).resolve()
-APP = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+APP = Path(os.environ.get("XCAST_ACCEPTANCE_BINARY", ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"))
 EXT = OUT / "extension"
 (EXT / "dist").mkdir(parents=True)
 (EXT / "package.json").write_text(json.dumps({"name":"ax-acceptance", "type":"module", "commands":[{"name":"test", "title":"Accessibility Acceptance", "mode":"view"}]}))
@@ -52,7 +52,7 @@ export default function Command() {
     React.createElement(Form.TextArea,{id:'body',title:'Body',defaultValue:'Multiline\ntext'}),
     React.createElement(Form.FilePicker,{id:'files',title:'Files',value:files,onChange:setFiles,allowMultipleSelection:false}));
 }''')
-ENV = {**os.environ,"XCAST_DATA_DIR":str(OUT / "data"),"XCAST_DEV_LAUNCH":"Accessibility Acceptance"}
+ENV = {**os.environ,"XCAST_DATA_DIR":str(OUT / "data")}
 STORAGE = OUT / "data/extensions" / hashlib.sha256(str(EXT).encode()).hexdigest() / "storage.json"
 AX, INPUT = OUT / "ax", OUT / "input"
 subprocess.run(["swiftc",str(Path(__file__).with_name("native-ax.swift")),"-o",str(AX)],check=True)
@@ -71,7 +71,10 @@ def state(key="state"):
         return json.loads(value) if key=="state" else value
     except (FileNotFoundError,ValueError,TypeError):return {}
 def tree():
-    return json.loads(subprocess.check_output([str(AX),str(gui.pid)],text=True))
+    result=subprocess.run([str(AX),str(gui.pid)],text=True,capture_output=True)
+    if result.returncode==2 and gui.poll() is None: return []
+    result.check_returncode()
+    return json.loads(result.stdout)
 def find(label):return next((row for row in tree() if row.get('label')==label or row.get('id')==label),{})
 def ax(op,label,*values):subprocess.run([str(AX),str(gui.pid),op,label,*values],check=True,stdout=subprocess.DEVNULL)
 def osa(body):subprocess.run(["osascript","-e",f'tell application "System Events"\nset p to first application process whose unix id is {gui.pid}\n{body}\nend tell'],check=True,stdout=subprocess.DEVNULL)
@@ -154,6 +157,10 @@ try:
     subprocess.run([str(APP),'extension-add',str(EXT)],env=ENV,check=True)
     with (OUT/'launcher.log').open('w') as log:
         gui=subprocess.Popen([str(APP)],env=ENV,stdout=log,stderr=subprocess.STDOUT)
+    wait(lambda:bool(find('input')),'launcher search')
+    ax('set','input','Accessibility Acceptance')
+    wait(lambda:bool(find('Accessibility Acceptance')),'fixture command')
+    ax('press','Accessibility Acceptance')
     wait(lambda:bool(state()),'initial form')
     osa('set frontmost of p to true\nperform action "AXRaise" of window "XCast" of p')
     wait(lambda:bool(find('Name')),'semantic form tree')
@@ -206,6 +213,14 @@ try:
     wait(lambda:bool(find('Filter actions')),'action panel')
     ax('set','Filter actions','Notify')
     wait(lambda:bool(find('Notify')) and not bool(find('Open list')),'filtered actions')
+    ax('selection','Filter actions','1','3')
+    wait(lambda:find('Filter actions').get('selection')==[1,3],'action filter text selection')
+    snapshot('action-filter-selection')
+    key(51)
+    wait(lambda:find('Filter actions').get('value')=='Nfy','action filter edits its selected text')
+    assert state()['name']=='AX edited', 'action filter changed the form input'
+    ax('set','Filter actions','Notify')
+    wait(lambda:bool(find('Notify')),'restore filtered action')
     ax('press','Notify')
     wait(lambda:bool(find('Toast primary')),'toast semantics')
     snapshot('toast')
@@ -236,6 +251,17 @@ try:
     snapshot('detail')
     assert any('End of long content.' in row.get('label','') for row in tree())
     assert not any(row.get('id')=='input' for row in tree()), 'Detail exposed hidden search field'
+    for via_ax in [False, True]:
+        if via_ax: ax('press','actions')
+        else: osa('tell p to keystroke "k" using command down')
+        wait(lambda:find('Filter actions').get('focused'),'detail action filter receives focus')
+        ax('set','Filter actions','Open grid')
+        ax('selection','Filter actions','5','4')
+        wait(lambda:find('Filter actions').get('selection')==[5,4],'detail action filter text selection')
+        snapshot('detail-action-filter-'+('ax' if via_ax else 'keyboard'))
+        key(53)
+        wait(lambda:not find('Filter actions'),'detail action panel closes')
+    checks['action_filter_selection_and_detail_focus']=True
     labels=['First link','Second link','Table link','End link','Website: Metadata link','Metadata action']
     for label in labels:
         key(48)

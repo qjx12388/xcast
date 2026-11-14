@@ -1,4 +1,6 @@
 {
+  "Hide Application": ["隐藏应用程序", "隱藏應用程式", "アプリケーションを隠す"],
+  "Quit Application": ["退出应用程序", "結束應用程式", "アプリケーションを終了"],
   "\nXCast saves this configuration but does not start it. Future tool use may require separate approval.": [
     "\nXCast 会保存此配置，但不会启动服务。后续工具调用可能需要另行授权。",
     "\nXCast 會儲存此設定，但不會啟動服務。後續工具呼叫可能需要另行授權。",
@@ -158,6 +160,16 @@
     "别名",
     "別名",
     "別名"
+  ],
+  "Leave blank to remove the shortcut": [
+    "留空以移除快捷键",
+    "留空以移除快捷鍵",
+    "ショートカットを削除するには空欄にしてください"
+  ],
+  "Leave blank to remove the alias": [
+    "留空以移除别名",
+    "留空以移除別名",
+    "別名を削除するには空欄にしてください"
   ],
   "Alias: {} · Shortcut: {}": [
     "别名：{} · 快捷键：{}",

@@ -1,0 +1,8 @@
+{
+  "passed": true,
+  "rounds": 1,
+  "mouse_back": true,
+  "hidden_setup": false,
+  "catalog_refresh": true,
+  "binary": "/Users/corrin/codexProjects/xcast/target/release/xcast-desktop"
+}

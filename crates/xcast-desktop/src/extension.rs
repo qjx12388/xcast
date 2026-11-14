@@ -106,14 +106,20 @@ impl<T: Write> Write for WorkerInput<T> {
 }
 
 #[derive(Default)]
-struct QuickLook {
+pub(crate) struct QuickLook {
     preview: Option<(PathBuf, Child)>,
 }
 
 impl QuickLook {
     fn toggle(&mut self, path: &Path) -> Result<()> {
+        self.toggle_guarded(path, || true)
+    }
+
+    pub(crate) fn toggle_guarded(&mut self, path: &Path, active: impl FnOnce() -> bool) -> Result<()> {
         self.toggle_with(path, |path| {
-            Command::new(env::current_exe()?)
+            let executable = env::current_exe()?;
+            if !active() { bail!("Quick Look request cancelled"); }
+            Command::new(executable)
                 .arg("__quick-look-monitor")
                 .arg(path)
                 .stdin(Stdio::piped())
@@ -129,8 +135,11 @@ impl QuickLook {
         path: &Path,
         spawn: impl FnOnce(&Path) -> Result<Child>,
     ) -> Result<()> {
-        if !path.is_absolute() || !path.is_file() || path.to_string_lossy().len() > 4096 {
+        if !path.is_absolute() || path.to_string_lossy().len() > 4096 {
             bail!("invalid Quick Look path");
+        }
+        if !path.is_file() {
+            bail!("Quick Look supports existing files only, not folders");
         }
         let path = path.canonicalize().context("resolve Quick Look path")?;
         let same_preview = match self.preview.as_mut() {
@@ -144,7 +153,20 @@ impl QuickLook {
         Ok(())
     }
 
-    fn close(&mut self) -> Result<()> {
+    // None means the monitor is still running; Some reports its natural exit.
+    pub(crate) fn poll(&mut self) -> Option<Result<()>> {
+        let Some((_, child)) = self.preview.as_mut() else { return Some(Ok(())); };
+        match child.try_wait() {
+            Ok(None) => None,
+            Ok(Some(status)) => {
+                self.preview.take();
+                Some(if status.success() { Ok(()) } else { Err(anyhow::anyhow!("Quick Look monitor exited with {status}")) })
+            }
+            Err(error) => Some(Err(error.into())),
+        }
+    }
+
+    pub(crate) fn close(&mut self) -> Result<()> {
         if let Some((_, mut child)) = self.preview.take() {
             if child.try_wait()?.is_none() {
                 if let Some(stdin) = child.stdin.take() {
@@ -179,8 +201,9 @@ fn monitor_preview(mut child: Child, mut input: impl Read + Send + 'static) -> R
         let _ = tx.send(());
     });
     loop {
-        if child.try_wait()?.is_some() {
-            return Ok(());
+        if let Some(status) = child.try_wait()? {
+            if status.success() { return Ok(()); }
+            bail!("Quick Look exited with {status}");
         }
         match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -3473,6 +3496,43 @@ mod tests {
             let _ = tx.send(monitor_preview(child, reader));
         });
         rx.recv_timeout(Duration::from_secs(5))??;
+        Ok(())
+    }
+
+    #[test]
+    fn quick_look_monitor_reports_failed_preview() -> Result<()> {
+        use std::os::unix::net::UnixStream;
+        let (reader, _writer) = UnixStream::pair()?;
+        let child = Command::new("/usr/bin/false").spawn()?;
+        assert!(monitor_preview(child, reader).unwrap_err().to_string().contains("Quick Look exited"));
+        Ok(())
+    }
+
+    #[test]
+    fn quick_look_poll_reports_failed_monitor() -> Result<()> {
+        let child = Command::new("/usr/bin/false").spawn()?;
+        let mut preview = QuickLook { preview: Some((PathBuf::from("/fixture"), child)) };
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Some(result) = preview.poll() {
+                assert!(result.unwrap_err().to_string().contains("monitor exited"));
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn quick_look_cancelled_before_spawn_does_not_open_preview() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("fixture.txt");
+        std::fs::write(&path, b"preview")?;
+        let mut preview = QuickLook::default();
+        let error = preview.toggle_guarded(&path, || false).unwrap_err();
+        assert!(error.to_string().contains("cancelled"));
+        assert!(preview.preview.is_none());
         Ok(())
     }
 

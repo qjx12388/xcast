@@ -319,7 +319,7 @@ impl Launcher {
         let form = matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form");
         let detail =
             matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "detail");
-        let mut focus = if detail { "heading" } else { "input" }.to_string();
+        let mut focus = if detail && !self.action_panel_open { "heading" } else { "input" }.to_string();
         if (!form && !detail && !matches!(self.mode, Mode::Note { .. } | Mode::Arguments { .. }))
             || self.dropdown_popup.is_some()
             || self.action_panel_open
@@ -675,7 +675,7 @@ impl Launcher {
         for item in &mut nodes {
             item["scene"] = json!(scene);
             item["focused"] = json!(item["id"] == focus);
-            if item["id"] == focus && item["editable"] == true {
+            if item["id"] == focus && item["id"] != "input" && item["editable"] == true {
                 let (start, length) = self.input.read(cx).accessible_selection();
                 item["selectionStart"] = json!(start);
                 item["selectionLength"] = json!(length);

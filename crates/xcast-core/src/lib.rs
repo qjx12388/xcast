@@ -252,12 +252,12 @@ impl Store {
 
     pub fn delete(&self, id: &str) -> Result<()> {
         let tx = self.db.unchecked_transaction()?;
-        Self::delete_entry(&tx, id)?;
+        Self::delete_entry(&tx, id, true)?;
         tx.commit()?;
         Ok(())
     }
 
-    fn delete_entry(tx: &Connection, id: &str) -> Result<()> {
+    fn delete_entry(tx: &Connection, id: &str, clear_preferences: bool) -> Result<()> {
         if let Some(kind) = tx
             .query_row("SELECT kind FROM entries WHERE id=?1", [id], |r| {
                 r.get::<_, String>(0)
@@ -265,6 +265,12 @@ impl Store {
             .optional()?
         {
             if kind == "quicklink" || kind == "snippet" || kind == "note" {
+                if clear_preferences {
+                    tx.execute("INSERT INTO launcher_sync(id,dirty_alias)
+                        SELECT id,1 FROM launcher_preferences WHERE id=?1 AND alias != ''
+                        ON CONFLICT(id) DO UPDATE SET dirty_alias=1,local_version=local_version+1", [id])?;
+                    tx.execute("DELETE FROM launcher_preferences WHERE id=?1", [id])?;
+                }
                 tx.execute(
                     "INSERT INTO sync_items (id, kind, pending, deleted) VALUES (?1, ?2, 1, 1)
                     ON CONFLICT(id) DO UPDATE SET pending=1, deleted=1,
@@ -542,7 +548,14 @@ impl Store {
                 ],
             )?;
         } else {
-            tx.execute("DELETE FROM entries WHERE id=?1", [id])?;
+            let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE id=?1)", [id], |r| r.get(0))?;
+            if exists {
+                // Aliases sync independently, including edits still in flight. Shortcuts
+                // and quicklink metadata are device-local and belong to the removed entry.
+                tx.execute("UPDATE launcher_preferences SET hotkey='' WHERE id=?1", [id])?;
+                tx.execute("DELETE FROM quicklink_metadata WHERE id=?1", [id])?;
+                tx.execute("DELETE FROM entries WHERE id=?1", [id])?;
+            }
         }
         tx.execute("INSERT INTO sync_items (id, kind, revision, pending, deleted) VALUES (?1, ?2, ?3, 0, ?4)
             ON CONFLICT(id) DO UPDATE SET revision=excluded.revision, pending=0, deleted=excluded.deleted",
@@ -614,7 +627,7 @@ impl Store {
             }
         }
         if pending_delete && entry.is_some() {
-            Self::delete_entry(&tx, id)?;
+            Self::delete_entry(&tx, id, false)?;
         }
         self.set_cursor(collection, revision)?;
         tx.commit()?;
@@ -775,6 +788,56 @@ pub use paths::default_db_path;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_tombstone_clears_local_metadata_but_preserves_pending_alias_and_conflict() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let mut entry = sync_entry("remote-delete");
+        entry.kind = EntryKind::Quicklink;
+        store.apply_remote(&entry.id, entry.kind, Some(&entry), 1).unwrap();
+        store.set_quicklink_metadata(&entry.id, Some("icon"), Some("app")).unwrap();
+        store.set_launcher_preference(&entry.id, &LauncherPreference { alias: "local-alias".into(), hotkey: "Ctrl+Alt+K".into() }).unwrap();
+        entry.title = "local edit".into();
+        store.upsert(&entry).unwrap();
+        let pending_alias = store.pending_launcher_settings().unwrap().remove(0);
+        store.merge_sync_item("quicklinks", entry.kind, &entry.id, None, 1).unwrap();
+        assert_eq!(store.launcher_preferences().unwrap()[&entry.id].hotkey, "Ctrl+Alt+K");
+        assert_eq!(store.get(&entry.id).unwrap().unwrap().title, "local edit");
+        store.merge_sync_item("quicklinks", entry.kind, &entry.id, None, 2).unwrap();
+        let pref = &store.launcher_preferences().unwrap()[&entry.id];
+        assert_eq!(pref.alias, "local-alias");
+        assert!(pref.hotkey.is_empty());
+        let after = store.pending_launcher_settings().unwrap().remove(0);
+        assert_eq!(after.local_version, pending_alias.local_version);
+        assert_eq!(after.settings, pending_alias.settings);
+        assert_eq!(store.db.query_row("SELECT count(*) FROM quicklink_metadata WHERE id=?1", [&entry.id], |r| r.get::<_, i64>(0)).unwrap(), 0);
+        assert!(store.list().unwrap().iter().any(|copy| copy.id.starts_with("conflict:") && copy.title == "local edit (conflict copy)"));
+    }
+
+    #[test]
+    fn deleting_local_entry_clears_preferences_and_syncs_alias_atomically() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = sync_entry("delete-preferences");
+        store.upsert(&entry).unwrap();
+        store.set_launcher_preference(&entry.id, &LauncherPreference { alias: "alias".into(), hotkey: "Ctrl+Alt+K".into() }).unwrap();
+        let before = store.pending_launcher_settings().unwrap().remove(0);
+        store.mark_launcher_settings_uploaded(&entry.id, 1, before.local_version).unwrap();
+        store.db.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
+        assert!(store.delete(&entry.id).is_err());
+        assert!(store.get(&entry.id).unwrap().is_some());
+        assert_eq!(store.launcher_preferences().unwrap()[&entry.id].alias, "alias");
+        assert!(store.pending_launcher_settings().unwrap().is_empty());
+        store.db.execute_batch("DROP TRIGGER fail_delete;").unwrap();
+        store.delete(&entry.id).unwrap();
+        assert!(store.get(&entry.id).unwrap().is_none());
+        assert!(!store.launcher_preferences().unwrap().contains_key(&entry.id));
+        let cleared = store.pending_launcher_settings().unwrap().remove(0);
+        assert_eq!(cleared.settings.alias, "");
+        assert!(cleared.local_version > before.local_version);
+        store.set_launcher_preference("unavailable-app", &LauncherPreference { alias: "app".into(), hotkey: "Ctrl+Alt+J".into() }).unwrap();
+        store.delete("unavailable-app").unwrap();
+        assert_eq!(store.launcher_preferences().unwrap()["unavailable-app"].alias, "app");
+    }
 
     #[test]
     fn encryption_rebase_preserves_edits_and_does_not_duplicate_identical_records() {

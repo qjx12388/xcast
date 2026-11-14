@@ -44,6 +44,7 @@ use xcast_core::{ai as core_ai, ai_history};
 mod cloud;
 mod i18n;
 mod app_catalog;
+mod app_actions;
 mod browser_bridge;
 mod clipboard;
 mod container_runtime;
@@ -59,6 +60,7 @@ mod extension_sql;
 mod extension_store;
 mod extension_safety;
 mod extension_store_ui;
+mod file_actions;
 mod file_picker;
 mod file_search;
 mod file_icon;
@@ -407,6 +409,10 @@ enum Mode {
         id: String,
         title: String,
     },
+}
+
+fn can_dispatch_command_shortcut(mode: &Mode, action_panel_open: bool) -> bool {
+    matches!(mode, Mode::Search) && !action_panel_open
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1631,6 +1637,16 @@ fn extension_rgba(color: [u8; 4]) -> gpui::Rgba {
 
 #[cfg(test)]
 mod action_tests {
+    #[test]
+    fn command_shortcuts_preserve_open_modes_and_action_panel() {
+        assert!(super::can_dispatch_command_shortcut(&super::Mode::Search, false));
+        assert!(!super::can_dispatch_command_shortcut(&super::Mode::Search, true));
+        assert!(!super::can_dispatch_command_shortcut(&super::Mode::FileSearch, false));
+        assert!(!super::can_dispatch_command_shortcut(&super::Mode::Name {
+            kind: xcast_core::EntryKind::Note, id: None, existing_target: String::new(),
+            quicklink_icon: None, quicklink_application: None, snippet_keyword: None,
+        }, false));
+    }
     #[test]
     fn empty_menu_sections_do_not_contribute_separators() {
         let items = serde_json::json!([
@@ -2875,6 +2891,7 @@ struct Launcher {
     extension_selection_revision: u64,
     action_selection: usize,
     action_panel_open: bool,
+    app_action_pending: bool,
     tag_option_selection: usize,
     dropdown_popup: Option<DropdownPopup>,
     selected_text: Option<String>,
@@ -2888,6 +2905,7 @@ struct Launcher {
     image_cache_dir: std::path::PathBuf,
     currency: currency::Currency,
     file_generation: Arc<std::sync::atomic::AtomicU64>,
+    file_preview: file_actions::Preview,
     script_generation: Arc<std::sync::atomic::AtomicU64>,
     container_operation: bool,
     clipboard_watcher: Option<clipboard::Watcher>,
@@ -3000,6 +3018,11 @@ impl Launcher {
     fn current_actions(&self) -> serde_json::Value {
         match &self.mode {
             Mode::ExtensionView { view, .. } => extension_actions(view, self.selected).clone(),
+            Mode::FileSearch => self.entries.get(self.selected).map(|_| serde_json::json!([
+                {"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}},
+                {"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}},
+                {"id":"quick_look", "title":crate::i18n::text("Quick Look")},
+            ])).unwrap_or_else(|| serde_json::json!([])),
             Mode::Search => self.entries.get(self.selected).map(|entry| {
                 let favorite = self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite);
                 let mut actions = vec![
@@ -3009,6 +3032,10 @@ impl Launcher {
                 ];
                 if matches!(entry.kind, EntryKind::Application | EntryKind::File) {
                     actions.push(serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder")}));
+                }
+                if entry.kind == EntryKind::Application {
+                    actions.push(serde_json::json!({"id":"hide_app", "title":crate::i18n::text("Hide Application")}));
+                    actions.push(serde_json::json!({"id":"quit_app", "title":crate::i18n::text("Quit Application")}));
                 }
                 if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note) {
                     actions.push(serde_json::json!({"id":"edit", "title":crate::i18n::text("Edit"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
@@ -3024,10 +3051,11 @@ impl Launcher {
     }
 
     fn toggle_action_panel(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.mode, Mode::Search | Mode::ExtensionView { .. }) { return; }
+        if !matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::ExtensionView { .. }) { return; }
         self.action_panel_open = !self.action_panel_open;
+        self.ax_focus = None;
         if self.action_panel_open {
-            if matches!(self.mode, Mode::Search) {
+            if matches!(self.mode, Mode::Search | Mode::FileSearch) {
                 self.action_selection = 0;
             }
             self.action_query.clear();
@@ -3036,6 +3064,20 @@ impl Launcher {
             self.action_panel_scroll.scroll_to_item(index);
         }
         cx.notify();
+    }
+
+    fn run_file_action(&mut self, path: PathBuf, action: file_actions::FileAction, cx: &mut Context<Self>) {
+        let generation = self.file_generation.load(Ordering::Relaxed);
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { file_actions::perform(action, &path) }).await;
+            let _ = this.update(cx, |launcher, cx| {
+                if matches!(launcher.mode, Mode::FileSearch) && launcher.file_generation.load(Ordering::Relaxed) == generation {
+                    let label = match action { file_actions::FileAction::Open => "Open", file_actions::FileAction::Reveal => "Reveal" };
+                    launcher.status = result.err().map(|error| format!("{label} failed: {error}"));
+                    cx.notify();
+                }
+            });
+        }).detach();
     }
 
     fn submit_launcher_action(&mut self, index: usize, cx: &mut Context<Self>) -> Result<()> {
@@ -3055,7 +3097,43 @@ impl Launcher {
                 self.selected = self.entries.iter().position(|item| item.id == entry.id).unwrap_or(0);
                 self.results_scroll.scroll_to_item(self.selected);
             }
+            "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
             "reveal" => { Command::new("/usr/bin/open").arg("-R").arg(&entry.target).spawn()?; }
+            "quick_look" if matches!(self.mode, Mode::FileSearch) => {
+                let receiver = self.file_preview.toggle(PathBuf::from(&entry.target)).map_err(anyhow::Error::msg)?;
+                let generation = self.file_generation.load(Ordering::Relaxed);
+                cx.spawn(async move |this, cx| loop {
+                    match receiver.try_recv() {
+                        Ok(result) => {
+                            let _ = this.update(cx, |launcher, cx| {
+                                if matches!(launcher.mode, Mode::FileSearch) && launcher.file_generation.load(Ordering::Relaxed) == generation {
+                                    launcher.status = result.err().map(|error| format!("Quick Look failed: {error}"));
+                                    cx.notify();
+                                }
+                            });
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(30)).await; }
+                    }
+                }).detach();
+            }
+            "hide_app" | "quit_app" => {
+                if self.app_action_pending { self.status = Some("An application action is already in progress".into()); return Ok(()); }
+                self.app_action_pending = true;
+                self.status = Some("Checking running applications…".into());
+                let action = if id == "hide_app" { app_actions::Action::Hide } else { app_actions::Action::Quit };
+                let instances = app_actions::snapshot();
+                let target = entry.target.clone();
+                cx.spawn(async move |this, cx| {
+                    let matches = cx.background_executor().spawn(async move { app_actions::matching(&target, instances) }).await;
+                    let _ = this.update(cx, |launcher, cx| {
+                        let result = matches.and_then(|instances| app_actions::perform(instances, action));
+                        launcher.app_action_pending = false;
+                        launcher.status = result.err().map(|error| format!("Action failed: {error}"));
+                        cx.notify();
+                    });
+                }).detach();
+            },
             "preferences" => self.open_command_preferences(entry, cx),
             "edit" => self.begin_edit(cx),
             "keyword" => self.begin_snippet_keyword(cx)?,
@@ -3196,7 +3274,7 @@ impl Launcher {
                 return;
             }
         }
-        if matches!(&self.mode, Mode::Search | Mode::ExtensionView { .. })
+        if matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::ExtensionView { .. })
             && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
             && event.keystroke.key == "k"
         {
@@ -3219,7 +3297,7 @@ impl Launcher {
             }
         }
         if self.action_panel_open {
-            if matches!(self.mode, Mode::Search) {
+            if matches!(self.mode, Mode::Search | Mode::FileSearch) {
                 let actions = self.current_actions();
                 let view = serde_json::json!({"kind":"launcher", "actions":actions});
                 if let Some(id) = extension_shortcut_action(&view, 0, &event.keystroke, true) {
@@ -3376,13 +3454,7 @@ impl Launcher {
             match event.keystroke.key.as_str() {
                 "enter" if matches!(self.mode, Mode::FileSearch) => {
                     if let Some(entry) = self.entries.get(self.selected) {
-                        if let Err(error) = Command::new("/usr/bin/open")
-                            .arg("-R")
-                            .arg(&entry.target)
-                            .spawn()
-                        {
-                            self.status = Some(crate::i18n::text(&format!("Reveal failed: {error}")));
-                        }
+                        self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx);
                     }
                 }
                 "enter"
@@ -3855,8 +3927,10 @@ impl Launcher {
                             }
                         };
                         if matches!(launcher.mode, Mode::Search) {
-                            launcher.refresh();
+                            launcher.refresh_search_catalog();
                             cx.notify();
+                        } else {
+                            launcher.reconcile_command_shortcuts();
                         }
                         launcher.refresh_private_sync(cx);
                     });
@@ -4201,7 +4275,7 @@ impl Launcher {
                 Ok(result) => {
                     let _ = this.update(cx, |launcher, cx| {
                         if matches!(launcher.mode, Mode::Search) {
-                            launcher.refresh();
+                            launcher.refresh_search_catalog();
                         }
                         launcher.status = Some(match result {
                             Ok(message) => message,
@@ -4756,6 +4830,7 @@ impl Launcher {
     }
 
     fn request_files(&mut self, query: String, cx: &mut Context<Self>) {
+        self.file_preview.close();
         use std::sync::atomic::Ordering;
         let generation = self.file_generation.fetch_add(1, Ordering::Relaxed) + 1;
         self.entries.clear();
@@ -5006,7 +5081,7 @@ impl Launcher {
                     this.update(cx, |launcher, cx| {
                         if event["type"] == "command_metadata_updated" {
                             if matches!(launcher.mode, Mode::Search) {
-                                launcher.refresh();
+                                launcher.refresh_search_catalog();
                             }
                         } else if event["type"] == "launch_command" {
                             if let Some(command) = event["name"].as_str() {
@@ -5429,7 +5504,7 @@ impl Launcher {
                     Ok(result) => {
                         let _ = this.update(cx, |launcher, cx| {
                             launcher.store_registration_pending = false;
-                            if matches!(launcher.mode, Mode::Search) { launcher.refresh(); }
+                            if matches!(launcher.mode, Mode::Search) { launcher.refresh_search_catalog(); }
                             if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) {
                                 launcher.status = Some(match result { Ok(message) => message, Err(error) => crate::i18n::text(&format!("Extension change failed: {error}")) });
                                 launcher.reload_extension_store(cx);
@@ -5502,7 +5577,7 @@ impl Launcher {
                         let _ = this.update(cx, |launcher, cx| {
                             launcher.store_registration_pending = false;
                             if matches!(launcher.mode, Mode::Search) && result.is_ok() {
-                                launcher.refresh();
+                                launcher.refresh_search_catalog();
                                 cx.notify();
                             }
                             if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
@@ -5733,6 +5808,7 @@ impl Launcher {
             self.extension_icon = None;
         }
         if matches!(self.mode, Mode::FileSearch) {
+            self.file_preview.close();
             self.file_generation
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
@@ -6245,7 +6321,7 @@ impl Launcher {
         action_selection: usize,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if self.action_panel_open && matches!(self.mode, Mode::Search) {
+        if self.action_panel_open && matches!(self.mode, Mode::Search | Mode::FileSearch) {
             return self.submit_launcher_action(action_selection, cx);
         }
         if self.form_date_action_blocked(cx) {
@@ -7098,7 +7174,7 @@ impl Launcher {
                                             Ok(result) => format!("Revocation sync: {} removed · {} edited copies kept", result.removed, result.preserved),
                                             Err(error) => error.to_string(),
                                         });
-                                        launcher.refresh();
+                                        if matches!(launcher.mode, Mode::Search) { launcher.refresh_search_catalog(); }
                                         cx.notify();
                                     });
                                     break;
@@ -7782,13 +7858,38 @@ impl Launcher {
                 self.refresh();
             }
             Mode::ConfirmDelete { id, .. } => {
-                self.store.delete(id)?;
+                if let Some(hotkeys) = &mut self.hotkeys {
+                    hotkeys.delete_command(&self.store, id)?;
+                } else {
+                    self.store.delete(id)?;
+                }
                 self.set_mode(Mode::Search, "", "Search apps and commands", cx);
                 self.refresh();
             }
             Mode::Note { .. } | Mode::Arguments { .. } => unreachable!(),
         }
         Ok(())
+    }
+
+    fn refresh_search_catalog(&mut self) {
+        let selected_id = self.entries.get(self.selected).map(|entry| entry.id.clone());
+        let previous = self.selected;
+        self.refresh();
+        self.reconcile_command_shortcuts();
+        self.selected = launcher_search::selection_after_refresh(&self.entries, selected_id.as_deref(), previous);
+        self.results_scroll.scroll_to_item(self.selected);
+    }
+
+    fn reconcile_command_shortcuts(&mut self) {
+        if let Some(hotkeys) = &mut self.hotkeys {
+            match hotkeys.reconcile_cleared_commands(&self.store) {
+                Ok(errors) if !errors.is_empty() => {
+                    self.status = Some(format!("Could not release command shortcuts: {}", errors.join(", ")));
+                }
+                Err(error) => self.status = Some(format!("Could not reconcile command shortcuts: {error}")),
+                _ => {}
+            }
+        }
     }
 
     fn refresh(&mut self) {
@@ -8054,6 +8155,10 @@ impl Launcher {
         let Some(entry) = self.entries.get(self.selected).cloned() else {
             return Ok(());
         };
+        if matches!(self.mode, Mode::FileSearch) && entry.kind == EntryKind::File {
+            self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Open, cx);
+            return Ok(());
+        }
         self.script_generation
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if entry.kind == EntryKind::ScriptCommand {
@@ -8825,7 +8930,7 @@ impl Launcher {
                                         }
                                     } else if event["type"] == "command_metadata_updated" {
                                         if matches!(launcher.mode, Mode::Search) {
-                                            launcher.refresh();
+                                            launcher.refresh_search_catalog();
                                         }
                                     } else if event["type"] == "create_entry" {
                                         let kind = match event["kind"].as_str() {
@@ -11676,6 +11781,7 @@ fn main() -> Result<()> {
                             extension_selection_revision: 0,
                             action_selection: 0,
                             action_panel_open: false,
+                            app_action_pending: false,
                             tag_option_selection: 0,
                             dropdown_popup: None,
                             selected_text: initial_selected_text,
@@ -11695,6 +11801,7 @@ fn main() -> Result<()> {
                         ai_history: ai_views::load_history_preserving_errors(&ai_history::path()),
                             ai_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             file_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                            file_preview: file_actions::Preview::new(),
                             script_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             container_operation: false,
                             clipboard_watcher: None,
@@ -11873,7 +11980,7 @@ fn main() -> Result<()> {
                             .is_some_and(|icon| file_icon::is_current(source, icon)));
                     }
                     match result {
-                        Ok(_) if matches!(launcher.mode, Mode::Search) => launcher.refresh(),
+                        Ok(_) if matches!(launcher.mode, Mode::Search) => launcher.refresh_search_catalog(),
                         Ok(_) => {},
                         Err(error) => launcher.status = Some(crate::i18n::text(&format!("Application index refresh failed: {error}"))),
                     }
@@ -12030,6 +12137,11 @@ fn main() -> Result<()> {
                                 if !registry.is_launcher(event.id) && command.is_none() { return None; }
                                 launcher.selected_text = selected_text;
                                 if let Some(id) = command {
+                                    if !can_dispatch_command_shortcut(&launcher.mode, launcher.action_panel_open) {
+                                        launcher.status = Some(crate::i18n::text("Finish editing before running a shortcut"));
+                                        cx.notify();
+                                        return None;
+                                    }
                                     launcher.set_mode(Mode::Search, "", "Search apps and commands", cx);
                                     launcher.refresh();
                                     let entry = launcher.store.get(&id).ok().flatten().or_else(|| launcher.search_index.entries().iter().find(|entry| entry.id == id).cloned());
