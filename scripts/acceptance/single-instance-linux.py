@@ -332,7 +332,9 @@ def main():
             text("Draft")
             key("Tab")
             text("Body")
-            run("xdotool", "windowactivate", "--sync", window_b)
+            # windowactivate needs a WM (_NET_ACTIVE_WINDOW); bare Xvfb has
+            # none. windowfocus (XSetInputFocus) works WM-less, as in start().
+            run("xdotool", "windowfocus", "--sync", window_b)
             time.sleep(0.3)
             activate(env_a)
             assert_focused(window_a)
