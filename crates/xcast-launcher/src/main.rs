@@ -31,6 +31,7 @@ mod theme;
 use input::TextInput;
 mod ai;
 mod hotkeys;
+mod snippet;
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -95,6 +96,10 @@ struct AliasEditor {
     input: Entity<TextInput>,
     shortcut: bool,
 }
+struct SnippetArguments {
+    entry: Entry,
+    fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
+}
 struct Launcher {
     store: Store,
     input: Entity<TextInput>,
@@ -110,6 +115,7 @@ struct Launcher {
     scroll: UniformListScrollHandle,
     editor: Option<Editor>,
     alias_editor: Option<AliasEditor>,
+    snippet_arguments: Option<SnippetArguments>,
     emoji_keyword_editor: Option<EmojiKeywordEditor>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
@@ -222,6 +228,7 @@ impl Launcher {
             scroll: UniformListScrollHandle::new(),
             editor: None,
             alias_editor: None,
+            snippet_arguments: None,
             emoji_keyword_editor: None,
             ai: None,
             emoji_picker: false,
@@ -597,7 +604,27 @@ impl Launcher {
                 });
             })
             .detach();
-        } else if matches!(entry.kind, EntryKind::Snippet | EntryKind::Calculator) {
+        } else if entry.kind == EntryKind::Snippet {
+            self.status.clear();
+            match xcast_core::parse_arguments(&entry.target) {
+                Ok(arguments) if arguments.is_empty() => {
+                    match snippet::render(&entry.target, &[]) {
+                        Ok(value) => self.copy_snippet(&entry, value, cx),
+                        Err(error) => self.status = error.to_string(),
+                    }
+                }
+                Ok(arguments) => {
+                    let fields: Vec<_> = arguments.into_iter().map(|argument| {
+                        let input = cx.new(TextInput::new);
+                        input.update(cx, |input, cx| input.set_placeholder(&argument.placeholder, cx));
+                        (argument, input)
+                    }).collect();
+                    if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
+                    self.snippet_arguments = Some(SnippetArguments { entry, fields });
+                }
+                Err(error) => self.status = error.to_string(),
+            }
+        } else if entry.kind == EntryKind::Calculator {
             cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
             self.status = i18n::text("Copied");
             if let Err(error) = self.store.record_launcher_use(&entry.id) {
@@ -605,6 +632,12 @@ impl Launcher {
             }
         }
         self.refresh(cx);
+    }
+
+    fn copy_snippet(&mut self, entry: &Entry, value: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        self.status = i18n::text("Copied");
+        if let Err(error) = self.store.record_launcher_use(&entry.id) { self.status = error.to_string(); }
     }
 
     fn leave_emoji_variants(&mut self, cx: &mut Context<Self>) {
@@ -639,6 +672,7 @@ impl Launcher {
     }
 
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let snippet_selection = if matches!(action, Action::Cancel) { self.snippet_arguments.as_ref().map(|form| form.entry.id.clone()) } else { None };
         let selected_ai = self.emoji_picker && self.emoji_ai_showing && self.selected >= self.emoji_local_count;
         let pinned_id = if matches!(action, Action::EmojiPin) || (matches!(action, Action::Save | Action::Cancel) && self.emoji_keyword_editor.is_some()) {
             self.results.get(self.selected).map(|entry| entry.id.clone())
@@ -818,7 +852,14 @@ impl Launcher {
                     }
                 }
                 Action::Save => {
-                    if let Some(editor) = &self.emoji_keyword_editor {
+                    if let Some(form) = &self.snippet_arguments {
+                        let values: Vec<_> = form.fields.iter().map(|(_, input)| input.read(cx).text().to_owned()).collect();
+                        let value = snippet::render(&form.entry.target, &values)?;
+                        let entry = form.entry.clone();
+                        self.copy_snippet(&entry, value, cx);
+                        self.snippet_arguments = None;
+                        window.focus(&self.input.focus_handle(cx));
+                    } else if let Some(editor) = &self.emoji_keyword_editor {
                         let mut preferences = self.store.emoji_preferences()?;
                         let value = editor.input.read(cx).text().trim();
                         if value.is_empty() { preferences.custom_keywords.remove(&editor.value); }
@@ -860,6 +901,7 @@ impl Launcher {
                     }
                 }
                 Action::Cancel => {
+                    self.snippet_arguments = None;
                     self.editor = None;
                     self.alias_editor = None;
                     self.emoji_keyword_editor = None;
@@ -930,6 +972,10 @@ impl Launcher {
             self.status = error.to_string();
         }
         self.refresh(cx);
+        if let Some(id) = snippet_selection {
+            self.selected = selection_after_refresh(&self.results, Some(&id), self.selected);
+            self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
+        }
         if matches!(action, Action::Save | Action::Cancel) && self.editor.is_none() {
             if let Some((is_ai, id)) = self.emoji_editor_selection.take() {
                 let (start, end) = emoji_section_bounds(if is_ai { self.emoji_local_count } else { 0 }, self.results.len(), self.emoji_local_count, self.emoji_ai_showing);
@@ -951,6 +997,20 @@ impl Launcher {
         let key = &event.keystroke;
         if (key.modifiers.control || key.modifiers.platform) && key.key == "q" {
             cx.quit();
+            return;
+        }
+        if let Some(form) = &self.snippet_arguments {
+            if form.fields.iter().any(|(_, input)| input.read(cx).is_composing()) { return; }
+            if key.key == "escape" || (key.key == "enter" && !key.modifiers.alt && !key.modifiers.shift) {
+                self.action(if key.key == "escape" { Action::Cancel } else { Action::Save }, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "tab" && !form.fields.is_empty() {
+                let current = form.fields.iter().position(|(_, input)| input.focus_handle(cx).is_focused(window)).unwrap_or(0);
+                let len = form.fields.len();
+                let next = if key.modifiers.shift { (current + len - 1) % len } else { (current + 1) % len };
+                window.focus(&form.fields[next].1.focus_handle(cx));
+                cx.stop_propagation();
+            }
             return;
         }
         if !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt && !key.modifiers.shift {
@@ -1210,7 +1270,7 @@ impl Render for Launcher {
                     .border_b_1()
                     .border_color(colors.divider)
                     .child(div().text_lg().child("XCast"))
-                    .child(
+                    .when(self.snippet_arguments.is_none(), |header| header.child(
                         div()
                             .flex()
                             .gap_2()
@@ -1218,9 +1278,20 @@ impl Render for Launcher {
                             .child(self.button("Language", Action::Language, cx))
                             .child(i18n::preference())
                             .child(self.button("Appearance", Action::Theme, cx)),
-                    ),
+                    )),
             );
-        if let Some(editor) = &self.emoji_keyword_editor {
+        if let Some(form) = &self.snippet_arguments {
+            let mut view = div().id("snippet-arguments").flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3()
+                .child(form.entry.title.clone());
+            for (argument, input) in &form.fields {
+                let label = match &argument.default {
+                    Some(default) => format!("{} ({default})", argument.name),
+                    None => argument.name.clone(),
+                };
+                view = view.child(label).child(input.clone());
+            }
+            content = content.child(view.child(div().flex().gap_2().child(self.button("Copy", Action::Save, cx)).child(self.button("Cancel", Action::Cancel, cx))));
+        } else if let Some(editor) = &self.emoji_keyword_editor {
             content = content.child(div().id("emoji-keyword-editor").flex_1().p_4().flex().flex_col().gap_3()
                 .child(format!("{}: {}", i18n::text("Custom Keywords"), editor.title))
                 .child(editor.input.clone())
@@ -1561,7 +1632,9 @@ impl Render for Launcher {
                 .pb_2()
                 .text_xs()
                 .text_color(colors.muted)
-                .child(if self.emoji_picker {
+                .child(if self.snippet_arguments.is_some() {
+                    format!("Tab / Shift+Tab   Enter · {}   Esc · {}", i18n::text("Copy"), i18n::text("Cancel"))
+                } else if self.emoji_picker {
                     format!("{}\n{}\n{} · {}   {} · {}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"), if cfg!(target_os = "macos") { "Ctrl+Cmd+C" } else { "Ctrl+Shift+C" }, i18n::text("Copy All Emojis from Section"), if cfg!(target_os = "macos") { "Cmd+S" } else { "Ctrl+S" }, i18n::text("Save as Snippet"))
                 } else { format!(
                     "Ctrl+L/S/N · {} / {} / {}   ↑↓ · {}   Enter · {}",
@@ -1713,7 +1786,7 @@ fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<
     // An open editor keeps its current title/body focus; only the root search
     // field is refocused explicitly. Applies to the hotkey and single-instance
     // activation alike.
-    if this.ai.is_none() && this.editor.is_none() && this.alias_editor.is_none() {
+    if this.ai.is_none() && this.editor.is_none() && this.alias_editor.is_none() && this.snippet_arguments.is_none() {
         window.focus(&this.input.focus_handle(cx));
     }
 }
@@ -1908,7 +1981,7 @@ fn main() -> Result<()> {
                                 if let Some(registry) = &this.hotkeys {
                                     if registry.is_launcher(event.id) { activate = true; }
                                     else if let Some(id) = registry.command(event.id) {
-                                        if this.editor.is_some() || this.alias_editor.is_some() || this.ai.is_some() || this.emoji_picker {
+                                        if this.editor.is_some() || this.alias_editor.is_some() || this.snippet_arguments.is_some() || this.ai.is_some() || this.emoji_picker {
                                             this.status = "Finish editing before running a shortcut".into();
                                             activate = true;
                                             cx.notify();

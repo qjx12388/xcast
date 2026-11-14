@@ -10,6 +10,27 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Portable snippet copy rendering (partial R3)
+
+The `xcast-launcher` preview, including when run on macOS, now prompts for
+snippet arguments and evaluates original date/time/UUID tokens before copying.
+Repeated names share one field; required fields, defaults, literal inserted
+values, empty/large output and unchanged stored templates use the shared core
+rules. Return or Ctrl/Cmd-Return submits, Tab/Shift-Tab changes fields and Escape
+cancels. Render failures retain input and happen before any clipboard write or
+usage record. Calculator copies and Quicklinks keep their existing behavior.
+
+Original clipboard tokens fail explicitly: GPUI does not expose the native
+privacy-marker/change checks required for context reads. No clipboard read is
+attempted. Argument/default text containing `{clipboard}` stays literal. GPUI's
+write API has no success result, so portable copies cannot report an OS write
+failure; platform acceptance must check actual clipboard output. Native Windows
+validation stays open by user choice. See the
+[portable-copy evidence](evidence/2026-11-14-r3-portable-snippet-copy/README.md)
+and [placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14).
+This remains partial R3; exact UUID fidelity, native clipboard context and rich
+snippets remain open.
+
 ### 2026-11-14 — macOS snippet launch/copy rendering (partial R3)
 
 Ordinary macOS snippet launch/copy now evaluates the supported `{date}`, `{time}`,
@@ -26,9 +47,10 @@ The [evidence record](evidence/2026-11-14-r3-snippet-launch/README.md) tracks
 automated/native checks and the bounded reference comparison. The
 [placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
 distinguishes macOS copy from keyword insertion, Quicklinks and preview behavior.
-Windows/Linux template execution, rich snippets and full R3 parity remain open;
-Windows validation stays open by user choice. No extension permission boundary
-changed.
+This macOS slice did not change preview template execution; the subsequent
+portable slice above records that progress. Rich snippets and full R3 parity
+remain open; Windows validation stays open by user choice. No extension
+permission boundary changed.
 
 ### 2026-11-14 — Snippet UUID placeholder (initial partial R3 slice)
 

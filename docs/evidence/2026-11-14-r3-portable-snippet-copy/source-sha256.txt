@@ -1,0 +1,5 @@
+25008311fc0b421f82db36ea5c5618fe4232b48b3efc6ba159fb16ec89000c8d  crates/xcast-launcher/src/main.rs
+3ae99de225bbbfeb0d145f9e2732c5de134dd1b6bb23d2ad2a6f7edac01ae5ae  crates/xcast-launcher/src/snippet.rs
+a53d7545ce9a70afc3582383c59c2c9ba759ad00529238a245f4486b30021cad  crates/xcast-launcher/Cargo.toml
+49057e27b7e493e2c797eb696db938c0b2ebbfc4e9b5e3b1de072886132fd31a  crates/xcast-core/src/arguments.rs
+2d4825a99c3412e95a8e89cbfe1f41ef7ace7d4cd73d4a4610ac3a1218ff1642  Cargo.lock

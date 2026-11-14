@@ -150,7 +150,19 @@ every installed-UWP packaging variation are not universally supported.
 Language and appearance also have visible buttons. Forms preserve local changes
 after validation failure, and deletion requires confirmation naming the item.
 Escape/Cancel discards the open form. Snippets copy text; they do not paste into
-another application or perform text expansion. Quicklinks accept HTTP(S) URLs
+another application or perform text expansion. Snippet copies evaluate original
+`{date}`, `{time}` and `{uuid}` tokens and prompt for named arguments; repeated
+names share one input. Date/time use local `yyyy-MM-dd` / `HH:mm:ss` formats.
+Argument values and defaults remain literal, saved templates are unchanged,
+and ordinary empty/large plain copies remain supported. Tab/Shift-Tab switches
+argument fields; Return or Ctrl/Cmd-Return copies, Escape cancels. Rendering
+errors retain the form and leave the clipboard unchanged.
+Original `{clipboard}` tokens report an unsupported-context error before copy:
+the preview lacks native privacy-marker/change checks. A `{clipboard}` string
+inserted as an argument/default remains literal. See the
+[per-workflow matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
+and [portable-copy evidence](evidence/2026-11-14-r3-portable-snippet-copy/README.md)
+for verification and remaining platform gates. Quicklinks accept HTTP(S) URLs
 only. Application/browser launches run off the GUI thread and show errors.
 Select a non-calculator result and choose **Alias** to set its search alias.
 Save with Ctrl+Enter; save an empty field to remove the alias. Duplicate aliases

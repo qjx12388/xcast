@@ -130,10 +130,10 @@ therefore open.
 | Body capability | macOS keyword expansion | macOS snippet launch/copy | Windows/Linux snippet launch/copy |
 | --- | --- | --- | --- |
 | Plain Unicode/multiline text | Supported within the limits above | Copies plain text | Copies stored plain text |
-| Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Copied literally |
-| `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Copied literally |
-| `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Copied literally |
-| `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Copied literally |
+| Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Prompts and substitutes once |
+| `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
+| `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
+| `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
 | Cursor, selection, nested snippets, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
 
@@ -141,6 +141,13 @@ Quicklinks on macOS substitute named arguments with URL-component encoding;
 the other placeholders above are not evaluated there. Preview Quicklinks do not
 evaluate templates. Placeholder support is restricted to the listed body/target
 paths; snippet names and keywords are not templates.
+
+The cross-platform preview (including on macOS) renders original date/time/UUID
+and argument tokens during ordinary copy, with the same literal insertion rules.
+It does not perform system-wide expansion. Original clipboard tokens fail before
+copying because native privacy-marker/change checks are not connected. Its
+[evidence record](evidence/2026-11-14-r3-portable-snippet-copy/README.md) tracks
+automated and native platform checks separately.
 
 Malformed argument syntax is rejected by the argument parser. Other unrecognized
 brace-delimited tokens remain literal, including unsupported UUID attributes.

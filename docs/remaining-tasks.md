@@ -49,8 +49,12 @@ At that stage native UUID insertion, other launch paths and richer
 placeholder/format support remained open.
 The subsequent [R3 launch/copy slice](evidence/2026-11-14-r3-snippet-launch/README.md)
 adds supported-token rendering to ordinary macOS snippet copies, including the
-argument form, without recursively interpreting inserted values. Windows/Linux
-template execution, native UUID keyword insertion and richer formats remain open.
+argument form, without recursively interpreting inserted values. The subsequent
+[portable-copy slice](evidence/2026-11-14-r3-portable-snippet-copy/README.md)
+adds argument prompts and date/time/UUID rendering to the preview. Original
+clipboard context remains unsupported until native privacy checks are connected.
+Native UUID keyword insertion, exact reference UUID semantics and richer formats
+remain open; Windows native validation stays open by user choice.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 

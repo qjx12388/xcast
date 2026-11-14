@@ -1,0 +1,2 @@
+34427c63e55fd7f87a32912fc284052e7089c8919b84ce95df4ff991f3ba2d9d  /target/release/xcast-launcher
+PASS: isolated X11 argument prompt, required/default/repeated values, Escape, Tab traversal, literal insertion, unsupported clipboard, malformed input, activation, UUID, long plain copy and usage

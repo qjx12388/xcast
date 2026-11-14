@@ -224,7 +224,11 @@ and Auto Quit. Local launch/search remains available offline.
   The subsequent [launch/copy slice](evidence/2026-11-14-r3-snippet-launch/README.md)
   evaluates the same supported tokens from the original macOS snippet template,
   including argument submission, while preserving literal inserted values and
-  ordinary empty/large copy behavior. Preview template execution remains open.
+  ordinary empty/large copy behavior. The subsequent
+  [portable-copy slice](evidence/2026-11-14-r3-portable-snippet-copy/README.md)
+  adds argument prompts and date/time/UUID evaluation to the preview. Original
+  clipboard tokens fail explicitly until native privacy-marker/change checks
+  are available; portable system-wide expansion remains open.
   Establish reference copy output and repeated-token UUID identity/casing before
   closing that behavior: the sampled reference preview differs from XCast's
   current UUID choices. Resume native copy acceptance on an unlocked desktop.
@@ -232,6 +236,12 @@ and Auto Quit. Local launch/search remains available offline.
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.
+  Before tags, observe reference creation/editing, normalization and filtering:
+  current evidence establishes only an empty Tags field. Define a versioned
+  metadata transfer that covers private sync, conflict copies and team sharing;
+  the existing entry payload carries no tags. Test mixed-version preservation
+  and atomic entry/keyword/tag saves. Keep rich bodies structured through these
+  paths so a plain editor cannot silently discard formatting.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled
   backups and migration previews. Version schemas before sync; exclude credentials
   and provide recoverable import errors.
