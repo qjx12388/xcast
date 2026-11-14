@@ -181,6 +181,126 @@ pub fn select_uwp_logo(base: &Path, candidates: &[PathBuf]) -> Option<PathBuf> {
     matches.into_iter().next().map(|(_, _, path)| path)
 }
 
+#[cfg(target_os = "windows")]
+pub fn resolve_windows_batch(
+    sources: &[(String, String)],
+    cache_dir: &Path,
+) -> Vec<(String, Option<PathBuf>)> {
+    #[derive(serde::Serialize)]
+    struct Input<'a> {
+        id: &'a str,
+        target: &'a str,
+    }
+    #[derive(serde::Deserialize)]
+    struct Output {
+        #[serde(rename = "Id")]
+        id: String,
+        #[serde(rename = "Path")]
+        path: Option<String>,
+        #[serde(rename = "Base")]
+        base: Option<String>,
+        #[serde(rename = "Candidates")]
+        candidates: Option<Vec<String>>,
+    }
+    const SCRIPT: &str = r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$records = Get-Content -Raw -LiteralPath $args[0] | ConvertFrom-Json
+$cache = $args[1]
+$results = @()
+foreach ($record in @($records)) {
+    try {
+        $target = [string]$record.Target
+        $appId = if ($target.StartsWith('shell:AppsFolder\')) { $target.Substring(17) } else { $target }
+        if ($appId.Contains('!')) {
+            $parts = $appId.Split('!', 2)
+            $package = Get-AppxPackage | Where-Object { $_.PackageFamilyName -eq $parts[0] } | Select-Object -First 1
+            if ($null -eq $package) { continue }
+            [xml]$manifest = Get-Content -Raw -LiteralPath (Join-Path $package.InstallLocation 'AppxManifest.xml')
+            $application = @($manifest.Package.Applications.Application) | Where-Object { $_.Id -eq $parts[1] } | Select-Object -First 1
+            $logo = if ($null -ne $application) { $application.VisualElements.GetAttribute('Square44x44Logo') } else { '' }
+            if ([string]::IsNullOrWhiteSpace($logo)) { $logo = $manifest.Package.Properties.Logo }
+            if ([string]::IsNullOrWhiteSpace($logo) -or $logo.StartsWith('ms-resource:')) { continue }
+            $base = Join-Path $package.InstallLocation $logo
+            $directory = Split-Path -Parent $base
+            $candidates = @(Get-ChildItem -LiteralPath $directory -File | ForEach-Object { $_.FullName })
+            $results += @{ Id = $record.Id; Base = $base; Candidates = $candidates }
+            continue
+        }
+        $path = $appId
+        if ($path.EndsWith('.lnk')) {
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
+            $path = if ($shortcut.IconLocation) { $shortcut.IconLocation.Split(',')[0] } else { $shortcut.TargetPath }
+        }
+        if ($path.EndsWith('.appref-ms') -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+        $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($path)
+        $bitmap = $icon.ToBitmap()
+        $extracted = Join-Path $cache ('extract-' + [guid]::NewGuid().ToString('N') + '.png')
+        $bitmap.Save($extracted, [System.Drawing.Imaging.ImageFormat]::Png)
+        $bitmap.Dispose()
+        $icon.Dispose()
+        $results += @{ Id = $record.Id; Path = $extracted }
+    } catch {
+        continue
+    }
+}
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
+ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
+"#;
+    let fallback = || sources.iter().map(|(id, _)| (id.clone(), None)).collect::<Vec<_>>();
+    if sources.is_empty() || sources.len() > 16 {
+        return fallback();
+    }
+    let result = (|| -> Result<Vec<Output>> {
+        std::fs::create_dir_all(cache_dir)?;
+        let input = cache_dir.join(format!("sources-{}.json", uuid::Uuid::new_v4()));
+        let inputs = sources
+            .iter()
+            .map(|(id, target)| Input { id, target })
+            .collect::<Vec<_>>();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&input)?
+            .write_all(&serde_json::to_vec(&inputs)?)?;
+        let bytes = crate::catalog::run_windows_powershell(SCRIPT, Some(&input))?;
+        let _ = std::fs::remove_file(&input);
+        if bytes.iter().all(|byte| byte.is_ascii_whitespace()) {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_slice(&bytes)?)
+    })();
+    let records = match result {
+        Ok(records) => records,
+        Err(_) => return fallback(),
+    };
+    sources
+        .iter()
+        .map(|(id, _)| {
+            let record = records.iter().find(|record| record.id == *id);
+            let source = record.and_then(|record| {
+                if let Some(path) = &record.path {
+                    Some(PathBuf::from(path))
+                } else {
+                    let base = PathBuf::from(record.base.as_ref()?);
+                    let candidates = record
+                        .candidates
+                        .as_ref()?
+                        .iter()
+                        .map(PathBuf::from)
+                        .collect::<Vec<_>>();
+                    select_uwp_logo(&base, &candidates)
+                }
+            });
+            let cached = source.and_then(|path| cache_icon_file(&path, cache_dir).ok());
+            if let Some(path) = record.and_then(|record| record.path.as_ref()) {
+                let _ = std::fs::remove_file(path);
+            }
+            (id.clone(), cached)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +398,18 @@ mod tests {
         assert_eq!(select_uwp_logo(&base, &candidates), Some(candidates[2].clone()));
         assert_eq!(select_uwp_logo(&base, &candidates[..2]), Some(candidates[1].clone()));
         assert_eq!(select_uwp_logo(&PathBuf::from("ms-resource:logo"), &candidates), None);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn extracts_a_real_executable_icon() {
+        let cache = tempfile::tempdir().unwrap();
+        let executable = std::env::current_exe().unwrap();
+        let sources = vec![("executable".to_string(), executable.to_string_lossy().into_owned())];
+        let result = resolve_windows_batch(&sources, cache.path());
+        let path = result[0].1.as_ref().expect("executable icon");
+        let bytes = std::fs::read(path).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert!(bytes.len() > 100);
     }
 }

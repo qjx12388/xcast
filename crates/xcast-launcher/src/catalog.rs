@@ -291,68 +291,82 @@ fn executable_exists(command: &str) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn windows_catalog() -> Catalog {
-    let mut output = Catalog::default();
-    // Get-StartApps includes packaged/UWP apps as well as registered Win32 applications.
-    let scan = (|| -> anyhow::Result<Vec<Entry>> {
-        use std::{
-            io::Read,
-            os::windows::process::CommandExt,
-            process::{Command, Stdio},
-            time::Duration,
-        };
-        let mut child = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Command",
-            "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); ConvertTo-Json -InputObject @(Get-StartApps | Select-Object Name,AppID) -Compress"])
-            .creation_flags(0x08000000) // CREATE_NO_WINDOW: periodic scans must not flash a console.
-            .stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-        let mut stdout = child.stdout.take().unwrap();
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            let result = stdout
-                .by_ref()
-                .take(4 * 1024 * 1024 + 1)
-                .read_to_end(&mut bytes)
-                .map(|_| bytes);
-            let _ = tx.send(result);
-        });
-        let received = rx.recv_timeout(Duration::from_secs(8));
-        if received.is_err() {
+pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyhow::Result<Vec<u8>> {
+    use std::{
+        io::Read,
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+        time::Duration,
+    };
+    let mut command = Command::new("powershell.exe");
+    command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+    if let Some(input) = input {
+        command.arg(input);
+    }
+    let mut child = command
+        .creation_flags(0x08000000)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stdout
+            .by_ref()
+            .take(4 * 1024 * 1024 + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = tx.send(result);
+    });
+    let received = rx.recv_timeout(Duration::from_secs(8));
+    if received.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        anyhow::bail!("Windows PowerShell process timed out");
+    }
+    let bytes = match received? {
+        Ok(bytes) => bytes,
+        Err(error) => {
             let _ = child.kill();
             let _ = child.wait();
-            anyhow::bail!("Windows application catalog timed out");
+            return Err(error.into());
         }
-        let bytes = match received? {
-            Ok(bytes) => bytes,
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(error.into());
             }
-        };
-        // Output EOF does not guarantee process exit; do not block on a broken PowerShell profile/module.
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) => {}
-                Err(error) => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    return Err(error.into());
-                }
-            }
-            if std::time::Instant::now() >= deadline {
-                let _ = child.kill();
-                let _ = child.wait();
-                anyhow::bail!("Windows catalog process did not exit");
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        };
-        anyhow::ensure!(
-            status.success() && bytes.len() <= 4 * 1024 * 1024,
-            "Windows application catalog failed"
-        );
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("Windows PowerShell process did not exit");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    anyhow::ensure!(
+        status.success() && bytes.len() <= 4 * 1024 * 1024,
+        "Windows PowerShell process failed"
+    );
+    Ok(bytes)
+}
+
+#[cfg(target_os = "windows")]
+fn windows_catalog() -> Catalog {
+    let mut output = Catalog::default();
+    // Get-StartApps includes packaged/UWP apps as well as registered Win32 applications.
+    let scan = (|| -> anyhow::Result<Vec<Entry>> {
+        let bytes = run_windows_powershell(
+            "$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new(); ConvertTo-Json -InputObject @(Get-StartApps | Select-Object Name,AppID) -Compress",
+            None,
+        )?;
         parse_windows_apps(&bytes)
     })();
     match scan {
