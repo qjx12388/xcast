@@ -278,6 +278,18 @@ def editor_front():
 try:
     start()
     assert prefs().get('ai_results', False) is False
+    # Horizontal movement crosses a visual row, then clamps at the first item.
+    query('technologist')
+    wait(lambda: len(results()) > 8, 'multiple local grid rows')
+    local_grid = [row['id'] for row in results()]
+    wait(lambda: selected() == local_grid[0], 'first local grid item')
+    key(123)
+    assert selected() == local_grid[0], 'left clamps at global start'
+    for expected in local_grid[1:9]:
+        key(124)
+        wait(lambda: selected() == expected, 'right across grid row')
+    key(123)
+    wait(lambda: selected() == local_grid[7], 'left crosses grid row')
     query('xcastaiautomatic')
     wait(lambda: not results(), 'disabled no-match')
     time.sleep(1)
@@ -372,6 +384,22 @@ try:
     assert any(row.get('id') == 'emoji-results-heading' for row in tree())
     assert any(row.get('id') == 'emoji-ai-results-heading' for row in tree())
     assert count_requests() > before
+    # The local and AI sections form one horizontal sequence with shared endpoints.
+    combined = [row['id'] for row in results()]
+    ai_index = combined.index('entry:emoji-ai:❤️')
+    assert ai_index > 0 and combined[ai_index - 1].startswith('entry:emoji:')
+    key(123)
+    wait(lambda: selected() == combined[ai_index - 1], 'left crosses into local section')
+    key(124)
+    find('❤️', ai=True)
+    for expected in combined[ai_index + 1:]:
+        key(124)
+        wait(lambda: selected() == expected, 'right through AI section')
+    key(124)
+    assert selected() == combined[-1], 'right clamps at global end'
+    for expected in reversed(combined[ai_index:-1]):
+        key(123)
+        wait(lambda: selected() == expected, 'left through AI section')
     key(124)  # Right moves from the first AI result to its duplicate rocket.
     copy('🚀', ai=True)
     wait(lambda: 'rocket' in prefs()['custom_keywords']['🚀'].split(), 'AI duplicate learns query')
@@ -497,6 +525,29 @@ try:
     adopt('🚀')
     wait(lambda: selected() == 'entry:emoji-ai:🚀' and f.front_pid() == gui.pid and any(row.get('id') == 'input' and row.get('focused') for row in tree()), 'second keep-open retains selection and picker focus')
     assert prefs()['custom_keywords']['🚀'].count('xcastaipaste') == 1
+    # Paste a specific AI tone into the same captured editor, then verify the
+    # exact dispatched value, dismissal, usage and learning without changing the default.
+    query('xcastaitonepaste')
+    find('👍', ai=True)
+    previous_tone = prefs().get('default_skin_tone')
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        before_tone = dict(db.execute("SELECT id, launches FROM launcher_usage WHERE id LIKE 'emoji:%'"))
+    check_owned()
+    key(9, 'using {command down, option down}')
+    wait(lambda: has('👍🏽'), 'paste tone submenu')
+    for _ in range(3): key(125)
+    key(36)
+    wait(lambda: result_path.read_text() == '🚀🚀👍🏽', 'paste selected tone into target')
+    wait_write('👍🏽')
+    wait(picker_hidden, 'tone paste hides picker')
+    wait(lambda: 'xcastaitonepaste' in prefs()['custom_keywords'].get('👍🏽', ''), 'tone paste learns selected variant')
+    assert prefs().get('default_skin_tone') == previous_tone, 'tone paste changed default'
+    expected_tone = dict(before_tone)
+    expected_tone['emoji:👍🏽'] = expected_tone.get('emoji:👍🏽', 0) + 1
+    def tone_usage():
+        with sqlite3.connect(data / 'xcast.sqlite') as db:
+            return dict(db.execute("SELECT id, launches FROM launcher_usage WHERE id LIKE 'emoji:%'"))
+    wait(lambda: tone_usage() == expected_tone, 'tone paste records dispatched variant once')
     # A target that disappears before paste must not teach its failed query.
     stop()
     editor_front()
@@ -519,7 +570,7 @@ try:
         messages = body.get('messages', [])
         assert len(messages) == 2 and [m.get('role') for m in messages] == ['system', 'user']
         assert all('User explicitly shared these attachment excerpts' not in m.get('content', '') for m in messages)
-    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'ordinary_copy_hides_and_reopens': True, 'tone_copy_variant_learning_and_default': True, 'paste_keep_open_twice_and_restores_focus': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
+    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'ordinary_copy_hides_and_reopens': True, 'tone_copy_variant_learning_and_default': True, 'tone_paste_target_dismissal_learning_and_default': True, 'horizontal_row_section_and_endpoint_navigation': True, 'paste_keep_open_twice_and_restores_focus': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)
 finally:

@@ -435,8 +435,8 @@ fn emoji_grid_move(selected: usize, count: usize, local_count: usize, columns: u
     let (start, end) = if selected < split { (0, split) } else { (split, count) };
     let offset = selected - start;
     match key {
-        "left" if offset % columns > 0 => selected - 1,
-        "right" if offset % columns + 1 < columns && selected + 1 < end => selected + 1,
+        "left" if selected > 0 => selected - 1,
+        "right" if selected + 1 < count => selected + 1,
         "up" if offset >= columns => selected - columns,
         "up" if start > 0 => (start - 1).saturating_sub((start - 1) % columns).saturating_add(offset % columns).min(start - 1),
         "down" if selected + columns < end => selected + columns,
@@ -1883,7 +1883,12 @@ mod action_tests {
         assert!(!super::emoji_selection_is_ai(12, 4, 12));
         assert_eq!(super::emoji_grid_move(3, 12, 4, 6, "down"), 7);
         assert_eq!(super::emoji_grid_move(7, 12, 4, 6, "up"), 3);
-        assert_eq!(super::emoji_grid_move(3, 12, 4, 6, "right"), 3);
+        for (selected, key, expected) in [
+            (0, "left", 0), (3, "right", 4), (4, "left", 3),
+            (9, "right", 10), (10, "left", 9), (11, "right", 11),
+        ] {
+            assert_eq!(super::emoji_grid_move(selected, 12, 4, 6, key), expected, "{key} from {selected}");
+        }
         assert_eq!(super::emoji_grid_scroll_index(4, 4, 6, true), 3);
     }
 

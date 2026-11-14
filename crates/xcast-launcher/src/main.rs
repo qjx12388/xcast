@@ -1595,6 +1595,8 @@ fn grid_move(selected: usize, len: usize, columns: usize, key: &str) -> usize {
 }
 
 fn emoji_grid_move(selected: usize, len: usize, local: usize, sections: bool, columns: usize, key: &str) -> usize {
+    if key == "left" { return selected.saturating_sub(1).min(len.saturating_sub(1)); }
+    if key == "right" { return selected.saturating_add(1).min(len.saturating_sub(1)); }
     if !sections || local == 0 || local >= len { return grid_move(selected, len, columns, key); }
     let selected = selected.min(len - 1);
     if selected < local {
@@ -1948,9 +1950,20 @@ mod ai_cli_tests {
     fn emoji_grid_navigation_respects_section_boundaries() {
         assert_eq!(emoji_grid_move(2, 9, 3, true, 4, "down"), 5);
         assert_eq!(emoji_grid_move(5, 9, 3, true, 4, "up"), 2);
-        assert_eq!(emoji_grid_move(2, 9, 3, true, 4, "right"), 2);
+        assert_eq!(emoji_grid_move(2, 9, 3, true, 4, "right"), 3);
         assert_eq!(emoji_scroll_index(3, 3, true, 4), 3);
         assert_eq!(emoji_scroll_index(0, 0, true, 4), 1);
+    }
+
+    #[test]
+    fn emoji_horizontal_navigation_wraps_rows_and_sections_but_not_ends() {
+        assert_eq!(emoji_grid_move(0, 12, 4, true, 8, "left"), 0);
+        assert_eq!(emoji_grid_move(3, 12, 4, true, 8, "right"), 4);
+        assert_eq!(emoji_grid_move(4, 12, 4, true, 8, "left"), 3);
+        assert_eq!(emoji_grid_move(11, 12, 4, true, 8, "right"), 11);
+        assert_eq!(emoji_grid_move(7, 18, 18, false, 8, "right"), 8);
+        assert_eq!(emoji_grid_move(8, 18, 18, false, 8, "left"), 7);
+        assert_eq!(emoji_grid_move(0, 0, 0, false, 8, "right"), 0);
     }
 
     #[test]

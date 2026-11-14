@@ -1,0 +1,1234 @@
+[
+  {
+    "role": "AXButton",
+    "title": "Back",
+    "label": "Back",
+    "value": "",
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXTextField",
+    "title": "Search Emoji & Symbols…",
+    "label": "Search Emoji & Symbols…",
+    "value": "face",
+    "frame": [
+      575,
+      203,
+      517,
+      32
+    ],
+    "focused": true,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "All Categories",
+    "label": "",
+    "value": "",
+    "frame": [
+      1103,
+      203,
+      157,
+      32
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Results",
+    "frame": [
+      541,
+      255,
+      39,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "200+",
+    "frame": [
+      591,
+      255,
+      29,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "☺️",
+    "value": "",
+    "frame": [
+      560,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😔",
+    "value": "",
+    "frame": [
+      651,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😳",
+    "value": "",
+    "frame": [
+      742,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤔",
+    "value": "",
+    "frame": [
+      833,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😒",
+    "value": "",
+    "frame": [
+      923,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😭",
+    "value": "",
+    "frame": [
+      1014,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😘",
+    "value": "",
+    "frame": [
+      1105,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😂",
+    "value": "",
+    "frame": [
+      1196,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😜",
+    "value": "",
+    "frame": [
+      560,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😍",
+    "value": "",
+    "frame": [
+      651,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😁",
+    "value": "",
+    "frame": [
+      742,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😊",
+    "value": "",
+    "frame": [
+      833,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😄",
+    "value": "",
+    "frame": [
+      923,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥵",
+    "value": "",
+    "frame": [
+      1014,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐶",
+    "value": "",
+    "frame": [
+      1105,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐱",
+    "value": "",
+    "frame": [
+      1196,
+      385,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐮",
+    "value": "",
+    "frame": [
+      560,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐷",
+    "value": "",
+    "frame": [
+      651,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤪",
+    "value": "",
+    "frame": [
+      742,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥶",
+    "value": "",
+    "frame": [
+      833,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤓",
+    "value": "",
+    "frame": [
+      923,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🌬️",
+    "value": "",
+    "frame": [
+      1014,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤥",
+    "value": "",
+    "frame": [
+      1105,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥴",
+    "value": "",
+    "frame": [
+      1196,
+      476,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😩",
+    "value": "",
+    "frame": [
+      560,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😫",
+    "value": "",
+    "frame": [
+      651,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😠",
+    "value": "",
+    "frame": [
+      742,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤡",
+    "value": "",
+    "frame": [
+      833,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐯",
+    "value": "",
+    "frame": [
+      923,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐴",
+    "value": "",
+    "frame": [
+      1014,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐭",
+    "value": "",
+    "frame": [
+      1105,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😪",
+    "value": "",
+    "frame": [
+      1196,
+      567,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😯",
+    "value": "",
+    "frame": [
+      560,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😢",
+    "value": "",
+    "frame": [
+      651,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐵",
+    "value": "",
+    "frame": [
+      742,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐰",
+    "value": "",
+    "frame": [
+      833,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🐲",
+    "value": "",
+    "frame": [
+      923,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🫠",
+    "value": "",
+    "frame": [
+      1014,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😉",
+    "value": "",
+    "frame": [
+      1105,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😗",
+    "value": "",
+    "frame": [
+      1196,
+      658,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😐",
+    "value": "",
+    "frame": [
+      560,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🫨",
+    "value": "",
+    "frame": [
+      651,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😟",
+    "value": "",
+    "frame": [
+      742,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😨",
+    "value": "",
+    "frame": [
+      833,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥱",
+    "value": "",
+    "frame": [
+      923,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😡",
+    "value": "",
+    "frame": [
+      1014,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😀",
+    "value": "",
+    "frame": [
+      1105,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤫",
+    "value": "",
+    "frame": [
+      1196,
+      749,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🫡",
+    "value": "",
+    "frame": [
+      560,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😏",
+    "value": "",
+    "frame": [
+      651,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😮‍💨",
+    "value": "",
+    "frame": [
+      742,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😌",
+    "value": "",
+    "frame": [
+      833,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤤",
+    "value": "",
+    "frame": [
+      923,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😴",
+    "value": "",
+    "frame": [
+      1014,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤮",
+    "value": "",
+    "frame": [
+      1105,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤧",
+    "value": "",
+    "frame": [
+      1196,
+      840,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥳",
+    "value": "",
+    "frame": [
+      560,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😕",
+    "value": "",
+    "frame": [
+      651,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "☹️",
+    "value": "",
+    "frame": [
+      742,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥺",
+    "value": "",
+    "frame": [
+      833,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🌚",
+    "value": "",
+    "frame": [
+      923,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🌞",
+    "value": "",
+    "frame": [
+      1014,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😶‍🌫️",
+    "value": "",
+    "frame": [
+      1105,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😬",
+    "value": "",
+    "frame": [
+      1196,
+      931,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤢",
+    "value": "",
+    "frame": [
+      560,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🥸",
+    "value": "",
+    "frame": [
+      651,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🫪",
+    "value": "",
+    "frame": [
+      742,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😧",
+    "value": "",
+    "frame": [
+      833,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🌝",
+    "value": "",
+    "frame": [
+      923,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤠",
+    "value": "",
+    "frame": [
+      1014,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😲",
+    "value": "",
+    "frame": [
+      1105,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😖",
+    "value": "",
+    "frame": [
+      1196,
+      1022,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🙃",
+    "value": "",
+    "frame": [
+      560,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😛",
+    "value": "",
+    "frame": [
+      651,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤑",
+    "value": "",
+    "frame": [
+      742,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🫥",
+    "value": "",
+    "frame": [
+      833,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😣",
+    "value": "",
+    "frame": [
+      923,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🤐",
+    "value": "",
+    "frame": [
+      1014,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "🧐",
+    "value": "",
+    "frame": [
+      1105,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "😞",
+    "value": "",
+    "frame": [
+      1196,
+      1113,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Search Emoji & Symbols – Face With Tears Of Joy",
+    "label": "",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      329,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Paste to Finder ↵",
+    "label": "",
+    "value": "",
+    "frame": [
+      1028,
+      622,
+      130,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Actions ⌘\nK",
+    "label": "",
+    "value": "",
+    "frame": [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  }
+]

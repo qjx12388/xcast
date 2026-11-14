@@ -51,8 +51,17 @@ Option-Return shortcut. XCast distinguishes a dispatched paste keystroke from
 failure to restore its window, retaining usage/learning and reporting the latter
 warning. Dispatch alone does not prove the target received the paste. Linux
 preserves pending AI responses and local/AI duplicate identity across tone-menu
-cancellation. Reference paste-with-tone execution, section keyboard boundaries,
-in-flight Tab and exact keep-open visibility remain open; the reference delivered
+cancellation. A subsequent [navigation and tone-paste comparison](evidence/2026-11-14-r2-emoji-navigation/README.md)
+verifies Medium-tone paste delivered `👍🏽` to a disposable editor and dismissed
+the reference picker. Horizontal arrows traverse adjacent items across rows and
+local/AI sections, stopping at the overall ends; both clients now follow this
+behavior. Vertical arrows retain the column and clamp to the available item in
+a partial destination row. These observations cover eight-column examples,
+not every layout or modifier combination. A second Tab while reference loading
+was visible retained loading and eventually showed results; its request handling
+is unverified. The reference's selected loading tile differs from XCast's
+loading-text presentation; loading selection/layout parity remains open.
+Exact keep-open visibility remains open: the reference delivered
 the paste but hid its window in the single retained keep-open run.
 
 Both launchers display an actual grid with 6–10 columns and category filters.

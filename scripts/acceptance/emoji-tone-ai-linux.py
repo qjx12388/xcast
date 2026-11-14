@@ -194,12 +194,58 @@ try:
                 wait_for(lambda: "thumbs up" in preferences().get("custom_keywords", {}).get("👍🏽", ""), "chosen variant learned")
                 assert preferences().get("default_skin_tone") == default
                 assert request_count() == before, "variant choice sent another request"
+                # Rocket matches multiple local results; the last is the dark
+                # woman astronaut. AI begins with the fixture's thumbs-up.
+                search("rocket")
+                before_nav = request_count()
+                key("Tab")
+                wait_for(lambda: request_count() > before_nav, "rocket AI request")
+                time.sleep(1)
+                key("Left")
+                screenshot("horizontal-first-left.png")
+                copy("👩🏿‍🚀")
+                key("Right")
+                copy("👍")
+                key("Left")
+                copy("👩🏿‍🚀")
+                run("xdotool", "key", "--clearmodifiers", "--repeat", "40", "--delay", "30", "Left")
+                time.sleep(0.5)
+                key("Return")
+                first_local = run("xclip", "-selection", "clipboard", "-o")
+                key("Left")
+                key("Return")
+                assert run("xclip", "-selection", "clipboard", "-o") == first_local, "Left did not clamp at first result"
+                key("Tab")
+                wait_for(lambda: request_count() > before_nav + 1, "rocket AI refresh")
+                time.sleep(1)
+                key("Right")
+                key("Right")
+                key("Right")
+                copy("🚀")
+                key("Left")
+                copy("👍🏻")
+                screenshot("horizontal-sections.png")
+                # Compare the selections on either side of an eight-column row
+                # boundary, then confirm Left returns to the previous selection.
+                search("face")
+                for _ in range(7):
+                    key("Right")
+                key("Return")
+                row_end = run("xclip", "-selection", "clipboard", "-o")
+                key("Right")
+                key("Return")
+                next_row = run("xclip", "-selection", "clipboard", "-o")
+                assert row_end != next_row, "Right did not cross the row boundary"
+                key("Left")
+                key("Return")
+                assert run("xclip", "-selection", "clipboard", "-o") == row_end, "Left did not return across the row boundary"
+                screenshot("horizontal-rows.png")
                 saved = preferences().get("custom_keywords", {}).copy()
                 stop()
                 start(log)
                 assert preferences().get("custom_keywords", {}) == saved
                 assert preferences().get("default_skin_tone") == default
-                print("PASS: Linux X11 pending AI completion, variant cancellation and source, explicit tone, per-use tone and persistence")
+                print("PASS: Linux X11 pending AI completion, variant cancellation and source, explicit tone, per-use tone, horizontal navigation and persistence")
             except Exception:
                 log.flush()
                 print((root / "launcher.log").read_text(), file=sys.stderr)

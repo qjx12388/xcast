@@ -1,0 +1,240 @@
+[
+  {
+    "role": "AXTextField",
+    "title": "Search…",
+    "label": "Search…",
+    "value": "",
+    "frame": [
+      917,
+      614,
+      350,
+      40
+    ],
+    "focused": true,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Paste with Skin Tone",
+    "frame": [
+      933,
+      386,
+      110,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXMenuItem",
+    "title": "None",
+    "label": "None",
+    "value": "",
+    "frame": [
+      925,
+      406,
+      334,
+      36
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXMenuItem",
+    "title": "Light",
+    "label": "Light",
+    "value": "",
+    "frame": [
+      925,
+      442,
+      334,
+      36
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXMenuItem",
+    "title": "Medium Light",
+    "label": "Medium Light",
+    "value": "",
+    "frame": [
+      925,
+      478,
+      334,
+      36
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXMenuItem",
+    "title": "Medium",
+    "label": "Medium",
+    "value": "",
+    "frame": [
+      925,
+      514,
+      334,
+      36
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXMenuItem",
+    "title": "Medium Dark",
+    "label": "Medium Dark",
+    "value": "",
+    "frame": [
+      925,
+      550,
+      334,
+      36
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXMenuItem",
+    "title": "Dark",
+    "label": "Dark",
+    "value": "",
+    "frame": [
+      925,
+      586,
+      334,
+      36
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Back",
+    "label": "Back",
+    "value": "",
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXTextField",
+    "title": "Search Emoji & Symbols…",
+    "label": "Search Emoji & Symbols…",
+    "value": "thumbs up",
+    "frame": [
+      575,
+      203,
+      517,
+      32
+    ],
+    "focused": true,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "All Categories",
+    "label": "",
+    "value": "",
+    "frame": [
+      1103,
+      203,
+      157,
+      32
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "Results",
+    "frame": [
+      541,
+      255,
+      39,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXStaticText",
+    "title": "",
+    "label": "",
+    "value": "1",
+    "frame": [
+      591,
+      255,
+      6,
+      14
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXImage",
+    "title": "",
+    "label": "👍",
+    "value": "",
+    "frame": [
+      560,
+      294,
+      44,
+      44
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Search Emoji & Symbols – Thumbs Up",
+    "label": "",
+    "value": "",
+    "frame": [
+      537,
+      622,
+      261,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Paste to XCast Emoji AI Acceptance ↵",
+    "label": "",
+    "value": "",
+    "frame": [
+      909,
+      622,
+      249,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  },
+  {
+    "role": "AXButton",
+    "title": "Actions ⌘\nK",
+    "label": "",
+    "value": "",
+    "frame": [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "focused": false,
+    "selected": false
+  }
+]

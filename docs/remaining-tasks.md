@@ -23,10 +23,14 @@ now have bounded reference copy/draft evidence and implementations in both clien
 The [tone/copy comparison](evidence/2026-11-14-r2-emoji-tone-keyboard/README.md)
 adds bounded reference tone-copy execution, dismissal/HUD and keep-open shortcut
 observations, with implementation fixes for copy dismissal, paste restoration
-reporting and Linux tone-menu provenance. Reference paste-with-tone execution,
-keyboard boundaries/in-flight Tab, exact keep-open visibility, successful
-snippet-save return and richer editor fidelity remain open; the evidence lists
-the probe limits. The installed macOS reference matches the latest public ARM64
+reporting and Linux tone-menu provenance. The subsequent
+[navigation comparison](evidence/2026-11-14-r2-emoji-navigation/README.md)
+verifies reference Medium-tone paste and sampled horizontal/vertical boundaries;
+both clients now traverse horizontally across rows and sections. In-flight Tab
+has visible-state evidence only; selected loading-tile presentation, provider
+request semantics, other layouts and modifiers, exact keep-open visibility,
+successful snippet-save return and richer
+editor fidelity remain open. The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 
 This is a product and acceptance inventory, not a statement that every item is
