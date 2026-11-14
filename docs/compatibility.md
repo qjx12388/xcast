@@ -12,6 +12,22 @@ historical evidence, not release gates. New Docker support and its actual
 permission boundary is documented below. Native and real Docker acceptance
 are recorded in the [integration evidence](evidence/2026-11-10-independent-integration/README.md).
 
+### 2026-11-13 — Native application icons
+
+The Windows/Linux launcher renders local application icons asynchronously without
+blocking search, launch or changing query/selection/form state. Windows resolves
+Win32 executable/shortcut icons through bounded PowerShell extraction and selects
+local UWP `Square44x44Logo` variants nearest to 64 px. Linux resolves absolute
+Desktop Entry paths and hicolor/pixmaps names. PNG/SVG/ICO files are limited to
+2 MiB and processed in batches of 16. Missing, unsupported or decode-failed icons
+retain the existing initial/favorite marker. The cache is scoped by
+`XCAST_DATA_DIR` and invalidates changed sources by path/size/mtime.
+
+This is best-effort native icon support, not universal coverage of XPM, custom
+icon-theme inheritance, installed-UWP variants or pixel-identical OS rendering.
+See [platform behavior](cross-platform.md) and [icon evidence](evidence/2026-11-13-native-app-icons/README.md).
+No account, network icon service or extension permission change is introduced.
+
 ### 2026-11-13 — Per-profile single-instance activation
 
 The Windows/Linux `xcast-launcher` GUI now has one primary per data directory.

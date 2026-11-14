@@ -16,7 +16,7 @@ Mobile and tablet clients follow the desktop work and are not implemented.
 | English / 简体中文 / 繁體中文 / 日本語 / system | Yes | Yes |
 | System/light/dark appearance | Yes | Yes |
 | Global shortcut | Option+Space, configurable | Ctrl+Alt+Space; Windows and X11 only |
-| Native application icons | Yes | Initials/favorite marker in the list; branded executable/menu icon |
+| Native application icons | Yes | Win32/UWP and Linux icons; initial/favorite fallback |
 | Clipboard history, text expansion, file indexing | Yes | Not connected |
 | AI, private sync, Docker extensions, account/team screens | Yes | Not connected |
 | Phone/tablet | No | Deferred |
@@ -101,6 +101,16 @@ or executable on disk. GIO handles `Exec` field codes without a shell parser in
 XCast. Directory symlinks are skipped; file symlinks such as Flatpak exports are
 read. Scans are limited to 16 directory levels and 20,000 catalog entries.
 
+Native icons load in background batches of 16 and never delay application search
+or launch. Windows extracts Win32 executable/shortcut icons through PowerShell
+at their native System.Drawing size (typically 32 px) and selects local UWP
+`Square44x44Logo` assets nearest to 64 px. Linux resolves absolute `Icon=` paths
+and names through hicolor and `/usr/share/pixmaps`. PNG, SVG and ICO files up to
+2 MiB are accepted; unsupported or failed icons retain the initial/favorite
+marker. The profile-local `icons` cache keys source identity, size and mtime so
+changed icons receive a new path. XPM, desktop-specific theme inheritance and
+every installed-UWP packaging variation are not universally supported.
+
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+Alt+Space | Activate the running app on Windows/X11 |
@@ -168,7 +178,8 @@ compositor support for xdg-activation.
 | Windows | `%LOCALAPPDATA%\XCast` (`APPDATA` fallback) |
 | Linux | `$XDG_DATA_HOME/xcast` or `~/.local/share/xcast` |
 
-The directory holds `xcast.sqlite`, `language.json` and `appearance.json`.
+The directory holds `xcast.sqlite`, `language.json`, `appearance.json` and the
+profile-local `icons` cache.
 `XCAST_DATA_DIR` overrides it for an isolated profile, including tests. The new
 entry does not automatically migrate files across machines and does not sync.
 It shares the existing SQLite schema. Do not copy a live database: quit XCast
