@@ -301,7 +301,7 @@ pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyh
     let mut command = Command::new("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
     if let Some(input) = input {
-        command.arg(input);
+        command.env("XCAST_POWERSHELL_INPUT", input);
     }
     let mut child = command
         .creation_flags(0x08000000)
@@ -319,7 +319,7 @@ pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyh
             .map(|_| bytes);
         let _ = tx.send(result);
     });
-    let mut stderr = child.stderr.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
     let (stderr_tx, stderr_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut bytes = Vec::new();

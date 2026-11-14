@@ -340,7 +340,7 @@ pub fn resolve_windows_batch(
     const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$records = Get-Content -Raw -LiteralPath $args[0] | ConvertFrom-Json
+$records = Get-Content -Raw -LiteralPath $env:XCAST_POWERSHELL_INPUT | ConvertFrom-Json
 $results = @()
 foreach ($record in @($records)) {
     try {
