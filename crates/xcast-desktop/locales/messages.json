@@ -3489,6 +3489,46 @@
     "AI 設定",
     "AI 設定"
   ],
+  "Message": [
+    "消息",
+    "訊息",
+    "メッセージ"
+  ],
+  "Back": [
+    "返回",
+    "返回",
+    "戻る"
+  ],
+  "New conversation": [
+    "新对话",
+    "新對話",
+    "新しい会話"
+  ],
+  "Disable Tools": [
+    "禁用工具",
+    "停用工具",
+    "ツールを無効にする"
+  ],
+  "Configure protocol, base_url, model and api_key locally.": [
+    "在本地配置 protocol、base_url、model 和 api_key。",
+    "在本機設定 protocol、base_url、model 和 api_key。",
+    "protocol、base_url、model、api_key をローカルで設定してください。"
+  ],
+  "Models: {}": [
+    "模型：{}",
+    "模型：{}",
+    "モデル：{}"
+  ],
+  "{} models available": [
+    "{} 个模型可用",
+    "{} 個模型可用",
+    "{} 個のモデルが利用可能"
+  ],
+  "{} attachments selected": [
+    "已选择 {} 个附件",
+    "已選擇 {} 個附件",
+    "{} 個の添付ファイルを選択"
+  ],
   "Tool Permission": [
     "工具授权",
     "工具授權",

@@ -1,17 +1,17 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 use anyhow::{Context as _, Result};
-use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use gpui::{
-    div, img, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
-    Entity, Focusable, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
-    Window, WindowBounds, WindowOptions,
+    App, Application, Bounds, ClipboardItem, Context, Entity, Focusable, KeyDownEvent,
+    ScrollStrategy, Subscription, Timer, UniformListScrollHandle, Window, WindowBounds,
+    WindowOptions, div, img, prelude::*, px, size, uniform_list,
 };
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use xcast_core::{default_db_path, Entry, EntryKind, LauncherUsage, SearchIndex, Store};
+use xcast_core::{Entry, EntryKind, LauncherUsage, SearchIndex, Store, default_db_path};
 use xcast_launcher::{
     icons::{self, apply_icon_results, prune_catalog_icons},
     instance::Claim,
@@ -29,6 +29,7 @@ mod input;
 #[path = "../../xcast-desktop/src/theme.rs"]
 mod theme;
 use input::TextInput;
+mod ai;
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -65,6 +66,7 @@ struct Launcher {
     selected: usize,
     scroll: UniformListScrollHandle,
     editor: Option<Editor>,
+    ai: Option<ai::AiState>,
     pending_delete: Option<Entry>,
     status: String,
     scanning: bool,
@@ -116,6 +118,7 @@ impl Launcher {
             selected: 0,
             scroll: UniformListScrollHandle::new(),
             editor: None,
+            ai: None,
             pending_delete: None,
             status: String::new(),
             scanning: false,
@@ -132,6 +135,14 @@ impl Launcher {
     fn refresh(&mut self, cx: &mut Context<Self>) {
         let result = (|| -> Result<()> {
             let mut entries = self.applications.clone();
+            entries.push(Entry {
+                id: "xcast:ai-commands".into(),
+                kind: EntryKind::Command,
+                title: "AI Commands".into(),
+                subtitle: "Ask, summarize, translate and rewrite with your configured provider"
+                    .into(),
+                target: String::new(),
+            });
             entries.extend(self.store.list()?.into_iter().filter(|e| {
                 matches!(
                     e.kind,
@@ -147,6 +158,11 @@ impl Launcher {
                 &self.usage,
                 &self.store.launcher_preferences()?,
             );
+            for entry in i18n::search_entries(self.index.entries(), query) {
+                if !self.results.iter().any(|item| item.id == entry.id) {
+                    self.results.push(entry);
+                }
+            }
             if let Some(calculator) = xcast_core::calculator_entry(query) {
                 self.results.insert(0, calculator);
             }
@@ -273,6 +289,14 @@ impl Launcher {
         let Some(entry) = self.results.get(self.selected).cloned() else {
             return;
         };
+        if entry.id == "xcast:ai-commands" {
+            self.ai = Some(ai::AiState::new(cx));
+            if let Some(state) = &self.ai {
+                window.focus(&state.prompt.focus_handle(cx));
+            }
+            cx.notify();
+            return;
+        }
         if entry.kind == EntryKind::Note {
             self.edit(entry, window, cx);
             cx.notify();
@@ -432,6 +456,26 @@ impl Launcher {
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
+        if (key.modifiers.control || key.modifiers.platform) && key.key == "q" {
+            cx.quit();
+            return;
+        }
+        if self.ai.is_some() {
+            if key.modifiers.control || key.modifiers.platform {
+                let action = match key.key.as_str() {
+                    "l" if key.modifiers.shift => Some(Action::Language),
+                    "t" => Some(Action::Theme),
+                    _ => None,
+                };
+                if let Some(action) = action {
+                    self.action(action, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+            ai::key(self, event, cx);
+            return;
+        }
         let composing = self.editor.as_ref().map_or_else(
             || self.input.read(cx).is_composing(),
             |e| e.title.read(cx).is_composing() || e.body.read(cx).is_composing(),
@@ -524,6 +568,12 @@ impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.global_mut::<theme::Theme>().system = window.appearance();
         let colors = theme::palette(cx);
+        if self.ai.is_some() {
+            return div()
+                .size_full()
+                .on_key_down(cx.listener(Self::key))
+                .child(ai::render(self, cx));
+        }
         let mut content = div()
             .size_full()
             .flex()
@@ -658,7 +708,8 @@ impl Render for Launcher {
                                                 .size_8()
                                                 .rounded_md()
                                                 .with_fallback(move || {
-                                                    application_marker(fallback.clone(), colors).into_any()
+                                                    application_marker(fallback.clone(), colors)
+                                                        .into_any()
                                                 })
                                                 .into_any()
                                         } else {
@@ -671,7 +722,7 @@ impl Render for Launcher {
                                             .min_w_0()
                                             .flex()
                                             .flex_col()
-                                            .child(div().truncate().child(entry.title.clone()))
+                                            .child(div().truncate().child(i18n::entry_title(entry)))
                                             .child(
                                                 div()
                                                     .text_sm()
@@ -690,7 +741,7 @@ impl Render for Launcher {
                                                                 },
                                                             )
                                                         } else {
-                                                            entry.subtitle.clone()
+                                                            i18n::entry_subtitle(entry)
                                                         },
                                                     ),
                                             ),
@@ -806,14 +857,16 @@ fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<
     // An open editor keeps its current title/body focus; only the root search
     // field is refocused explicitly. Applies to the hotkey and single-instance
     // activation alike.
-    if this.editor.is_none() {
+    if let Some(state) = &this.ai {
+        window.focus(&state.prompt.focus_handle(cx));
+    } else if this.editor.is_none() {
         window.focus(&this.input.focus_handle(cx));
     }
 }
 
 #[cfg(target_os = "windows")]
 fn show_activation_error(error: &anyhow::Error) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
     let message: Vec<u16> = format!("XCast single-instance activation failed:\n{error:#}")
         .encode_utf16()
@@ -836,7 +889,10 @@ fn show_activation_error(error: &anyhow::Error) {
 enum AiCli {
     Init,
     Models,
-    Ask { tools: bool, documents: Vec<PathBuf> },
+    Ask {
+        tools: bool,
+        documents: Vec<PathBuf>,
+    },
 }
 
 fn parse_ai_cli(args: &[String]) -> Result<AiCli> {
@@ -845,10 +901,15 @@ fn parse_ai_cli(args: &[String]) -> Result<AiCli> {
         [command] if command == "models" => Ok(AiCli::Models),
         [command, rest @ ..] if command == "ask" => {
             let tools = rest.first().is_some_and(|value| value == "--tools");
-            let documents = rest[usize::from(tools)..].iter().map(PathBuf::from).collect();
+            let documents = rest[usize::from(tools)..]
+                .iter()
+                .map(PathBuf::from)
+                .collect();
             Ok(AiCli::Ask { tools, documents })
         }
-        _ => anyhow::bail!("Usage: xcast-launcher ai-provider init | models | ask [--tools] [ATTACHMENT ...]"),
+        _ => anyhow::bail!(
+            "Usage: xcast-launcher ai-provider init | models | ask [--tools] [ATTACHMENT ...]"
+        ),
     }
 }
 
@@ -857,7 +918,10 @@ fn run_ai_cli(args: &[String]) -> Result<()> {
         AiCli::Init => println!("{}", xcast_core::ai::init()?.display()),
         AiCli::Models => {
             let settings = xcast_core::ai::load()?;
-            println!("{}", serde_json::to_string(&xcast_core::ai::models(&settings)?)?);
+            println!(
+                "{}",
+                serde_json::to_string(&xcast_core::ai::models(&settings)?)?
+            );
         }
         AiCli::Ask { tools, documents } => {
             use std::io::{Read, Write};
@@ -868,10 +932,16 @@ fn run_ai_cli(args: &[String]) -> Result<()> {
             let prompt = xcast_core::ai::prompt("ask", &prompt, "")?;
             xcast_core::ai::run(
                 &settings,
-                &[xcast_core::ai_history::Message { role: "user".into(), content: prompt }],
+                &[xcast_core::ai_history::Message {
+                    role: "user".into(),
+                    content: prompt,
+                }],
                 &documents,
                 tools,
-                &xcast_core::ai::RunLabels { shared_sources: "Shared Sources", read_only_tool: "Read-only Tool" },
+                &xcast_core::ai::RunLabels {
+                    shared_sources: "Shared Sources",
+                    read_only_tool: "Read-only Tool",
+                },
                 || true,
                 |chunk| {
                     print!("{chunk}");
@@ -898,7 +968,10 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
-    if args.first().is_some_and(|argument| argument == "ai-provider") {
+    if args
+        .first()
+        .is_some_and(|argument| argument == "ai-provider")
+    {
         return run_ai_cli(&args[1..]);
     }
     anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
@@ -966,6 +1039,9 @@ fn main() -> Result<()> {
                         if activate {
                             activate_launcher(this, window, cx);
                         }
+                        if ai::drain(this) {
+                            cx.notify();
+                        }
                         if last_scan.elapsed() >= Duration::from_secs(60) {
                             this.scan(cx);
                             last_scan = Instant::now();
@@ -992,8 +1068,16 @@ mod ai_cli_tests {
         assert_eq!(parse_ai_cli(&["init".into()]).unwrap(), AiCli::Init);
         assert_eq!(parse_ai_cli(&["models".into()]).unwrap(), AiCli::Models);
         assert_eq!(
-            parse_ai_cli(&["ask".into(), "--tools".into(), "folder with spaces/note.md".into()]).unwrap(),
-            AiCli::Ask { tools: true, documents: vec![PathBuf::from("folder with spaces/note.md")] },
+            parse_ai_cli(&[
+                "ask".into(),
+                "--tools".into(),
+                "folder with spaces/note.md".into()
+            ])
+            .unwrap(),
+            AiCli::Ask {
+                tools: true,
+                documents: vec![PathBuf::from("folder with spaces/note.md")]
+            },
         );
         assert!(parse_ai_cli(&[]).is_err());
         assert!(parse_ai_cli(&["unknown".into()]).is_err());

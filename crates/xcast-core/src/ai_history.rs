@@ -29,6 +29,9 @@ impl History {
     pub fn set_key(&mut self, key: crate::ai_key::Key) {
         self.key = Some(key);
     }
+    pub fn set_key_error(&mut self, error: String) {
+        self.load_error = Some(error);
+    }
     pub fn is_private(&self) -> bool {
         self.private
     }
@@ -251,6 +254,17 @@ mod tests {
         assert_eq!(chat.documents[0].text,"private attachment");
         let legacy: Conversation = serde_json::from_value(json!({"id":id,"team":uuid::Uuid::nil(),"server":"http://127.0.0.1:5002","messages":[]})).unwrap();
         assert!(legacy.protocol.is_empty() && !legacy.tools && legacy.documents.is_empty());
+    }
+    #[test]
+    fn key_failure_blocks_history_without_replacing_the_loaded_file() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        fs::write(file.path(), b"encrypted history").unwrap();
+        let mut history = History::default();
+        history.set_key_error("key unavailable".into());
+        assert_eq!(history.load_error(), Some("key unavailable"));
+        assert!(history.save(file.path()).is_err());
+        assert!(history.start_provider(&crate::ai::Settings::default(), false, vec![]).is_err());
+        assert_eq!(fs::read(file.path()).unwrap(), b"encrypted history");
     }
     #[test]
     fn corrupt_history_is_preserved_instead_of_overwritten() {

@@ -1,0 +1,650 @@
+use crate::{Launcher, i18n, input::TextInput, theme};
+use anyhow::Result;
+use gpui::{AnyElement, Context, Entity, KeyDownEvent, SharedString, div, prelude::*};
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
+};
+use xcast_core::{
+    ai, ai_attach,
+    ai_history::{self, History},
+};
+
+#[derive(Clone)]
+pub enum AiMode {
+    Setup,
+    Chat { id: String },
+    History,
+}
+
+pub struct AiState {
+    pub history: History,
+    pub settings: ai::Settings,
+    pub mode: AiMode,
+    pub prompt: Entity<TextInput>,
+    pub documents: Vec<ai::Document>,
+    pub tools: bool,
+    pub models: Vec<String>,
+    pub running: bool,
+    pub generation: Arc<AtomicU64>,
+    pub receiver: Option<mpsc::Receiver<std::result::Result<Option<String>, String>>>,
+    pub model_receiver: Option<mpsc::Receiver<std::result::Result<Vec<String>, String>>>,
+    pub status: String,
+    history_path: PathBuf,
+}
+
+fn ensure_not_running(running: bool) -> Result<()> {
+    anyhow::ensure!(!running, "AI generation is already running");
+    Ok(())
+}
+
+impl AiState {
+    pub fn new(cx: &mut Context<Launcher>) -> Self {
+        let prompt = cx.new(TextInput::new);
+        prompt.update(cx, |input, cx| {
+            input.set_multiline(true, cx);
+            input.set_placeholder(&i18n::text("Message"), cx);
+        });
+        let history = load_history();
+        let settings = ai::load().unwrap_or_default();
+        let mut state = Self {
+            history,
+            settings,
+            mode: AiMode::Setup,
+            prompt,
+            documents: vec![],
+            tools: false,
+            models: vec![],
+            running: false,
+            generation: Arc::new(AtomicU64::new(1)),
+            receiver: None,
+            model_receiver: None,
+            status: String::new(),
+            history_path: ai_history::path(),
+        };
+        if ai::validate(&state.settings).is_ok() {
+            if let Err(error) = state.new_chat() {
+                state.status = error.to_string();
+            }
+        }
+        state
+    }
+
+    pub fn new_chat(&mut self) -> Result<String> {
+        ai::validate(&self.settings)?;
+        let id = self
+            .history
+            .start_provider(&self.settings, self.tools, self.documents.clone())?;
+        self.mode = AiMode::Chat { id: id.clone() };
+        Ok(id)
+    }
+
+    fn chat(&self) -> Result<&xcast_core::ai_history::Conversation> {
+        let AiMode::Chat { id } = &self.mode else {
+            anyhow::bail!("No active AI conversation")
+        };
+        self.history.get(id)
+    }
+
+    fn start_prompt(&mut self, prompt: String, cx: &mut Context<Launcher>) -> Result<()> {
+        ensure_not_running(self.running)?;
+        let chat = self.chat()?;
+        ai::validate(&self.settings)?;
+        ai::check_conversation(&self.settings, chat)?;
+        let id = chat.id.clone();
+        let documents = chat.documents.clone();
+        let tools = chat.tools;
+        let messages = self.history.send(&id, &prompt)?;
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let active_generation = Arc::clone(&self.generation);
+        let (sender, receiver) = mpsc::sync_channel(32);
+        self.receiver = Some(receiver);
+        self.running = true;
+        self.status.clear();
+        let settings = self.settings.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let result = ai::run(
+                    &settings,
+                    &messages,
+                    &documents,
+                    tools,
+                    &ai::RunLabels {
+                        shared_sources: "Shared Sources",
+                        read_only_tool: "Read-only Tool",
+                    },
+                    || active_generation.load(Ordering::Acquire) == generation,
+                    |chunk| {
+                        sender
+                            .send(Ok(Some(chunk.to_owned())))
+                            .map_err(|_| anyhow::anyhow!("AI output channel closed"))
+                    },
+                );
+                let _ = sender.send(result.map(|_| None).map_err(|error| error.to_string()));
+            })
+            .detach();
+        Ok(())
+    }
+
+    pub fn send(&mut self, cx: &mut Context<Launcher>) -> Result<()> {
+        let prompt = self.prompt.read(cx).text();
+        self.start_prompt(prompt.to_owned(), cx)?;
+        self.prompt.update(cx, |input, cx| input.set_text("", cx));
+        Ok(())
+    }
+
+    pub fn retry(&mut self, cx: &mut Context<Launcher>) -> Result<()> {
+        ensure_not_running(self.running)?;
+        let id = self.chat()?.id.clone();
+        let prompt = self.history.retry(&id)?;
+        self.start_prompt(prompt, cx)
+    }
+
+    pub fn stop(&mut self) -> Result<()> {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        self.running = false;
+        self.receiver = None;
+        self.history.save(&self.history_path)
+    }
+
+    pub fn drain(&mut self) -> bool {
+        let Some(receiver) = &self.receiver else {
+            return false;
+        };
+        let mut changed = false;
+        let mut finished = false;
+        while let Ok(result) = receiver.try_recv() {
+            changed = true;
+            match result {
+                Ok(Some(chunk)) => {
+                    if let AiMode::Chat { id } = &self.mode {
+                        let id = id.clone();
+                        if let Err(error) = self.history.append(&id, &chunk) {
+                            self.status = error.to_string();
+                        }
+                    }
+                }
+                Ok(None) => {
+                    finished = true;
+                    self.running = false;
+                    if let Err(error) = self.history.save(&self.history_path) {
+                        self.status = error.to_string();
+                    }
+                }
+                Err(error) => {
+                    finished = true;
+                    self.running = false;
+                    self.status = error;
+                    let _ = self.history.save(&self.history_path);
+                }
+            }
+        }
+        if finished {
+            self.receiver = None;
+        }
+        changed
+    }
+
+    pub fn drain_models(&mut self) -> bool {
+        let Some(receiver) = &self.model_receiver else {
+            return false;
+        };
+        if let Ok(result) = receiver.try_recv() {
+            self.model_receiver = None;
+            match result {
+                Ok(models) => {
+                    self.status = i18n::text(&format!("{} models available", models.len()));
+                    self.models = models;
+                    if ai::validate(&self.settings).is_ok() {
+                        let _ = self.new_chat();
+                    }
+                }
+                Err(error) => self.status = error,
+            }
+            true
+        } else {
+            false
+        }
+    }
+}
+
+fn load_history() -> History {
+    let path = ai_history::path();
+    #[allow(unused_mut)]
+    let mut history = History::load_preserving_errors(&path);
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    match xcast_core::ai_key::platform_history_key(&path.to_string_lossy(), true) {
+        Ok(key) => history.set_key(key),
+        Err(error) => {
+            let mut failed = History::load_preserving_errors(PathBuf::from("/invalid").as_path());
+            failed.set_key_error(error.to_string());
+            return failed;
+        }
+    }
+    history
+}
+
+#[derive(Clone)]
+enum AiAction {
+    OpenConfiguration,
+    CheckModels,
+    Send,
+    Stop,
+    Retry,
+    NewChat,
+    History,
+    Back,
+    Attach,
+    RemoveAttachments,
+    ToggleTools,
+    OpenChat(String),
+    DeleteChat(String),
+    TogglePrivate,
+    ClearHistory,
+}
+
+fn button(label: &str, action: AiAction, cx: &mut Context<Launcher>) -> AnyElement {
+    let colors = theme::palette(cx);
+    div()
+        .id(SharedString::from(label.to_owned()))
+        .px_3()
+        .py_2()
+        .rounded_md()
+        .cursor_pointer()
+        .bg(colors.surface)
+        .hover(move |style| style.bg(colors.selected))
+        .child(i18n::text(label))
+        .on_click(
+            cx.listener(move |launcher, _, _, cx| crate::ai::action(launcher, action.clone(), cx)),
+        )
+        .into_any()
+}
+
+fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>) {
+    let mut leave = false;
+    let Some(state) = launcher.ai.as_mut() else {
+        return;
+    };
+    let result = (|| -> Result<()> {
+        match action {
+            AiAction::OpenConfiguration => {
+                xcast_launcher::open_ai_configuration()?;
+            }
+            AiAction::CheckModels => {
+                state.settings = ai::load()?;
+                ai::validate(&state.settings)?;
+                let settings = state.settings.clone();
+                let (sender, receiver) = mpsc::channel();
+                state.model_receiver = Some(receiver);
+                state.status = i18n::text("Checking AI models…");
+                cx.background_executor()
+                    .spawn(async move {
+                        let _ =
+                            sender.send(ai::models(&settings).map_err(|error| error.to_string()));
+                    })
+                    .detach();
+            }
+            AiAction::Send => state.send(cx)?,
+            AiAction::Stop => state.stop()?,
+            AiAction::Retry => state.retry(cx)?,
+            AiAction::NewChat => {
+                if state.running {
+                    state.stop()?;
+                }
+                state.new_chat()?;
+            }
+            AiAction::History => {
+                if state.running {
+                    state.stop()?;
+                }
+                state.mode = AiMode::History;
+            }
+            AiAction::Back => {
+                if state.running {
+                    state.stop()?;
+                }
+                match &state.mode {
+                    AiMode::Chat { .. } => state.mode = AiMode::History,
+                    AiMode::History | AiMode::Setup => leave = true,
+                }
+            }
+            AiAction::Attach => {
+                let task = cx.prompt_for_paths(gpui::PathPromptOptions {
+                    files: true,
+                    directories: false,
+                    multiple: true,
+                    prompt: Some(i18n::text("Choose Text Attachments…").into()),
+                });
+                cx.spawn(async move |launcher, cx| {
+                    let result = match task.await {
+                        Ok(Ok(Some(paths))) => {
+                            cx.background_executor()
+                                .spawn(async move { ai_attach::documents(&paths) })
+                                .await
+                        }
+                        Ok(Ok(None)) => return,
+                        Ok(Err(error)) => Err(error),
+                        Err(error) => Err(error.into()),
+                    };
+                    let _ = launcher.update(cx, |launcher, cx| {
+                        let Some(state) = launcher.ai.as_mut() else {
+                            return;
+                        };
+                        match result {
+                            Ok(documents) => {
+                                if let Ok(id) = state.chat().map(|chat| chat.id.clone()) {
+                                    if let Ok(chat) = state.history.get_mut(&id) {
+                                        chat.documents = documents.clone();
+                                    }
+                                }
+                                state.documents = documents;
+                                state.status = i18n::text(&format!(
+                                    "{} attachments selected",
+                                    state.documents.len()
+                                ));
+                            }
+                            Err(error) => state.status = error.to_string(),
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            AiAction::RemoveAttachments => {
+                state.documents.clear();
+                if let Ok(id) = state.chat().map(|chat| chat.id.clone()) {
+                    state.history.get_mut(&id)?.documents.clear();
+                }
+            }
+            AiAction::ToggleTools => {
+                state.tools = !state.tools;
+                if let Ok(id) = state.chat().map(|chat| chat.id.clone()) {
+                    state.history.get_mut(&id)?.tools = state.tools;
+                }
+            }
+            AiAction::OpenChat(id) => {
+                let chat = state.history.get(&id)?;
+                state.tools = chat.tools;
+                state.documents = chat.documents.clone();
+                state.mode = AiMode::Chat { id };
+            }
+            AiAction::DeleteChat(id) => {
+                state.history.conversations.retain(|chat| chat.id != id);
+                let path = state.history_path.clone();
+                state.history.save(&path)?;
+            }
+            AiAction::TogglePrivate => {
+                let path = state.history_path.clone();
+                state.history.toggle_private(&path)?;
+            }
+            AiAction::ClearHistory => {
+                let path = state.history_path.clone();
+                state.history.clear(&path)?;
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        if let Some(state) = launcher.ai.as_mut() {
+            state.status = error.to_string();
+        }
+    }
+    if leave {
+        launcher.ai = None;
+    }
+    cx.notify();
+}
+
+pub fn drain(launcher: &mut Launcher) -> bool {
+    let Some(state) = launcher.ai.as_mut() else {
+        return false;
+    };
+    let chunks = state.drain();
+    let models = state.drain_models();
+    chunks || models
+}
+
+pub fn key(launcher: &mut Launcher, event: &KeyDownEvent, cx: &mut Context<Launcher>) {
+    let Some(state) = launcher.ai.as_ref() else {
+        return;
+    };
+    if state.prompt.read(cx).is_composing() {
+        return;
+    }
+    let key = &event.keystroke;
+    if key.key == "escape" {
+        action(launcher, AiAction::Back, cx);
+        cx.stop_propagation();
+    } else if (key.modifiers.control || key.modifiers.platform) && key.key == "enter" {
+        action(launcher, AiAction::Send, cx);
+        cx.stop_propagation();
+    }
+}
+
+fn attachment_preview(documents: &[ai::Document]) -> String {
+    documents
+        .iter()
+        .enumerate()
+        .map(|(index, document)| {
+            format!(
+                "D{}: {} ({} bytes)\n{}",
+                index + 1,
+                document.name,
+                document.text.len(),
+                document.text.chars().take(240).collect::<String>(),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div {
+    let colors = theme::palette(cx);
+    let state = launcher.ai.as_ref().expect("AI state");
+    let status = state.status.clone();
+    let body = match &state.mode {
+        AiMode::Setup => div()
+            .id("ai-setup")
+            .flex_1()
+            .overflow_y_scroll()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(i18n::text("AI Configuration"))
+            .child(ai::settings_path().to_string_lossy().into_owned())
+            .child(if state.models.is_empty() {
+                i18n::text("Configure protocol, base_url, model and api_key locally.")
+            } else {
+                i18n::text(&format!("Models: {}", state.models.join(", ")))
+            })
+            .child(button(
+                "Open AI Configuration",
+                AiAction::OpenConfiguration,
+                cx,
+            ))
+            .child(button("Check Models", AiAction::CheckModels, cx))
+            .into_any(),
+        AiMode::History => {
+            let mut list = div()
+                .id("ai-history")
+                .flex_1()
+                .overflow_y_scroll()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3();
+            for chat in state.history.conversations.iter().rev() {
+                let title = chat
+                    .messages
+                    .first()
+                    .map(|message| message.content.chars().take(80).collect::<String>())
+                    .unwrap_or_else(|| i18n::text("New conversation"));
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().flex_1().child(title))
+                        .child(button(
+                            "Open Conversation",
+                            AiAction::OpenChat(chat.id.clone()),
+                            cx,
+                        ))
+                        .child(button(
+                            "Delete Conversation",
+                            AiAction::DeleteChat(chat.id.clone()),
+                            cx,
+                        )),
+                );
+            }
+            list.child(button("New Conversation…", AiAction::NewChat, cx))
+                .child(button(
+                    if state.history.is_private() {
+                        "Enable Conversation History"
+                    } else {
+                        "Use AI Without Saving History"
+                    },
+                    AiAction::TogglePrivate,
+                    cx,
+                ))
+                .child(button("Clear All AI History", AiAction::ClearHistory, cx))
+                .into_any()
+        }
+        AiMode::Chat { id } => {
+            let chat = state.history.get(id).cloned();
+            let transcript = chat
+                .as_ref()
+                .map(|chat| {
+                    chat.messages
+                        .iter()
+                        .map(|message| format!("{}\n{}", message.role, message.content))
+                        .collect::<Vec<_>>()
+                        .join("\n\n")
+                })
+                .unwrap_or_default();
+            let attachments = attachment_preview(&state.documents);
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("ai-transcript")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .p_4()
+                        .child(transcript),
+                )
+                .child(
+                    div()
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .text_color(colors.muted)
+                        .child(attachments),
+                )
+                .child(state.prompt.clone())
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .child(button("Choose Text Attachments…", AiAction::Attach, cx))
+                        .child(button(
+                            "Remove Attachments",
+                            AiAction::RemoveAttachments,
+                            cx,
+                        ))
+                        .child(button(
+                            if state.tools {
+                                "Disable Tools"
+                            } else {
+                                "Allow calculator and search within shared attachments"
+                            },
+                            AiAction::ToggleTools,
+                            cx,
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .child(if state.running {
+                            button("Stop Generating", AiAction::Stop, cx)
+                        } else {
+                            button("Send to AI", AiAction::Send, cx)
+                        })
+                        .child(button("Retry Last Reply", AiAction::Retry, cx))
+                        .child(button("Conversations", AiAction::History, cx))
+                        .child(button("New Conversation…", AiAction::NewChat, cx)),
+                )
+                .into_any()
+        }
+    };
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .bg(colors.background)
+        .text_color(colors.text)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .px_4()
+                .py_3()
+                .border_b_1()
+                .border_color(colors.divider)
+                .child(div().text_lg().child("XCast · AI Commands"))
+                .child(button("Back", AiAction::Back, cx)),
+        )
+        .child(body)
+        .child(
+            div()
+                .px_4()
+                .py_2()
+                .text_sm()
+                .text_color(colors.muted)
+                .child(status),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn generation_rejects_late_stream_after_stop() {
+        let generation = Arc::new(AtomicU64::new(1));
+        let current = generation.fetch_add(1, Ordering::AcqRel) + 1;
+        generation.fetch_add(1, Ordering::AcqRel);
+        assert_ne!(generation.load(Ordering::Acquire), current);
+    }
+
+    #[test]
+    fn running_state_rejects_duplicate_send() {
+        assert!(ensure_not_running(false).is_ok());
+        assert!(ensure_not_running(true).is_err());
+    }
+
+    #[test]
+    fn attachment_preview_is_bounded_and_plain_text() {
+        let documents = vec![ai::Document {
+            name: "fixture.txt".into(),
+            text: "x".repeat(300),
+        }];
+        let preview = attachment_preview(&documents);
+        assert!(preview.starts_with("D1: fixture.txt (300 bytes)\n"));
+        assert_eq!(preview.lines().nth(1).unwrap().chars().count(), 240);
+        assert!(!preview.contains('`'));
+    }
+}
