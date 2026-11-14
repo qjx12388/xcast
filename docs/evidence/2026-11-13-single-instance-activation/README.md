@@ -1,9 +1,9 @@
 # Single-instance activation evidence — 2026-11-13
 
 This record covers per-data-directory activation for the separate
-`xcast-launcher` GUI. Runtime and acceptance results below apply to commit
-`9af2e2c7f0619ea50faa8bceea143f913b1eff6c`; the documentation commit follows
-that implementation without changing runtime code.
+`xcast-launcher` GUI. Runtime and acceptance results below apply to final
+implementation HEAD `4348b99001812d70ccbc9da7a3e1887e9be3b1d3`; the
+documentation commit follows that implementation without changing runtime code.
 
 ## Delivered behavior and boundaries
 
@@ -27,31 +27,31 @@ that implementation without changing runtime code.
 
 ## Final Windows and Linux CI
 
-[Desktop run 43540502544](https://github.com/qjx12388/xcast/actions/runs/43540502544)
-completed successfully at implementation HEAD `9af2e2c`. Both matrix jobs passed
-package tests, strict launcher clippy, release build, packaging and artifact
-upload. The links below contain the actual step logs.
+[Desktop run 43546379188](https://github.com/qjx12388/xcast/actions/runs/43546379188)
+completed successfully at final implementation HEAD `4348b99001812d70ccbc9da7a3e1887e9be3b1d3`.
+Both matrix jobs passed package tests, strict launcher clippy, release build,
+packaging and artifact upload. The links below contain the actual step logs.
 
 ### Ubuntu 24.04 x86_64
 
-Job: [132279694307](https://github.com/qjx12388/xcast/actions/runs/43540502544/job/132279694307).
+Job: [132298571117](https://github.com/qjx12388/xcast/actions/runs/43546379188/job/132298571117).
 
 ```sh
 cargo test --locked -p xcast-core -p xcast-launcher
 ```
 
-Passed: 58 `xcast-core`, 21 launcher library and 14 launcher GUI-helper tests;
-no failures. The 21 library tests include the Linux D-Bus fallback, bounded
-primary setup and shared-deadline cases.
+Passed: 58 `xcast-core`, 24 launcher library and 14 launcher GUI-helper tests;
+no failures. The 24 library tests include the Linux D-Bus fallback, bounded
+primary setup and shared-deadline cases, clean nested-directory claiming,
+relative/canonical path identity, and the bounded Unix connect regression.
 
 ```sh
 cargo clippy --locked -p xcast-launcher --all-targets -- -D warnings
 cargo build --locked --release -p xcast-launcher
 ```
 
-Both steps passed. Clippy finished the dev profile in 2.84 seconds; the release
-build finished in 18.55 seconds. Only the existing transitive
-`proc-macro-error2` future-incompatibility notice appeared.
+Both steps passed. Only existing transitive future-incompatibility notices
+appeared; there were no test, clippy, or build failures.
 
 The existing Linux regression remained enabled and passed:
 
@@ -79,7 +79,9 @@ PASS: restart after shutdown reclaims the profile (lock/listener released)
 ```
 
 The D-Bus route ran inside a real owned session bus. `NameHasOwner` independently
-confirmed the profile-specific bus name before and after restart:
+confirmed the profile-specific bus name before and after restart. Before every
+secondary activation, the runner idempotently unlinked that profile's
+`instance.sock`, so a Unix-socket fallback could not make the scenario pass:
 
 ```sh
 dbus-run-session -- xvfb-run -a python3 scripts/acceptance/single-instance-linux.py --require-dbus target/release/xcast-launcher
@@ -100,31 +102,32 @@ unsaved body nor moved focus back to the title.
 
 ### Windows latest x86_64
 
-Job: [132279694067](https://github.com/qjx12388/xcast/actions/runs/43540502544/job/132279694067).
+Job: [132298570682](https://github.com/qjx12388/xcast/actions/runs/43546379188/job/132298570682).
 
 ```sh
 cargo test --locked -p xcast-core -p xcast-launcher
 ```
 
-Passed: 58 `xcast-core`, 11 launcher library and 14 launcher GUI-helper tests;
+Passed: 58 `xcast-core`, 13 launcher library and 14 launcher GUI-helper tests;
 no failures. The library run includes the real Windows named-mutex/named-pipe
 tests for forwarding/release, malformed and oversized requests, independent
-profiles, vanished and busy clients, and concurrent claims.
+profiles, vanished and busy clients, concurrent claims, and clean or relative
+profile-path identity.
 
 ```sh
 cargo clippy --locked -p xcast-launcher --all-targets -- -D warnings
 cargo build --locked --release -p xcast-launcher
 ```
 
-Both steps passed. Clippy finished the dev profile in 5.03 seconds; the release
-build finished in 31.81 seconds. Windows portable packaging and artifact upload
-then passed. These are unsigned development artifacts, not signed releases.
+Both steps passed. Windows portable packaging and artifact upload then passed.
+These are unsigned development artifacts, not signed releases.
 
 ## Final macOS CI
 
-[CI run 43540502569](https://github.com/qjx12388/xcast/actions/runs/43540502569)
-completed successfully on the same implementation HEAD `9af2e2c`, branch
-`feature/single-instance-activation`. Its [test job 132279694441](https://github.com/qjx12388/xcast/actions/runs/43540502569/job/132279694441)
+[CI run 43546379182](https://github.com/qjx12388/xcast/actions/runs/43546379182)
+completed successfully on the same final implementation HEAD
+`4348b99001812d70ccbc9da7a3e1887e9be3b1d3`, branch
+`feature/single-instance-activation`. Its [test job 132298570705](https://github.com/qjx12388/xcast/actions/runs/43546379182/job/132298570705)
 passed all configured steps:
 
 ```sh
@@ -133,16 +136,30 @@ cargo clippy --workspace
 npm test
 ```
 
-The workspace tests passed with 58 core, 278 desktop, 15 launcher library,
+The workspace tests passed with 58 core, 278 desktop, 18 launcher library,
 14 launcher GUI-helper and 9 server tests. Workspace clippy passed with the
 repository's existing warnings (this CI command is not `-D warnings`). Node
 reported 254 tests, 254 passed and 0 failed. This is the actual final branch
 result, not a historical run.
 
-## Local macOS verification for this documentation pass
+## Final local Linux verification
 
-Host: macOS ARM64, Rust 1.99.1, locked dependencies. The exact brief command was
-run first:
+The main-session offline Linux check used locked dependencies and passed:
+
+```sh
+cargo test --locked -p xcast-core -p xcast-launcher
+```
+
+```text
+58 core passed; 0 failed
+24 launcher library passed; 0 failed
+14 launcher GUI-helper passed; 0 failed
+```
+
+## Final local macOS verification
+
+Host: macOS ARM64, Rust 1.99.1, locked dependencies. The combined package command
+was run first:
 
 ```sh
 cargo test --locked -p xcast-core -p xcast-launcher -p xcast-desktop
@@ -164,7 +181,7 @@ cargo test --locked -p xcast-core -p xcast-launcher
 
 ```text
 58 core passed; 0 failed
-15 launcher library passed; 0 failed
+18 launcher library passed; 0 failed
 14 launcher GUI-helper passed; 0 failed
 ```
 
@@ -174,14 +191,25 @@ The remaining brief checks passed locally:
 cargo clippy --locked -p xcast-launcher --all-targets -- -D warnings
 ```
 
-Exited `0`; dev profile finished in 2.90 seconds with no clippy warnings. Only
-existing `block` / `proc-macro-error2` future-incompatibility notices appeared.
+Exited `0` with no clippy warnings. Only existing `block` /
+`proc-macro-error2` future-incompatibility notices appeared.
 
 ```sh
 cargo build --locked --release -p xcast-launcher
 ```
 
-Exited `0`; the release profile finished in 4.87 seconds.
+Exited `0`.
+
+## Final review fixes covered by these results
+
+- The public claim creates and canonicalizes the profile directory before platform
+  dispatch, keeping clean nested-directory and relative/absolute path identity stable.
+- Unix secondary connection establishment shares the activation deadline through
+  a worker/result channel; existing read/write bounds remain unchanged.
+- The required-D-Bus acceptance disables the Unix socket fallback before every
+  secondary activation, and its idempotent cleanup passed all three activations.
+- Windows claim/activation failures show a native `MessageBoxW` error before
+  returning nonzero; package CI compiles this path but does not assess dialog UX.
 
 ## Not accepted by these checks
 
