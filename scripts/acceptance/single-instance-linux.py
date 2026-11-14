@@ -89,15 +89,22 @@ def wait_for(check, label, timeout=15):
         time.sleep(0.1)
 
 
+def windows_for_command(pid):
+    # No --name filter: combined with --pid, xdotool matched every XCast-named
+    # window including the other profile's (CI 43539002275). Per-pid alone
+    # reports exactly the process's own windows.
+    return ["xdotool", "search", "--onlyvisible", "--pid", str(pid)]
+
+
 def windows_for(pid):
-    """Visible windows named XCast owned by pid: [] means the window is truly
-    gone; None means xdotool itself failed and the count is unknown."""
-    return classify_search(probe("xdotool", "search", "--onlyvisible",
-                                 "--pid", str(pid), "--name", "XCast"))
+    """Visible windows owned by pid: [] means the window is truly gone; None
+    means xdotool itself failed and the count is unknown."""
+    return classify_search(probe(*windows_for_command(pid)))
 
 
 def self_test():
-    """Pure-Python checks for xdotool search exit-code classification."""
+    """Pure-Python checks for xdotool search classification and command
+    construction."""
     def fake(rc, out="", err=""):
         return subprocess.CompletedProcess(args=["xdotool"], returncode=rc,
                                            stdout=out, stderr=err)
@@ -109,13 +116,17 @@ def self_test():
     assert classify_search(fake(2)) is None
     assert len(xdotool_errors) == recorded + 2, \
         "tool errors must be recorded for diagnostics"
-    print("PASS: xdotool search classification self-test")
+    command = windows_for_command(4242)
+    assert command == ["xdotool", "search", "--onlyvisible", "--pid", "4242"]
+    assert "--name" not in command and "XCast" not in command, \
+        "per-pid window queries must not filter by name"
+    print("PASS: xdotool search classification and command self-test")
 
 
 def expect_single_window(process, label, window=None):
-    """The process must settle to exactly one visible XCast window (and that
-    window id, when given). Process exit fails fast; a persistent mismatch or
-    xdotool errors time out with full diagnostics from the caller."""
+    """The process must settle to exactly one visible window of its own (and
+    that window id, when given). Process exit fails fast; a persistent
+    mismatch or xdotool errors time out with full diagnostics."""
     def check():
         assert process.poll() is None, \
             f"{label}: launcher exited early (rc={process.returncode})"
@@ -250,7 +261,7 @@ def main():
                     continue
                 print(f"[{name}] pid={process.pid} poll={process.poll()}")
                 windows = windows_for(process.pid)
-                print(f"[{name}] visible XCast windows: {windows}")
+                print(f"[{name}] visible windows for pid: {windows}")
                 all_pid = probe("xdotool", "search", "--pid", str(process.pid))
                 ids = all_pid.stdout.split()
                 print(f"[{name}] all windows for pid "
