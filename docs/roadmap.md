@@ -108,6 +108,9 @@ The same-token extension-field regression is resolved for the reproduced scenari
 the acceptance test now waits for focus, and accessibility focus survives
 asynchronous field value updates. Two consecutive full native regressions passed
 ([diagnosis and limits](evidence/2026-11-14-r2-emoji-localization/accessibility-focus.md)).
+The catalog also covers all 100 exact query-selected symbols in a bounded
+Raycast 2.12.1.0 comparison, including 68 Greek characters, with 95 appended
+entries and preserved existing rows ([symbol coverage](evidence/2026-11-14-r2-symbol-coverage/README.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -119,11 +122,15 @@ open. R1's outstanding acceptance gates remain release gates.
   persistent pins, default/per-use tones, copy/paste actions, category navigation
   and the configurable 6–10-column grid are implemented with the platform limits
   above. Custom keywords support add/edit/remove and local search; inline colon
-  completion supports the eligible XCast fields listed in its evidence. Next, add the nine [runtime-observed missing characters](evidence/2026-11-14-r2-symbol-reference/README.md):
-  `α`, `Α`, `Ω`, `π`, `!`, `?`, `;`, `.`, `,`, including the observed Period
-  alias. Broader Greek and punctuation inventory coverage requires further
-  comparison; the current catalog uses Sm/Sc/Sk/So categories. Validate optional
-  AI suggestions separately from the offline picker. Runtime comparison must establish any
+  completion supports the eligible XCast fields listed in its evidence. The [100 observed exact-query selections](evidence/2026-11-14-r2-symbol-coverage/README.md)
+  are covered, including the original nine gaps and the Period/full stop alias.
+  Next, implement and validate the [documented AI Results interactions](evidence/2026-11-14-r2-symbol-coverage/ai-next-reference.md):
+  no-match suggestions, Tab alternatives, loading/keep-open stability and optional
+  phrase saving after copy/paste. Preserve account-free local search; disclose
+  provider query use and verify stale-result, cancellation and failure behavior.
+  Account/provider/default-setting equivalence remains unverified. Continue reference inventory probes for
+  unverified Greek/punctuation, aliases and category semantics; the bounded
+  sample cannot close catalog parity. Runtime comparison must establish any
   undocumented ordering and the remaining exact interaction details
   before this row can close.
 - Second slice: calendar agenda/join/create and meeting settings; contacts

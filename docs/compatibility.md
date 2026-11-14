@@ -6,12 +6,13 @@ The [feature-by-feature audit](raycast-feature-audit-2026-11-14.md) compares
 Raycast macOS/Windows 2.12 and iOS/iPadOS 1.5.4 with XCast's source and recorded
 evidence. The [R1–R12 roadmap](roadmap.md) defines current priorities and closure
 gates. These supersede older parity/completion summaries below, preserving their
-dated evidence. This is a documentation audit, not a fresh runtime test; Windows
-reference availability conflicts and unverified workflows are explicit.
+dated evidence. The initial audit used documentation and source review; later
+bounded native checks are linked per workflow. Windows reference availability
+conflicts and unverified workflows are explicit.
 
 ### 2026-11-14 — Emoji and symbols (partial R2)
 
-**Search Emoji & Symbols** provides an offline catalog of 11,377 unique
+**Search Emoji & Symbols** provides an offline catalog of 11,472 unique
 Unicode 17 emoji sequences and symbol characters, with English Unicode names
 and CLDR 48 search annotations. Simplified Chinese, Traditional Chinese and
 Japanese names and keywords follow the selected interface language; English
@@ -44,7 +45,7 @@ macOS uses Cmd-minus/plus to resize and Cmd-0 to reset; the Windows/Linux previe
 uses Ctrl. The preview requires at least 620×580 pixels to keep the grid and
 controls usable. XCast chooses eight columns as its default, clamps at the
 endpoints and persists the width locally. Category selection lasts for the picker session;
-the filters use the catalog's 13 group names. Filtering occurs before pins and
+the filters use the catalog's 15 group names. Filtering occurs before pins and
 the result cap. Arrow keys move between cells and rows, with selected-cell
 feedback and scrolling. The public Raycast manual documents the column range,
 resize/reset shortcuts and category filters, but does not establish its numerical
@@ -95,8 +96,8 @@ separate observed Raycast payloads from XCast's selected-tone behavior.
 
 The catalog, picker and inline completion require no account or network.
 Catalog names and source keywords now support the four interface languages.
-Each non-English catalog has 4,468 source name annotations and falls back to
-English for the remaining 6,909 entries. Category identifiers remain English.
+Each non-English catalog has 4,493 source name annotations and falls back to
+English for the remaining 6,979 entries. Category identifiers remain English.
 Search normalizes canonical Unicode equivalents, including decomposed Japanese
 dakuten; inline tokens accept combining marks after a base character. Locale
 changes refresh active picker results and eligible inline suggestions without
@@ -106,10 +107,15 @@ records verified CLDR sources, fallback and client acceptance limits.
 Visible glyphs depend on installed fonts; Linux needs an emoji-capable font
 (the Xvfb check uses Noto Color Emoji), and some catalog symbols remain missing
 on the tested macOS fonts.
-AI suggestions, Greek/punctuation inventory coverage and exact Raycast runtime
-localization equivalence remain open. A [bounded Raycast 2.12.1.0 probe](evidence/2026-11-14-r2-symbol-reference/README.md)
-identified nine missing characters for the next catalog slice; it does not
-establish a complete reference inventory. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
+A [bounded native Raycast 2.12.1.0 comparison](evidence/2026-11-14-r2-symbol-coverage/README.md)
+confirmed 100 exact query-selected matches, including 68 Greek characters. The
+catalog now includes all 100, appending 95 characters without changing existing
+rows or sequence identities. Added names use the observed English labels;
+Unicode names remain search aliases, including `full stop` for Period. Letters
+and Punctuation are additional XCast category filters; their reference category
+semantics are unverified. This sample does not establish the full Raycast
+inventory. AI suggestions, broader inventory coverage and exact runtime
+localization equivalence remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
 distinguishes documented behavior from unknown runtime details.
 [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
 record platform coverage; native Windows validation remains open by user choice.

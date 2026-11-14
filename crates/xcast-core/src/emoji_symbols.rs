@@ -170,6 +170,21 @@ fn normalized(value: &str) -> String {
     value.nfc().flat_map(char::to_lowercase).nfc().collect()
 }
 
+fn observed_aliases() -> &'static HashMap<String, String> {
+    static ALIASES: OnceLock<HashMap<String, String>> = OnceLock::new();
+    ALIASES.get_or_init(|| {
+        let evidence: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../docs/evidence/2026-11-14-r2-symbol-coverage/reference-exact-matches.json"
+        )).expect("valid symbol evidence");
+        evidence["exact_query_selected"].as_array().expect("symbol selections").iter()
+            .filter_map(|item| {
+                let query = item["query"].as_str().expect("symbol query");
+                let label = item["label"].as_str().expect("symbol label");
+                (query != label.to_lowercase()).then(|| (normalized(query), item["character"].as_str().expect("symbol value").to_owned()))
+            }).collect()
+    })
+}
+
 struct SearchFields {
     name: String,
     keywords: String,
@@ -433,6 +448,7 @@ fn search_with_keywords(
         return entries().iter().take(limit).collect();
     }
     let terms: Vec<_> = query.split_whitespace().collect();
+    let observed_alias = observed_aliases().get(&query);
     let fields = search_fields(locale);
     let custom_keywords: HashMap<_, _> = custom_keywords.into_iter().flat_map(|keywords| keywords.iter())
         .map(|(value, keywords)| (value.as_str(), normalized(keywords))).collect();
@@ -460,14 +476,16 @@ fn search_with_keywords(
             }) {
                 return None;
             }
-            let rank = if *name == query || *local_name == query {
+            let rank = if observed_alias.is_some_and(|value| *value == entry.value) {
                 1
-            } else if name.starts_with(&query) || local_name.starts_with(&query) {
+            } else if *name == query || *local_name == query {
                 2
-            } else if terms.iter().all(|term| name.contains(term) || local_name.contains(term)) {
+            } else if name.starts_with(&query) || local_name.starts_with(&query) {
                 3
-            } else {
+            } else if terms.iter().all(|term| name.contains(term) || local_name.contains(term)) {
                 4
+            } else {
+                5
             };
             Some((rank, index, entry))
         })
@@ -515,6 +533,51 @@ mod tests {
         assert!(search_in_category_locale("サムズアップ", 1, &prefs, Some("not a category"), EmojiLocale::Japanese).is_empty());
         let usage = HashMap::from([("emoji:🐌".to_string(), crate::LauncherUsage { launches: 20, ..Default::default() })]);
         assert_eq!(inline_suggestions_locale("エスカルゴ", 1, &EmojiPreferences::default(), &usage, EmojiLocale::Japanese)[0].value, "🐌");
+    }
+
+    #[test]
+    fn additional_letters_and_punctuation_are_distinct_searchable_sequences() {
+        let values = ["α", "Α", "Ω", "π", "!", "?", ";", ".", ","];
+        for value in values {
+            assert_eq!(entries().iter().filter(|entry| entry.value == value).count(), 1);
+            assert_eq!(search(value, 1)[0].value, value);
+            for locale in [EmojiLocale::English, EmojiLocale::SimplifiedChinese, EmojiLocale::TraditionalChinese, EmojiLocale::Japanese] {
+                assert!(localized_name(value, locale).is_some());
+                assert_eq!(search_locale(value, 1, locale)[0].value, value);
+            }
+        }
+        assert_eq!(search("period", 1)[0].value, ".");
+        assert_eq!(search("full stop", 1)[0].value, ".");
+        assert_eq!(localized_name(".", EmojiLocale::English), Some("period"));
+        assert!(search("greek small letter alpha", 10).iter().any(|entry| entry.value == "α"));
+        assert!(search("greek capital letter alpha", 10).iter().any(|entry| entry.value == "Α"));
+    }
+
+    #[test]
+    fn observed_symbols_are_searchable_by_exact_value_and_name() {
+        let evidence: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../docs/evidence/2026-11-14-r2-symbol-coverage/reference-exact-matches.json"
+        )).unwrap();
+        let observed = evidence["exact_query_selected"].as_array().unwrap();
+        assert_eq!(observed.len(), 100);
+        for item in observed {
+            let value = item["character"].as_str().unwrap();
+            let query = item["query"].as_str().unwrap();
+            assert_eq!(entries().iter().filter(|entry| entry.value == value).count(), 1, "{value}");
+            assert_eq!(search(value, 1)[0].value, value);
+            assert_eq!(search(query, 1)[0].value, value, "{query}");
+            for locale in [EmojiLocale::English, EmojiLocale::SimplifiedChinese, EmojiLocale::TraditionalChinese, EmojiLocale::Japanese] {
+                assert!(localized_name(value, locale).is_some());
+                assert_eq!(search_locale(value, 1, locale)[0].value, value);
+            }
+        }
+        let prefs = EmojiPreferences {
+            favorites: vec!["⧶".into()],
+            custom_keywords: BTreeMap::from([("⧶".into(), "solidus".into())]),
+            ..Default::default()
+        };
+        assert_eq!(search_with_preferences("solidus", 1, &prefs)[0].value, "⧶");
+        assert_eq!(search_with_preferences("solidus", 1, &EmojiPreferences::default())[0].value, "/");
     }
 
     #[test]

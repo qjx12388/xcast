@@ -1,0 +1,1744 @@
+{
+  "raycast_version": "2.12.1.0",
+  "method": "macOS accessibility tree; English Unicode name queries",
+  "records": [
+    {
+      "character": "Α",
+      "unicode_name": "GREEK CAPITAL LETTER ALPHA",
+      "query": "greek capital letter alpha",
+      "observed_input": "greek capital letter alpha",
+      "result_count": 2,
+      "selected": "Α",
+      "selected_label": "Greek Capital Letter Alpha",
+      "visible_static_values": [
+        "Α",
+        "Α",
+        "Α",
+        "Ά"
+      ]
+    },
+    {
+      "character": "Β",
+      "unicode_name": "GREEK CAPITAL LETTER BETA",
+      "query": "greek capital letter beta",
+      "observed_input": "greek capital letter beta",
+      "result_count": 1,
+      "selected": "Β",
+      "selected_label": "Greek Capital Letter Beta",
+      "visible_static_values": [
+        "Β",
+        "Β",
+        "Β"
+      ]
+    },
+    {
+      "character": "Γ",
+      "unicode_name": "GREEK CAPITAL LETTER GAMMA",
+      "query": "greek capital letter gamma",
+      "observed_input": "greek capital letter gamma",
+      "result_count": 1,
+      "selected": "Γ",
+      "selected_label": "Greek Capital Letter Gamma",
+      "visible_static_values": [
+        "Γ",
+        "Γ",
+        "Γ"
+      ]
+    },
+    {
+      "character": "Δ",
+      "unicode_name": "GREEK CAPITAL LETTER DELTA",
+      "query": "greek capital letter delta",
+      "observed_input": "greek capital letter delta",
+      "result_count": 1,
+      "selected": "Δ",
+      "selected_label": "Greek Capital Letter Delta",
+      "visible_static_values": [
+        "Δ",
+        "Δ",
+        "Δ"
+      ]
+    },
+    {
+      "character": "Ε",
+      "unicode_name": "GREEK CAPITAL LETTER EPSILON",
+      "query": "greek capital letter epsilon",
+      "observed_input": "greek capital letter epsilon",
+      "result_count": 2,
+      "selected": "Ε",
+      "selected_label": "Greek Capital Letter Epsilon",
+      "visible_static_values": [
+        "Ε",
+        "Ε",
+        "Ε",
+        "Έ"
+      ]
+    },
+    {
+      "character": "Ζ",
+      "unicode_name": "GREEK CAPITAL LETTER ZETA",
+      "query": "greek capital letter zeta",
+      "observed_input": "greek capital letter zeta",
+      "result_count": 1,
+      "selected": "Ζ",
+      "selected_label": "Greek Capital Letter Zeta",
+      "visible_static_values": [
+        "Ζ",
+        "Ζ",
+        "Ζ"
+      ]
+    },
+    {
+      "character": "Η",
+      "unicode_name": "GREEK CAPITAL LETTER ETA",
+      "query": "greek capital letter eta",
+      "observed_input": "greek capital letter eta",
+      "result_count": 2,
+      "selected": "Η",
+      "selected_label": "Greek Capital Letter Eta",
+      "visible_static_values": [
+        "Η",
+        "Η",
+        "Η",
+        "Ή"
+      ]
+    },
+    {
+      "character": "Θ",
+      "unicode_name": "GREEK CAPITAL LETTER THETA",
+      "query": "greek capital letter theta",
+      "observed_input": "greek capital letter theta",
+      "result_count": 1,
+      "selected": "Θ",
+      "selected_label": "Greek Capital Letter Theta",
+      "visible_static_values": [
+        "Θ",
+        "Θ",
+        "Θ"
+      ]
+    },
+    {
+      "character": "Ι",
+      "unicode_name": "GREEK CAPITAL LETTER IOTA",
+      "query": "greek capital letter iota",
+      "observed_input": "greek capital letter iota",
+      "result_count": 3,
+      "selected": "Ι",
+      "selected_label": "Greek Capital Letter Iota",
+      "visible_static_values": [
+        "Ι",
+        "Ι",
+        "Ι",
+        "Ί",
+        "Ϊ"
+      ]
+    },
+    {
+      "character": "Κ",
+      "unicode_name": "GREEK CAPITAL LETTER KAPPA",
+      "query": "greek capital letter kappa",
+      "observed_input": "greek capital letter kappa",
+      "result_count": 1,
+      "selected": "Κ",
+      "selected_label": "Greek Capital Letter Kappa",
+      "visible_static_values": [
+        "Κ",
+        "Κ",
+        "Κ"
+      ]
+    },
+    {
+      "character": "Λ",
+      "unicode_name": "GREEK CAPITAL LETTER LAMDA",
+      "query": "greek capital letter lamda",
+      "observed_input": "greek capital letter lamda",
+      "result_count": 1,
+      "selected": "Λ",
+      "selected_label": "Greek Capital Letter Lamda",
+      "visible_static_values": [
+        "Λ",
+        "Λ",
+        "Λ"
+      ]
+    },
+    {
+      "character": "Μ",
+      "unicode_name": "GREEK CAPITAL LETTER MU",
+      "query": "greek capital letter mu",
+      "observed_input": "greek capital letter mu",
+      "result_count": 1,
+      "selected": "Μ",
+      "selected_label": "Greek Capital Letter Mu",
+      "visible_static_values": [
+        "Μ",
+        "Μ",
+        "Μ"
+      ]
+    },
+    {
+      "character": "Ν",
+      "unicode_name": "GREEK CAPITAL LETTER NU",
+      "query": "greek capital letter nu",
+      "observed_input": "greek capital letter nu",
+      "result_count": 1,
+      "selected": "Ν",
+      "selected_label": "Greek Capital Letter Nu",
+      "visible_static_values": [
+        "Ν",
+        "Ν",
+        "Ν"
+      ]
+    },
+    {
+      "character": "Ξ",
+      "unicode_name": "GREEK CAPITAL LETTER XI",
+      "query": "greek capital letter xi",
+      "observed_input": "greek capital letter xi",
+      "result_count": 1,
+      "selected": "Ξ",
+      "selected_label": "Greek Capital Letter Xi",
+      "visible_static_values": [
+        "Ξ",
+        "Ξ",
+        "Ξ"
+      ]
+    },
+    {
+      "character": "Ο",
+      "unicode_name": "GREEK CAPITAL LETTER OMICRON",
+      "query": "greek capital letter omicron",
+      "observed_input": "greek capital letter omicron",
+      "result_count": 2,
+      "selected": "Ο",
+      "selected_label": "Greek Capital Letter Omicron",
+      "visible_static_values": [
+        "Ο",
+        "Ο",
+        "Ο",
+        "Ό"
+      ]
+    },
+    {
+      "character": "Π",
+      "unicode_name": "GREEK CAPITAL LETTER PI",
+      "query": "greek capital letter pi",
+      "observed_input": "greek capital letter pi",
+      "result_count": 1,
+      "selected": "Π",
+      "selected_label": "Greek Capital Letter Pi",
+      "visible_static_values": [
+        "Π",
+        "Π",
+        "Π"
+      ]
+    },
+    {
+      "character": "Ρ",
+      "unicode_name": "GREEK CAPITAL LETTER RHO",
+      "query": "greek capital letter rho",
+      "observed_input": "greek capital letter rho",
+      "result_count": 1,
+      "selected": "Ρ",
+      "selected_label": "Greek Capital Letter Rho",
+      "visible_static_values": [
+        "Ρ",
+        "Ρ",
+        "Ρ"
+      ]
+    },
+    {
+      "character": "Σ",
+      "unicode_name": "GREEK CAPITAL LETTER SIGMA",
+      "query": "greek capital letter sigma",
+      "observed_input": "greek capital letter sigma",
+      "result_count": 1,
+      "selected": "Σ",
+      "selected_label": "Greek Capital Letter Sigma",
+      "visible_static_values": [
+        "Σ",
+        "Σ",
+        "Σ"
+      ]
+    },
+    {
+      "character": "Τ",
+      "unicode_name": "GREEK CAPITAL LETTER TAU",
+      "query": "greek capital letter tau",
+      "observed_input": "greek capital letter tau",
+      "result_count": 1,
+      "selected": "Τ",
+      "selected_label": "Greek Capital Letter Tau",
+      "visible_static_values": [
+        "Τ",
+        "Τ",
+        "Τ"
+      ]
+    },
+    {
+      "character": "Υ",
+      "unicode_name": "GREEK CAPITAL LETTER UPSILON",
+      "query": "greek capital letter upsilon",
+      "observed_input": "greek capital letter upsilon",
+      "result_count": 6,
+      "selected": "Υ",
+      "selected_label": "Greek Capital Letter Upsilon",
+      "visible_static_values": [
+        "Υ",
+        "Υ",
+        "Υ",
+        "Ύ",
+        "Ϋ",
+        "ϒ",
+        "ϓ",
+        "ϔ"
+      ]
+    },
+    {
+      "character": "Φ",
+      "unicode_name": "GREEK CAPITAL LETTER PHI",
+      "query": "greek capital letter phi",
+      "observed_input": "greek capital letter phi",
+      "result_count": 1,
+      "selected": "Φ",
+      "selected_label": "Greek Capital Letter Phi",
+      "visible_static_values": [
+        "Φ",
+        "Φ",
+        "Φ"
+      ]
+    },
+    {
+      "character": "Χ",
+      "unicode_name": "GREEK CAPITAL LETTER CHI",
+      "query": "greek capital letter chi",
+      "observed_input": "greek capital letter chi",
+      "result_count": 1,
+      "selected": "Χ",
+      "selected_label": "Greek Capital Letter Chi",
+      "visible_static_values": [
+        "Χ",
+        "Χ",
+        "Χ"
+      ]
+    },
+    {
+      "character": "Ψ",
+      "unicode_name": "GREEK CAPITAL LETTER PSI",
+      "query": "greek capital letter psi",
+      "observed_input": "greek capital letter psi",
+      "result_count": 1,
+      "selected": "Ψ",
+      "selected_label": "Greek Capital Letter Psi",
+      "visible_static_values": [
+        "Ψ",
+        "Ψ",
+        "Ψ"
+      ]
+    },
+    {
+      "character": "Ω",
+      "unicode_name": "GREEK CAPITAL LETTER OMEGA",
+      "query": "greek capital letter omega",
+      "observed_input": "greek capital letter omega",
+      "result_count": 2,
+      "selected": "Ω",
+      "selected_label": "Greek Capital Letter Omega",
+      "visible_static_values": [
+        "Ω",
+        "Ω",
+        "Ω",
+        "Ώ"
+      ]
+    },
+    {
+      "character": "α",
+      "unicode_name": "GREEK SMALL LETTER ALPHA",
+      "query": "greek small letter alpha",
+      "observed_input": "greek small letter alpha",
+      "result_count": 2,
+      "selected": "α",
+      "selected_label": "Greek Small Letter Alpha",
+      "visible_static_values": [
+        "α",
+        "α",
+        "α",
+        "ά"
+      ]
+    },
+    {
+      "character": "β",
+      "unicode_name": "GREEK SMALL LETTER BETA",
+      "query": "greek small letter beta",
+      "observed_input": "greek small letter beta",
+      "result_count": 2,
+      "selected": "β",
+      "selected_label": "Greek Small Letter Beta",
+      "visible_static_values": [
+        "β",
+        "β",
+        "β",
+        "ϐ"
+      ]
+    },
+    {
+      "character": "γ",
+      "unicode_name": "GREEK SMALL LETTER GAMMA",
+      "query": "greek small letter gamma",
+      "observed_input": "greek small letter gamma",
+      "result_count": 1,
+      "selected": "γ",
+      "selected_label": "Greek Small Letter Gamma",
+      "visible_static_values": [
+        "γ",
+        "γ",
+        "γ"
+      ]
+    },
+    {
+      "character": "δ",
+      "unicode_name": "GREEK SMALL LETTER DELTA",
+      "query": "greek small letter delta",
+      "observed_input": "greek small letter delta",
+      "result_count": 1,
+      "selected": "δ",
+      "selected_label": "Greek Small Letter Delta",
+      "visible_static_values": [
+        "δ",
+        "δ",
+        "δ"
+      ]
+    },
+    {
+      "character": "ε",
+      "unicode_name": "GREEK SMALL LETTER EPSILON",
+      "query": "greek small letter epsilon",
+      "observed_input": "greek small letter epsilon",
+      "result_count": 2,
+      "selected": "ε",
+      "selected_label": "Greek Small Letter Epsilon",
+      "visible_static_values": [
+        "ε",
+        "ε",
+        "ε",
+        "έ"
+      ]
+    },
+    {
+      "character": "ζ",
+      "unicode_name": "GREEK SMALL LETTER ZETA",
+      "query": "greek small letter zeta",
+      "observed_input": "greek small letter zeta",
+      "result_count": 1,
+      "selected": "ζ",
+      "selected_label": "Greek Small Letter Zeta",
+      "visible_static_values": [
+        "ζ",
+        "ζ",
+        "ζ"
+      ]
+    },
+    {
+      "character": "η",
+      "unicode_name": "GREEK SMALL LETTER ETA",
+      "query": "greek small letter eta",
+      "observed_input": "greek small letter eta",
+      "result_count": 2,
+      "selected": "η",
+      "selected_label": "Greek Small Letter Eta",
+      "visible_static_values": [
+        "η",
+        "η",
+        "η",
+        "ή"
+      ]
+    },
+    {
+      "character": "θ",
+      "unicode_name": "GREEK SMALL LETTER THETA",
+      "query": "greek small letter theta",
+      "observed_input": "greek small letter theta",
+      "result_count": 2,
+      "selected": "θ",
+      "selected_label": "Greek Small Letter Theta",
+      "visible_static_values": [
+        "θ",
+        "θ",
+        "θ",
+        "ϑ"
+      ]
+    },
+    {
+      "character": "ι",
+      "unicode_name": "GREEK SMALL LETTER IOTA",
+      "query": "greek small letter iota",
+      "observed_input": "greek small letter iota",
+      "result_count": 4,
+      "selected": "ι",
+      "selected_label": "Greek Small Letter Iota",
+      "visible_static_values": [
+        "ι",
+        "ι",
+        "ι",
+        "ί",
+        "ϊ",
+        "ΐ"
+      ]
+    },
+    {
+      "character": "κ",
+      "unicode_name": "GREEK SMALL LETTER KAPPA",
+      "query": "greek small letter kappa",
+      "observed_input": "greek small letter kappa",
+      "result_count": 2,
+      "selected": "κ",
+      "selected_label": "Greek Small Letter Kappa",
+      "visible_static_values": [
+        "κ",
+        "κ",
+        "κ",
+        "ϰ"
+      ]
+    },
+    {
+      "character": "λ",
+      "unicode_name": "GREEK SMALL LETTER LAMDA",
+      "query": "greek small letter lamda",
+      "observed_input": "greek small letter lamda",
+      "result_count": 1,
+      "selected": "λ",
+      "selected_label": "Greek Small Letter Lamda",
+      "visible_static_values": [
+        "λ",
+        "λ",
+        "λ"
+      ]
+    },
+    {
+      "character": "μ",
+      "unicode_name": "GREEK SMALL LETTER MU",
+      "query": "greek small letter mu",
+      "observed_input": "greek small letter mu",
+      "result_count": 1,
+      "selected": "μ",
+      "selected_label": "Greek Small Letter Mu",
+      "visible_static_values": [
+        "μ",
+        "μ",
+        "μ"
+      ]
+    },
+    {
+      "character": "ν",
+      "unicode_name": "GREEK SMALL LETTER NU",
+      "query": "greek small letter nu",
+      "observed_input": "greek small letter nu",
+      "result_count": 1,
+      "selected": "ν",
+      "selected_label": "Greek Small Letter Nu",
+      "visible_static_values": [
+        "ν",
+        "ν",
+        "ν"
+      ]
+    },
+    {
+      "character": "ξ",
+      "unicode_name": "GREEK SMALL LETTER XI",
+      "query": "greek small letter xi",
+      "observed_input": "greek small letter xi",
+      "result_count": 1,
+      "selected": "ξ",
+      "selected_label": "Greek Small Letter Xi",
+      "visible_static_values": [
+        "ξ",
+        "ξ",
+        "ξ"
+      ]
+    },
+    {
+      "character": "ο",
+      "unicode_name": "GREEK SMALL LETTER OMICRON",
+      "query": "greek small letter omicron",
+      "observed_input": "greek small letter omicron",
+      "result_count": 2,
+      "selected": "ο",
+      "selected_label": "Greek Small Letter Omicron",
+      "visible_static_values": [
+        "ο",
+        "ο",
+        "ο",
+        "ό"
+      ]
+    },
+    {
+      "character": "π",
+      "unicode_name": "GREEK SMALL LETTER PI",
+      "query": "greek small letter pi",
+      "observed_input": "greek small letter pi",
+      "result_count": 2,
+      "selected": "π",
+      "selected_label": "Greek Small Letter Pi",
+      "visible_static_values": [
+        "π",
+        "π",
+        "π",
+        "ϖ"
+      ]
+    },
+    {
+      "character": "ρ",
+      "unicode_name": "GREEK SMALL LETTER RHO",
+      "query": "greek small letter rho",
+      "observed_input": "greek small letter rho",
+      "result_count": 2,
+      "selected": "ρ",
+      "selected_label": "Greek Small Letter Rho",
+      "visible_static_values": [
+        "ρ",
+        "ρ",
+        "ρ",
+        "ϱ"
+      ]
+    },
+    {
+      "character": "σ",
+      "unicode_name": "GREEK SMALL LETTER SIGMA",
+      "query": "greek small letter sigma",
+      "observed_input": "greek small letter sigma",
+      "result_count": 3,
+      "selected": "σ",
+      "selected_label": "Greek Small Letter Sigma",
+      "visible_static_values": [
+        "σ",
+        "σ",
+        "σ",
+        "ϲ",
+        "ς"
+      ]
+    },
+    {
+      "character": "τ",
+      "unicode_name": "GREEK SMALL LETTER TAU",
+      "query": "greek small letter tau",
+      "observed_input": "greek small letter tau",
+      "result_count": 1,
+      "selected": "τ",
+      "selected_label": "Greek Small Letter Tau",
+      "visible_static_values": [
+        "τ",
+        "τ",
+        "τ"
+      ]
+    },
+    {
+      "character": "υ",
+      "unicode_name": "GREEK SMALL LETTER UPSILON",
+      "query": "greek small letter upsilon",
+      "observed_input": "greek small letter upsilon",
+      "result_count": 4,
+      "selected": "υ",
+      "selected_label": "Greek Small Letter Upsilon",
+      "visible_static_values": [
+        "υ",
+        "υ",
+        "υ",
+        "ύ",
+        "ϋ",
+        "ΰ"
+      ]
+    },
+    {
+      "character": "φ",
+      "unicode_name": "GREEK SMALL LETTER PHI",
+      "query": "greek small letter phi",
+      "observed_input": "greek small letter phi",
+      "result_count": 2,
+      "selected": "φ",
+      "selected_label": "Greek Small Letter Phi",
+      "visible_static_values": [
+        "φ",
+        "φ",
+        "φ",
+        "ϕ"
+      ]
+    },
+    {
+      "character": "χ",
+      "unicode_name": "GREEK SMALL LETTER CHI",
+      "query": "greek small letter chi",
+      "observed_input": "greek small letter chi",
+      "result_count": 1,
+      "selected": "χ",
+      "selected_label": "Greek Small Letter Chi",
+      "visible_static_values": [
+        "χ",
+        "χ",
+        "χ"
+      ]
+    },
+    {
+      "character": "ψ",
+      "unicode_name": "GREEK SMALL LETTER PSI",
+      "query": "greek small letter psi",
+      "observed_input": "greek small letter psi",
+      "result_count": 1,
+      "selected": "ψ",
+      "selected_label": "Greek Small Letter Psi",
+      "visible_static_values": [
+        "ψ",
+        "ψ",
+        "ψ"
+      ]
+    },
+    {
+      "character": "ω",
+      "unicode_name": "GREEK SMALL LETTER OMEGA",
+      "query": "greek small letter omega",
+      "observed_input": "greek small letter omega",
+      "result_count": 3,
+      "selected": "ω",
+      "selected_label": "Greek Small Letter Omega",
+      "visible_static_values": [
+        "ω",
+        "ω",
+        "ω",
+        "ώ",
+        "ϖ"
+      ]
+    },
+    {
+      "character": "ς",
+      "unicode_name": "GREEK SMALL LETTER FINAL SIGMA",
+      "query": "greek small letter final sigma",
+      "observed_input": "greek small letter final sigma",
+      "result_count": 1,
+      "selected": "ς",
+      "selected_label": "Greek Small Letter Final Sigma",
+      "visible_static_values": [
+        "ς",
+        "ς",
+        "ς"
+      ]
+    },
+    {
+      "character": "ϑ",
+      "unicode_name": "GREEK THETA SYMBOL",
+      "query": "greek theta symbol",
+      "observed_input": "greek theta symbol",
+      "result_count": 2,
+      "selected": "ϑ",
+      "selected_label": "Greek Theta Symbol",
+      "visible_static_values": [
+        "ϑ",
+        "ϑ",
+        "ϑ",
+        "ϴ"
+      ]
+    },
+    {
+      "character": "ϕ",
+      "unicode_name": "GREEK PHI SYMBOL",
+      "query": "greek phi symbol",
+      "observed_input": "greek phi symbol",
+      "result_count": 1,
+      "selected": "ϕ",
+      "selected_label": "Greek Phi Symbol",
+      "visible_static_values": [
+        "ϕ",
+        "ϕ",
+        "ϕ"
+      ]
+    },
+    {
+      "character": "ϖ",
+      "unicode_name": "GREEK PI SYMBOL",
+      "query": "greek pi symbol",
+      "observed_input": "greek pi symbol",
+      "result_count": 1,
+      "selected": "ϖ",
+      "selected_label": "Greek Pi Symbol",
+      "visible_static_values": [
+        "ϖ",
+        "ϖ",
+        "ϖ"
+      ]
+    },
+    {
+      "character": "ϱ",
+      "unicode_name": "GREEK RHO SYMBOL",
+      "query": "greek rho symbol",
+      "observed_input": "greek rho symbol",
+      "result_count": 2,
+      "selected": "ϱ",
+      "selected_label": "Greek Rho Symbol",
+      "visible_static_values": [
+        "ϱ",
+        "ϱ",
+        "ϱ",
+        "ϼ"
+      ]
+    },
+    {
+      "character": "ϵ",
+      "unicode_name": "GREEK LUNATE EPSILON SYMBOL",
+      "query": "greek lunate epsilon symbol",
+      "observed_input": "greek lunate epsilon symbol",
+      "result_count": 2,
+      "selected": "ϵ",
+      "selected_label": "Greek Lunate Epsilon Symbol",
+      "visible_static_values": [
+        "ϵ",
+        "ϵ",
+        "ϵ",
+        "϶"
+      ]
+    },
+    {
+      "character": "Ά",
+      "unicode_name": "GREEK CAPITAL LETTER ALPHA WITH TONOS",
+      "query": "greek capital letter alpha with tonos",
+      "observed_input": "greek capital letter alpha with tonos",
+      "result_count": 1,
+      "selected": "Ά",
+      "selected_label": "Greek Capital Letter Alpha With Tonos",
+      "visible_static_values": [
+        "Ά",
+        "Ά",
+        "Ά"
+      ]
+    },
+    {
+      "character": "Έ",
+      "unicode_name": "GREEK CAPITAL LETTER EPSILON WITH TONOS",
+      "query": "greek capital letter epsilon with tonos",
+      "observed_input": "greek capital letter epsilon with tonos",
+      "result_count": 1,
+      "selected": "Έ",
+      "selected_label": "Greek Capital Letter Epsilon With Tonos",
+      "visible_static_values": [
+        "Έ",
+        "Έ",
+        "Έ"
+      ]
+    },
+    {
+      "character": "Ή",
+      "unicode_name": "GREEK CAPITAL LETTER ETA WITH TONOS",
+      "query": "greek capital letter eta with tonos",
+      "observed_input": "greek capital letter eta with tonos",
+      "result_count": 1,
+      "selected": "Ή",
+      "selected_label": "Greek Capital Letter Eta With Tonos",
+      "visible_static_values": [
+        "Ή",
+        "Ή",
+        "Ή"
+      ]
+    },
+    {
+      "character": "Ί",
+      "unicode_name": "GREEK CAPITAL LETTER IOTA WITH TONOS",
+      "query": "greek capital letter iota with tonos",
+      "observed_input": "greek capital letter iota with tonos",
+      "result_count": 1,
+      "selected": "Ί",
+      "selected_label": "Greek Capital Letter Iota With Tonos",
+      "visible_static_values": [
+        "Ί",
+        "Ί",
+        "Ί"
+      ]
+    },
+    {
+      "character": "Ό",
+      "unicode_name": "GREEK CAPITAL LETTER OMICRON WITH TONOS",
+      "query": "greek capital letter omicron with tonos",
+      "observed_input": "greek capital letter omicron with tonos",
+      "result_count": 1,
+      "selected": "Ό",
+      "selected_label": "Greek Capital Letter Omicron With Tonos",
+      "visible_static_values": [
+        "Ό",
+        "Ό",
+        "Ό"
+      ]
+    },
+    {
+      "character": "Ύ",
+      "unicode_name": "GREEK CAPITAL LETTER UPSILON WITH TONOS",
+      "query": "greek capital letter upsilon with tonos",
+      "observed_input": "greek capital letter upsilon with tonos",
+      "result_count": 2,
+      "selected": "Ύ",
+      "selected_label": "Greek Capital Letter Upsilon With Tonos",
+      "visible_static_values": [
+        "Ύ",
+        "Ύ",
+        "Ύ",
+        "ϓ"
+      ]
+    },
+    {
+      "character": "Ώ",
+      "unicode_name": "GREEK CAPITAL LETTER OMEGA WITH TONOS",
+      "query": "greek capital letter omega with tonos",
+      "observed_input": "greek capital letter omega with tonos",
+      "result_count": 1,
+      "selected": "Ώ",
+      "selected_label": "Greek Capital Letter Omega With Tonos",
+      "visible_static_values": [
+        "Ώ",
+        "Ώ",
+        "Ώ"
+      ]
+    },
+    {
+      "character": "ά",
+      "unicode_name": "GREEK SMALL LETTER ALPHA WITH TONOS",
+      "query": "greek small letter alpha with tonos",
+      "observed_input": "greek small letter alpha with tonos",
+      "result_count": 1,
+      "selected": "ά",
+      "selected_label": "Greek Small Letter Alpha With Tonos",
+      "visible_static_values": [
+        "ά",
+        "ά",
+        "ά"
+      ]
+    },
+    {
+      "character": "έ",
+      "unicode_name": "GREEK SMALL LETTER EPSILON WITH TONOS",
+      "query": "greek small letter epsilon with tonos",
+      "observed_input": "greek small letter epsilon with tonos",
+      "result_count": 1,
+      "selected": "έ",
+      "selected_label": "Greek Small Letter Epsilon With Tonos",
+      "visible_static_values": [
+        "έ",
+        "έ",
+        "έ"
+      ]
+    },
+    {
+      "character": "ή",
+      "unicode_name": "GREEK SMALL LETTER ETA WITH TONOS",
+      "query": "greek small letter eta with tonos",
+      "observed_input": "greek small letter eta with tonos",
+      "result_count": 1,
+      "selected": "ή",
+      "selected_label": "Greek Small Letter Eta With Tonos",
+      "visible_static_values": [
+        "ή",
+        "ή",
+        "ή"
+      ]
+    },
+    {
+      "character": "ί",
+      "unicode_name": "GREEK SMALL LETTER IOTA WITH TONOS",
+      "query": "greek small letter iota with tonos",
+      "observed_input": "greek small letter iota with tonos",
+      "result_count": 2,
+      "selected": "ί",
+      "selected_label": "Greek Small Letter Iota With Tonos",
+      "visible_static_values": [
+        "ί",
+        "ί",
+        "ί",
+        "ΐ"
+      ]
+    },
+    {
+      "character": "ό",
+      "unicode_name": "GREEK SMALL LETTER OMICRON WITH TONOS",
+      "query": "greek small letter omicron with tonos",
+      "observed_input": "greek small letter omicron with tonos",
+      "result_count": 1,
+      "selected": "ό",
+      "selected_label": "Greek Small Letter Omicron With Tonos",
+      "visible_static_values": [
+        "ό",
+        "ό",
+        "ό"
+      ]
+    },
+    {
+      "character": "ύ",
+      "unicode_name": "GREEK SMALL LETTER UPSILON WITH TONOS",
+      "query": "greek small letter upsilon with tonos",
+      "observed_input": "greek small letter upsilon with tonos",
+      "result_count": 2,
+      "selected": "ύ",
+      "selected_label": "Greek Small Letter Upsilon With Tonos",
+      "visible_static_values": [
+        "ύ",
+        "ύ",
+        "ύ",
+        "ΰ"
+      ]
+    },
+    {
+      "character": "ώ",
+      "unicode_name": "GREEK SMALL LETTER OMEGA WITH TONOS",
+      "query": "greek small letter omega with tonos",
+      "observed_input": "greek small letter omega with tonos",
+      "result_count": 1,
+      "selected": "ώ",
+      "selected_label": "Greek Small Letter Omega With Tonos",
+      "visible_static_values": [
+        "ώ",
+        "ώ",
+        "ώ"
+      ]
+    },
+    {
+      "character": "!",
+      "unicode_name": "EXCLAMATION MARK",
+      "query": "exclamation mark",
+      "observed_input": "exclamation mark",
+      "result_count": 12,
+      "selected": "!",
+      "selected_label": "Exclamation Mark",
+      "visible_static_values": [
+        "!",
+        "!",
+        "!",
+        "❗",
+        "❕",
+        "‼️",
+        "‼︎",
+        "¡",
+        "⁈",
+        "🔛",
+        "🆙",
+        "⁉️",
+        "⁉︎"
+      ]
+    },
+    {
+      "character": "\"",
+      "unicode_name": "QUOTATION MARK",
+      "query": "quotation mark",
+      "observed_input": "quotation mark",
+      "result_count": 8,
+      "selected": "\"",
+      "selected_label": "Quotation Mark",
+      "visible_static_values": [
+        "\"",
+        "\"",
+        "\"",
+        "“",
+        "”",
+        "„",
+        "‛",
+        "‟",
+        "‹",
+        "›"
+      ]
+    },
+    {
+      "character": "#",
+      "unicode_name": "NUMBER SIGN",
+      "query": "number sign",
+      "observed_input": "number sign",
+      "result_count": 2,
+      "selected": "#️⃣",
+      "selected_label": "Keycap #",
+      "visible_static_values": [
+        "#️⃣",
+        "#️⃣",
+        "#️⃣",
+        "#︎"
+      ]
+    },
+    {
+      "character": "$",
+      "unicode_name": "DOLLAR SIGN",
+      "query": "dollar sign",
+      "observed_input": "dollar sign",
+      "result_count": 5,
+      "selected": "💲",
+      "selected_label": "Heavy Dollar Sign",
+      "visible_static_values": [
+        "💲",
+        "💲",
+        "💲"
+      ]
+    },
+    {
+      "character": "%",
+      "unicode_name": "PERCENT SIGN",
+      "query": "percent sign",
+      "observed_input": "percent sign",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "&",
+      "unicode_name": "AMPERSAND",
+      "query": "ampersand",
+      "observed_input": "ampersand",
+      "result_count": 2,
+      "selected": "&",
+      "selected_label": "Ampersand",
+      "visible_static_values": [
+        "&",
+        "&",
+        "&",
+        "🔣"
+      ]
+    },
+    {
+      "character": "'",
+      "unicode_name": "APOSTROPHE",
+      "query": "apostrophe",
+      "observed_input": "apostrophe",
+      "result_count": 4,
+      "selected": "‘",
+      "selected_label": "Left Apostrophe",
+      "visible_static_values": [
+        "‘",
+        "‘",
+        "‘",
+        "’",
+        "‚",
+        "'"
+      ]
+    },
+    {
+      "character": "(",
+      "unicode_name": "LEFT PARENTHESIS",
+      "query": "left parenthesis",
+      "observed_input": "left parenthesis",
+      "result_count": 3,
+      "selected": "(",
+      "selected_label": "Left Parenthesis",
+      "visible_static_values": [
+        "(",
+        "(",
+        "(",
+        "₍",
+        "⁽"
+      ]
+    },
+    {
+      "character": ")",
+      "unicode_name": "RIGHT PARENTHESIS",
+      "query": "right parenthesis",
+      "observed_input": "right parenthesis",
+      "result_count": 3,
+      "selected": "₎",
+      "selected_label": "Subscript Right Parenthesis",
+      "visible_static_values": [
+        "₎",
+        "₎",
+        "₎",
+        "⁾",
+        "⟯"
+      ]
+    },
+    {
+      "character": "*",
+      "unicode_name": "ASTERISK",
+      "query": "asterisk",
+      "observed_input": "asterisk",
+      "result_count": 7,
+      "selected": "*️⃣",
+      "selected_label": "Keycap *",
+      "visible_static_values": [
+        "*️⃣",
+        "*️⃣",
+        "*️⃣",
+        "*︎",
+        "⁎",
+        "∗",
+        "✳️",
+        "⊛",
+        "⁑"
+      ]
+    },
+    {
+      "character": "+",
+      "unicode_name": "PLUS SIGN",
+      "query": "plus sign",
+      "observed_input": "plus sign",
+      "result_count": 4,
+      "selected": "+",
+      "selected_label": "Plus Sign",
+      "visible_static_values": [
+        "+",
+        "+",
+        "+",
+        "₊",
+        "⁺",
+        "➕"
+      ]
+    },
+    {
+      "character": ",",
+      "unicode_name": "COMMA",
+      "query": "comma",
+      "observed_input": "comma",
+      "result_count": 6,
+      "selected": ",",
+      "selected_label": "Comma",
+      "visible_static_values": [
+        ",",
+        ",",
+        ",",
+        "،",
+        "、",
+        "‛",
+        "‟",
+        "⌘"
+      ]
+    },
+    {
+      "character": "-",
+      "unicode_name": "HYPHEN-MINUS",
+      "query": "hyphen-minus",
+      "observed_input": "hyphen-minus",
+      "result_count": 2,
+      "selected": "-",
+      "selected_label": "Hyphen-Minus",
+      "visible_static_values": [
+        "-",
+        "-",
+        "-",
+        "₋"
+      ]
+    },
+    {
+      "character": ".",
+      "unicode_name": "FULL STOP",
+      "query": "full stop",
+      "observed_input": "full stop",
+      "result_count": 2,
+      "selected": ".",
+      "selected_label": "Period",
+      "visible_static_values": [
+        ".",
+        ".",
+        ".",
+        "。"
+      ]
+    },
+    {
+      "character": "/",
+      "unicode_name": "SOLIDUS",
+      "query": "solidus",
+      "observed_input": "solidus",
+      "result_count": 2,
+      "selected": "/",
+      "selected_label": "Slash",
+      "visible_static_values": [
+        "/",
+        "/",
+        "/",
+        "\\"
+      ]
+    },
+    {
+      "character": ":",
+      "unicode_name": "COLON",
+      "query": "colon",
+      "observed_input": "colon",
+      "result_count": 5,
+      "selected": ":",
+      "selected_label": "Colon",
+      "visible_static_values": [
+        ":",
+        ":",
+        ":",
+        "₡",
+        ";",
+        "؛",
+        "⁏"
+      ]
+    },
+    {
+      "character": ";",
+      "unicode_name": "SEMICOLON",
+      "query": "semicolon",
+      "observed_input": "semicolon",
+      "result_count": 3,
+      "selected": ";",
+      "selected_label": "Semicolon",
+      "visible_static_values": [
+        ";",
+        ";",
+        ";",
+        "؛",
+        "⁏"
+      ]
+    },
+    {
+      "character": "<",
+      "unicode_name": "LESS-THAN SIGN",
+      "query": "less-than sign",
+      "observed_input": "less-than sign",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "=",
+      "unicode_name": "EQUALS SIGN",
+      "query": "equals sign",
+      "observed_input": "equals sign",
+      "result_count": 3,
+      "selected": "🟰",
+      "selected_label": "Heavy Equals Sign",
+      "visible_static_values": [
+        "🟰",
+        "🟰",
+        "🟰",
+        "₌",
+        "⁼"
+      ]
+    },
+    {
+      "character": ">",
+      "unicode_name": "GREATER-THAN SIGN",
+      "query": "greater-than sign",
+      "observed_input": "greater-than sign",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "?",
+      "unicode_name": "QUESTION MARK",
+      "query": "question mark",
+      "observed_input": "question mark",
+      "result_count": 9,
+      "selected": "?",
+      "selected_label": "Question Mark",
+      "visible_static_values": [
+        "?",
+        "?",
+        "?",
+        "❓",
+        "❔",
+        "⁇",
+        "؟",
+        "¿",
+        "⁉️",
+        "⁉︎",
+        "⁈"
+      ]
+    },
+    {
+      "character": "@",
+      "unicode_name": "COMMERCIAL AT",
+      "query": "commercial at",
+      "observed_input": "commercial at",
+      "result_count": 1,
+      "selected": "@",
+      "selected_label": "At-Sign",
+      "visible_static_values": [
+        "@",
+        "@",
+        "@"
+      ]
+    },
+    {
+      "character": "[",
+      "unicode_name": "LEFT SQUARE BRACKET",
+      "query": "left square bracket",
+      "observed_input": "left square bracket",
+      "result_count": 1,
+      "selected": "⁅",
+      "selected_label": "Left Square Bracket With Quill",
+      "visible_static_values": [
+        "⁅",
+        "⁅",
+        "⁅"
+      ]
+    },
+    {
+      "character": "\\",
+      "unicode_name": "REVERSE SOLIDUS",
+      "query": "reverse solidus",
+      "observed_input": "reverse solidus",
+      "result_count": 1,
+      "selected": "\\",
+      "selected_label": "Backslash",
+      "visible_static_values": [
+        "\\",
+        "\\",
+        "\\"
+      ]
+    },
+    {
+      "character": "]",
+      "unicode_name": "RIGHT SQUARE BRACKET",
+      "query": "right square bracket",
+      "observed_input": "right square bracket",
+      "result_count": 1,
+      "selected": "⁆",
+      "selected_label": "Right Square Bracket With Quill",
+      "visible_static_values": [
+        "⁆",
+        "⁆",
+        "⁆"
+      ]
+    },
+    {
+      "character": "^",
+      "unicode_name": "CIRCUMFLEX ACCENT",
+      "query": "circumflex accent",
+      "observed_input": "circumflex accent",
+      "result_count": 1,
+      "selected": "^",
+      "selected_label": "Circumflex Accent",
+      "visible_static_values": [
+        "^",
+        "^",
+        "^"
+      ]
+    },
+    {
+      "character": "_",
+      "unicode_name": "LOW LINE",
+      "query": "low line",
+      "observed_input": "low line",
+      "result_count": 2,
+      "selected": "_",
+      "selected_label": "Low Line",
+      "visible_static_values": [
+        "_",
+        "_",
+        "_",
+        "‗"
+      ]
+    },
+    {
+      "character": "`",
+      "unicode_name": "GRAVE ACCENT",
+      "query": "grave accent",
+      "observed_input": "grave accent",
+      "result_count": 1,
+      "selected": "`",
+      "selected_label": "Grave Accent",
+      "visible_static_values": [
+        "`",
+        "`",
+        "`"
+      ]
+    },
+    {
+      "character": "{",
+      "unicode_name": "LEFT CURLY BRACKET",
+      "query": "left curly bracket",
+      "observed_input": "left curly bracket",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "|",
+      "unicode_name": "VERTICAL LINE",
+      "query": "vertical line",
+      "observed_input": "vertical line",
+      "result_count": 2,
+      "selected": "|",
+      "selected_label": "Vertical Line",
+      "visible_static_values": [
+        "|",
+        "|",
+        "|",
+        "‖"
+      ]
+    },
+    {
+      "character": "}",
+      "unicode_name": "RIGHT CURLY BRACKET",
+      "query": "right curly bracket",
+      "observed_input": "right curly bracket",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "~",
+      "unicode_name": "TILDE",
+      "query": "tilde",
+      "observed_input": "tilde",
+      "result_count": 3,
+      "selected": "~",
+      "selected_label": "Tilde",
+      "visible_static_values": [
+        "~",
+        "~",
+        "~",
+        "∼",
+        "∽"
+      ]
+    },
+    {
+      "character": "‘",
+      "unicode_name": "LEFT SINGLE QUOTATION MARK",
+      "query": "left single quotation mark",
+      "observed_input": "left single quotation mark",
+      "result_count": 1,
+      "selected": "‹",
+      "selected_label": "Single Left-Pointing Angle Quotation Mark",
+      "visible_static_values": [
+        "‹",
+        "‹",
+        "‹"
+      ]
+    },
+    {
+      "character": "’",
+      "unicode_name": "RIGHT SINGLE QUOTATION MARK",
+      "query": "right single quotation mark",
+      "observed_input": "right single quotation mark",
+      "result_count": 1,
+      "selected": "›",
+      "selected_label": "Single Right-Pointing Angle Quotation Mark",
+      "visible_static_values": [
+        "›",
+        "›",
+        "›"
+      ]
+    },
+    {
+      "character": "“",
+      "unicode_name": "LEFT DOUBLE QUOTATION MARK",
+      "query": "left double quotation mark",
+      "observed_input": "left double quotation mark",
+      "result_count": 1,
+      "selected": "“",
+      "selected_label": "Left Quotation Mark",
+      "visible_static_values": [
+        "“",
+        "“",
+        "“"
+      ]
+    },
+    {
+      "character": "”",
+      "unicode_name": "RIGHT DOUBLE QUOTATION MARK",
+      "query": "right double quotation mark",
+      "observed_input": "right double quotation mark",
+      "result_count": 2,
+      "selected": "”",
+      "selected_label": "Right Quotation Mark",
+      "visible_static_values": [
+        "”",
+        "”",
+        "”",
+        "„"
+      ]
+    },
+    {
+      "character": "…",
+      "unicode_name": "HORIZONTAL ELLIPSIS",
+      "query": "horizontal ellipsis",
+      "observed_input": "horizontal ellipsis",
+      "result_count": 1,
+      "selected": "⋯",
+      "selected_label": "Midline Horizontal Ellipsis",
+      "visible_static_values": [
+        "⋯",
+        "⋯",
+        "⋯"
+      ]
+    },
+    {
+      "character": "—",
+      "unicode_name": "EM DASH",
+      "query": "em dash",
+      "observed_input": "em dash",
+      "result_count": 1,
+      "selected": "—",
+      "selected_label": "Em Dash",
+      "visible_static_values": [
+        "—",
+        "—",
+        "—"
+      ]
+    },
+    {
+      "character": "–",
+      "unicode_name": "EN DASH",
+      "query": "en dash",
+      "observed_input": "en dash",
+      "result_count": 1,
+      "selected": "–",
+      "selected_label": "En Dash",
+      "visible_static_values": [
+        "–",
+        "–",
+        "–"
+      ]
+    },
+    {
+      "character": "‐",
+      "unicode_name": "HYPHEN",
+      "query": "hyphen",
+      "observed_input": "hyphen",
+      "result_count": 6,
+      "selected": "‐",
+      "selected_label": "Hyphen",
+      "visible_static_values": [
+        "‐",
+        "‐",
+        "‐",
+        "-",
+        "⁃",
+        "‑",
+        "₋",
+        "‧"
+      ]
+    },
+    {
+      "character": "•",
+      "unicode_name": "BULLET",
+      "query": "bullet",
+      "observed_input": "bullet",
+      "result_count": 10,
+      "selected": "•",
+      "selected_label": "Bullet",
+      "visible_static_values": [
+        "•",
+        "•",
+        "•",
+        "⁃",
+        "◦",
+        "◘",
+        "∙",
+        "‣",
+        "⁌",
+        "⁍"
+      ]
+    },
+    {
+      "character": "¡",
+      "unicode_name": "INVERTED EXCLAMATION MARK",
+      "query": "inverted exclamation mark",
+      "observed_input": "inverted exclamation mark",
+      "result_count": 1,
+      "selected": "¡",
+      "selected_label": "Inverted Exclamation Mark",
+      "visible_static_values": [
+        "¡",
+        "¡",
+        "¡"
+      ]
+    },
+    {
+      "character": "¿",
+      "unicode_name": "INVERTED QUESTION MARK",
+      "query": "inverted question mark",
+      "observed_input": "inverted question mark",
+      "result_count": 1,
+      "selected": "¿",
+      "selected_label": "Inverted Question Mark",
+      "visible_static_values": [
+        "¿",
+        "¿",
+        "¿"
+      ]
+    },
+    {
+      "character": "«",
+      "unicode_name": "LEFT-POINTING DOUBLE ANGLE QUOTATION MARK",
+      "query": "left-pointing double angle quotation mark",
+      "observed_input": "left-pointing double angle quotation mark",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "»",
+      "unicode_name": "RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK",
+      "query": "right-pointing double angle quotation mark",
+      "observed_input": "right-pointing double angle quotation mark",
+      "result_count": 0,
+      "selected": null,
+      "selected_label": null,
+      "visible_static_values": []
+    },
+    {
+      "character": "、",
+      "unicode_name": "IDEOGRAPHIC COMMA",
+      "query": "ideographic comma",
+      "observed_input": "ideographic comma",
+      "result_count": 1,
+      "selected": "、",
+      "selected_label": "Ideographic Comma",
+      "visible_static_values": [
+        "、",
+        "、",
+        "、"
+      ]
+    },
+    {
+      "character": "。",
+      "unicode_name": "IDEOGRAPHIC FULL STOP",
+      "query": "ideographic full stop",
+      "observed_input": "ideographic full stop",
+      "result_count": 1,
+      "selected": "。",
+      "selected_label": "Ideographic Period",
+      "visible_static_values": [
+        "。",
+        "。",
+        "。"
+      ]
+    },
+    {
+      "character": "؟",
+      "unicode_name": "ARABIC QUESTION MARK",
+      "query": "arabic question mark",
+      "observed_input": "arabic question mark",
+      "result_count": 1,
+      "selected": "؟",
+      "selected_label": "Arabic Question Mark",
+      "visible_static_values": [
+        "؟",
+        "؟",
+        "؟"
+      ]
+    },
+    {
+      "character": "؛",
+      "unicode_name": "ARABIC SEMICOLON",
+      "query": "arabic semicolon",
+      "observed_input": "arabic semicolon",
+      "result_count": 1,
+      "selected": "؛",
+      "selected_label": "Arabic Semicolon",
+      "visible_static_values": [
+        "؛",
+        "؛",
+        "؛"
+      ]
+    },
+    {
+      "character": "،",
+      "unicode_name": "ARABIC COMMA",
+      "query": "arabic comma",
+      "observed_input": "arabic comma",
+      "result_count": 1,
+      "selected": "،",
+      "selected_label": "Arabic Comma",
+      "visible_static_values": [
+        "،",
+        "،",
+        "،"
+      ]
+    }
+  ]
+}

@@ -479,6 +479,62 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
             print("PASS: X11 live language changes refresh picker and inline search; localized queries, English fallback and custom keywords preserve symbol identity")
             key("ctrl+shift+l")  # system
             key("ctrl+shift+l")  # English
+            for term, value, scalars in [
+                ("greek small letter alpha", "α", "U+3B1"),
+                ("greek capital letter alpha", "Α", "U+391"),
+                ("greek capital letter omega", "Ω", "U+3A9"),
+                ("greek small letter pi", "π", "U+3C0"),
+                ("greek small letter beta", "β", "U+3B2"),
+                ("greek small letter final sigma", "ς", "U+3C2"),
+                ("greek theta symbol", "ϑ", "U+3D1"),
+                ("greek small letter alpha with tonos", "ά", "U+3AC"),
+                ("exclamation mark", "!", "U+21"),
+                ("question mark", "?", "U+3F"),
+                ("semicolon", ";", "U+3B"),
+                ("full stop", ".", "U+2E"),
+                ("period", ".", "U+2E"),
+                ("comma", ",", "U+2C"),
+                ("solidus", "/", "U+2F"),
+                ("commercial at", "@", "U+40"),
+                ("reverse solidus", "\\", "U+5C"),
+                ("em dash", "—", "U+2014"),
+                ("ideographic comma", "、", "U+3001"),
+                ("arabic semicolon", "؛", "U+61B"),
+            ]:
+                localized_copy(term, value, scalars)
+                key("ctrl+a")
+                text(term)
+                if term == "period" and os.environ.get("XCAST_SYMBOL_SCREENSHOT"):
+                    window = run("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).splitlines()[0]
+                    time.sleep(1)
+                    run("import", "-window", window, os.environ["XCAST_SYMBOL_SCREENSHOT"])
+                before = query("SELECT launches FROM launcher_usage WHERE id='emoji:" + value + "'")[0][0]
+                key("Return")
+                wait_for(lambda: query("SELECT launches FROM launcher_usage WHERE id='emoji:" + value + "'") == [(before + 1,)])
+                key("Escape")
+                search("CalculatorCopy")
+                key("ctrl+e")
+                key("Tab")
+                key("ctrl+a")
+                key("ctrl+v")
+                key("ctrl+Return")
+                wait_for(lambda: query("SELECT target FROM entries") == [(value,)])
+                search("Search Emoji & Symbols")
+                key("Return")
+            key("ctrl+a")
+            text("greek small letter alpha")
+            key("ctrl+period")
+            wait_for(lambda: "α" in json.loads(query("SELECT value FROM emoji_preferences")[0][0])["favorites"])
+            key("ctrl+e")
+            text("alphacustomtest")
+            key("ctrl+Return")
+            wait_for(lambda: json.loads(query("SELECT value FROM emoji_preferences")[0][0])["custom_keywords"].get("α") == "alphacustomtest")
+            localized_copy("alphacustomtest", "α", "U+3B1")
+            key("ctrl+a")
+            text("alphacustomtest")
+            key("ctrl+period")
+            wait_for(lambda: "α" not in json.loads(query("SELECT value FROM emoji_preferences")[0][0])["favorites"])
+            print("PASS: X11 named symbol search, Period alias, exact copy, Unicode copy, pin and custom keyword preserve symbol identity")
             key("ctrl+a")
             text("editedzebra")
             key("ctrl+e")

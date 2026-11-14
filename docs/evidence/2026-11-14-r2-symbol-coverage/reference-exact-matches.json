@@ -1,0 +1,513 @@
+{
+  "source": "macOS Raycast 2.12.1.0 accessibility, Unicode-name queries, 2026-11-14",
+  "exact_query_selected": [
+    {
+      "character": "Α",
+      "query": "greek capital letter alpha",
+      "label": "Greek Capital Letter Alpha"
+    },
+    {
+      "character": "Β",
+      "query": "greek capital letter beta",
+      "label": "Greek Capital Letter Beta"
+    },
+    {
+      "character": "Γ",
+      "query": "greek capital letter gamma",
+      "label": "Greek Capital Letter Gamma"
+    },
+    {
+      "character": "Δ",
+      "query": "greek capital letter delta",
+      "label": "Greek Capital Letter Delta"
+    },
+    {
+      "character": "Ε",
+      "query": "greek capital letter epsilon",
+      "label": "Greek Capital Letter Epsilon"
+    },
+    {
+      "character": "Ζ",
+      "query": "greek capital letter zeta",
+      "label": "Greek Capital Letter Zeta"
+    },
+    {
+      "character": "Η",
+      "query": "greek capital letter eta",
+      "label": "Greek Capital Letter Eta"
+    },
+    {
+      "character": "Θ",
+      "query": "greek capital letter theta",
+      "label": "Greek Capital Letter Theta"
+    },
+    {
+      "character": "Ι",
+      "query": "greek capital letter iota",
+      "label": "Greek Capital Letter Iota"
+    },
+    {
+      "character": "Κ",
+      "query": "greek capital letter kappa",
+      "label": "Greek Capital Letter Kappa"
+    },
+    {
+      "character": "Λ",
+      "query": "greek capital letter lamda",
+      "label": "Greek Capital Letter Lamda"
+    },
+    {
+      "character": "Μ",
+      "query": "greek capital letter mu",
+      "label": "Greek Capital Letter Mu"
+    },
+    {
+      "character": "Ν",
+      "query": "greek capital letter nu",
+      "label": "Greek Capital Letter Nu"
+    },
+    {
+      "character": "Ξ",
+      "query": "greek capital letter xi",
+      "label": "Greek Capital Letter Xi"
+    },
+    {
+      "character": "Ο",
+      "query": "greek capital letter omicron",
+      "label": "Greek Capital Letter Omicron"
+    },
+    {
+      "character": "Π",
+      "query": "greek capital letter pi",
+      "label": "Greek Capital Letter Pi"
+    },
+    {
+      "character": "Ρ",
+      "query": "greek capital letter rho",
+      "label": "Greek Capital Letter Rho"
+    },
+    {
+      "character": "Σ",
+      "query": "greek capital letter sigma",
+      "label": "Greek Capital Letter Sigma"
+    },
+    {
+      "character": "Τ",
+      "query": "greek capital letter tau",
+      "label": "Greek Capital Letter Tau"
+    },
+    {
+      "character": "Υ",
+      "query": "greek capital letter upsilon",
+      "label": "Greek Capital Letter Upsilon"
+    },
+    {
+      "character": "Φ",
+      "query": "greek capital letter phi",
+      "label": "Greek Capital Letter Phi"
+    },
+    {
+      "character": "Χ",
+      "query": "greek capital letter chi",
+      "label": "Greek Capital Letter Chi"
+    },
+    {
+      "character": "Ψ",
+      "query": "greek capital letter psi",
+      "label": "Greek Capital Letter Psi"
+    },
+    {
+      "character": "Ω",
+      "query": "greek capital letter omega",
+      "label": "Greek Capital Letter Omega"
+    },
+    {
+      "character": "α",
+      "query": "greek small letter alpha",
+      "label": "Greek Small Letter Alpha"
+    },
+    {
+      "character": "β",
+      "query": "greek small letter beta",
+      "label": "Greek Small Letter Beta"
+    },
+    {
+      "character": "γ",
+      "query": "greek small letter gamma",
+      "label": "Greek Small Letter Gamma"
+    },
+    {
+      "character": "δ",
+      "query": "greek small letter delta",
+      "label": "Greek Small Letter Delta"
+    },
+    {
+      "character": "ε",
+      "query": "greek small letter epsilon",
+      "label": "Greek Small Letter Epsilon"
+    },
+    {
+      "character": "ζ",
+      "query": "greek small letter zeta",
+      "label": "Greek Small Letter Zeta"
+    },
+    {
+      "character": "η",
+      "query": "greek small letter eta",
+      "label": "Greek Small Letter Eta"
+    },
+    {
+      "character": "θ",
+      "query": "greek small letter theta",
+      "label": "Greek Small Letter Theta"
+    },
+    {
+      "character": "ι",
+      "query": "greek small letter iota",
+      "label": "Greek Small Letter Iota"
+    },
+    {
+      "character": "κ",
+      "query": "greek small letter kappa",
+      "label": "Greek Small Letter Kappa"
+    },
+    {
+      "character": "λ",
+      "query": "greek small letter lamda",
+      "label": "Greek Small Letter Lamda"
+    },
+    {
+      "character": "μ",
+      "query": "greek small letter mu",
+      "label": "Greek Small Letter Mu"
+    },
+    {
+      "character": "ν",
+      "query": "greek small letter nu",
+      "label": "Greek Small Letter Nu"
+    },
+    {
+      "character": "ξ",
+      "query": "greek small letter xi",
+      "label": "Greek Small Letter Xi"
+    },
+    {
+      "character": "ο",
+      "query": "greek small letter omicron",
+      "label": "Greek Small Letter Omicron"
+    },
+    {
+      "character": "π",
+      "query": "greek small letter pi",
+      "label": "Greek Small Letter Pi"
+    },
+    {
+      "character": "ρ",
+      "query": "greek small letter rho",
+      "label": "Greek Small Letter Rho"
+    },
+    {
+      "character": "σ",
+      "query": "greek small letter sigma",
+      "label": "Greek Small Letter Sigma"
+    },
+    {
+      "character": "τ",
+      "query": "greek small letter tau",
+      "label": "Greek Small Letter Tau"
+    },
+    {
+      "character": "υ",
+      "query": "greek small letter upsilon",
+      "label": "Greek Small Letter Upsilon"
+    },
+    {
+      "character": "φ",
+      "query": "greek small letter phi",
+      "label": "Greek Small Letter Phi"
+    },
+    {
+      "character": "χ",
+      "query": "greek small letter chi",
+      "label": "Greek Small Letter Chi"
+    },
+    {
+      "character": "ψ",
+      "query": "greek small letter psi",
+      "label": "Greek Small Letter Psi"
+    },
+    {
+      "character": "ω",
+      "query": "greek small letter omega",
+      "label": "Greek Small Letter Omega"
+    },
+    {
+      "character": "ς",
+      "query": "greek small letter final sigma",
+      "label": "Greek Small Letter Final Sigma"
+    },
+    {
+      "character": "ϑ",
+      "query": "greek theta symbol",
+      "label": "Greek Theta Symbol"
+    },
+    {
+      "character": "ϕ",
+      "query": "greek phi symbol",
+      "label": "Greek Phi Symbol"
+    },
+    {
+      "character": "ϖ",
+      "query": "greek pi symbol",
+      "label": "Greek Pi Symbol"
+    },
+    {
+      "character": "ϱ",
+      "query": "greek rho symbol",
+      "label": "Greek Rho Symbol"
+    },
+    {
+      "character": "ϵ",
+      "query": "greek lunate epsilon symbol",
+      "label": "Greek Lunate Epsilon Symbol"
+    },
+    {
+      "character": "Ά",
+      "query": "greek capital letter alpha with tonos",
+      "label": "Greek Capital Letter Alpha With Tonos"
+    },
+    {
+      "character": "Έ",
+      "query": "greek capital letter epsilon with tonos",
+      "label": "Greek Capital Letter Epsilon With Tonos"
+    },
+    {
+      "character": "Ή",
+      "query": "greek capital letter eta with tonos",
+      "label": "Greek Capital Letter Eta With Tonos"
+    },
+    {
+      "character": "Ί",
+      "query": "greek capital letter iota with tonos",
+      "label": "Greek Capital Letter Iota With Tonos"
+    },
+    {
+      "character": "Ό",
+      "query": "greek capital letter omicron with tonos",
+      "label": "Greek Capital Letter Omicron With Tonos"
+    },
+    {
+      "character": "Ύ",
+      "query": "greek capital letter upsilon with tonos",
+      "label": "Greek Capital Letter Upsilon With Tonos"
+    },
+    {
+      "character": "Ώ",
+      "query": "greek capital letter omega with tonos",
+      "label": "Greek Capital Letter Omega With Tonos"
+    },
+    {
+      "character": "ά",
+      "query": "greek small letter alpha with tonos",
+      "label": "Greek Small Letter Alpha With Tonos"
+    },
+    {
+      "character": "έ",
+      "query": "greek small letter epsilon with tonos",
+      "label": "Greek Small Letter Epsilon With Tonos"
+    },
+    {
+      "character": "ή",
+      "query": "greek small letter eta with tonos",
+      "label": "Greek Small Letter Eta With Tonos"
+    },
+    {
+      "character": "ί",
+      "query": "greek small letter iota with tonos",
+      "label": "Greek Small Letter Iota With Tonos"
+    },
+    {
+      "character": "ό",
+      "query": "greek small letter omicron with tonos",
+      "label": "Greek Small Letter Omicron With Tonos"
+    },
+    {
+      "character": "ύ",
+      "query": "greek small letter upsilon with tonos",
+      "label": "Greek Small Letter Upsilon With Tonos"
+    },
+    {
+      "character": "ώ",
+      "query": "greek small letter omega with tonos",
+      "label": "Greek Small Letter Omega With Tonos"
+    },
+    {
+      "character": "!",
+      "query": "exclamation mark",
+      "label": "Exclamation Mark"
+    },
+    {
+      "character": "\"",
+      "query": "quotation mark",
+      "label": "Quotation Mark"
+    },
+    {
+      "character": "&",
+      "query": "ampersand",
+      "label": "Ampersand"
+    },
+    {
+      "character": "(",
+      "query": "left parenthesis",
+      "label": "Left Parenthesis"
+    },
+    {
+      "character": "+",
+      "query": "plus sign",
+      "label": "Plus Sign"
+    },
+    {
+      "character": ",",
+      "query": "comma",
+      "label": "Comma"
+    },
+    {
+      "character": "-",
+      "query": "hyphen-minus",
+      "label": "Hyphen-Minus"
+    },
+    {
+      "character": ".",
+      "query": "full stop",
+      "label": "Period"
+    },
+    {
+      "character": "/",
+      "query": "solidus",
+      "label": "Slash"
+    },
+    {
+      "character": ":",
+      "query": "colon",
+      "label": "Colon"
+    },
+    {
+      "character": ";",
+      "query": "semicolon",
+      "label": "Semicolon"
+    },
+    {
+      "character": "?",
+      "query": "question mark",
+      "label": "Question Mark"
+    },
+    {
+      "character": "@",
+      "query": "commercial at",
+      "label": "At-Sign"
+    },
+    {
+      "character": "\\",
+      "query": "reverse solidus",
+      "label": "Backslash"
+    },
+    {
+      "character": "^",
+      "query": "circumflex accent",
+      "label": "Circumflex Accent"
+    },
+    {
+      "character": "_",
+      "query": "low line",
+      "label": "Low Line"
+    },
+    {
+      "character": "`",
+      "query": "grave accent",
+      "label": "Grave Accent"
+    },
+    {
+      "character": "|",
+      "query": "vertical line",
+      "label": "Vertical Line"
+    },
+    {
+      "character": "~",
+      "query": "tilde",
+      "label": "Tilde"
+    },
+    {
+      "character": "“",
+      "query": "left double quotation mark",
+      "label": "Left Quotation Mark"
+    },
+    {
+      "character": "”",
+      "query": "right double quotation mark",
+      "label": "Right Quotation Mark"
+    },
+    {
+      "character": "—",
+      "query": "em dash",
+      "label": "Em Dash"
+    },
+    {
+      "character": "–",
+      "query": "en dash",
+      "label": "En Dash"
+    },
+    {
+      "character": "‐",
+      "query": "hyphen",
+      "label": "Hyphen"
+    },
+    {
+      "character": "•",
+      "query": "bullet",
+      "label": "Bullet"
+    },
+    {
+      "character": "¡",
+      "query": "inverted exclamation mark",
+      "label": "Inverted Exclamation Mark"
+    },
+    {
+      "character": "¿",
+      "query": "inverted question mark",
+      "label": "Inverted Question Mark"
+    },
+    {
+      "character": "、",
+      "query": "ideographic comma",
+      "label": "Ideographic Comma"
+    },
+    {
+      "character": "。",
+      "query": "ideographic full stop",
+      "label": "Ideographic Period"
+    },
+    {
+      "character": "؟",
+      "query": "arabic question mark",
+      "label": "Arabic Question Mark"
+    },
+    {
+      "character": "؛",
+      "query": "arabic semicolon",
+      "label": "Arabic Semicolon"
+    },
+    {
+      "character": "،",
+      "query": "arabic comma",
+      "label": "Arabic Comma"
+    }
+  ],
+  "exact_query_visible_nonfirst": [
+    {
+      "character": "'",
+      "query": "apostrophe",
+      "selected": "‘",
+      "selected_label": "Left Apostrophe"
+    }
+  ]
+}

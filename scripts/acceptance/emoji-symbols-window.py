@@ -169,6 +169,15 @@ def copy(query, name, value):
     search(query,name); check_owned(); wrote=True; key(36,'using command down')
     wait_write(value)
 
+def added_symbol(query, name, value, codepoint):
+    before = usage()
+    copy(query, name, value)
+    assert selected_id() == 'entry:emoji:' + value, 'expected copied source'
+    expected = dict(before); source = 'emoji:' + value
+    expected[source] = expected.get(source, 0) + 1
+    wait(lambda:usage() == expected, 'copy records original symbol exactly once')
+    unicode_copy(query, name, value, codepoint)
+
 try:
     with (out/'gui.log').open('w') as log:
         gui=subprocess.Popen([str(binary)],env=env,stdout=log,stderr=subprocess.STDOUT)
@@ -177,6 +186,32 @@ try:
     wait(lambda:any(row.get('id')=='entry:xcast:emoji-symbols' for row in tree()),'discover command')
     key(36)
     wait(lambda:any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'browse results')
+    for query, name, value, codepoint in [
+        ('greek small letter alpha', 'greek small letter alpha', 'α', 'U+3B1'),
+        ('greek capital letter alpha', 'greek capital letter alpha', 'Α', 'U+391'),
+        ('greek capital letter omega', 'greek capital letter omega', 'Ω', 'U+3A9'),
+        ('greek small letter pi', 'greek small letter pi', 'π', 'U+3C0'),
+        ('exclamation mark', 'exclamation mark', '!', 'U+21'),
+        ('question mark', 'question mark', '?', 'U+3F'),
+        ('semicolon', 'semicolon', ';', 'U+3B'),
+        ('full stop', 'period', '.', 'U+2E'),
+        ('comma', 'comma', ',', 'U+2C'),
+        ('greek capital letter alpha with tonos', 'greek capital letter alpha with tonos', 'Ά', 'U+386'),
+        ('greek small letter final sigma', 'greek small letter final sigma', 'ς', 'U+3C2'),
+        ('quotation mark', 'quotation mark', '"', 'U+22'),
+        ('inverted question mark', 'inverted question mark', '¿', 'U+BF'),
+        ('solidus', 'slash', '/', 'U+2F'),
+        ('commercial at', 'at-sign', '@', 'U+40'),
+        ('reverse solidus', 'backslash', '\\', 'U+5C'),
+    ]:
+        added_symbol(query, name, value, codepoint)
+    search('period', 'period')
+    assert selected_id() == 'entry:emoji:.', 'period alias selects full stop'
+    # Generated Unicode names fall back to English in locales without CLDR names.
+    env['XCAST_LANGUAGE'] = 'ja'; restart_picker()
+    search('greek small letter alpha', 'greek small letter alpha')
+    assert selected_id() == 'entry:emoji:α', 'Japanese fallback preserves symbol identity'
+    env['XCAST_LANGUAGE'] = 'en'; restart_picker()
     # Grid geometry, keyboard resizing and clamping; capture only our window.
     grid_geometry(8); grid_screenshot(8)
     key(27,'using command down'); key(27,'using command down')
@@ -211,6 +246,21 @@ try:
     window=next(row for row in tree() if row.get('role')=='AXWindow')
     assert selected['frame'][2] > 0 and window['frame'][1] <= selected['frame'][1] < window['frame'][1]+window['frame'][3], 'selected cell remains visible after resize'
     key(29,'using command down')
+    # Check the newly covered categories using their actual catalog ordering.
+    with (root/'crates/xcast-core/data/emoji-symbols-17.0.tsv').open() as catalog:
+        categories = list(dict.fromkeys(line.rstrip('\n').split('\t')[3] for line in catalog))
+    for category, query, name, character in [
+        ('Letters', 'greek capital letter alpha with tonos', 'greek capital letter alpha with tonos', 'Ά'),
+        ('Punctuation', 'inverted question mark', 'inverted question mark', '¿'),
+    ]:
+        act('press','emoji-category'); wait(lambda:has(category) and has('All Categories'), 'category options '+category)
+        choose(categories.index(category) + 1)
+        wait(lambda:control_value('emoji-category') == category, 'accessible category value '+category)
+        search(query, name)
+        assert selected_id() == 'entry:emoji:' + character, 'category selects expected symbol'
+        assert all(row.get('value') == category for row in results()), 'category constrains symbols'
+        act('press','emoji-category'); wait(lambda:has('All Categories'), 'category reset options'); choose(0)
+        wait(lambda:control_value('emoji-category') == 'All Categories', 'accessible category reset value')
     # The category menu works together with search and returns to all categories.
     act('set','input',''); wait(lambda:len(results())>10,'browse before category')
     act('press','emoji-category'); wait(lambda:has('Flags') and has('All Categories'),'category options')
@@ -359,7 +409,7 @@ try:
     check_owned(); key(36)
     wait(lambda:has('Paste failed'), 'visible unavailable target error')
     adopt('👩‍💻')
-    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_unicode_menu_shortcut':True,'copy_unicode_scalar_symbol_astral_vs16_zwj_tone':True,'copy_unicode_records_original_usage':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True,'custom_keywords_add_edit_cancel_clear_restart':True,'custom_keywords_mixed_search':True,'custom_keywords_category_filter':True,'keyword_form_cursor_navigation':True,'keyword_action_panel':True}
+    result={'added_symbols_copy_unicode_usage_and_localized_fallback':True,'letters_and_punctuation_categories':True,'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_unicode_menu_shortcut':True,'copy_unicode_scalar_symbol_astral_vs16_zwj_tone':True,'copy_unicode_records_original_usage':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True,'custom_keywords_add_edit_cancel_clear_restart':True,'custom_keywords_mixed_search':True,'custom_keywords_category_filter':True,'keyword_form_cursor_navigation':True,'keyword_action_panel':True}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n'); print(json.dumps(result),flush=True); complete=True
 finally:
     for process in (gui,fixture):

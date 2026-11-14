@@ -3,6 +3,7 @@
 import argparse
 import io
 import hashlib
+import json
 import pathlib
 import re
 import urllib.request
@@ -24,6 +25,9 @@ LOCALIZED_CLDR_FILES = {
     "ja": ("27b1009d4ca4cb61b68a9e8c52f974629d76d00b95711bd984783bc0f58d3da4", "40d8eedb99359c05606458a1ee91d2ea0a544148b9647786823efd873f2b8033"),
 }
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# Add only characters with an observed exact-query selection in Raycast.
+OBSERVED_SYMBOLS = ROOT / "docs/evidence/2026-11-14-r2-symbol-coverage/reference-exact-matches.json"
 
 def read_source(name, directory):
     url, expected = SOURCES[name]
@@ -79,6 +83,27 @@ def localized_rows(rows, annotations):
     return "".join(output)
 
 
+def append_extra_symbols(rows, seen, unicode_data, observed, aliases):
+    remaining = set(observed) - seen
+    for line in unicode_data.splitlines():
+        fields = line.split(";")
+        value = chr(int(fields[0], 16))
+        if value not in remaining:
+            continue
+        category = "Letters" if fields[2].startswith("L") else "Punctuation"
+        name = observed[value].lower()
+        source_name = fields[1].lower()
+        rows.append((value, name, category, category))
+        if source_name != name:
+            words = aliases.setdefault(value, [])
+            if source_name not in words:
+                words.append(source_name)
+        seen.add(value)
+        remaining.remove(value)
+    if remaining:
+        raise ValueError(f"missing UnicodeData entries for extra symbols: {sorted(remaining)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=pathlib.Path, help="read pinned files locally instead of downloading")
@@ -113,6 +138,11 @@ def main():
         if value not in seen:
             rows.append((value, name.lower(), categories[category], categories[category]))
             seen.add(value)
+    observed = json.loads(OBSERVED_SYMBOLS.read_text(encoding="utf-8"))["exact_query_selected"]
+    if len({item["character"] for item in observed}) != len(observed):
+        raise ValueError("duplicate observed symbol")
+    append_extra_symbols(rows, seen, unicode_data,
+                         {item["character"]: item["label"] for item in observed}, aliases)
     rows = [(value, name, " ".join([keywords, *aliases.get(value.replace("\ufe0f", ""), [])]), category)
             for value, name, keywords, category in rows]
     output = ROOT / "crates/xcast-core/data/emoji-symbols-17.0.tsv"
