@@ -2,8 +2,10 @@ name: Windows and Linux desktop
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   desktop:

@@ -70,6 +70,10 @@ The Linux acceptance script requires ImageMagick and rejects blank window conten
 The [desktop CI workflow](../.github/workflows/desktop.yml) builds and tests
 Windows x86_64 and Ubuntu x86_64, then uploads portable artifact folders.
 Workflow configuration alone is not a successful run or a signed release.
+Tagged releases use the [release workflow](../.github/workflows/release.yml) to
+run these checks, build standalone Apple Silicon/Intel macOS apps, and publish
+versioned archives plus SHA-256 checksums. See the [0.0.1 release notes](releases/0.0.1.md)
+for package contents, signing status and acceptance limits.
 After downloading an artifact, extract it before running the app. On Linux,
 restore executable permission with `chmod +x xcast-launcher install.sh`.
 

@@ -68,6 +68,7 @@ mkdir -p "$app_dir/Contents/MacOS" "$app_dir/Contents/Resources"
 cp "$build_dir/xcast-desktop" "$app_dir/Contents/MacOS/xcast-desktop"
 cp packaging/macos/Info.plist "$app_dir/Contents/Info.plist"
 cp packaging/macos/AppIcon.icns "$app_dir/Contents/Resources/AppIcon.icns"
+cp LICENSE "$app_dir/Contents/Resources/XCast-LICENSE"
 updates="$(python3 scripts/configure-updates.py "$app_dir/Contents/Info.plist")"
 signing=(--force --sign "${XCAST_CODESIGN_IDENTITY:--}")
 if $production; then

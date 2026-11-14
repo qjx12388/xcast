@@ -546,7 +546,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "name":"demo", "publisher_account_id":"d26da655-e370-4a6b-bae1-f31b90a7b6cc",
             "version": version, "sha256":format!("{:x}", Sha256::digest(bytes)), "size_bytes":bytes.len(),
-            "min_xcast_version":"0.1.0", "tarball_path":"/v1/store/demo"
+            "min_xcast_version":env!("CARGO_PKG_VERSION"), "tarball_path":"/v1/store/demo"
         })).unwrap()
     }
     fn archive(platform: &str) -> Vec<u8> {

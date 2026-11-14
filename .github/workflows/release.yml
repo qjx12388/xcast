@@ -1,0 +1,125 @@
+name: Release
+
+on:
+  push:
+    tags: ['[0-9]*.[0-9]*.[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release versions
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import json, os, plistlib, re, tomllib
+          from pathlib import Path
+          version = os.environ['RELEASE_VERSION']
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version), version
+          assert tomllib.loads(Path('Cargo.toml').read_text())['workspace']['package']['version'] == version
+          for package in tomllib.loads(Path('Cargo.lock').read_text())['package']:
+              if package['name'].startswith('xcast-'):
+                  assert package['version'] == version, package['name']
+          assert plistlib.loads(Path('packaging/macos/Info.plist').read_bytes())['CFBundleShortVersionString'] == version
+          assert json.loads(Path('extensions/bridge/package.json').read_text())['version'] == version
+          PY
+
+  desktop:
+    needs: version
+    uses: ./.github/workflows/desktop.yml
+
+  macos:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.15.0'
+      - run: npm ci
+        working-directory: extensions/bridge
+      - run: npm test
+        working-directory: extensions/bridge
+      - run: cargo test --locked --workspace
+      - run: cargo clippy --locked --workspace
+      - name: Download portable Node.js
+        env:
+          NODE_ARCH: ${{ matrix.arch }}
+        run: |
+          archive="node-v22.15.0-darwin-$NODE_ARCH.tar.gz"
+          curl --fail --location --retry 3 "https://nodejs.org/dist/v22.15.0/$archive" -o "$RUNNER_TEMP/$archive"
+          curl --fail --location --retry 3 https://nodejs.org/dist/v22.15.0/SHASUMS256.txt -o "$RUNNER_TEMP/SHASUMS256.txt"
+          (cd "$RUNNER_TEMP" && grep "  $archive\$" SHASUMS256.txt | shasum -a 256 -c -)
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "XCAST_NODE_PATH=$RUNNER_TEMP/node-v22.15.0-darwin-$NODE_ARCH/bin/node" >> "$GITHUB_ENV"
+          echo "XCAST_NODE_LICENSE_PATH=$RUNNER_TEMP/node-v22.15.0-darwin-$NODE_ARCH/LICENSE" >> "$GITHUB_ENV"
+      - run: scripts/bundle-macos.sh --release --standalone
+      - name: Check copied standalone bundle
+        env:
+          XCAST_ACCEPTANCE_APP: target/release/bundle/XCast.app
+        run: python3 scripts/acceptance/standalone-bundle.py
+      - name: Package macOS app
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent target/release/bundle/XCast.app "dist/XCast-$RELEASE_VERSION-macos-$RELEASE_ARCH.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xcast-macos-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [desktop, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package portable apps and checksums
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          cp artifacts/xcast-macos-*/*.zip dist/
+          cp "docs/releases/$RELEASE_VERSION.md" artifacts/xcast-windows-x86_64/RELEASE-NOTES.md
+          cp "docs/releases/$RELEASE_VERSION.md" artifacts/xcast-linux-x86_64/RELEASE-NOTES.md
+          (cd artifacts/xcast-windows-x86_64 && zip -r "../../dist/XCast-$RELEASE_VERSION-windows-x86_64.zip" .)
+          chmod +x artifacts/xcast-linux-x86_64/xcast-launcher artifacts/xcast-linux-x86_64/install.sh
+          tar -czf "dist/XCast-$RELEASE_VERSION-linux-x86_64.tar.gz" -C artifacts/xcast-linux-x86_64 .
+          test "$(find dist -type f | wc -l)" -eq 4
+          (cd dist && sha256sum * > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_VERSION" dist/* --verify-tag --draft --title "XCast $RELEASE_VERSION" --notes-file "docs/releases/$RELEASE_VERSION.md"
+          gh release edit "$RELEASE_VERSION" --draft=false --latest
