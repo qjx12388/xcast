@@ -212,9 +212,10 @@ mod tests {
         let path = dir.path().join("ai-history.key");
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         assert_eq!(platform_history_key(&scope.to_string_lossy(), true).unwrap().export(), key.export());
-        let link = dir.path().join("linked-history.json");
-        std::os::unix::fs::symlink(path, &link).unwrap();
-        assert!(platform_history_key(&link.to_string_lossy(), true).is_err());
+        let target = dir.path().join("key-target");
+        std::fs::rename(&path, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert!(platform_history_key(&scope.to_string_lossy(), true).is_err());
     }
 
     #[cfg(windows)]

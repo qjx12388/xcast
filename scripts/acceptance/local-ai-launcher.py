@@ -275,7 +275,7 @@ def x11_acceptance(root, protocol):
             key("ctrl+Return")
             wait_for(lambda: request_count(protocol) == before + 2, "UI tool response", process)
             time.sleep(0.8)
-            first = frame("answer")
+            frame("answer")
 
             click(180, 481)
             wait_for(lambda: request_count(protocol) == before + 4, "UI retry", process)
@@ -284,6 +284,7 @@ def x11_acceptance(root, protocol):
             key("ctrl+Return")
             wait_for(lambda: request_count(protocol) == before + 6, "UI follow-up", process)
             assert "ui fixture" in json.dumps(requests[-1]["body"])
+            time.sleep(0.8)
 
             release_slow.clear()
             text("slow fixture")
@@ -295,12 +296,13 @@ def x11_acceptance(root, protocol):
             frame("stopped")
             release_slow.set()
             time.sleep(1)
-            after_late = frame("stopped-after-late")
+            frame("stopped-after-late")
             text("after stop")
             key("ctrl+Return")
             wait_for(lambda: request_count(protocol) == before + 9, "post-stop follow-up", process)
             assert "LATE-RESPONSE" not in json.dumps(requests[-1]["body"])
             assert "LATE-RESPONSE" not in json.dumps(requests[-2]["body"])
+            time.sleep(0.8)
             saved = frame("saved")
             history_bytes = (profile / "ai-conversations.json").read_bytes()
             assert SECRET.encode() not in history_bytes
