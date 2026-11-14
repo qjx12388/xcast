@@ -672,6 +672,20 @@ impl Launcher {
                 nodes.push(item);
             }
         }
+        if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open {
+            let label = if self.emoji_preferences.ai_results { "Disable AI Suggestions" } else { "Enable AI Suggestions (sends searches to your configured AI provider)" };
+            let mut item = node("emoji-ai-toggle", "AXButton", &crate::i18n::text(label), "");
+            item["press"] = json!(true);
+            item["value"] = json!(self.emoji_preferences.ai_results);
+            nodes.push(item);
+            if self.emoji_preferences.ai_results {
+                let label = if self.emoji_preferences.save_ai_keywords { "Save AI-generated keywords: On" } else { "Save AI-generated keywords: Off" };
+                let mut item = node("emoji-ai-save-toggle", "AXButton", &crate::i18n::text(label), "");
+                item["press"] = json!(true);
+                item["value"] = json!(self.emoji_preferences.save_ai_keywords);
+                nodes.push(item);
+            }
+        }
         if !self.action_panel_open && self.dropdown_popup.is_none() {
             let input = self.input.read(cx);
             for (index, (value, name)) in input.inline_emoji_items().iter().enumerate() {
@@ -895,6 +909,8 @@ impl Launcher {
                     self.emoji_open_menu(EmojiMenu::Category, cx); Ok(())
                 } else if id == "emoji-columns" && matches!(self.mode, Mode::EmojiSearch) {
                     self.emoji_open_menu(EmojiMenu::Columns, cx); Ok(())
+                } else if (id == "emoji-ai-toggle" || id == "emoji-ai-save-toggle") && matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open {
+                    self.toggle_emoji_ai(id == "emoji-ai-save-toggle", cx)
                 } else if id == "settings" {
                     self.open_settings(cx);
                     Ok(())

@@ -1,0 +1,3 @@
+Recorded terminal output from the final passing run (2026-11-14):
+8c8badb0b8d6f46da56d3b6c8176f80f6e2b37de4a420822cba4b41cae4d3ef7  /target/release/xcast-launcher
+PASS: isolated X11 emoji AI opt-in, alternatives, cancellation, failure recovery, exact copy and keyword persistence

@@ -42,7 +42,7 @@ choices and a default-tone control; native insertion remains open there.
 
 Both launchers display an actual grid with 6–10 columns and category filters.
 macOS uses Cmd-minus/plus to resize and Cmd-0 to reset; the Windows/Linux preview
-uses Ctrl. The preview requires at least 620×580 pixels to keep the grid and
+uses Ctrl. The preview requires at least 620×760 pixels to keep the grid and
 controls usable. XCast chooses eight columns as its default, clamps at the
 endpoints and persists the width locally. Category selection lasts for the picker session;
 the filters use the catalog's 15 group names. Filtering occurs before pins and
@@ -114,11 +114,36 @@ rows or sequence identities. Added names use the observed English labels;
 Unicode names remain search aliases, including `full stop` for Period. Letters
 and Punctuation are additional XCast category filters; their reference category
 semantics are unverified. This sample does not establish the full Raycast
-inventory. AI suggestions, broader inventory coverage and exact runtime
+inventory. Broader inventory coverage and exact runtime
 localization equivalence remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
 distinguishes documented behavior from unknown runtime details.
 [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
 record platform coverage; native Windows validation remains open by user choice.
+
+### 2026-11-14 — Opt-in emoji AI suggestions (partial R2)
+
+Both launchers now offer provider-backed suggestions for no-match searches and
+plain Tab alternatives for local matches, with visible loading/errors, stale
+response suppression and category filtering. Suggestions and saving search
+phrases are separate local settings, both off by default. The controls disclose
+that searches go to the configured provider; offline catalog search still works
+without an account. IME composition suppresses provider dispatch.
+
+Provider output must contain exact bundled catalog values; invalid output is
+rejected, duplicates removed and output/results bounded. Requests include no
+conversation history, attachments or tools. Successful copy/paste can append the
+phrase to the accepted sequence's custom keywords, including a copied tone
+variant; Copy Unicode and failed paste do not save a phrase. Existing keywords
+and limits are preserved, and saved phrases become locally searchable while
+visible AI results stay stable. The preview supports copying; insertion remains
+macOS-only. One blocking canceled request can delay the next until the existing
+provider timeout; canceling does not recall a query already sent.
+
+The [reference, acceptance and limits](evidence/2026-11-14-r2-emoji-ai/README.md)
+record native fixture coverage and distinguish documented Raycast behavior from
+XCast's consent, provider and keyword-storage choices. Native Windows validation
+remains open by user choice. Exact Raycast AI ranking, defaults, account/provider
+requirements and runtime interaction equivalence remain unverified.
 
 ### 2026-11-14 — File Search actions (partial R2)
 

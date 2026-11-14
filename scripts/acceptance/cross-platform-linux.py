@@ -216,10 +216,10 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
                 window = run("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).splitlines()[0]
                 run("import", "-window", window, os.environ["XCAST_ACCEPTANCE_SCREENSHOT"])
                 if os.environ.get("XCAST_ACCEPTANCE_MIN_SCREENSHOT"):
-                    run("xdotool", "windowsize", window, "620", "580")
+                    run("xdotool", "windowsize", window, "620", "760")
                     time.sleep(0.5)
                     run("import", "-window", window, os.environ["XCAST_ACCEPTANCE_MIN_SCREENSHOT"])
-                    run("xdotool", "windowsize", window, "750", "580")
+                    run("xdotool", "windowsize", window, "750", "760")
             key("ctrl+alt+Right")
             text("woman technologist")
             key("Return")
@@ -288,13 +288,13 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
             key("Return")
             text("dollar sign")
             window = run("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).splitlines()[0]
-            run("xdotool", "windowsize", window, "620", "580")
+            run("xdotool", "windowsize", window, "620", "760")
             time.sleep(2)
             if os.environ.get("XCAST_UNICODE_BUTTON_SCREENSHOT"):
                 run("import", "-window", window, os.environ["XCAST_UNICODE_BUTTON_SCREENSHOT"])
-            run("xdotool", "mousemove", "--window", window, "100", "282", "click", "1")
+            run("xdotool", "mousemove", "--window", window, "100", "394", "click", "1")
             wait_for(lambda: query("SELECT launches FROM launcher_usage WHERE id='emoji:$'") == [(1,)])
-            run("xdotool", "windowsize", window, "750", "580")
+            run("xdotool", "windowsize", window, "750", "760")
             key("Escape")
             search("CalculatorCopy")
             key("ctrl+e")
@@ -354,10 +354,10 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
                 text("box drawings light diagonal upper centre to middle left and middle right to lower centre")
                 time.sleep(2)
                 window = run("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).splitlines()[0]
-                run("xdotool", "windowsize", window, "620", "580")
+                run("xdotool", "windowsize", window, "620", "760")
                 time.sleep(2)
                 run("import", "-window", window, os.environ["XCAST_KEYWORDS_LONG_SCREENSHOT"])
-                run("xdotool", "windowsize", window, "750", "580")
+                run("xdotool", "windowsize", window, "750", "760")
                 key("ctrl+a")
                 key("BackSpace")
             text("rocket")
@@ -390,10 +390,10 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
             search(":launchzebra")
             if os.environ.get("XCAST_INLINE_SCREENSHOT"):
                 window = run("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).splitlines()[0]
-                run("xdotool", "windowsize", window, "620", "580")
+                run("xdotool", "windowsize", window, "620", "760")
                 time.sleep(2)
                 run("import", "-window", window, os.environ["XCAST_INLINE_SCREENSHOT"])
-                run("xdotool", "windowsize", window, "750", "580")
+                run("xdotool", "windowsize", window, "750", "760")
             before = query("SELECT launches FROM launcher_usage WHERE id='emoji:🚀'")[0][0]
             key("Return")
             wait_for(lambda: query("SELECT launches FROM launcher_usage WHERE id='emoji:🚀'")[0][0] == before + 1)

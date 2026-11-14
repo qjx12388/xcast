@@ -387,6 +387,21 @@ fn emoji_primary_action(primary: xcast_core::emoji_symbols::EmojiPrimaryAction, 
     }
 }
 
+fn emoji_ai_should_request(enabled: bool, query: &str, composing: bool, local_empty: bool, alternatives: bool) -> bool {
+    enabled && !query.trim().is_empty() && !composing && (local_empty || alternatives)
+}
+
+fn save_emoji_ai_keyword_and_reload(store: &Store, preferences: &mut xcast_core::emoji_symbols::EmojiPreferences, value: &str, query: &str) -> Result<()> {
+    if store.save_emoji_ai_keyword(value, query)? {
+        *preferences = store.emoji_preferences().context("keyword was saved, but emoji preferences could not be refreshed")?;
+    }
+    Ok(())
+}
+
+fn emoji_ai_catalog_entries(values: &[String], category: Option<&str>) -> Vec<&'static xcast_core::emoji_symbols::EmojiSymbol> {
+    values.iter().filter_map(|value| xcast_core::emoji_symbols::entries().iter().find(|entry| entry.value == *value && category.is_none_or(|category| entry.category == category))).collect()
+}
+
 fn emoji_tone_choices(value: &str) -> Vec<&'static xcast_core::emoji_symbols::EmojiSymbol> {
     use xcast_core::emoji_symbols::{preferred_variant, variants, SkinTone};
     let family = variants(value);
@@ -1741,6 +1756,41 @@ fn extension_rgba(color: [u8; 4]) -> gpui::Rgba {
 #[cfg(test)]
 mod action_tests {
     #[test]
+    fn emoji_ai_requests_only_opted_in_finished_searches_without_matches_or_with_alternatives() {
+        assert!(!super::emoji_ai_should_request(false, "thoughtful mood", false, true, false));
+        assert!(!super::emoji_ai_should_request(true, " ", false, true, false));
+        assert!(!super::emoji_ai_should_request(true, "thoughtful mood", true, true, false));
+        assert!(!super::emoji_ai_should_request(true, "happy", false, false, false));
+        assert!(super::emoji_ai_should_request(true, "thoughtful mood", false, true, false));
+        assert!(super::emoji_ai_should_request(true, "happy", false, false, true));
+    }
+
+    #[test]
+    fn saved_ai_keyword_is_immediately_available_to_local_search() {
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut prefs = store.emoji_preferences().unwrap();
+        prefs.ai_results = true;
+        prefs.save_ai_keywords = true;
+        store.set_emoji_preferences(&prefs).unwrap();
+        let query = "serendipitous purple platypus";
+        assert!(xcast_core::emoji_symbols::search_with_preferences(query, 5, &prefs).is_empty());
+        super::save_emoji_ai_keyword_and_reload(&store, &mut prefs, "👍", query).unwrap();
+        assert!(xcast_core::emoji_symbols::search_with_preferences(query, 5, &prefs).iter().any(|entry| entry.value == "👍"));
+    }
+
+    #[test]
+    fn emoji_ai_results_respect_the_selected_category() {
+        let catalog = xcast_core::emoji_symbols::entries();
+        let first = &catalog[0];
+        let other = catalog.iter().find(|entry| entry.category != first.category).unwrap();
+        let values = vec![first.value.clone(), other.value.clone()];
+        let filtered = super::emoji_ai_catalog_entries(&values, Some(&first.category));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].value, first.value);
+        assert_eq!(super::emoji_ai_catalog_entries(&values, None).len(), 2);
+    }
+
+    #[test]
     fn emoji_pin_shortcut_does_not_match_cancel_or_modified_keys() {
         for (key, expected) in [("cmd-.", true), ("escape", false), ("cmd-shift-.", false), ("cmd-alt-.", false), ("ctrl-.", false)] {
             assert_eq!(super::is_emoji_pin_shortcut(&gpui::Keystroke::parse(key).unwrap()), expected, "{key}");
@@ -3033,6 +3083,9 @@ struct Launcher {
     emoji_category: Option<String>,
     emoji_action_pending: bool,
     emoji_generation: u64,
+    emoji_ai: xcast_core::emoji_ai::Suggestions,
+    emoji_ai_mode: bool,
+    emoji_ai_displayed: bool,
     tag_option_selection: usize,
     dropdown_popup: Option<DropdownPopup>,
     selected_text: Option<String>,
@@ -3203,7 +3256,11 @@ impl Launcher {
         if self.emoji_menu == Some(EmojiMenu::Columns) {
             return serde_json::Value::Array((6..=10).map(|n| serde_json::json!({"id":format!("columns:{n}"), "title":format!("{n}")})).collect());
         }
-        let Some(entry) = self.entries.get(self.selected) else { return serde_json::json!([]); };
+        let settings_actions = || vec![
+            serde_json::json!({"id":"emoji_ai_toggle", "title":i18n::text(if self.emoji_preferences.ai_results { "Disable AI Suggestions" } else { "Enable AI Suggestions (sends searches to your configured AI provider)" })}),
+            serde_json::json!({"id":"emoji_ai_save_toggle", "title":i18n::text(if self.emoji_preferences.save_ai_keywords { "Save AI-generated keywords: On" } else { "Save AI-generated keywords: Off" })}),
+        ];
+        let Some(entry) = self.entries.get(self.selected) else { return serde_json::Value::Array(settings_actions()); };
         if let Some(menu) = self.emoji_menu {
             return match menu {
                 EmojiMenu::CopyTone | EmojiMenu::PasteTone => serde_json::Value::Array(emoji_tone_choices(&entry.target).iter().enumerate().map(|(index, item)| serde_json::json!({"id":format!("variant:{index}"), "title":format!("{}  {}", item.value, i18n::emoji_name(item))})).collect()),
@@ -3232,6 +3289,7 @@ impl Launcher {
         actions.push(serde_json::json!({"id":"emoji_category", "title":i18n::text("Category")}));
         actions.push(serde_json::json!({"id":"emoji_columns", "title":i18n::text("Grid Columns")}));
         actions.push(serde_json::json!({"id":"copy_unicode", "title":i18n::text("Copy Unicode"), "shortcut":{"modifiers":["cmd","opt","shift"],"key":"c"}}));
+        actions.extend(settings_actions());
         serde_json::Value::Array(actions)
     }
 
@@ -3277,7 +3335,7 @@ impl Launcher {
 
     fn return_to_emoji(&mut self, query: &str, target: &str, cx: &mut Context<Self>) {
         self.set_mode(Mode::EmojiSearch, query, "Search emoji and symbols", cx);
-        self.refresh_emoji(query);
+        self.refresh_emoji(query, cx);
         self.selected = self.entries.iter().position(|entry| entry.target == target).unwrap_or(0);
         self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
         cx.notify();
@@ -3303,7 +3361,7 @@ impl Launcher {
         self.emoji_preferences_error = None;
         self.emoji_generation = self.emoji_generation.wrapping_add(1);
         let query = self.query.clone();
-        self.refresh_emoji(&query);
+        self.refresh_emoji(&query, cx);
         self.selected = self.entries.iter().position(|item| item.target == value).unwrap_or(0);
         self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
         cx.notify();
@@ -3327,13 +3385,71 @@ impl Launcher {
         cx.notify();
     }
 
-    fn refresh_emoji(&mut self, query: &str) {
-        if self.query != query { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
+    fn refresh_emoji(&mut self, query: &str, cx: &mut Context<Self>) {
+        if self.query != query {
+            self.emoji_generation = self.emoji_generation.wrapping_add(1);
+            self.emoji_ai.clear();
+            self.emoji_ai_mode = false;
+        }
         self.query = query.to_owned();
-        self.entries = xcast_core::emoji_symbols::search_in_category_locale(query, 500, &self.emoji_preferences, self.emoji_category.as_deref(), i18n::emoji_locale()).into_iter().map(|item| Entry { id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: i18n::emoji_name(item).to_owned(), subtitle: item.category.clone(), target: item.value.clone() }).collect();
-        self.selected = 0;
-        self.results_scroll.scroll_to_item(0);
-        self.status = Some(match &self.emoji_preferences_error { Some(error) => format!("Emoji preferences could not be loaded: {error}"), None => "Offline catalog · up to 500 results".into() });
+        let local = xcast_core::emoji_symbols::search_in_category_locale(query, 500, &self.emoji_preferences, self.emoji_category.as_deref(), i18n::emoji_locale());
+        let use_ai = emoji_ai_should_request(self.emoji_preferences.ai_results, query, self.input.read(cx).is_composing(), local.is_empty(), self.emoji_ai_mode);
+        if use_ai {
+            self.emoji_ai_mode = true;
+            let previous = self.emoji_ai.query().to_owned();
+            let was_loading = self.emoji_ai.loading();
+            self.emoji_ai.request(query);
+            if self.emoji_ai.loading() && (!was_loading || previous != self.emoji_ai.query()) {
+                let request_query = self.emoji_ai.query().to_owned();
+                cx.spawn(async move |this, cx| loop {
+                    Timer::after(Duration::from_millis(40)).await;
+                    let keep_waiting = this.update(cx, |launcher, cx| {
+                        if !matches!(launcher.mode, Mode::EmojiSearch) || launcher.emoji_ai.query() != request_query { return false; }
+                        if launcher.emoji_ai.poll() {
+                            let query = launcher.query.clone();
+                            launcher.refresh_emoji(&query, cx);
+                            cx.notify();
+                        }
+                        launcher.emoji_ai.loading()
+                    }).unwrap_or(false);
+                    if !keep_waiting { break; }
+                }).detach();
+            }
+        } else {
+            self.emoji_ai.clear();
+        }
+        let ai_values = self.emoji_ai.values();
+        let ai_items = emoji_ai_catalog_entries(ai_values, self.emoji_category.as_deref());
+        self.emoji_ai_displayed = use_ai && !ai_items.is_empty();
+        let selected = self.entries.get(self.selected).map(|entry| entry.target.clone());
+        let items: Vec<_> = if use_ai && !ai_values.is_empty() { ai_items } else { local };
+        self.entries = items.into_iter().map(|item| Entry { id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: i18n::emoji_name(item).to_owned(), subtitle: item.category.clone(), target: item.value.clone() }).collect();
+        self.selected = selected.and_then(|value| self.entries.iter().position(|entry| entry.target == value)).unwrap_or(0);
+        self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
+        self.status = Some(if let Some(error) = &self.emoji_preferences_error { format!("Emoji preferences could not be loaded: {error}") }
+            else if use_ai && self.emoji_ai.loading() { i18n::text("Loading AI suggestions…") }
+            else if use_ai && self.emoji_ai.error().is_some() { format!("{}: {}", i18n::text("AI suggestions unavailable"), self.emoji_ai.error().unwrap_or_default()) }
+            else if self.emoji_ai_displayed { i18n::text("AI suggestions · Tab for local results") }
+            else if use_ai { i18n::text("No AI suggestions") }
+            else if self.emoji_preferences.ai_results && !query.trim().is_empty() { i18n::text("Offline catalog · Tab for AI alternatives") }
+            else { "Offline catalog · up to 500 results".into() });
+    }
+
+    fn toggle_emoji_ai(&mut self, save_keywords: bool, cx: &mut Context<Self>) -> Result<()> {
+        let mut preferences = self.store.emoji_preferences()?;
+        if save_keywords { preferences.save_ai_keywords = !preferences.save_ai_keywords; }
+        else { preferences.ai_results = !preferences.ai_results; }
+        self.store.set_emoji_preferences(&preferences)?;
+        self.emoji_preferences = preferences;
+        self.emoji_preferences_error = None;
+        if !save_keywords {
+            self.emoji_ai.clear();
+            self.emoji_ai_mode = false;
+            let query = self.query.clone();
+            self.refresh_emoji(&query, cx);
+        }
+        cx.notify();
+        Ok(())
     }
 
     fn record_emoji_use(&mut self, value: &str) {
@@ -3357,6 +3473,7 @@ impl Launcher {
             cx.notify();
             return Ok(());
         }
+        let save_ai_keyword = self.emoji_ai_displayed && action != EmojiAction::CopyUnicode;
         let value = match value { Some(value) => value, None => self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone() };
         let clipboard_value = if action == EmojiAction::CopyUnicode { xcast_core::emoji_symbols::unicode_codepoints(&value) } else { value.clone() };
         let target = if paste { Some(clipboard::require_paste_target()?) } else { None };
@@ -3388,7 +3505,14 @@ impl Launcher {
                 } else if did_paste && action == EmojiAction::Paste {
                     cx.activate(true);
                 }
-                if succeeded { launcher.record_emoji_use(&value); }
+                if succeeded {
+                    launcher.record_emoji_use(&value);
+                    if save_ai_keyword {
+                        if let Err(error) = save_emoji_ai_keyword_and_reload(&launcher.store, &mut launcher.emoji_preferences, &value, &query) {
+                            launcher.status = Some(format!("Copied or pasted, but AI keyword could not be saved or refreshed: {error}"));
+                        }
+                    }
+                }
                 cx.notify();
             });
         }).detach();
@@ -3416,13 +3540,19 @@ impl Launcher {
           if let Some(index) = id.strip_prefix("category:").and_then(|n| n.parse::<usize>().ok()) {
             self.emoji_category = if index == 0 { None } else { Some(xcast_core::emoji_symbols::categories().get(index - 1).context("Invalid category")?.to_string()) };
             self.emoji_menu = None; self.action_panel_open = false; self.emoji_generation = self.emoji_generation.wrapping_add(1);
-            let query = self.query.clone(); self.refresh_emoji(&query); cx.notify(); return Ok(());
+            let query = self.query.clone(); self.refresh_emoji(&query, cx); cx.notify(); return Ok(());
           }
         }
         if matches!(self.mode, Mode::EmojiSearch) && self.emoji_menu == Some(EmojiMenu::Columns) {
           if let Some(columns) = id.strip_prefix("columns:").and_then(|n| n.parse::<u8>().ok()) {
             self.emoji_menu = None; self.action_panel_open = false; self.emoji_set_columns(columns, cx)?; return Ok(());
           }
+        }
+        if matches!(self.mode, Mode::EmojiSearch) && matches!(id, "emoji_ai_toggle" | "emoji_ai_save_toggle") {
+            self.action_panel_open = false;
+            self.emoji_menu = None;
+            self.toggle_emoji_ai(id == "emoji_ai_save_toggle", cx)?;
+            return Ok(());
         }
         let Some(entry) = self.entries.get(self.selected).cloned() else { return Ok(()); };
         self.action_panel_open = false;
@@ -3442,7 +3572,7 @@ impl Launcher {
                 self.emoji_preferences = prefs;
                 self.emoji_preferences_error = None;
                 self.emoji_generation = self.emoji_generation.wrapping_add(1);
-                let query = self.query.clone(); self.refresh_emoji(&query);
+                let query = self.query.clone(); self.refresh_emoji(&query, cx);
                 cx.notify(); return Ok(());
             }
             if id == "primary:paste" || id == "primary:copy" {
@@ -6211,7 +6341,7 @@ impl Launcher {
             };
         if changed_surface { self.input.update(cx, |input, cx| input.reset_inline_emoji(cx)); }
         self.emoji_menu = None;
-        if matches!(self.mode, Mode::EmojiSearch) { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
+        if matches!(self.mode, Mode::EmojiSearch) { self.emoji_generation = self.emoji_generation.wrapping_add(1); self.emoji_ai.clear(); self.emoji_ai_mode = false; self.emoji_ai_displayed = false; }
         self.ai_generation.fetch_add(1, Ordering::Relaxed);
         if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAi"].is_string()) {
             if let Err(error) = self.ai_history.save(&ai_history::path()) { self.status = Some(error.to_string()); }
@@ -9088,7 +9218,7 @@ impl Launcher {
         if entry.id == "xcast:emoji-symbols" {
             self.emoji_category = None;
             self.set_mode(Mode::EmojiSearch, "", "Search emoji and symbols", cx);
-            self.refresh_emoji("");
+            self.refresh_emoji("", cx);
             return Ok(());
         }
         if entry.id == "xcast:search-files" {
@@ -9819,14 +9949,26 @@ impl Render for Launcher {
             }).collect::<Vec<_>>()
         } else { Vec::new() };
         let emoji_toolbar = matches!(self.mode, Mode::EmojiSearch).then(|| {
-            div().flex().items_center().gap_3().px_4().py_2().text_size(px(12.)).text_color(colors.muted)
-                .child(div().id("emoji-category").flex_shrink_0().relative().child(accessibility::frame("emoji-category"))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Category, cx)))
-                    .child(format!("{}: {} ▾", i18n::text("Category"), self.emoji_category.clone().unwrap_or_else(|| i18n::text("All Categories")))))
-                .child(div().id("emoji-columns").ml_3().flex_shrink_0().relative().child(accessibility::frame("emoji-columns"))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Columns, cx)))
-                    .child(format!("{}: {} ▾", i18n::text("Grid Columns"), self.emoji_preferences.grid_columns)))
-                .when_some(self.entries.get(self.selected), |row, entry| row.child(div().ml_auto().min_w_0().overflow_hidden().text_ellipsis().child(format!("{} · {}{}", entry.title, entry.subtitle, if self.emoji_preferences.favorites.contains(&entry.target) { " · ★" } else { "" }))))
+            div().flex().flex_col().px_4().py_2().text_size(px(12.)).text_color(colors.muted)
+                .child(div().flex().items_center().gap_3()
+                    .child(div().id("emoji-category").flex_shrink_0().relative().child(accessibility::frame("emoji-category"))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Category, cx)))
+                        .child(format!("{}: {} ▾", i18n::text("Category"), self.emoji_category.clone().unwrap_or_else(|| i18n::text("All Categories")))))
+                    .child(div().id("emoji-columns").ml_3().flex_shrink_0().relative().child(accessibility::frame("emoji-columns"))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Columns, cx)))
+                        .child(format!("{}: {} ▾", i18n::text("Grid Columns"), self.emoji_preferences.grid_columns)))
+                    .when_some(self.entries.get(self.selected), |row, entry| row.child(div().ml_auto().min_w_0().overflow_hidden().text_ellipsis().child(format!("{} · {}{}", entry.title, entry.subtitle, if self.emoji_preferences.favorites.contains(&entry.target) { " · ★" } else { "" })))))
+                .child(div().flex().items_center().gap_3().pt_1()
+                    .child(div().id("emoji-ai-toggle").relative().child(accessibility::frame("emoji-ai-toggle"))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            if let Err(error) = this.toggle_emoji_ai(false, cx) { this.status = Some(format!("Emoji preferences could not be saved: {error}")); cx.notify(); }
+                        }))
+                        .child(i18n::text(if self.emoji_preferences.ai_results { "Disable AI Suggestions" } else { "Enable AI Suggestions (sends searches to your configured AI provider)" })))
+                    .when(self.emoji_preferences.ai_results, |row| row.child(div().id("emoji-ai-save-toggle").relative().child(accessibility::frame("emoji-ai-save-toggle"))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            if let Err(error) = this.toggle_emoji_ai(true, cx) { this.status = Some(format!("Emoji preferences could not be saved: {error}")); cx.notify(); }
+                        }))
+                        .child(i18n::text(if self.emoji_preferences.save_ai_keywords { "Save AI-generated keywords: On" } else { "Save AI-generated keywords: Off" })))))
         });
         let clipboard_toolbar = matches!(self.mode, Mode::ClipboardHistory).then(|| {
             let settings = &self.clipboard_settings;
@@ -11472,8 +11614,8 @@ impl Render for Launcher {
                             .children(emoji_rows)
                             .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |list| list.child(
                                 div().flex().flex_1().flex_col().items_center().justify_center().gap_2().text_size(px(13.))
-                                    .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text("No results")))
-                                    .child(div().text_color(colors.muted).child(crate::i18n::text("Try a different name or keyword.")))))
+                                    .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text(if matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading() { "Loading AI suggestions…" } else { "No results" })))
+                                    .when(!matches!(self.mode, Mode::EmojiSearch) || !self.emoji_ai.loading(), |empty| empty.child(div().text_color(colors.muted).child(crate::i18n::text("Try a different name or keyword."))))))
                             .children(clipboard_rows)
                             .children(note_rows)
                             .children(argument_rows)
@@ -12275,6 +12417,9 @@ fn main() -> Result<()> {
                             emoji_category: None,
                             emoji_action_pending: false,
                             emoji_generation: 0,
+                            emoji_ai: Default::default(),
+                            emoji_ai_mode: false,
+                            emoji_ai_displayed: false,
                             tag_option_selection: 0,
                             dropdown_popup: None,
                             selected_text: initial_selected_text,
@@ -12359,6 +12504,22 @@ fn main() -> Result<()> {
                     {
                         launcher.open_settings(cx);
                         return true;
+                    }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
+                        && launcher.emoji_preferences.ai_results && !launcher.query.trim().is_empty()
+                        && launcher.input.read(cx).focus_handle(cx).is_focused(window)
+                        && !launcher.input.read(cx).is_composing()
+                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt
+                        && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift
+                        && event.keystroke.key == "tab"
+                    {
+                        let local = xcast_core::emoji_symbols::search_in_category_locale(&launcher.query, 1, &launcher.emoji_preferences, launcher.emoji_category.as_deref(), i18n::emoji_locale());
+                        if !local.is_empty() {
+                            launcher.emoji_ai_mode = !launcher.emoji_ai_mode;
+                            let query = launcher.query.clone();
+                            launcher.refresh_emoji(&query, cx);
+                            cx.notify(); return true;
+                        }
                     }
                     if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
                         && launcher.input.read(cx).focus_handle(cx).is_focused(window)
@@ -12451,7 +12612,7 @@ fn main() -> Result<()> {
                 } else if matches!(launcher.mode, Mode::FileSearch) {
                     launcher.request_files(query, cx);
                 } else if matches!(launcher.mode, Mode::EmojiSearch) {
-                    launcher.refresh_emoji(&query);
+                    launcher.refresh_emoji(&query, cx);
                     cx.notify();
                 } else if matches!(launcher.mode, Mode::ExtensionView { .. }) {
                     if launcher.dropdown_popup.is_some() && !query.trim().is_empty() {

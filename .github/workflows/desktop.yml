@@ -29,7 +29,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libudev-dev libssl-dev libegl1-mesa-dev libvulkan-dev clang cmake pkg-config mesa-vulkan-drivers libglib2.0-bin xdg-utils xdg-desktop-portal-gtk xvfb xauth xdotool imagemagick fonts-dejavu-core dbus dbus-x11
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libfontconfig1-dev libudev-dev libssl-dev libegl1-mesa-dev libvulkan-dev clang cmake pkg-config mesa-vulkan-drivers libglib2.0-bin xdg-utils xdg-desktop-portal-gtk xvfb xauth xdotool xclip imagemagick fonts-dejavu-core fonts-noto-color-emoji dbus dbus-x11
       - name: Locate Windows shader compiler
         if: runner.os == 'Windows'
         shell: pwsh
@@ -50,6 +50,9 @@ jobs:
       - name: Check local AI protocols and Linux AI conversations
         if: runner.os == 'Linux'
         run: xvfb-run -a dbus-run-session -- python3 scripts/acceptance/local-ai-launcher.py target/release/xcast-launcher
+      - name: Check opt-in emoji AI suggestions and keyword saving
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1280x1024x24 -noreset' python3 scripts/acceptance/emoji-ai-linux.py target/release/xcast-launcher
       - name: Check Linux UI and per-user installation
         if: runner.os == 'Linux'
         run: xvfb-run -a python3 scripts/acceptance/cross-platform-linux.py target/release/xcast-launcher

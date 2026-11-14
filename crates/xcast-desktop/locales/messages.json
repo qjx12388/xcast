@@ -3983,5 +3983,90 @@
     "保存在本地。清空字段可移除自定义关键词。",
     "儲存在本機。清空欄位可移除自訂關鍵字。",
     "ローカルに保存されます。欄を空にするとカスタムキーワードを削除できます。"
+  ],
+  "Enable AI Suggestions (sends searches to your configured AI provider)": [
+    "启用 AI 建议（搜索会发送至已配置的 AI 服务提供商）",
+    "啟用 AI 建議（搜尋會傳送至已設定的 AI 服務供應商）",
+    "AI 候補を有効にする（検索内容は設定済みの AI プロバイダーに送信されます）"
+  ],
+  "Disable AI Suggestions": [
+    "关闭 AI 建议",
+    "關閉 AI 建議",
+    "AI 候補を無効にする"
+  ],
+  "Save AI-generated keywords: Off": [
+    "保存 AI 生成的关键词：关闭",
+    "儲存 AI 產生的關鍵字：關閉",
+    "AI 生成キーワードを保存：オフ"
+  ],
+  "Save AI-generated keywords: On": [
+    "保存 AI 生成的关键词：开启",
+    "儲存 AI 產生的關鍵字：開啟",
+    "AI 生成キーワードを保存：オン"
+  ],
+  "Loading AI suggestions…": [
+    "正在加载 AI 建议…",
+    "正在載入 AI 建議…",
+    "AI 候補を読み込み中…"
+  ],
+  "AI suggestions · Tab for local results": [
+    "AI 建议 · 按 Tab 返回本地结果",
+    "AI 建議 · 按 Tab 返回本機結果",
+    "AI 候補 · Tab でローカル結果に戻る"
+  ],
+  "Offline catalog · Tab for AI alternatives": [
+    "离线目录 · 按 Tab 查看 AI 建议",
+    "離線目錄 · 按 Tab 查看 AI 建議",
+    "オフラインカタログ · Tab で AI 候補を表示"
+  ],
+  "AI suggestions unavailable": [
+    "AI 建议不可用",
+    "AI 建議無法使用",
+    "AI 候補を利用できません"
+  ],
+  "No AI suggestions": [
+    "没有 AI 建议",
+    "沒有 AI 建議",
+    "AI 候補がありません"
+  ],
+  "Enable AI Suggestions": [
+    "启用 AI 建议",
+    "啟用 AI 建議",
+    "AI 候補を有効にする"
+  ],
+  "Save AI Keywords": [
+    "保存 AI 关键词",
+    "儲存 AI 關鍵字",
+    "AI キーワードを保存"
+  ],
+  "Stop Saving AI Keywords": [
+    "停止保存 AI 关键词",
+    "停止儲存 AI 關鍵字",
+    "AI キーワードの保存を停止"
+  ],
+  "AI suggestions send your search to your configured AI provider. Tab switches results.": [
+    "AI 建议会将搜索发送至已配置的 AI 服务提供商。按 Tab 切换结果。",
+    "AI 建議會將搜尋傳送至已設定的 AI 服務供應商。按 Tab 切換結果。",
+    "AI 候補は検索内容を設定済みの AI プロバイダーに送信します。Tab で結果を切り替えます。"
+  ],
+  "AI Results": [
+    "AI 结果",
+    "AI 結果",
+    "AI の結果"
+  ],
+  "Finding AI suggestions…": [
+    "正在查找 AI 建议…",
+    "正在尋找 AI 建議…",
+    "AI 候補を検索中…"
+  ],
+  "Could not load emoji preferences": [
+    "无法加载表情符号偏好设置",
+    "無法載入表情符號偏好設定",
+    "絵文字の設定を読み込めませんでした"
+  ],
+  "Could not save AI keyword": [
+    "无法保存 AI 关键词",
+    "無法儲存 AI 關鍵字",
+    "AI キーワードを保存できませんでした"
   ]
 }

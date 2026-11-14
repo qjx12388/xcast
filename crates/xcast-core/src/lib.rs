@@ -7,6 +7,8 @@ use std::path::Path;
 #[cfg(feature = "ai")]
 pub mod ai;
 #[cfg(feature = "ai")]
+pub mod emoji_ai;
+#[cfg(feature = "ai")]
 pub mod ai_history;
 #[cfg(feature = "ai")]
 pub mod ai_key;

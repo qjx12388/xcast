@@ -30,6 +30,8 @@ pub struct EmojiPreferences {
     pub default_skin_tone: Option<SkinTone>,
     pub primary_action: EmojiPrimaryAction,
     pub grid_columns: u8,
+    pub ai_results: bool,
+    pub save_ai_keywords: bool,
     /// Keywords belong to exact sequences; base matches follow the configured default tone.
     pub custom_keywords: BTreeMap<String, String>,
 }
@@ -41,6 +43,8 @@ impl Default for EmojiPreferences {
             default_skin_tone: None,
             primary_action: EmojiPrimaryAction::default(),
             grid_columns: 8,
+            ai_results: false,
+            save_ai_keywords: false,
             custom_keywords: BTreeMap::new(),
         }
     }
@@ -100,6 +104,33 @@ impl Store {
         prefs.validate()?;
         self.db.execute("INSERT INTO emoji_preferences VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET value=excluded.value", [serde_json::to_string(prefs)?])?;
         Ok(())
+    }
+
+    pub fn save_emoji_ai_keyword(&self, value: &str, query: &str) -> Result<bool> {
+        let transaction = rusqlite::Transaction::new_unchecked(&self.db, rusqlite::TransactionBehavior::Immediate)?;
+        let mut prefs = self.emoji_preferences()?;
+        if !prefs.ai_results || !prefs.save_ai_keywords {
+            return Ok(false);
+        }
+        if query.chars().any(char::is_control) {
+            bail!("AI keyword must be nonempty, at most 512 characters and contain no control characters");
+        }
+        let query = query.trim();
+        if query.is_empty() || query.chars().count() > 512 {
+            bail!("AI keyword must be nonempty, at most 512 characters and contain no control characters");
+        }
+        if !entries().iter().any(|entry| entry.value == value) {
+            bail!("AI keyword requires a catalog value");
+        }
+        let existing = prefs.custom_keywords.get(value).map(String::as_str).unwrap_or("");
+        if normalized(existing).contains(&normalized(query)) {
+            return Ok(false);
+        }
+        let keywords = if existing.is_empty() { query.to_owned() } else { format!("{existing}; {query}") };
+        prefs.custom_keywords.insert(value.to_owned(), keywords);
+        self.set_emoji_preferences(&prefs)?;
+        transaction.commit()?;
+        Ok(true)
     }
 }
 
@@ -847,6 +878,31 @@ mod tests {
             .query_row("SELECT value FROM emoji_preferences", [], |row| row.get(0))
             .unwrap();
         assert_eq!(saved, corrupt);
+    }
+
+    #[test]
+    fn ai_keywords_are_opt_in_append_only_and_bounded() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        store.db.execute("INSERT INTO emoji_preferences VALUES(1,?1)", [r#"{"favorites":["👍"]}"#]).unwrap();
+        let mut prefs = store.emoji_preferences().unwrap();
+        assert!(!prefs.ai_results && !prefs.save_ai_keywords);
+        assert!(!store.save_emoji_ai_keyword("👍", "very happy").unwrap());
+        prefs.ai_results = true;
+        prefs.custom_keywords.insert("👍".into(), "original".into());
+        store.set_emoji_preferences(&prefs).unwrap();
+        assert!(!store.save_emoji_ai_keyword("👍", "very happy").unwrap());
+        prefs.save_ai_keywords = true;
+        store.set_emoji_preferences(&prefs).unwrap();
+        assert!(store.save_emoji_ai_keyword("👍", " very happy ").unwrap());
+        assert!(!store.save_emoji_ai_keyword("👍", "VERY HAPPY").unwrap());
+        let saved = store.emoji_preferences().unwrap();
+        assert_eq!(saved.custom_keywords["👍"], "original; very happy");
+        assert!(search_with_preferences("very happy", 5, &saved).iter().any(|entry| entry.value == "👍"));
+        for (value, query) in [("unknown", "ok"), ("👍", ""), ("👍", "line\nbreak"), ("👍", "\nline")] {
+            assert!(store.save_emoji_ai_keyword(value, query).is_err());
+        }
+        assert!(store.save_emoji_ai_keyword("👍", &"x".repeat(512)).is_err());
+        assert_eq!(store.emoji_preferences().unwrap(), saved);
     }
 
     #[test]
