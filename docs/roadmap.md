@@ -112,10 +112,14 @@ The catalog also covers all 100 exact query-selected symbols in a bounded
 Raycast 2.12.1.0 comparison, including 68 Greek characters, with 95 appended
 entries and preserved existing rows ([symbol coverage](evidence/2026-11-14-r2-symbol-coverage/README.md)).
 Opt-in AI suggestions now cover no-match searches, Tab alternatives, visible
-loading/errors, stale-result suppression, category filtering and optional phrase
+loading/errors, stale-result suppression and optional phrase
 saving on successful copy/paste, including exact tone variants
 ([AI acceptance and limits](evidence/2026-11-14-r2-emoji-ai/README.md)). Local
 search remains account-free; provider use is disclosed and disabled by default.
+A [native AI transition comparison](evidence/2026-11-14-r2-emoji-ai-transitions/README.md)
+corrects both clients to simultaneous local/AI sections, repeated-Tab refresh
+and AI output preserved across local category changes. Duplicate selection
+provenance and selection retention protect keyword learning and open actions.
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -131,12 +135,17 @@ open. R1's outstanding acceptance gates remain release gates.
   are covered, including the original nine gaps and the Period/full stop alias.
   The [documented AI Results interactions](evidence/2026-11-14-r2-symbol-coverage/ai-next-reference.md)
   now have the bounded implementation and [acceptance above](evidence/2026-11-14-r2-emoji-ai/README.md).
-  Next, compare AI transitions, tone actions and keep-open state against the
-  installed Raycast build without inferring model/ranking fidelity from fixture
-  responses. Account/provider/default-setting equivalence remains unverified.
+  AI section/category/refresh behavior now follows the installed 2.12.1.0 build
+  within the [retained probe scope](evidence/2026-11-14-r2-emoji-ai-transitions/README.md).
+  Next, compare exact tone actions and keep-open state against Raycast using a
+  disposable paste target; verify keyboard section boundaries, then implement
+  the observed Copy All Emojis from Section and Save as Snippet actions.
+  Do not infer model/ranking fidelity from fixture responses.
+  Account/provider/default-setting equivalence remains unverified.
   Continue reference inventory probes for
   unverified Greek/punctuation, aliases and category semantics; the bounded
-  sample cannot close catalog parity. Runtime comparison must establish any
+  sample cannot close catalog parity. Check font coverage for newer symbols
+  that render as missing-glyph boxes on the observed Mac. Runtime comparison must establish any
   undocumented ordering and the remaining exact interaction details
   before this row can close.
 - Second slice: calendar agenda/join/create and meeting settings; contacts

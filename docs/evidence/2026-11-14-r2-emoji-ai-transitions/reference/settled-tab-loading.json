@@ -1,0 +1,252 @@
+[
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 10,
+    "focused": false,
+    "frame": [
+      540,
+      208,
+      23,
+      22
+    ],
+    "help": "",
+    "id": "",
+    "label": "Back",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "Back",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 10,
+    "focused": false,
+    "frame": [
+      575,
+      203,
+      517,
+      32
+    ],
+    "help": "",
+    "id": "",
+    "label": "Search Emoji & Symbols…",
+    "role": "AXTextField",
+    "selected": false,
+    "selection": [
+      6,
+      0
+    ],
+    "subrole": "",
+    "title": "Search Emoji & Symbols…",
+    "value": "rocket"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 10,
+    "focused": true,
+    "frame": [
+      1103,
+      203,
+      157,
+      32
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "All Categories",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 13,
+    "focused": false,
+    "frame": [
+      541,
+      255,
+      39,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Results"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 13,
+    "focused": false,
+    "frame": [
+      591,
+      255,
+      8,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "4"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      560,
+      294,
+      44,
+      44
+    ],
+    "help": "",
+    "id": "",
+    "label": "🚀",
+    "role": "AXImage",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      651,
+      294,
+      44,
+      44
+    ],
+    "help": "",
+    "id": "",
+    "label": "🧑‍🚀",
+    "role": "AXImage",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      742,
+      294,
+      44,
+      44
+    ],
+    "help": "",
+    "id": "",
+    "label": "👨‍🚀",
+    "role": "AXImage",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      833,
+      294,
+      44,
+      44
+    ],
+    "help": "",
+    "id": "",
+    "label": "👩‍🚀",
+    "role": "AXImage",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": ""
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 13,
+    "focused": false,
+    "frame": [
+      541,
+      370,
+      53,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "AI Results"
+  },
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 7,
+    "focused": false,
+    "frame": [
+      537,
+      622,
+      182,
+      28
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXButton",
+    "selected": false,
+    "subrole": "",
+    "title": "Search Emoji & Symbols",
+    "value": ""
+  }
+]

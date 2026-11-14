@@ -1,0 +1,20 @@
+{
+  "passed": true,
+  "sha256": "8863127d811748581fda2d4915d8728554548ecbb81deea39d93769d57f9ce5d",
+  "provider": "isolated loopback OpenAI SSE fixture",
+  "requests": 12,
+  "disabled_no_requests": true,
+  "loading": true,
+  "no_match_combined_results_and_tab_refresh": true,
+  "local_and_ai_duplicate_learning": true,
+  "refresh_failure_and_retry": true,
+  "stale_response": true,
+  "provider_error_local_recovery": true,
+  "noncatalog_output_rejected": true,
+  "unicode_and_save_disabled_do_not_learn": true,
+  "save_appends_deduplicates_and_persists": true,
+  "saved_keyword_immediately_searchable_locally": true,
+  "paste_keep_open_twice": true,
+  "failed_paste_does_not_learn": true,
+  "no_tools_or_attachments": true
+}

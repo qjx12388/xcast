@@ -1,5 +1,8 @@
 # Emoji AI suggestions — partial R2
 
+Historical first slice. The [native transition comparison](../2026-11-14-r2-emoji-ai-transitions/README.md)
+supersedes the Tab-toggle, replacement-grid and AI-category-filter behavior below.
+
 The [reference contract](../2026-11-14-r2-symbol-coverage/ai-next-reference.md)
 records Raycast's documented no-match suggestions, Tab alternatives, loading,
 keep-open stability and optional keyword saving. These are documentation-based

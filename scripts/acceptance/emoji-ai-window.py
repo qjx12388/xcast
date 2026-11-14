@@ -37,6 +37,8 @@ f.check_unlocked_session()
 # A deterministic mock is used only on loopback. Requests are kept in memory, not logged.
 requests = []
 request_lock = threading.Lock()
+provider_mode = {"rocket_failure": False, "rocket_delay": False}
+release_rocket = threading.Event()
 class Provider(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -61,7 +63,12 @@ class Provider(BaseHTTPRequestHandler):
             values = ['🚀', 'not-a-catalog-value']
         elif 'xcastaifresh' in prompt:
             values = ['👍']
+        elif 'rocket' in prompt and provider_mode['rocket_failure']:
+            self.send_error(503)
+            return
         elif 'rocket' in prompt:
+            if provider_mode['rocket_delay']:
+                release_rocket.wait(timeout=10)
             values = ['❤️', '🚀']
         else:
             values = ['🚀', '👍']
@@ -129,11 +136,20 @@ def key(code, modifiers=''):
 
 
 def results():
-    return [row for row in tree() if str(row.get('id', '')).startswith('entry:emoji:')]
+    return [row for row in tree() if str(row.get('id', '')).startswith(('entry:emoji:', 'entry:emoji-ai:'))]
 
 
 def selected():
     return next((row['id'] for row in results() if row.get('selected')), None)
+
+
+def category(value, index):
+    act('press', 'emoji-category')
+    wait(lambda: has('All Categories') and has(value), 'category menu')
+    for _ in range(index):
+        key(125)
+    key(36)
+    wait(lambda: any(row.get('id') == 'emoji-category' and row.get('value') == value for row in tree()), 'category ' + value)
 
 
 def prefs():
@@ -205,13 +221,14 @@ def query(value):
     act('set', 'input', value)
 
 
-def find(value):
-    wait(lambda: selected() == 'entry:emoji:' + value, 'selected ' + value)
+def find(value, ai=False):
+    identifier = ('entry:emoji-ai:' if ai else 'entry:emoji:') + value
+    wait(lambda: selected() == identifier, 'selected ' + identifier)
 
 
-def copy(value):
+def copy(value, ai=False):
     global wrote
-    find(value)
+    find(value, ai)
     check_owned()
     wrote = True
     key(36, 'using command down')
@@ -243,36 +260,90 @@ try:
     query('xcastaiload')
     wait(lambda: has('Loading AI suggestions'), 'distinct loading state')
     screenshot('loading.png')
-    find('🚀')
+    find('🚀', ai=True)
     screenshot('ai-results.png')
-    assert selected() == 'entry:emoji:🚀'
+    assert selected() == 'entry:emoji-ai:🚀'
     # Unicode copy and ordinary copy with keyword saving disabled do not learn.
     check_owned()
     wrote = True
     key(8, 'using {command down, option down, shift down}')
     wait_write('U+1F680')
     assert prefs()['custom_keywords']['🚀'] == 'existing words'
-    copy('🚀')
+    copy('🚀', ai=True)
     assert prefs()['custom_keywords']['🚀'] == 'existing words'
-    # Direct matches stay local until Tab and Tab restores them.
+    # Local and AI copies of the same glyph have distinct learning behavior.
+    set_flag('emoji-ai-save-toggle', 'save_ai_keywords', True)
     query('rocket')
     find('🚀')
     before = count_requests()
     time.sleep(.6)
     assert count_requests() == before, 'direct matches must not automatically send AI requests'
+    copy('🚀')
+    assert 'rocket' not in prefs()['custom_keywords']['🚀'].split(), 'local result learned query'
     key(48)
-    wait(lambda: any(row['id'] == 'entry:emoji:❤️' for row in results()), 'AI alternatives')
+    find('❤️', ai=True)
+    wait(lambda: any(row['id'] == 'entry:emoji:🚀' for row in results()) and any(row['id'] == 'entry:emoji-ai:🚀' for row in results()), 'both local and AI duplicate')
+    assert any(row.get('id') == 'emoji-results-heading' for row in tree())
+    assert any(row.get('id') == 'emoji-ai-results-heading' for row in tree())
     assert count_requests() > before
+    key(124)  # Right moves from the first AI result to its duplicate rocket.
+    copy('🚀', ai=True)
+    wait(lambda: 'rocket' in prefs()['custom_keywords']['🚀'].split(), 'AI duplicate learns query')
+    # Every Tab refreshes, and local results remain visible on provider failure.
+    provider_mode['rocket_failure'] = True
+    before = count_requests()
     key(48)
+    wait(lambda: count_requests() > before and has('AI suggestions unavailable'), 'refresh failure')
+    assert any(row['id'] == 'entry:emoji:🚀' for row in results()), 'failure removed local results'
+    provider_mode['rocket_failure'] = False
+    before = count_requests()
+    key(48)
+    wait(lambda: count_requests() > before, 'retry request')
+    find('❤️', ai=True)
+    # Category filters local rows but preserves AI order without another request.
+    ai_before = [row['id'] for row in results() if row['id'].startswith('entry:emoji-ai:')]
+    local_before = [row['id'] for row in results() if row['id'].startswith('entry:emoji:')]
+    before = count_requests()
+    category('Flags', 9)
+    assert [row['id'] for row in results() if row['id'].startswith('entry:emoji-ai:')] == ai_before
+    assert [row['id'] for row in results() if row['id'].startswith('entry:emoji:')] != local_before
+    assert count_requests() == before, 'category change requested AI again'
+    category('All Categories', 0)
+    assert [row['id'] for row in results() if row['id'].startswith('entry:emoji-ai:')] == ai_before
+    assert count_requests() == before, 'category reset requested AI again'
+    # Completing a request while an action menu is open must retain local selection.
+    query('')
+    def browse_reset():
+        rows = tree()
+        return (any(row.get('id') == 'input' and row.get('value') == '' for row in rows)
+                and not any(str(row.get('id', '')).startswith('entry:emoji-ai:') for row in rows)
+                and any('Offline catalog · up to 500 results' in str(row) for row in rows))
+    wait(browse_reset, 'browse reset before delayed request')
+    query('rocket')
     find('🚀')
+    provider_mode['rocket_delay'] = True
+    before = count_requests()
+    key(48)
+    wait(lambda: count_requests() > before and has('Loading AI suggestions'), 'delayed rocket request')
+    find('🚀')
+    key(40, 'using command down')
+    wait(lambda: has('Copy to Clipboard') and has('Paste into Previous Application'), 'action menu open')
+    release_rocket.set()
+    wait(lambda: any(row.get('id') == 'status' and row.get('label') == 'AI suggestions' for row in tree()), 'delayed result completed')
+    assert has('Copy to Clipboard') and has('Paste into Previous Application'), 'action menu closed during provider completion'
+    screenshot('action-menu-completed.png')
+    key(53)
+    wait(lambda: any(row['id'] == 'entry:emoji-ai:❤️' for row in results()), 'delayed results visible after menu closes')
+    assert selected() == 'entry:emoji:🚀', 'provider completion changed action source'
+    provider_mode['rocket_delay'] = False
     # Changed queries suppress a late response from an earlier request.
     query('xcastaislow')
     before = count_requests()
     wait(lambda: count_requests() > before, 'slow request started')
     query('xcastaifresh')
-    find('👍')
+    find('👍', ai=True)
     time.sleep(3.5)
-    assert selected() == 'entry:emoji:👍' and all(row['id'] != 'entry:emoji:❄️' for row in results()), 'late response replaced the current query'
+    assert selected() == 'entry:emoji-ai:👍' and all(row['id'] != 'entry:emoji-ai:❄️' for row in results()), 'late response replaced the current query'
     query('xcastaifail')
     wait(lambda: has('AI suggestions unavailable'), 'provider failure shown')
     query('xcastaiinvalid')
@@ -283,16 +354,14 @@ try:
     # Save an accepted AI query, append existing keywords, and retain AI selection.
     set_flag('emoji-ai-save-toggle', 'save_ai_keywords', True)
     query('xcastaisaved')
-    find('🚀')
-    copy('🚀')
+    find('🚀', ai=True)
+    copy('🚀', ai=True)
     wait(lambda: 'xcastaisaved' in prefs()['custom_keywords']['🚀'], 'saved AI query')
     assert 'existing words' in prefs()['custom_keywords']['🚀']
-    assert selected() == 'entry:emoji:🚀', 'saving keywords disturbed AI selection'
-    copy('🚀')
+    assert selected() == 'entry:emoji-ai:🚀', 'saving keywords disturbed AI selection'
+    copy('🚀', ai=True)
     assert prefs()['custom_keywords']['🚀'].count('xcastaisaved') == 1, 'repeated copy duplicated keyword'
-    key(48)
-    wait(lambda: has('Offline catalog · Tab for AI alternatives'), 'local results after saving')
-    find('🚀')
+    wait(lambda: any(row['id'] == 'entry:emoji:🚀' for row in results()), 'saved keyword immediately available locally')
     stop()
     start()
     query('xcastaisaved')
@@ -306,13 +375,13 @@ try:
     editor_front()
     start()
     query('xcastaipaste')
-    find('🚀')
+    find('🚀', ai=True)
     check_owned()
     wrote = True
     key(36, 'using {command down, shift down}')
     wait(lambda: result_path.read_text() == '🚀', 'keep-open inserted AI result')
     adopt('🚀')
-    wait(lambda: selected() == 'entry:emoji:🚀', 'keep-open retains selected AI result')
+    wait(lambda: selected() == 'entry:emoji-ai:🚀', 'keep-open retains selected AI result')
     wait(lambda: 'xcastaipaste' in prefs()['custom_keywords']['🚀'], 'paste saves query')
     check_owned()
     key(36, 'using {command down, shift down}')
@@ -324,7 +393,7 @@ try:
     editor_front()
     start()
     query('xcastaimissingtarget')
-    find('🚀')
+    find('🚀', ai=True)
     fixture.terminate()
     fixture.wait(timeout=8)
     check_owned()
@@ -341,10 +410,11 @@ try:
         messages = body.get('messages', [])
         assert len(messages) == 2 and [m.get('role') for m in messages] == ['system', 'user']
         assert all('User explicitly shared these attachment excerpts' not in m.get('content', '') for m in messages)
-    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_and_tab': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'paste_keep_open_twice': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
+    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'paste_keep_open_twice': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)
 finally:
+    release_rocket.set()
     stop()
     if fixture and fixture.poll() is None:
         fixture.terminate()

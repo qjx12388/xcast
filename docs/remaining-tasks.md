@@ -16,6 +16,10 @@ actions, and offline emoji search, preferences, categories, custom keywords and
 evidence records scoped macOS/Linux checks; native Windows validation remains
 open by user choice after GitHub Actions billing blocked execution. See the
 roadmap for the current progress and remaining gates.
+The [native AI transition comparison](evidence/2026-11-14-r2-emoji-ai-transitions/README.md)
+adds simultaneous sections, Tab refresh and category-preserved AI output.
+Reference tone/keep-open execution, section-wide copy and Save as Snippet remain
+the next emoji interaction work; the evidence lists the remaining probe limits.
 
 This is a product and acceptance inventory, not a statement that every item is
 currently unimplemented. Check the linked documentation and dated evidence for

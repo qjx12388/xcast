@@ -123,8 +123,8 @@ record platform coverage; native Windows validation remains open by user choice.
 ### 2026-11-14 — Opt-in emoji AI suggestions (partial R2)
 
 Both launchers now offer provider-backed suggestions for no-match searches and
-plain Tab alternatives for local matches, with visible loading/errors, stale
-response suppression and category filtering. Suggestions and saving search
+plain Tab alternatives for local matches, with visible loading/errors and stale
+response suppression. Suggestions and saving search
 phrases are separate local settings, both off by default. The controls disclose
 that searches go to the configured provider; offline catalog search still works
 without an account. IME composition suppresses provider dispatch.
@@ -144,6 +144,24 @@ record native fixture coverage and distinguish documented Raycast behavior from
 XCast's consent, provider and keyword-storage choices. Native Windows validation
 remains open by user choice. Exact Raycast AI ranking, defaults, account/provider
 requirements and runtime interaction equivalence remain unverified.
+
+### 2026-11-14 — Emoji AI sections and refresh (partial R2)
+
+A [native Raycast 2.12.1.0 comparison](evidence/2026-11-14-r2-emoji-ai-transitions/README.md)
+corrects the initial AI interaction assumptions. Both clients retain local
+matches above a separate AI section, including duplicate glyphs. Plain Tab
+regenerates suggestions, including after failures; category changes filter local
+matches while preserving AI values and order without another request. Local
+results remain available during provider loading and errors. The first AI result
+is selected on completion unless an action/editor is open. Selection provenance
+prevents a local duplicate from learning an AI phrase, and learning preserves
+the selected AI result as new local matches appear.
+
+The reference observation covers synthetic queries and selected-window AX/pixel
+captures, not reference clipboard/paste execution. Copy All Emojis from Section,
+Save as Snippet, exact tone-menu/keep-open transitions and full keyboard boundary
+equivalence remain open. Package/native fixture coverage is recorded in the
+linked evidence; Windows remains unverified by user choice.
 
 ### 2026-11-14 — File Search actions (partial R2)
 

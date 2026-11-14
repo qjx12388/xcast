@@ -1,0 +1,28 @@
+{
+  "reference": "Raycast 2.12.1.0 macOS arm64",
+  "binary_sha256": "0408c879737a9c6dbab2101d633f1caf4d0bf9308095e01899d1dcb3a1002696",
+  "date": "2026-11-14",
+  "method": "Process-scoped AX via scripts/acceptance/native-ax.swift and CG selected-window screencapture",
+  "files": {
+    "category-frequent.json": "819b3f6591c1308a7bbf4ecae360b40168089fb616f97995d6456cd36c505a35",
+    "no-match-loading.json": "3c23a038c8aa992b547b52ba87f3d7e9a40e986a1c4acffc87ceda9158173f27",
+    "settled-tab-loaded.json": "a0fbd59eabba0b9e914b2c0cae6af374d1a79e43349aac22ccb599f47fa0b1bd",
+    "tone-local.json": "1bc1c0fcbe72a879a32a2f3a69e079b114ca0b47080b6a8b4d4ee9ffa3b6ee62",
+    "no-match-loaded.json": "092493604960ed25b67458a76076b2af64e44a6c200eafc9db90cb773b94c43a",
+    "tone-ai.json": "e270a44bde1b9a9c1af1cde3b334a0fc228a92c21b37e773d3188440e23aed28",
+    "rocket-before-tab.json": "97d3088a6e4bb28f7971f80973bc7191c6ca6c4c913ff5bd38df884a7e663625",
+    "no-match-tab-loaded.json": "33f1ccf3c727103905df2af9b5743da3e2dea001786ec8aa2d21b66907abbfaa",
+    "settled-tab-loading.png": "4ce13a8548609d41db42bdafa6b192ace029e7a705088d8825228e9d7474d447",
+    "settled-tab-loading.json": "252344d0a6e0b72d013b32aacf344a898856958347058390eb3dbd843aa74f25",
+    "no-match-loaded.png": "7c8381c2d34beecd03060c4a5485d1bf0fa8f57a707c4a4c669a0e9c687e0f13",
+    "settled-tab-loaded.png": "6bfe4a2167fa69475ffa91962f53f786d3967e367328da872b7eddcc2635f206",
+    "no-match-tab-loading.json": "3c23a038c8aa992b547b52ba87f3d7e9a40e986a1c4acffc87ceda9158173f27",
+    "no-match-actions.json": "32dcd68097d54f513eeda077d8336940509384c12c1aa3d312983a7199fdea56",
+    "rocket-tab-4.json": "ce70641059408b8cb0e5c9ac6aa540670935e008b7c973716399ee4c14e0f98d",
+    "tone-ai.png": "fc83e433497e8940b2f110363ab9576d0247a03133f434fec60b04accd1317d2",
+    "category-smileys.json": "87cfa05809de1f0d5269d086ea07f93ea50600becf05d252be72ae5dc7ba411e",
+    "tone-actions.png": "e42b35ed45e15e04beb42323fdf9e046216f18b144600083873a98eb2d04d8b9",
+    "category-smileys.png": "964c729ce7a9efa21e0f4086ab18a1e26d06fb0c11810bfcb04d56603e7396ae",
+    "tone-actions.json": "a4551ec326193b77decb7a9603037ca0fe56afac45f042e8a3564689b38dc341"
+  }
+}

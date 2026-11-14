@@ -664,6 +664,14 @@ impl Launcher {
                 }
             }
         }
+        if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open && self.emoji_ai_mode {
+            if self.emoji_local_count > 0 {
+                nodes.push(node("emoji-results-heading", "AXStaticText", &format!("{} {}", crate::i18n::text("Results"), self.emoji_local_count), ""));
+            }
+            let count = self.entries.len().saturating_sub(self.emoji_local_count);
+            let label = if count > 0 { format!("{} {}", crate::i18n::text("AI Results"), count) } else { crate::i18n::text("AI Results") };
+            nodes.push(node("emoji-ai-results-heading", "AXStaticText", &label, ""));
+        }
         if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open {
             for (id, label) in [("emoji-category", "Category"), ("emoji-columns", "Grid Columns")] {
                 let mut item = node(id, "AXButton", &crate::i18n::text(label), "");

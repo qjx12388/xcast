@@ -40,13 +40,20 @@ class Provider(BaseHTTPRequestHandler):
             release_slow.wait(10)
             value = "❄️"
         elif "xcastfail" in prompt:
-            self.send_error(503)
-            return
+            with lock:
+                failures = sum("xcastfail" in json.dumps(item) for item in requests)
+            if failures == 1:
+                self.send_error(503)
+                return
+            value = "🚀"
+        elif "dollar sign" in prompt:
+            value = "$"
         elif "xcastfresh" in prompt or "xcasttone" in prompt or "rocket" in prompt:
             value = "👍"
         else:
             value = "🚀"
-        event = json.dumps({"choices": [{"delta": {"content": json.dumps([value], ensure_ascii=False)}}]}, ensure_ascii=False)
+        values = [value, "🚀"] if '"rocket"' in prompt else [value]
+        event = json.dumps({"choices": [{"delta": {"content": json.dumps(values, ensure_ascii=False)}}]}, ensure_ascii=False)
         payload = ("data: " + event + "\n\ndata: [DONE]\n\n").encode()
         try:
             self.send_response(200)
@@ -134,6 +141,10 @@ try:
             with lock:
                 return any(term in json.dumps(body, ensure_ascii=False) for body in requests)
 
+        def request_count(term):
+            with lock:
+                return sum(term in json.dumps(body, ensure_ascii=False) for body in requests)
+
         def count(value):
             rows = query("SELECT launches FROM launcher_usage WHERE id=?", ("emoji:" + value,))
             return rows[0][0] if rows else 0
@@ -166,13 +177,32 @@ try:
                     run("xdotool", "windowsize", window, "750", "760")
                 copy("🚀")
                 assert preferences()["custom_keywords"]["🚀"] == "existingkeyword"
+                automatic_requests = request_count("xcastautomatic")
+                key("ctrl+alt+Right")
+                copy("🚀")
+                assert request_count("xcastautomatic") == automatic_requests, "Category change refreshed AI"
+                key("ctrl+alt+Left")
                 search("rocket")
                 key("Tab")
-                wait_for(lambda: request_seen("rocket"), "AI alternatives request")
+                wait_for(lambda: request_seen("rocket"), "AI suggestions for local match")
                 time.sleep(1)
                 copy("👍")
-                key("Tab")
+                if os.environ.get("XCAST_EMOJI_AI_CATEGORY_BEFORE"):
+                    run("import", "-window", window, os.environ["XCAST_EMOJI_AI_CATEGORY_BEFORE"])
+                before_category = request_count("rocket")
+                key("ctrl+alt+Right")
+                if os.environ.get("XCAST_EMOJI_AI_CATEGORY_AFTER"):
+                    run("import", "-window", window, os.environ["XCAST_EMOJI_AI_CATEGORY_AFTER"])
+                copy("👍")
+                key("Right")
                 copy("🚀")
+                assert request_count("rocket") == before_category, "Category change refreshed AI"
+                key("ctrl+alt+Left")
+                before_refresh = request_count("rocket")
+                key("Tab")
+                wait_for(lambda: request_count("rocket") > before_refresh, "refresh AI suggestions")
+                time.sleep(1)
+                copy("👍")
                 search("xcastslow")
                 wait_for(slow_started.is_set, "slow request")
                 search("xcastfresh")
@@ -184,11 +214,23 @@ try:
                 search("xcastfail")
                 wait_for(lambda: request_seen("xcastfail"), "failed provider request")
                 time.sleep(1)
-                search("rocket")
+                key("Tab")
+                wait_for(lambda: request_count("xcastfail") >= 2, "retry failed provider request")
+                time.sleep(1)
                 copy("🚀")
                 stop()
                 seed(save_ai_keywords=True)
                 start(log)
+                search("dollar sign")
+                key("Tab")
+                wait_for(lambda: request_seen("dollar sign"), "duplicate local and AI result")
+                time.sleep(1)
+                key("Up")
+                copy("$")
+                assert "dollar sign" not in preferences()["custom_keywords"].get("$", "")
+                key("Down")
+                copy("$")
+                wait_for(lambda: "dollar sign" in preferences()["custom_keywords"].get("$", ""), "AI duplicate saves query")
                 search("xcastunicode")
                 wait_for(lambda: request_seen("xcastunicode"), "Unicode-copy request")
                 time.sleep(1)
@@ -222,7 +264,7 @@ try:
                         messages = body["messages"]
                         assert len([m for m in messages if m.get("role") == "user"]) == 1
                         assert all(m.get("role") in ("system", "user") and isinstance(m.get("content"), str) for m in messages)
-                print("PASS: isolated X11 emoji AI opt-in, alternatives, cancellation, failure recovery, exact copy and keyword persistence")
+                print("PASS: isolated X11 emoji AI opt-in, local and AI results, refresh and retry, cancellation, duplicate provenance, exact copy and keyword persistence")
             except Exception:
                 log.flush()
                 print((root / "launcher.log").read_text(), file=sys.stderr)

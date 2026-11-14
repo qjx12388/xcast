@@ -4044,10 +4044,15 @@
     "停止儲存 AI 關鍵字",
     "AI キーワードの保存を停止"
   ],
-  "AI suggestions send your search to your configured AI provider. Tab switches results.": [
-    "AI 建议会将搜索发送至已配置的 AI 服务提供商。按 Tab 切换结果。",
-    "AI 建議會將搜尋傳送至已設定的 AI 服務供應商。按 Tab 切換結果。",
-    "AI 候補は検索内容を設定済みの AI プロバイダーに送信します。Tab で結果を切り替えます。"
+  "AI suggestions send your search to your configured AI provider. Tab generates new suggestions.": [
+    "AI 建议会将搜索发送至已配置的 AI 服务提供商。按 Tab 生成新的建议。",
+    "AI 建議會將搜尋傳送至已設定的 AI 服務供應商。按 Tab 產生新的建議。",
+    "AI 候補は検索内容を設定済みの AI プロバイダーに送信します。Tab で新しい候補を生成します。"
+  ],
+  "Results": [
+    "结果",
+    "結果",
+    "結果"
   ],
   "AI Results": [
     "AI 结果",
