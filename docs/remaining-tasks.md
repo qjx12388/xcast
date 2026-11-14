@@ -21,10 +21,17 @@ Entries, with asynchronous profile-scoped caching and initial/favorite fallback.
 The Linux real-window pixel check and Windows executable extraction are covered;
 installed-UWP and every icon-theme/package variation are not universally proven.
 
-Next steps are real Windows desktop focus, real GPU/Wayland compositor,
+Account-free local AI conversations now share the macOS OpenAI/Anthropic protocol,
+history, attachment and bounded-tool core. Windows/Linux have native streaming,
+stop/retry/follow-up, picker-granted text attachments, encrypted history/private
+mode and the `ai-provider` CLI. Linux uses a mode-0600 key file and Windows DPAPI;
+macOS Keychain scope and the encryption format remain compatible. See
+[AI acceptance](evidence/2026-11-13-cross-platform-ai/README.md) for the actual
+loopback and Linux X11 coverage.
+
+Next steps are real Windows desktop focus/picker, real GPU/Wayland compositor,
 physical-input/IME and accessibility acceptance, tray/autostart integration,
-and porting AI/sync/extension screens and system
-tools. Wayland global shortcuts and window raising need compositor/portal
+and porting private-sync/extension screens and system tools. Wayland global shortcuts and window raising need compositor/portal
 support. Phone/tablet clients follow desktop work; no mobile client is
 implemented. See the feature matrix for current boundaries.
 

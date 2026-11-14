@@ -18,12 +18,15 @@ Mobile and tablet clients follow the desktop work and are not implemented.
 | Global shortcut | Option+Space, configurable | Ctrl+Alt+Space; Windows and X11 only |
 | Native application icons | Yes | Win32/UWP and Linux icons; initial/favorite fallback |
 | Clipboard history, text expansion, file indexing | Yes | Not connected |
-| AI, private sync, Docker extensions, account/team screens | Yes | Not connected |
+| Local AI conversations | Templates, selected-text input, streaming, history, attachments and bounded tools | OpenAI/Anthropic streaming, history, attachments and bounded tools; no templates or selected-text capture |
+| Private sync, Docker extensions, account/team screens | Yes | Not connected |
 | Phone/tablet | No | Deferred |
 
-Local features require no account, service or Docker. This client does not
-request AI endpoints. Existing Docker services remain available separately;
-their existence does not imply that the new desktop entry can use them yet.
+Local features require no account or Docker. AI needs a user-configured provider;
+only **Check Models**, **Send to AI** and the equivalent CLI commands make provider
+requests. Startup, opening **AI Commands** and opening its configuration do not.
+Existing Docker services remain available separately; their existence does not
+imply that the new desktop entry can use them yet. See [local AI setup](local-ai.md).
 
 ## Build and run
 
@@ -117,7 +120,7 @@ every installed-UWP packaging variation are not universally supported.
 | Up / Down / Enter | Select / open or copy |
 | Ctrl+L / Ctrl+S / Ctrl+N | Create link / snippet / note |
 | Ctrl+E / Ctrl+D / Ctrl+F | Edit / request deletion / toggle favorite |
-| Ctrl+Enter / Escape | Save form / cancel, clear query, or minimize |
+| Ctrl+Enter / Escape | Save form or send AI input / cancel, leave AI, clear query, or minimize |
 | Tab in a form | Switch title/content focus |
 | Ctrl+R | Refresh applications |
 | Ctrl+Shift+L | Cycle system, English, 简体中文, 繁體中文, 日本語 |
@@ -178,7 +181,8 @@ compositor support for xdg-activation.
 | Windows | `%LOCALAPPDATA%\XCast` (`APPDATA` fallback) |
 | Linux | `$XDG_DATA_HOME/xcast` or `~/.local/share/xcast` |
 
-The directory holds `xcast.sqlite`, `language.json`, `appearance.json` and the
+The directory holds `xcast.sqlite`, `language.json`, `appearance.json`, optional
+`ai-provider.json`/encrypted AI history and its platform-protected key, and the
 profile-local `icons` cache.
 `XCAST_DATA_DIR` overrides it for an isolated profile, including tests. The new
 entry does not automatically migrate files across machines and does not sync.
@@ -196,9 +200,11 @@ Raw OS errors and application names are not translated.
 
 ## Acceptance boundary
 
-See the [desktop preview evidence](evidence/2026-11-12-cross-platform/README.md)
-and [single-instance evidence](evidence/2026-11-13-single-instance-activation/README.md)
-for actual checks. Windows/Linux CI checks compilation and automated logic;
+See the [desktop preview evidence](evidence/2026-11-12-cross-platform/README.md),
+[single-instance evidence](evidence/2026-11-13-single-instance-activation/README.md)
+and [local AI evidence](evidence/2026-11-13-cross-platform-ai/README.md) for actual
+checks. AI acceptance uses only an owned loopback stub, never a real provider.
+Windows/Linux CI checks compilation and automated logic;
 native GPU, physical keyboard/IME, screen reader, multi-monitor, packaged
 installation on a clean system and long-running acceptance remain separate work. Phone/tablet UI,
 cross-device sync and desktop feature parity remain follow-up implementation.

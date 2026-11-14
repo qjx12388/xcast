@@ -2903,3 +2903,24 @@ menu/Dock Quit and actual Dock/Finder icon captures. Desktop tests passed 277/27
 See [Dock/Finder evidence](evidence/2026-11-12-dock-finder/README.md) for scope and
 screenshots. Hardware keyboard/IME, human VoiceOver, clean-Mac and notarization
 acceptance remain deferred; this does not establish full Raycast parity.
+
+
+### 2026-11-13 — Windows/Linux local AI conversations
+
+The separate `xcast-launcher` now exposes account-free AI Commands and an
+`ai-provider init|models|ask` CLI on Windows/Linux. The macOS client retains its
+existing templates and native adapter while sharing the OpenAI Chat Completions
+and Anthropic Messages protocol, bounded tools, granted text attachments,
+history and encryption implementation. The old macOS Keychain names and
+encryption domains/AAD are unchanged; a known-answer fixture covers the old
+history envelope. Linux protects its history key with a mode-0600 file and
+Windows uses current-user DPAPI.
+
+Opening the command or configuration makes no request. Sending and Check Models
+are explicit network actions. Provider/model/protocol drift requires a new
+conversation; private mode keeps new conversations in memory. Output is plain
+text, and tools remain limited to opt-in calculation and search within explicitly
+shared attachments. Acceptance uses owned loopback stubs only. See
+[configuration](local-ai.md) and [cross-platform AI evidence](evidence/2026-11-13-cross-platform-ai/README.md).
+Real provider behavior, native Windows picker/window behavior, Wayland, physical
+IME and assistive technology remain outside that acceptance.
