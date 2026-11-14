@@ -260,7 +260,7 @@ def x11_acceptance(root, protocol):
             assert request_count(protocol) == initial_requests, "opening setup made a provider request"
             config.write_text(json.dumps(settings(protocol)))
             config.chmod(0o600)
-            click(100, 208)
+            click(100, 235)
             wait_for(lambda: sum(item["protocol"] == protocol and item["body"] is None
                                  for item in requests) > initial_model_requests,
                      "manual model check", process)
