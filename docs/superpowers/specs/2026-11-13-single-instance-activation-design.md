@@ -94,10 +94,11 @@ kernel object lifetime handles process crashes without stale lock files.
 4. For a secondary, deliver one activation request over D-Bus when available,
    otherwise over the platform-local channel. Exit `0` only after the primary
    confirms that the request entered its activation queue.
-5. In the primary GUI, coalesce repeated activation notifications, call
-   `window.activate_window()`, and focus the same title/content input target
-   used by the global shortcut. Do not modify the current model, query,
-   selection, or form.
+5. In the primary GUI, coalesce repeated activation notifications and call
+   `window.activate_window()`. For root search, focus the search input; for an
+   open form, retain the currently focused title/body field without forcing a
+   focus change. Global shortcuts use the same path. Do not modify the current
+   model, query, selection, focus, or form.
 
 The activation queue holds at most 16 notifications. Repeated requests may
 coalesce while an activation is already pending. The D-Bus, socket, and pipe

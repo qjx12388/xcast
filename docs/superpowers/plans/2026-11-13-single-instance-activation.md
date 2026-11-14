@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- Preserve the current query, selection, and unsaved form state on every activation.
+- Preserve the current query, selection, unsaved form state, and focused title/body field on every activation.
 - `--list-apps` never claims the GUI instance.
 - One primary per `XCAST_DATA_DIR`; distinct data directories remain independent.
 - Activation failure exits the secondary nonzero and never opens another window.
@@ -524,10 +524,9 @@ Extract the existing lines into a helper with the concrete GPUI types already us
 ```rust
 fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
     window.activate_window();
-    window.focus(&this.editor.as_ref().map_or_else(
-        || this.input.focus_handle(cx),
-        |editor| editor.title.focus_handle(cx),
-    ));
+    if this.editor.is_none() {
+        window.focus(&this.input.focus_handle(cx));
+    }
 }
 ```
 
