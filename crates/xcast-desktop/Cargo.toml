@@ -8,7 +8,7 @@ license.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-xcast-core = { path = "../xcast-core" }
+xcast-core = { path = "../xcast-core", features = ["ai"] }
 gpui = "0.2.2"
 global-hotkey = "0.9.0"
 unicode-segmentation = "1"

@@ -39,8 +39,8 @@ use xcast_core::{
     EntryKind, LauncherUsage, Store,
 };
 mod accessibility;
-mod ai_chat;
-mod local_ai;
+mod ai_views;
+use xcast_core::{ai as core_ai, ai_history};
 mod cloud;
 mod i18n;
 mod app_catalog;
@@ -2829,7 +2829,7 @@ fn extension_detail_rows(
 
 struct Launcher {
     pending_layout: Option<theme::Layout>,
-    ai_history: ai_chat::History,
+    ai_history: ai_history::History,
     ai_generation: Arc<std::sync::atomic::AtomicU64>,
     host_form: Option<HostForm>,
     ax_focus: Option<String>,
@@ -4631,17 +4631,21 @@ impl Launcher {
     fn provider_action(&mut self, mut view: serde_json::Value, action: &str, cx: &mut Context<Self>) -> Result<()> {
         match action {
             "local-send" => {
-                let settings = local_ai::settings(&view)?;
-                let prompt = local_ai::prompt(local_ai::field(&view,"command").as_str().unwrap_or("ask"), local_ai::field(&view,"prompt").as_str().unwrap_or(""), local_ai::field(&view,"input").as_str().unwrap_or(""))?;
-                let documents: Vec<local_ai::Document> = serde_json::from_value(view["documents"].clone())?;
-                let tools = local_ai::field(&view,"tools").as_bool().unwrap_or(false);
-                local_ai::validate_documents(&documents)?;
+                let settings = ai_views::settings(&view)?;
+                let prompt = core_ai::prompt(ai_views::field(&view,"command").as_str().unwrap_or("ask"), ai_views::field(&view,"prompt").as_str().unwrap_or(""), ai_views::field(&view,"input").as_str().unwrap_or(""))?;
+                let documents: Vec<core_ai::Document> = serde_json::from_value(view["documents"].clone())?;
+                let tools = ai_views::field(&view,"tools").as_bool().unwrap_or(false);
+                core_ai::validate_documents(&documents)?;
                 let id = if let Some(id) = view["conversationId"].as_str() {
                     let chat = self.ai_history.get_mut(id)?;
-                    local_ai::check_conversation(&settings,chat)?;
+                    core_ai::check_conversation(&settings,chat)?;
                     chat.tools = tools; chat.documents = documents;
                     id.to_owned()
-                } else {self.ai_history.start_provider(&settings,tools,documents)?};
+                } else {
+                    let id = self.ai_history.start_provider(&settings,tools,documents)?;
+                    self.ai_history.get_mut(&id)?.team_name = i18n::text("AI Commands");
+                    id
+                };
                 return self.send_ai(id,prompt,cx);
             },
             "local-selected" | "local-clipboard" => {
@@ -4649,19 +4653,19 @@ impl Launcher {
                     clipboard::request(&serde_json::json!({"method":"read_text","respect_privacy":true}))?["text"].as_str().context("Clipboard has no available text")?.to_owned()
                 };
                 anyhow::ensure!(input.len() <= 40_000, "AI input exceeds 40000 bytes");
-                local_ai::set_field(&mut view,"input",input.into());
+                ai_views::set_field(&mut view,"input",input.into());
             },
-            "local-remove" => local_ai::attach(&mut view,vec![]),
+            "local-remove" => ai_views::attach(&mut view,vec![]),
             "local-attach" => {
                 let session = view["session"].clone();
                 let receiver = cx.prompt_for_paths(PathPromptOptions {files:true,directories:false,multiple:true,prompt:Some(i18n::text("Choose Text Attachments…").into())});
                 cx.spawn(async move |this,cx| {
                     let paths = match receiver.await {Ok(Ok(Some(paths))) => paths, _ => return};
-                    let result = cx.background_executor().spawn(async move {local_ai::documents(&paths)}).await;
+                    let result = cx.background_executor().spawn(async move {ai_views::documents(&paths)}).await;
                     let _ = this.update(cx, |launcher,cx| {
                         if !matches!(&launcher.mode,Mode::ExtensionView {view,..} if view["xcastLocalAI"] == true && view["session"] == session) {return;}
                         match result {
-                            Ok(documents) => {if let Mode::ExtensionView {view,..} = &mut launcher.mode {local_ai::attach(view,documents);}},
+                            Ok(documents) => {if let Mode::ExtensionView {view,..} = &mut launcher.mode {ai_views::attach(view,documents);}},
                             Err(error) => launcher.status = Some(error.to_string()),
                         }
                         cx.notify();
@@ -4669,20 +4673,20 @@ impl Launcher {
                 }).detach();
                 return Ok(());
             },
-            "local-config" => {Command::new("open").arg("-t").arg(local_ai::init()?).spawn()?; return Ok(());},
+            "local-config" => {Command::new("open").arg("-t").arg(core_ai::init()?).spawn()?; return Ok(());},
             "local-check" => {
-                let settings = local_ai::settings(&view)?;
+                let settings = ai_views::settings(&view)?;
                 let session = view["session"].clone();
                 self.status = Some(i18n::text("Checking AI models…"));
                 cx.spawn(async move |this,cx| {
-                    let result = cx.background_executor().spawn(async move {local_ai::models(&settings)}).await;
+                    let result = cx.background_executor().spawn(async move {core_ai::models(&settings)}).await;
                     let _ = this.update(cx, |launcher,cx| {
                         if !matches!(&launcher.mode,Mode::ExtensionView {view,..} if view["xcastLocalAI"] == true && view["session"] == session) {return;}
                         launcher.status = Some(match result {Ok(models) => models.join(", "),Err(error) => error.to_string()}); cx.notify();
                     });
                 }).detach(); return Ok(());
             },
-            "local-history" => {self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:self.ai_history.list()},"","",cx);return Ok(());},
+            "local-history" => {self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:ai_views::list(&self.ai_history)},"","",cx);return Ok(());},
             _ => return Ok(()),
         }
         // Preserve the active field and selection when filling or removing input.
@@ -4694,13 +4698,13 @@ impl Launcher {
     fn send_ai(&mut self, id: String, prompt: String, cx: &mut Context<Self>) -> Result<()> {
         let chat = self.ai_history.get(&id)?;
         let provider = if chat.protocol.is_empty() {None} else {
-            let settings = local_ai::settings(&serde_json::Value::Null)?;
-            local_ai::check_conversation(&settings,chat)?;
+            let settings = ai_views::settings(&serde_json::Value::Null)?;
+            core_ai::check_conversation(&settings,chat)?;
             Some(settings)
         };
         let messages = self.ai_history.send(&id, &prompt)?;
         let chat = self.ai_history.get(&id)?.clone();
-        self.set_mode(Mode::ExtensionView {title:i18n::text(if chat.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:self.ai_history.view(&id,true)?}, "", "Escape to return",cx);
+        self.set_mode(Mode::ExtensionView {title:i18n::text(if chat.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:ai_views::view(&self.ai_history,&id,true)?}, "", "Escape to return",cx);
         let generation = self.ai_generation.load(Ordering::Relaxed);
         let guard = self.ai_generation.clone();
         let (tx,rx) = std::sync::mpsc::sync_channel::<Result<Option<String>>>(32);
@@ -4711,7 +4715,7 @@ impl Launcher {
                 tx.send(Ok(Some(chunk.into()))).context("AI view closed")?;
                 Ok(())
             };
-            let result = if let Some(settings) = provider { local_ai::run(&settings, &messages, &chat.documents, chat.tools, active, output) }
+            let result = if let Some(settings) = provider { core_ai::run(&settings, &messages, &chat.documents, chat.tools, &core_ai::RunLabels { shared_sources: &i18n::text("Shared Sources"), read_only_tool: &i18n::text("Read-only Tool") }, active, output) }
                 else {crate::saas::chat_stream(&chat.server, &chat.team, &chat.model, &messages, output)};
             let _ = tx.send(result.map(|_|None));
         });
@@ -4735,13 +4739,13 @@ impl Launcher {
                 if chunks.is_empty() && completed.is_none() { return true; }
                 if let Err(error) = launcher.ai_history.append(&id,&chunks) {completed=Some(Err(error));}
                 let running = completed.is_none();
-                if let Ok(model) = launcher.ai_history.view(&id,running) {
+                if let Ok(model) = ai_views::view(&launcher.ai_history,&id,running) {
                     if let Mode::ExtensionView {view,..} = &mut launcher.mode { *view=model; }
                 }
                 if let Some(result) = completed.take() {
                     launcher.ai_generation.fetch_add(1,Ordering::Relaxed);
                     launcher.status = result.err().map(|error|error.to_string());
-                    if let Err(error) = launcher.ai_history.save(&ai_chat::path()) {launcher.status=Some(error.to_string());}
+                    if let Err(error) = launcher.ai_history.save(&ai_history::path()) {launcher.status=Some(error.to_string());}
                 }
                 cx.notify(); running
             }).unwrap_or(false);
@@ -5709,7 +5713,7 @@ impl Launcher {
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
         self.ai_generation.fetch_add(1, Ordering::Relaxed);
         if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAi"].is_string()) {
-            if let Err(error) = self.ai_history.save(&ai_chat::path()) { self.status = Some(error.to_string()); }
+            if let Err(error) = self.ai_history.save(&ai_history::path()) { self.status = Some(error.to_string()); }
         }
         if matches!(self.mode, Mode::Search) && !matches!(mode, Mode::Search) {
             self.search_parent = Some((self.input.read(cx).text().to_owned(), self.entries.get(self.selected).map(|entry| entry.id.clone())));
@@ -6358,10 +6362,10 @@ impl Launcher {
                         "new-ai" => return self.execute_entry_inner(Entry {id:"xcast:ai-commands".into(), kind:EntryKind::Command,title:String::new(),subtitle:String::new(),target:String::new()},None,cx),
                         "open-ai" | "stop-ai" => {
                             self.status = None;
-                            self.set_mode(Mode::ExtensionView {title:i18n::text(if self.ai_history.get(&id)?.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:self.ai_history.view(&id,false)?}, "", "Escape to return",cx);
+                            self.set_mode(Mode::ExtensionView {title:i18n::text(if self.ai_history.get(&id)?.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:ai_views::view(&self.ai_history,&id,false)?}, "", "Escape to return",cx);
                         },
                         "retry-ai" => {
-                            if !self.ai_history.get(&id)?.protocol.is_empty() {local_ai::check_conversation(&local_ai::settings(&serde_json::Value::Null)?,self.ai_history.get(&id)?)?;}
+                            if !self.ai_history.get(&id)?.protocol.is_empty() {core_ai::check_conversation(&ai_views::settings(&serde_json::Value::Null)?,self.ai_history.get(&id)?)?;}
                             let original = self.ai_history.get(&id)?.messages.clone();
                             let prompt = self.ai_history.retry(&id)?;
                             if let Err(error) = self.send_ai(id.clone(), prompt, cx) {self.ai_history.get_mut(&id)?.messages = original; return Err(error);}
@@ -6369,10 +6373,10 @@ impl Launcher {
                         "continue-ai" => {
                             let chat = self.ai_history.get(&id)?;
                             if !chat.protocol.is_empty() {
-                                let mut form = local_ai::form(&local_ai::load()?);
+                                let mut form = ai_views::form(&core_ai::load()?);
                                 form["conversationId"] = id.into();
-                                local_ai::attach(&mut form,chat.documents.clone());
-                                local_ai::set_field(&mut form,"tools",chat.tools.into());
+                                ai_views::attach(&mut form,chat.documents.clone());
+                                ai_views::set_field(&mut form,"tools",chat.tools.into());
                                 self.set_mode(Mode::ExtensionView {title:i18n::text("Continue Conversation…"),view:form},"","",cx);
                                 return Ok(());
                             }
@@ -6397,16 +6401,16 @@ impl Launcher {
                         },
                         "private-ai" | "clear-ai" => {
                             // Leaving the active conversation cancels its stream before the next update.
-                            if action == "private-ai" { self.ai_history.toggle_private(&ai_chat::path())?; }
-                            else { self.ai_history.clear(&ai_chat::path())?; }
-                            self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:self.ai_history.list()}, "", "",cx);
+                            if action == "private-ai" { self.ai_history.toggle_private(&ai_history::path())?; }
+                            else { self.ai_history.clear(&ai_history::path())?; }
+                            self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:ai_views::list(&self.ai_history)}, "", "",cx);
                         },
                         "delete-ai" | "ai-history" => {
                             if action == "delete-ai" {
                                 self.ai_history.conversations.retain(|chat|chat.id != id);
-                                self.ai_history.save(&ai_chat::path())?;
+                                self.ai_history.save(&ai_history::path())?;
                             }
-                            self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:self.ai_history.list()}, "", "",cx);
+                            self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:ai_views::list(&self.ai_history)}, "", "",cx);
                         },
                         _ => {},
                     }
@@ -7540,7 +7544,7 @@ impl Launcher {
                                 let team = field["value"].as_str().unwrap_or("");
                                 let name = field["options"].as_array().and_then(|options| options.iter().find(|option| option["value"] == team))
                                     .and_then(|option| option["title"].as_str()).unwrap_or("");
-                                self.ai_history.start(team, name)?
+                                self.ai_history.start(team, name, crate::saas::base_url()?.to_string())?
                             };
                         let model = view["fields"][2]["value"].as_str().unwrap_or("");
                         anyhow::ensure!(model.len() <= 256 && !model.chars().any(char::is_control), "Invalid AI model");
@@ -8421,11 +8425,11 @@ impl Launcher {
         }
         if entry.id == "xcast:calculator-history" { return self.open_calculator_history(cx); }
         if entry.id == "xcast:ai-commands" {
-            self.set_mode(Mode::ExtensionView {title:i18n::text("AI Commands"),view:local_ai::form(&local_ai::load()?)},"","",cx);
+            self.set_mode(Mode::ExtensionView {title:i18n::text("AI Commands"),view:ai_views::form(&core_ai::load()?)},"","",cx);
             return Ok(());
         }
         if entry.id == "xcast:saas-ai" {
-            self.set_mode(Mode::ExtensionView { title:i18n::text("Conversations"), view:self.ai_history.list() }, "", "", cx);
+            self.set_mode(Mode::ExtensionView { title:i18n::text("Conversations"), view:ai_views::list(&self.ai_history) }, "", "", cx);
             return Ok(());
         }
         if entry.id == "xcast:saas-ai-new" {
@@ -11426,7 +11430,7 @@ fn main() -> Result<()> {
                 return saas::get(&["v1", "teams", &args[1], "billing"]);
             }
             "entitlements" if args.len() == 2 => return saas::entitlements(&args[1]),
-            "ai-provider" => return local_ai::cli(&args[1..]),
+            "ai-provider" => return ai_views::cli(&args[1..]),
             "ai" if args.len() == 2 => return saas::chat(&args[1]),
             "diagnostics" if args.len() == 1 => {
                 let path = default_db_path().with_file_name("diagnostics.jsonl");
@@ -11682,7 +11686,7 @@ fn main() -> Result<()> {
                             )),
                             currency: currency::Currency::new(default_db_path().with_file_name("currency-rates.json")),
                             pending_layout: None,
-                        ai_history: ai_chat::History::load_preserving_errors(&ai_chat::path()),
+                        ai_history: ai_views::load_history_preserving_errors(&ai_history::path()),
                             ai_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             file_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             script_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),

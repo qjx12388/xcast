@@ -350,10 +350,10 @@ pub fn post_json(segments: &[&str]) -> Result<Value> {
 }
 
 /// Streams a bounded conversation through the existing authenticated SSE endpoint.
-pub fn chat_stream(server: &str, team: &str, model: &str, messages: &[crate::ai_chat::Message], on_chunk: impl FnMut(&str) -> Result<()>) -> Result<()> {
+pub fn chat_stream(server: &str, team: &str, model: &str, messages: &[xcast_core::ai_history::Message], on_chunk: impl FnMut(&str) -> Result<()>) -> Result<()> {
     let base = base_url()?;
     anyhow::ensure!(base.as_str() == server, "Cloud server changed; start a new conversation");
-    crate::ai_chat::validate_messages(messages)?;
+    xcast_core::ai_history::validate_messages(messages)?;
     anyhow::ensure!(!messages.is_empty(), "AI conversation is empty");
     let mut response = client()?
         .post(endpoint(

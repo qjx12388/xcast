@@ -8,6 +8,7 @@ use ring::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+#[derive(Clone)]
 pub struct Key([u8; 32]);
 
 #[derive(Serialize, Deserialize)]

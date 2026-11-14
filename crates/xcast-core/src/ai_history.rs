@@ -29,6 +29,12 @@ impl History {
     pub fn set_key(&mut self, key: crate::ai_key::Key) {
         self.key = Some(key);
     }
+    pub fn is_private(&self) -> bool {
+        self.private
+    }
+    pub fn load_error(&self) -> Option<&str> {
+        self.load_error.as_deref()
+    }
     pub fn load(path: &Path) -> Result<Self> {
         if path.with_extension("disabled").exists() { return Ok(Self { private: true, ..Self::default() }); }
         if !path.exists() { return Ok(Self::default()); }
