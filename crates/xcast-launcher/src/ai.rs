@@ -273,8 +273,12 @@ enum AiAction {
 
 fn button(label: &str, action: AiAction, cx: &mut Context<Launcher>) -> AnyElement {
     let colors = theme::palette(cx);
+    let element_id = match &action {
+        AiAction::OpenChat(id) | AiAction::DeleteChat(id) => format!("{label}:{id}"),
+        _ => label.to_owned(),
+    };
     div()
-        .id(SharedString::from(label.to_owned()))
+        .id(SharedString::from(element_id))
         .px_3()
         .py_2()
         .rounded_md()

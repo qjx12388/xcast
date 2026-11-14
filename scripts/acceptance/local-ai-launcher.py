@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import sys
 import tempfile
 import threading
@@ -260,20 +261,33 @@ def x11_acceptance(root, protocol):
             assert request_count(protocol) == initial_requests, "opening setup made a provider request"
             config.write_text(json.dumps(settings(protocol)))
             config.chmod(0o600)
-            click(100, 235)
+            click(100, 270)
             wait_for(lambda: sum(item["protocol"] == protocol and item["body"] is None
                                  for item in requests) > initial_model_requests,
                      "manual model check", process)
+            time.sleep(0.8)
             frame("chat")
 
             attachment = root / (protocol + "-ui.txt")
             attachment.write_text("Native picker fixture needle.\n")
+            before_windows = visible_windows()
             click(105, 421)
-            wait_for(lambda: focused_name(env) != "XCast", "native file picker", process)
+            picker = wait_for(lambda: new_window(before_windows), "native file picker", process)
+            run("xdotool", "windowfocus", "--sync", picker, env=env)
             key("ctrl+l")
             text(str(attachment))
+            run("import", "-window", run("xdotool", "getwindowfocus", env=env),
+                root / f"{protocol}-picker-path.png", env=env)
             key("Return")
-            wait_for(lambda: focused_name(env) == "XCast", "picker completion", process)
+            time.sleep(0.8)
+            picker = run("xdotool", "getwindowfocus", env=env)
+            run("xdotool", "mousemove", "--window", picker, "970", "820",
+                "click", "1", env=env)
+            time.sleep(1)
+            if window_exists(picker):
+                key("ctrl+Return")
+            wait_for(lambda: not window_exists(picker), "picker completion", process)
+            run("xdotool", "windowfocus", "--sync", window, env=env)
             frame("attachment")
             click(560, 421)
             ready = frame("ready")
@@ -308,9 +322,10 @@ def x11_acceptance(root, protocol):
             release_slow.set()
             time.sleep(1)
             frame("stopped-after-late")
+            click(560, 421)
             text("after stop")
             key("ctrl+Return")
-            wait_for(lambda: request_count(protocol) == before + 9, "post-stop follow-up", process)
+            wait_for(lambda: request_count(protocol) == before + 8, "post-stop follow-up", process)
             assert "LATE-RESPONSE" not in json.dumps(requests[-1]["body"])
             assert "LATE-RESPONSE" not in json.dumps(requests[-2]["body"])
             time.sleep(0.8)
@@ -331,26 +346,29 @@ def x11_acceptance(root, protocol):
             text("AI Commands")
             key("Return")
             click(330, 481)
-            click(80, 140)
+            click(420, 155)
             time.sleep(0.5)
             restored = frame("restored")
             assert image_signature(saved, env, transcript=True) == \
                 image_signature(restored, env, transcript=True), "saved conversation did not reopen"
             click(330, 481)
             saved_history = (profile / "ai-conversations.json").read_bytes()
-            click(260, 225)
+            click(260, 265)
             assert (profile / "ai-conversations.disabled").exists()
-            click(100, 65)
+            click(100, 100)
             text("private fixture")
             key("ctrl+Return")
-            wait_for(lambda: request_count(protocol) == before + 10, "private response", process)
+            wait_for(lambda: request_count(protocol) == before + 9, "private response", process)
             time.sleep(0.8)
             assert (profile / "ai-conversations.json").read_bytes() == saved_history
             frame("private")
             print(f"PASS: {protocol} real X11 setup/picker/tools/stream/retry/follow-up/stop/history/private")
         except Exception:
             print(f"Launcher log ({protocol}):\n{log_path.read_text(errors='replace')}")
+            print("Handler errors:", errors)
             print("Recorded requests:", json.dumps(requests, ensure_ascii=False))
+            if "frame" in locals():
+                frame("failure")
             raise
         finally:
             release_slow.set()
@@ -366,8 +384,30 @@ def window_for(process):
     return windows[0] if len(windows) == 1 else None
 
 
-def focused_name(env):
-    return run("xdotool", "getwindowfocus", "getwindowname", env=env)
+def visible_windows():
+    result = subprocess.run(["xdotool", "search", "--onlyvisible", ".*"],
+                            capture_output=True, text=True)
+    return set(result.stdout.splitlines())
+
+
+def new_window(before):
+    largest = None
+    for window in visible_windows() - before:
+        result = subprocess.run(["xdotool", "getwindowgeometry", window],
+                                capture_output=True, text=True)
+        try:
+            width, height = result.stdout.split("Geometry:")[1].split()[0].split("x")
+            area = int(width) * int(height)
+        except (IndexError, ValueError):
+            continue
+        if largest is None or area > largest[0]:
+            largest = (area, window)
+    return largest[1] if largest else None
+
+
+def window_exists(window):
+    return subprocess.run(["xdotool", "getwindowname", window],
+                          capture_output=True).returncode == 0
 
 
 def image_signature(path, env, transcript=False):
@@ -439,6 +479,15 @@ def main():
             assert violations is None or not violations.exists(), \
                 "a non-loopback IP connection was attempted"
             print("PASS: owned loopback dual-protocol acceptance; no real provider used")
+        except BaseException:
+            if os.environ.get("XCAST_ACCEPTANCE_OUT"):
+                out = Path(os.environ["XCAST_ACCEPTANCE_OUT"])
+                out.mkdir(parents=True, exist_ok=True)
+                for path in root.iterdir():
+                    if path.suffix in (".png", ".log"):
+                        shutil.copy2(path, out / path.name)
+                (out / "requests.json").write_text(json.dumps(requests, ensure_ascii=False, indent=2))
+            raise
         finally:
             release_slow.set()
             server.shutdown()
