@@ -101,6 +101,8 @@ struct Launcher {
     emoji_category: Option<String>,
     emoji_preferences: xcast_core::emoji_symbols::EmojiPreferences,
     emoji_variant_source: Option<String>,
+    emoji_variant_source_ai: bool,
+    emoji_variant_restore: Option<(bool, String)>,
     emoji_variant_query: String,
     emoji_variant_ai_query: Option<String>,
     emoji_ai: xcast_core::emoji_ai::Suggestions,
@@ -163,6 +165,10 @@ impl Launcher {
             this.selected = 0;
             this.scroll.scroll_to_item(0, ScrollStrategy::Top);
             this.refresh(cx);
+            if let Some((source_ai, id)) = this.emoji_variant_restore.take() {
+                this.selected = emoji_source_selection(&this.results, this.emoji_local_count, this.emoji_ai_showing, source_ai, Some(&id));
+                this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
+            }
         });
         let shortcut = std::env::var("XCAST_HOTKEY").unwrap_or_else(|_| "ctrl+alt+Space".into());
         let hotkeys = (|| -> Result<GlobalHotKeyManager> {
@@ -207,6 +213,8 @@ impl Launcher {
             emoji_category: None,
             emoji_preferences: Default::default(),
             emoji_variant_source: None,
+            emoji_variant_source_ai: false,
+            emoji_variant_restore: None,
             emoji_variant_query: String::new(),
             emoji_variant_ai_query: None,
             emoji_ai: Default::default(),
@@ -235,7 +243,7 @@ impl Launcher {
         if self.emoji_picker {
             let locale = i18n::emoji_locale();
             let query = self.input.read(cx).text().to_owned();
-            if self.emoji_ai_query != query {
+            if self.emoji_variant_source.is_none() && self.emoji_ai_query != query {
                 self.emoji_ai.clear();
                 self.emoji_ai_query = query.clone();
                 self.emoji_ai_showing = false;
@@ -243,9 +251,6 @@ impl Launcher {
             }
             self.results = if let Some(source) = &self.emoji_variant_source {
                 self.emoji_local_count = 0;
-                self.emoji_ai.clear();
-                self.emoji_ai_showing = false;
-                self.emoji_ai_alternatives = false;
                 let family = xcast_core::emoji_symbols::variants(source);
                 if query.trim().is_empty() {
                     family.into_iter().map(|symbol| emoji_entry(symbol, locale)).collect()
@@ -564,12 +569,14 @@ impl Launcher {
 
     fn leave_emoji_variants(&mut self, cx: &mut Context<Self>) {
         let source = self.emoji_variant_source.take();
+        let source_ai = std::mem::take(&mut self.emoji_variant_source_ai);
         self.emoji_variant_ai_query = None;
         let query = std::mem::take(&mut self.emoji_variant_query);
+        let id = source.map(|value| format!("emoji:{value}"));
+        self.emoji_variant_restore = id.as_ref().map(|id| (source_ai, id.clone()));
         self.input.update(cx, |input, cx| input.set_text(&query, cx));
         self.refresh(cx);
-        let id = source.map(|value| format!("emoji:{value}"));
-        self.selected = selection_after_refresh(&self.results, id.as_deref(), 0);
+        self.selected = emoji_source_selection(&self.results, self.emoji_local_count, self.emoji_ai_showing, source_ai, id.as_deref());
         self.scroll.scroll_to_item(self.selected_scroll_index(), ScrollStrategy::Top);
     }
 
@@ -688,6 +695,7 @@ impl Launcher {
                 Action::EmojiVariants => {
                     if let Some(entry) = self.results.get(self.selected) {
                         if xcast_core::emoji_symbols::variants(&entry.target).len() > 1 {
+                            self.emoji_variant_source_ai = self.emoji_ai_showing && self.selected >= self.emoji_local_count;
                             self.emoji_variant_ai_query = (self.emoji_ai_showing && self.selected >= self.emoji_local_count
                                 && self.emoji_ai.query() == self.input.read(cx).text().trim()
                                 && self.emoji_ai.values().contains(&entry.target))
@@ -1609,6 +1617,11 @@ fn emoji_ai_selection(results: &[Entry], local: usize, id: &str) -> Option<usize
     results.get(local..)?.iter().position(|entry| entry.id == id).map(|index| local + index)
 }
 
+fn emoji_source_selection(results: &[Entry], local: usize, sections: bool, source_ai: bool, id: Option<&str>) -> usize {
+    let (start, end) = emoji_section_bounds(if source_ai { local } else { 0 }, results.len(), local, sections);
+    (start + selection_after_refresh(&results[start..end], id, 0)).min(results.len().saturating_sub(1))
+}
+
 fn emoji_section_bounds(selected: usize, len: usize, local: usize, sections: bool) -> (usize, usize) {
     let local = local.min(len);
     if !sections { (0, len) } else if selected < local { (0, local) } else { (local, len) }
@@ -1948,6 +1961,17 @@ mod ai_cli_tests {
         results.extend(emoji_ai_entries(&values, English));
         assert_eq!(emoji_ai_selection(&results, 1, &results[0].id), Some(1));
         assert_eq!(emoji_ai_selection(&results, 1, "missing"), None);
+    }
+
+    #[test]
+    fn variant_source_returns_to_its_original_section() {
+        use xcast_core::emoji_symbols::EmojiLocale::English;
+        let results = emoji_ai_entries(&["👍".into(), "👍".into(), "👍🏻".into()], English);
+        let id = Some(results[0].id.as_str());
+        assert_eq!(emoji_source_selection(&results, 1, true, false, id), 0);
+        assert_eq!(emoji_source_selection(&results, 1, true, true, id), 1);
+        assert_eq!(emoji_source_selection(&results[..1], 1, true, true, id), 0);
+        assert_eq!(emoji_source_selection(&[], 0, true, true, None), 0);
     }
 
     #[test]

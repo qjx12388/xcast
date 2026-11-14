@@ -124,6 +124,15 @@ Both clients now implement section-wide space-separated copy and prefilled
 snippet drafts with preserved picker state and distinct same-name records
 ([reference and acceptance](evidence/2026-11-14-r2-emoji-section-snippet/README.md)).
 The existing snippet editors are reused; full editor fidelity remains open.
+The subsequent [tone/copy comparison](evidence/2026-11-14-r2-emoji-tone-keyboard/README.md)
+confirms macOS copy dismissal, the six tone labels/order and Option-Return for
+keep-open. XCast implements these bounded behaviors and reports paste dispatch
+separately from restoration failure. Native macOS checks pass repeated copy/shortcut
+reopen and two keep-open pastes with target receipt and picker focus restored.
+Linux tone-menu cancellation now preserves
+pending AI results and the selected local/AI duplicate, including deferred input
+updates. The installed reference matches the current public macOS ARM64 download
+version, 2.12.1.0 ([dated version evidence](evidence/2026-11-14-raycast-version-reference/reference.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -143,10 +152,12 @@ open. R1's outstanding acceptance gates remain release gates.
   within the [retained probe scope](evidence/2026-11-14-r2-emoji-ai-transitions/README.md).
   Copy All Emojis from Section and Save as Snippet now follow the bounded
   [copy/draft comparison](evidence/2026-11-14-r2-emoji-section-snippet/README.md).
-  Next, resolve exact tone actions and keep-open state using a disposable paste
-  target, verify keyboard section boundaries and in-flight Tab behavior, then
-  compare successful snippet-save return and the richer editor workflow.
-  Current keep-open probes were inconclusive; do not infer behavior from them.
+  Next, verify reference paste-with-tone execution, keyboard section boundaries
+  and in-flight Tab behavior, then compare successful snippet-save return and
+  the richer editor workflow. The copy-tone run establishes exact 👍🏽 copying,
+  dismissal and a HUD, without proving paste-tone behavior. The latest keep-open
+  probe delivered to the disposable editor but hid the reference window; retain
+  the working XCast restore behavior while its exact reference state is unresolved.
   Do not infer model/ranking fidelity from fixture responses.
   Account/provider/default-setting equivalence remains unverified.
   Continue reference inventory probes for

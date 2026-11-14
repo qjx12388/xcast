@@ -1,0 +1,40 @@
+{
+  "provenance": "Manual transcription of observed command output; not a raw machine-generated probe log. Captured AX and screenshots are separate files.",
+  "target": "Disposable XCast Emoji AI Acceptance editor",
+  "probes": [
+    {
+      "action": "Copy to Clipboard",
+      "editor_before": "TEST",
+      "editor_after": "TEST",
+      "clipboard_text": "👍",
+      "clipboard_origin": "com.raycast.macos",
+      "clipboard_stable_single_change_verified": true,
+      "original_clipboard_restored_byte_for_byte": true,
+      "frontmost_after": "disposable editor",
+      "raycast_ax_after_approximately_2_seconds": "empty"
+    },
+    {
+      "action": "Copy with Skin Tone: Medium",
+      "editor_before": "TEST",
+      "editor_after": "TEST",
+      "clipboard_text": "👍🏽",
+      "clipboard_origin": "com.raycast.macos",
+      "clipboard_stable_single_change_verified": true,
+      "original_clipboard_restored_byte_for_byte": true,
+      "frontmost_after": "disposable editor",
+      "raycast_ax_after_approximately_0_3_seconds": "Copied to clipboard HUD and Dismiss HUD button"
+    },
+    {
+      "action": "Paste and Keep Window Open",
+      "editor_before": "TEST",
+      "editor_after": "TEST👍",
+      "clipboard_text": "👍",
+      "clipboard_origin": "com.raycast.macos",
+      "clipboard_stable_single_change_verified": true,
+      "original_clipboard_restored_byte_for_byte": true,
+      "frontmost_after": "disposable editor",
+      "raycast_ax_after_approximately_2_seconds": "empty",
+      "raycast_window_capture_after_approximately_2_seconds": "black"
+    }
+  ]
+}

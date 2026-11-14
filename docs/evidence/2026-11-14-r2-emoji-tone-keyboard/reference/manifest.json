@@ -1,0 +1,28 @@
+{
+  "manifest_created_utc": "2026-11-14T21:41:42Z",
+  "capture_times_local": {
+    "delivery-menu.png": "2026-11-14T13:39:38-08:00",
+    "copy-menu.png": "2026-11-14T13:40:13-08:00",
+    "tone-submenu.png": "2026-11-14T13:40:37-08:00",
+    "tone-post-ax.json": "2026-11-14T13:40:38-08:00"
+  },
+  "time_source": "Original temporary file modification times; not independently timestamped. Manifest time is approximate command time.",
+  "application": {
+    "name": "Raycast",
+    "version": "2.12.1.0",
+    "architecture": "macOS arm64",
+    "executable": "/Applications/Raycast.app/Contents/MacOS/Raycast",
+    "sha256": "0408c879737a9c6dbab2101d633f1caf4d0bf9308095e01899d1dcb3a1002696"
+  },
+  "sha256": {
+    "README.md": "f0701ddd0396a00b70cc77fee876b61d4aaef5aab77c831f5cee215e02635786",
+    "copy-menu-ax.json": "97f9297f23149b9ed5a1371fd28f03ab3247f2504423f8f867d564e298cd7dbf",
+    "copy-menu.png": "8d8ea817fe331af8f4806f1c8d57187c820ee2d276e78c049423a5f4b864d8e6",
+    "delivery-menu-ax.json": "97f9297f23149b9ed5a1371fd28f03ab3247f2504423f8f867d564e298cd7dbf",
+    "delivery-menu.png": "5130a4c0dcfdb68ce9b7204c3e0dbc07ca0a030d888564dcd14893603216f671",
+    "probe-results.json": "10a0c2039ed229427215fb3fdefd07e5e74b48aef3b711502dfe59c48474d273",
+    "tone-post-ax.json": "0665cf6f662315d2ba7576fe831f6c548a13b7e4f4ad3208c4d63f3301ff4f2f",
+    "tone-submenu-ax.json": "973df383a9bbee89911bc375e4444b95ec9d33e10a3d25f45d274de8d814dc74",
+    "tone-submenu.png": "9990fdd2580d36dd5977d1f3b7352935b18b6c228369c2f446e805bbde938187"
+  }
+}

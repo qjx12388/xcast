@@ -61,7 +61,7 @@ class Provider(BaseHTTPRequestHandler):
             return
         elif 'xcastaiinvalid' in prompt:
             values = ['🚀', 'not-a-catalog-value']
-        elif 'xcastaifresh' in prompt:
+        elif 'xcastaifresh' in prompt or 'xcastaitone' in prompt:
             values = ['👍']
         elif 'rocket' in prompt and provider_mode['rocket_failure']:
             self.send_error(503)
@@ -91,7 +91,7 @@ provider = ThreadingHTTPServer(('127.0.0.1', 0), Provider)
 threading.Thread(target=provider.serve_forever, daemon=True).start()
 data = out / 'data'
 data.mkdir()
-(data / 'launcher-settings.json').write_text('{"hotkey":"alt+space"}')
+(data / 'launcher-settings.json').write_text('{"hotkey":"ctrl+alt+meta+F16"}')
 config = data / 'ai-provider.json'
 config.write_text(json.dumps({'protocol': 'openai', 'base_url': f'http://127.0.0.1:{provider.server_port}/v1', 'model': 'fixture', 'api_key': ''}))
 config.chmod(0o600)
@@ -246,6 +246,11 @@ def find(value, ai=False):
     wait(lambda: selected() == identifier, 'selected ' + identifier)
 
 
+def reopen_picker():
+    subprocess.run(['osascript', '-e', 'tell application "Finder" to activate', '-e', 'tell application "System Events" to key code 106 using {control down, option down, command down}'], check=True)
+    wait(lambda: not picker_hidden() and any(row.get('id') == 'input' for row in tree()), 'reopen picker')
+
+
 def copy(value, ai=False):
     global wrote
     find(value, ai)
@@ -253,6 +258,8 @@ def copy(value, ai=False):
     wrote = True
     key(36, 'using command down')
     wait_write(value)
+    wait(picker_hidden, 'ordinary copy hides picker')
+    reopen_picker()
 
 
 def set_flag(id, flag, value):
@@ -368,6 +375,33 @@ try:
     key(124)  # Right moves from the first AI result to its duplicate rocket.
     copy('🚀', ai=True)
     wait(lambda: 'rocket' in prefs()['custom_keywords']['🚀'].split(), 'AI duplicate learns query')
+    # Copy a specific tone from the AI result; the dispatched variant is learned,
+    # while the saved default tone remains untouched.
+    query('xcastaitone')
+    find('👍', ai=True)
+    previous_tone = prefs().get('default_skin_tone')
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        before_tone = dict(db.execute("SELECT id, launches FROM launcher_usage WHERE id LIKE 'emoji:%'"))
+    check_owned()
+    key(8, 'using {command down, option down}')
+    wait(lambda: has('👍🏽'), 'copy tone submenu')
+    for _ in range(3): key(125)
+    key(36)
+    wrote = True
+    wait_write('👍🏽')
+    wait(picker_hidden, 'tone copy hides picker')
+    wait(lambda: 'xcastaitone' in prefs()['custom_keywords'].get('👍🏽', ''), 'tone copy learns selected variant')
+    assert prefs().get('default_skin_tone') == previous_tone, 'tone copy changed default'
+    with sqlite3.connect(data / 'xcast.sqlite') as db:
+        after_tone = dict(db.execute("SELECT id, launches FROM launcher_usage WHERE id LIKE 'emoji:%'"))
+    expected_tone = dict(before_tone)
+    expected_tone['emoji:👍🏽'] = expected_tone.get('emoji:👍🏽', 0) + 1
+    assert after_tone == expected_tone, 'tone copy records dispatched variant once'
+    reopen_picker()
+    query('rocket')
+    find('🚀')
+    key(48)
+    find('❤️', ai=True)
     # Every Tab refreshes, and local results remain visible on provider failure.
     provider_mode['rocket_failure'] = True
     before = count_requests()
@@ -452,15 +486,16 @@ try:
     find('🚀', ai=True)
     check_owned()
     wrote = True
-    key(36, 'using {command down, shift down}')
+    key(36, 'using option down')
     wait(lambda: result_path.read_text() == '🚀', 'keep-open inserted AI result')
     adopt('🚀')
-    wait(lambda: selected() == 'entry:emoji-ai:🚀', 'keep-open retains selected AI result')
+    wait(lambda: selected() == 'entry:emoji-ai:🚀' and f.front_pid() == gui.pid and any(row.get('id') == 'input' and row.get('focused') for row in tree()), 'keep-open retains selection and picker focus')
     wait(lambda: 'xcastaipaste' in prefs()['custom_keywords']['🚀'], 'paste saves query')
     check_owned()
-    key(36, 'using {command down, shift down}')
+    key(36, 'using option down')
     wait(lambda: result_path.read_text() == '🚀🚀', 'second keep-open paste')
     adopt('🚀')
+    wait(lambda: selected() == 'entry:emoji-ai:🚀' and f.front_pid() == gui.pid and any(row.get('id') == 'input' and row.get('focused') for row in tree()), 'second keep-open retains selection and picker focus')
     assert prefs()['custom_keywords']['🚀'].count('xcastaipaste') == 1
     # A target that disappears before paste must not teach its failed query.
     stop()
@@ -484,7 +519,7 @@ try:
         messages = body.get('messages', [])
         assert len(messages) == 2 and [m.get('role') for m in messages] == ['system', 'user']
         assert all('User explicitly shared these attachment excerpts' not in m.get('content', '') for m in messages)
-    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'paste_keep_open_twice': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
+    result = {'passed': True, 'sha256': hashlib.sha256(binary.read_bytes()).hexdigest(), 'provider': 'isolated loopback OpenAI SSE fixture', 'requests': len(captured), 'disabled_no_requests': True, 'loading': True, 'no_match_combined_results_and_tab_refresh': True, 'local_and_ai_duplicate_learning': True, 'local_and_ai_section_copy_exact_order_and_hidden': True, 'section_copy_and_snippet_do_not_learn': True, 'snippet_cancel_restores_picker': True, 'same_name_snippets_unique': True, 'category_preserves_ai_without_request': True, 'menu_completion_preserves_selection': True, 'refresh_failure_and_retry': True, 'stale_response': True, 'provider_error_local_recovery': True, 'noncatalog_output_rejected': True, 'unicode_and_save_disabled_do_not_learn': True, 'save_appends_deduplicates_and_persists': True, 'saved_keyword_immediately_searchable_locally': True, 'ordinary_copy_hides_and_reopens': True, 'tone_copy_variant_learning_and_default': True, 'paste_keep_open_twice_and_restores_focus': True, 'failed_paste_does_not_learn': True, 'no_tools_or_attachments': True}
     (out / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)
 finally:

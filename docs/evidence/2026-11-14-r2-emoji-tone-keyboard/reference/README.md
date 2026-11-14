@@ -1,0 +1,10 @@
+# Raycast emoji reference observations
+
+Observed on macOS with Raycast 2.12.1.0 (arm64, binary SHA-256 `0408c879737a9c6dbab2101d633f1caf4d0bf9308095e01899d1dcb3a1002696`). Search was `thumbs up`, with one local 👍 result. Captures contain only the disposable search and fixture app.
+
+- The Actions panel offers Copy to Clipboard (⌘ Return), Paste and Keep Window Open (⌥ Return), Paste with Skin Tone… (⌥⌘V), and Copy with Skin Tone… (⌥⌘C).
+- Selecting Copy with Skin Tone… using the action menu opens a submenu titled “Copy with Skin Tone”, with a Search… field and choices None, Light, Medium Light, Medium, Medium Dark, Dark. Starting at None, three Down presses and Return copied 👍🏽 for Medium. The launcher disappeared; about 0.3 seconds later AX exposed a “Copied to clipboard” HUD and a Dismiss HUD button. A disposable editor remained focused and unchanged.
+- In a separate ordinary Copy to Clipboard run, the clipboard received 👍, the editor remained unchanged and frontmost, and the Raycast AX tree was empty at two seconds. A transient HUD was not sampled.
+- For Paste and Keep Window Open, an editor was confirmed frontmost and able to receive typed `TEST` before opening Raycast. Raycast named that editor as the paste target. The screenshot records the keep-open action highlighted; Return delivered 👍, producing `TEST👍`. At two seconds the editor was frontmost, Raycast AX was empty, and its window capture was black. This single run establishes delivery but does not explain the discrepancy between the action name and the observed hidden window.
+
+Clipboard-changing probes used a durable private backup, required a stable single-change Raycast-origin clipboard write, and restored all original clipboard items byte-for-byte. No original clipboard data is retained here. Paste with Skin Tone, all keyboard navigation boundaries between local and AI sections, and Tab while an AI request is in flight remain unverified; no section navigation was probed here. Do not infer their behavior from the copy submenu. The structured probe results are manually transcribed from observed command output, not a raw machine-generated log.

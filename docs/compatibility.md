@@ -31,7 +31,7 @@ error and are preserved.
 
 macOS displays up to 500 matches. By default, Return pastes into the application
 captured before launcher activation and Cmd-Return copies; the primary action
-can be changed. Cmd-Shift-Return pastes and keeps the picker open. Cmd-period
+can be changed. Option-Return pastes and keeps the picker open. Cmd-period
 pins/unpins; the action panel provides copy/paste tone choices, default tone and
 primary-action settings through native accessibility. Paste requires an external
 captured target and macOS automation/accessibility permissions. Failed paste
@@ -39,6 +39,21 @@ reports the error and leaves the selected item on the clipboard; only one picker
 clipboard action runs at a time. Escape restores the root query and command.
 The Windows/Linux preview provides copying, Ctrl-period pinning, per-use tone
 choices and a default-tone control; native insertion remains open there.
+
+A [bounded Raycast 2.12.1.0 comparison](evidence/2026-11-14-r2-emoji-tone-keyboard/README.md)
+confirms ordinary and skin-tone copy dismiss the macOS picker. XCast now hides
+on successful copy and displays a copied HUD; clipboard failure leaves it open.
+The global-hotkey handler follows the existing root-entity activation path;
+native regression checks verify repeated copy and shortcut reopen.
+The per-use tone menu follows None, Light, Medium Light, Medium, Medium Dark,
+Dark, with glyph previews and a copy/paste heading. Keep-open uses the observed
+Option-Return shortcut. XCast distinguishes a dispatched paste keystroke from
+failure to restore its window, retaining usage/learning and reporting the latter
+warning. Dispatch alone does not prove the target received the paste. Linux
+preserves pending AI responses and local/AI duplicate identity across tone-menu
+cancellation. Reference paste-with-tone execution, section keyboard boundaries,
+in-flight Tab and exact keep-open visibility remain open; the reference delivered
+the paste but hid its window in the single retained keep-open run.
 
 Both launchers display an actual grid with 6–10 columns and category filters.
 macOS uses Cmd-minus/plus to resize and Cmd-0 to reset; the Windows/Linux preview

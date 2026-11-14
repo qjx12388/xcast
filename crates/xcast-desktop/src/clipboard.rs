@@ -111,25 +111,32 @@ pub fn paste_keep_open() -> Result<()> {
     if target_pid == 0 || target_pid == std::process::id() {
         bail!("clipboard paste target is unavailable; activate the target application first");
     }
-    paste_keep_open_to_captured_target(target_pid)
+    match paste_keep_open_to_captured_target(target_pid)? {
+        None => Ok(()),
+        Some(error) => bail!("Paste keystroke was sent, but the launcher could not be restored: {error}"),
+    }
 }
 
-pub fn paste_keep_open_to_captured_target(target_pid: u32) -> Result<()> {
+// Ok(Some(error)) means the keystroke was sent, but restoring the launcher failed.
+pub fn paste_keep_open_to_captured_target(target_pid: u32) -> Result<Option<String>> {
     validate_paste_target(target_pid)?;
-    let script = "on run argv\nset xcastPid to item 1 of argv as integer\nset targetPid to item 2 of argv as integer\nset failure to \"\"\ntell application \"System Events\"\nset xcastProcess to first application process whose unix id is xcastPid\ntry\nset targetProcess to first application process whose unix id is targetPid\nif (unix id of targetProcess) is xcastPid then error \"invalid paste target\"\nset visible of xcastProcess to false\ndelay 0.2\nset frontmost of targetProcess to true\ndelay 0.1\nif (frontmost of targetProcess) is false then error \"paste target could not be activated\"\nkeystroke \"v\" using command down\ndelay 0.1\non error errMsg\nset failure to errMsg\nend try\ntry\nset visible of xcastProcess to true\nset frontmost of xcastProcess to true\non error restoreError\nif failure is \"\" then set failure to restoreError\nend try\nif failure is not \"\" then error failure\nend tell\nend run";
+    let script = "on run argv\nset xcastPid to item 1 of argv as integer\nset targetPid to item 2 of argv as integer\nset failure to \"\"\nset restoreFailure to \"\"\ntell application \"System Events\"\nset xcastProcess to first application process whose unix id is xcastPid\ntry\nset targetProcess to first application process whose unix id is targetPid\nif (unix id of targetProcess) is xcastPid then error \"invalid paste target\"\nset visible of xcastProcess to false\ndelay 0.2\nset frontmost of targetProcess to true\ndelay 0.1\nif (frontmost of targetProcess) is false then error \"paste target could not be activated\"\nkeystroke \"v\" using command down\ndelay 0.1\non error errMsg\nset failure to errMsg\nend try\ntry\nset visible of xcastProcess to true\nset frontmost of xcastProcess to true\non error restoreError\nset restoreFailure to restoreError\nend try\nif failure is not \"\" then\nif restoreFailure is not \"\" then error failure & \"; launcher restore failed: \" & restoreFailure\nerror failure\nend if\nend tell\nif restoreFailure is not \"\" then return \"restore-error:\" & restoreFailure\nreturn \"ok\"\nend run";
     let output = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(script)
         .arg(std::process::id().to_string())
         .arg(target_pid.to_string())
         .output()?;
-    if !output.status.success() {
-        bail!(
-            "clipboard paste failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(())
+    keep_open_result(output.status.success(), &output.stdout, &output.stderr)
+}
+
+fn keep_open_result(success: bool, stdout: &[u8], stderr: &[u8]) -> Result<Option<String>> {
+    if !success { bail!("clipboard paste failed: {}", String::from_utf8_lossy(stderr).trim()); }
+    let output = String::from_utf8_lossy(stdout);
+    let output = output.trim();
+    if output == "ok" { Ok(None) }
+    else if let Some(error) = output.strip_prefix("restore-error:") { Ok(Some(error.to_owned())) }
+    else { bail!("clipboard paste returned an unexpected result: {output}") }
 }
 
 fn history_path(value: &str) -> Result<PathBuf> {
@@ -402,6 +409,15 @@ fn watch_child(
 #[cfg(test)]
 mod binary_path_tests {
     use super::*;
+
+    #[test]
+    fn keep_open_distinguishes_dispatch_failure_from_restore_failure() {
+        assert!(keep_open_result(false, b"", b"target unavailable").is_err());
+        let combined = keep_open_result(false, b"", b"target unavailable; launcher restore failed: access denied").unwrap_err().to_string();
+        assert!(combined.contains("target unavailable") && combined.contains("launcher restore failed: access denied"));
+        assert_eq!(keep_open_result(true, b"ok\n", b"").unwrap(), None);
+        assert_eq!(keep_open_result(true, b"restore-error:access denied\n", b"").unwrap(), Some("access denied".into()));
+    }
 
     #[test]
     fn emoji_paste_requires_an_external_captured_target() {

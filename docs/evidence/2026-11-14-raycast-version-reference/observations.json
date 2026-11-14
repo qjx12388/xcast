@@ -1,0 +1,68 @@
+{
+  "description": "Sanitized observed HTTP responses and bounded visible text; no cookies or unrelated headers retained. Redirect targets identify public filenames; binaries were not downloaded.",
+  "redirects": [
+    {
+      "checked_utc": "2026-11-14T21:39:25Z",
+      "method": "HEAD",
+      "requested_url": "https://www.raycast.com/download",
+      "status": 308,
+      "location": "https://x.raycast-releases.com/download/web?platform=macos&architecture=arm64"
+    },
+    {
+      "checked_utc": "2026-11-14T21:39:26Z",
+      "method": "HEAD",
+      "requested_url": "https://x.raycast-releases.com/download/web?platform=macos&architecture=arm64",
+      "status": 302,
+      "location": "https://x-r2.raycast-releases.com/Raycast_2.12.1.0_f0ac270893_arm64.dmg"
+    },
+    {
+      "checked_utc": "2026-11-14T21:39:27Z",
+      "method": "HEAD",
+      "requested_url": "https://x.raycast-releases.com/download/web?platform=windows&architecture=x64",
+      "status": 302,
+      "location": "https://x-r2.raycast-releases.com/Raycast.Package_2.12.1.0_f0ac270893_x64.msix"
+    }
+  ],
+  "changelog_listings": [
+    {
+      "checked_utc": "2026-11-14T21:39:28Z",
+      "requested_url": "https://www.raycast.com/changelog/macos",
+      "status": 200,
+      "first_entry_visible_text": [
+        "Changelog",
+        "macOS",
+        "Windows",
+        "iOS",
+        "macOS V1",
+        "v",
+        "2.12",
+        "November 13, 2026",
+        "A brand new Calculator.",
+        "We rebuilt the calculator from scratch. It’s 60x faster and uses 65% less memory, and it understands a lot more. You can ask about the weather, track flights, look up any place and use many more units, functions and phrases. Learn more about the new Calculator on the",
+        "Raycast Manual",
+        ".",
+        "✨ New"
+      ]
+    },
+    {
+      "checked_utc": "2026-11-14T21:39:29Z",
+      "requested_url": "https://www.raycast.com/changelog/windows",
+      "status": 200,
+      "first_entry_visible_text": [
+        "Changelog",
+        "macOS",
+        "Windows",
+        "iOS",
+        "macOS V1",
+        "v",
+        "2.12",
+        "November 13, 2026",
+        "A brand new Calculator.",
+        "We rebuilt the calculator from scratch. It’s 60x faster and uses 65% less memory, and it understands a lot more. You can ask about the weather, track flights, look up any place and use many more units, functions and phrases. Learn more about the new Calculator on the",
+        "Raycast Manual",
+        ".",
+        "✨ New"
+      ]
+    }
+  ]
+}
