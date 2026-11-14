@@ -220,9 +220,9 @@ impl Launcher {
                         async move { icons::resolve_batch(batch, &roots, &cache_dir) }
                     })
                     .await;
-                let _ = this.update(cx, |this, cx| {
+                let current = this.update(cx, |this, cx| {
                     if this.icon_generation != generation {
-                        return;
+                        return false;
                     }
                     for (id, _) in &results {
                         this.icon_pending.remove(id);
@@ -230,7 +230,11 @@ impl Launcher {
                     if apply_icon_results(&mut this.entry_icons, generation, generation, results) {
                         cx.notify();
                     }
+                    true
                 });
+                if !current.unwrap_or(false) {
+                    break;
+                }
             }
         })
         .detach();
