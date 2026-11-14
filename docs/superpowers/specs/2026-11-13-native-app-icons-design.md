@@ -47,7 +47,8 @@ independent of icon extraction, and perform extraction in background batches.
 For Win32 applications, resolve an executable or shortcut icon source where
 available. Use shortcut `IconLocation` when present, otherwise the shortcut
 target or an available executable path. `System.Drawing.Icon` extraction writes
-a 64 px PNG to the profile cache. An unresolvable `.appref-ms` or registered app
+its native-size PNG (typically 32 px) to the profile cache without forced
+upscaling. An unresolvable `.appref-ms` or registered app
 uses the normal fallback; it is not a fatal catalog error.
 
 For UWP applications, parse the package family/application identity from the
