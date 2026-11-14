@@ -146,9 +146,9 @@ fn crypt(data: &[u8], protect: bool) -> Result<Vec<u8>> {
     let mut output = CRYPT_INTEGER_BLOB::default();
     let result = unsafe {
         if protect {
-            CryptProtectData(&mut input, std::ptr::null(), std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+            CryptProtectData(&input, std::ptr::null(), std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
         } else {
-            CryptUnprotectData(&mut input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
+            CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut output)
         }
     };
     anyhow::ensure!(result != 0, "Windows DPAPI operation failed");

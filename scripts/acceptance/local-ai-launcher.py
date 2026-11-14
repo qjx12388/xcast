@@ -213,6 +213,9 @@ def cli_acceptance(root, protocol):
 
 
 def x11_acceptance(root, protocol):
+    initial_requests = request_count(protocol)
+    initial_model_requests = sum(item["protocol"] == protocol and item["body"] is None
+                                 for item in requests)
     profile = root / (protocol + "-ui")
     profile.mkdir()
     env = dict(os.environ, **NETWORK_ENV, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en",
@@ -254,12 +257,13 @@ def x11_acceptance(root, protocol):
             key("Return")
             frame("setup")
             time.sleep(0.5)
-            assert request_count(protocol) == 2, "opening setup made a provider request"
+            assert request_count(protocol) == initial_requests, "opening setup made a provider request"
             config.write_text(json.dumps(settings(protocol)))
             config.chmod(0o600)
             click(100, 208)
-            wait_for(lambda: any(item["path"] == "/v1/models" and item["protocol"] == protocol
-                                 for item in requests[2:]), "manual model check", process)
+            wait_for(lambda: sum(item["protocol"] == protocol and item["body"] is None
+                                 for item in requests) > initial_model_requests,
+                     "manual model check", process)
             frame("chat")
 
             attachment = root / (protocol + "-ui.txt")
