@@ -51,6 +51,13 @@ def run(*args, **kwargs):
     return subprocess.check_output(args, text=True, **kwargs).strip()
 
 
+def probe(*args):
+    return subprocess.run(args, capture_output=True, text=True)
+
+
+xdotool_errors = []
+
+
 def wait_for(check, label, timeout=15):
     deadline = time.monotonic() + timeout
     while True:
@@ -63,10 +70,28 @@ def wait_for(check, label, timeout=15):
 
 
 def windows_for(pid):
-    result = subprocess.run(
-        ["xdotool", "search", "--onlyvisible", "--pid", str(pid), "--name", "XCast"],
-        capture_output=True, text=True)
+    """Visible windows named XCast owned by pid. None means xdotool itself
+    failed (transient X error), which must not read as zero windows."""
+    result = probe("xdotool", "search", "--onlyvisible", "--pid", str(pid),
+                   "--name", "XCast")
+    if result.returncode != 0:
+        xdotool_errors.append(result.stderr.strip())
+        return None
     return result.stdout.split()
+
+
+def expect_single_window(process, label, window=None):
+    """The process must settle to exactly one visible XCast window (and that
+    window id, when given). Process exit fails fast; a persistent mismatch or
+    xdotool errors time out with full diagnostics from the caller."""
+    def check():
+        assert process.poll() is None, \
+            f"{label}: launcher exited early (rc={process.returncode})"
+        windows = windows_for(process.pid)
+        if windows is None or len(windows) != 1:
+            return False
+        return window is None or windows == [window]
+    wait_for(check, label)
 
 
 def assert_focused(window):
@@ -162,12 +187,16 @@ def main():
                 assert process.poll() is None, \
                     f"Launcher exited during startup ({profile.name})"
                 windows = windows_for(process.pid)
-                return windows[0] if len(windows) == 1 else None
+                if windows and len(windows) == 1:
+                    return windows[0]
+                return None
 
             window = wait_for(visible,
                               f"Launcher window did not appear ({profile.name})")
             run("xdotool", "windowfocus", "--sync", window)
-            time.sleep(0.5)
+            # Match the settle time cross-platform-linux.py proves on this CI
+            # before typing into the fresh window.
+            time.sleep(1.5)
             return process, window
 
         def activate(env):
@@ -176,6 +205,42 @@ def main():
             assert second.returncode == 0, second.stderr
 
         primary_a = primary_b = None
+
+        def dump_diagnostics():
+            """Print enough X11/process/log state to distinguish a vanished
+            window, an exited process and a name-match problem on CI."""
+            print("=== single-instance diagnostics ===", flush=True)
+            for name, process in (("data-a", primary_a), ("data-b", primary_b)):
+                if process is None:
+                    continue
+                print(f"[{name}] pid={process.pid} poll={process.poll()}")
+                windows = windows_for(process.pid)
+                print(f"[{name}] visible XCast windows: {windows}")
+                all_pid = probe("xdotool", "search", "--pid", str(process.pid))
+                ids = all_pid.stdout.split()
+                print(f"[{name}] all windows for pid "
+                      f"(rc={all_pid.returncode}): {ids}")
+                for wid in ids:
+                    title = probe("xdotool", "getwindowname", wid)
+                    print(f"[{name}]   window {wid} name={title.stdout.strip()!r}")
+            named = probe("xdotool", "search", "--name", "XCast")
+            named_ids = named.stdout.split()
+            print(f"all XCast-named windows (rc={named.returncode}): {named_ids}")
+            for wid in named_ids:
+                owner = probe("xdotool", "getwindowpid", wid)
+                title = probe("xdotool", "getwindowname", wid)
+                print(f"  window {wid} pid={owner.stdout.strip()} "
+                      f"name={title.stdout.strip()!r}")
+            focus = probe("xdotool", "getwindowfocus")
+            print(f"focused window: {focus.stdout.strip()} (rc={focus.returncode})")
+            if xdotool_errors:
+                print(f"recent xdotool errors: {xdotool_errors[-5:]}")
+            for log_path in sorted(root.glob("*.log")):
+                print(f"--- {log_path.name} (tail) ---")
+                lines = log_path.read_text(errors="replace").splitlines()
+                print("\n".join(lines[-100:]))
+            print("=== end diagnostics ===", flush=True)
+
         try:
             primary_a, window_a = start(profile_a, env_a)
             if ARGS.require_dbus:
@@ -184,14 +249,18 @@ def main():
 
             text("State")
             primary_b, window_b = start(profile_b, env_b)
-            assert len(windows_for(primary_a.pid)) == 1
-            assert len(windows_for(primary_b.pid)) == 1
+            expect_single_window(primary_a,
+                                 "Profile A window changed when profile B "
+                                 "started")
+            expect_single_window(primary_b,
+                                 "Profile B does not own exactly one window")
             print("PASS: isolated profiles own exactly one window each")
 
             activate(env_a)
             assert_focused(window_a)
-            assert windows_for(primary_a.pid) == [window_a], \
-                "Second launch opened another window"
+            expect_single_window(primary_a,
+                                 "Second launch opened another window",
+                                 window=window_a)
             text("Probe")
             time.sleep(0.5)
             key("Return")
@@ -233,8 +302,12 @@ def main():
             print("PASS: unsaved form kept body focus and content across "
                   "activation")
 
-            assert len(windows_for(primary_a.pid)) == 1
-            assert len(windows_for(primary_b.pid)) == 1
+            expect_single_window(primary_a,
+                                 "Profile A lost its single window before "
+                                 "shutdown")
+            expect_single_window(primary_b,
+                                 "Profile B lost its single window before "
+                                 "shutdown")
             stop(primary_a)
             stop(primary_b)
             primary_a, primary_b = None, None
@@ -243,6 +316,12 @@ def main():
                 assert_bus_owner(profile_a)
             print("PASS: restart after shutdown reclaims the profile "
                   "(lock/listener released)")
+        except BaseException:
+            try:
+                dump_diagnostics()
+            except Exception as error:
+                print(f"diagnostics failed: {error}")
+            raise
         finally:
             for process in (primary_a, primary_b):
                 if process is not None:
