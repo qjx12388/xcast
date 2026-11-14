@@ -4976,7 +4976,9 @@ impl Launcher {
         if entry.kind != EntryKind::Snippet {
             bail!("Select a Snippet to assign its expansion keyword");
         }
-        let keyword = self.store.snippet_keyword(&entry.id)?.unwrap_or_default();
+        let document = self.store.content_document(&entry.id)?.context("Snippet not found")?;
+        let inactive = crate::sharing::keyword_inactive(&self.store, &document)?;
+        let keyword = document.metadata.snippet_keyword;
         self.set_mode(
             Mode::SnippetKeyword {
                 id: entry.id.clone(),
@@ -4986,8 +4988,11 @@ impl Launcher {
             "Keyword, e.g. ;signature (empty removes it)",
             cx,
         );
-        self.status =
-            Some(crate::i18n::text("Local only · 2–64 characters · followed by Space, Tab or Return").into());
+        self.status = Some(if inactive {
+            "Keyword inactive because it is already in use · Choose another keyword".into()
+        } else {
+            crate::i18n::text("Expansion settings stay local · 2–64 characters · followed by Space, Tab or Return").into()
+        });
         Ok(())
     }
 
@@ -7146,8 +7151,17 @@ impl Launcher {
             return;
         }
         if entry.kind == EntryKind::Snippet {
-            match self.store.snippet_keyword(&entry.id) {
-                Ok(keyword) => self.open_snippet_form(Some(entry.id), entry.title, entry.target, keyword.unwrap_or_default(), cx),
+            match self.store.content_document(&entry.id).and_then(|document| {
+                let document = document.context("Snippet not found")?;
+                let inactive = crate::sharing::keyword_inactive(&self.store, &document)?;
+                Ok((document.metadata.snippet_keyword, inactive))
+            }) {
+                Ok((keyword, inactive)) => {
+                    self.open_snippet_form(Some(entry.id), entry.title, entry.target, keyword, cx);
+                    if inactive {
+                        self.status = Some("Keyword inactive because it is already in use · Choose another keyword".into());
+                    }
+                }
                 Err(error) => self.status = Some(error.to_string()),
             }
             return;
@@ -8094,7 +8108,7 @@ impl Launcher {
                     if let Some(team) = action.strip_prefix("shared:") {
                         self.open_saas_resource(
                             "Team Shared Items",
-                            vec!["v1".into(), "teams".into(), team.into(), "shared".into()],
+                            vec!["v2".into(), "teams".into(), team.into(), "shared".into()],
                             "shared",
                             cx,
                         );
@@ -8169,7 +8183,7 @@ impl Launcher {
                             let id = view["fields"][0]["value"].as_str().unwrap_or_default();
                             Some(
                                 self.store
-                                    .get(id)?
+                                    .content_document(id)?
                                     .context("choose a local Quicklink or Snippet first")?,
                             )
                         } else {
@@ -8185,15 +8199,10 @@ impl Launcher {
                         self.sharing_pending = true;
                         let (tx, rx) = std::sync::mpsc::channel();
                         std::thread::spawn(move || {
-                            let result = if let Some(entry) = local {
-                                crate::sharing::publish(&request_team, &entry).map(|_| None)
+                            let result = if let Some(document) = local {
+                                crate::sharing::publish(&request_team, &document).map(|_| None)
                             } else if removing {
-                                crate::saas::mutate_json(
-                                    reqwest::Method::DELETE,
-                                    &["v1", "teams", &request_team, "shared", &share_id],
-                                    None,
-                                )
-                                .map(|_| None)
+                                crate::sharing::remove(&request_team, &share_id).map(|_| None)
                             } else {
                                 crate::sharing::fetch_tracked(&request_team, &share_id).map(Some)
                             };
@@ -8208,13 +8217,17 @@ impl Launcher {
                                         launcher.status = Some(
                                             match result.and_then(|entry| {
                                                 entry
-                                                    .map(|(entry, source)| {
-                                                        launcher.store.import_shared(&source, &team, entry)
+                                                    .map(|(document, source)| {
+                                                        launcher.store.import_shared_content_document(&source, &team, document)
                                                     })
                                                     .transpose()
                                             }) {
-                                                Ok(Some(entry)) => {
-                                                    format!("Imported {}", entry.title)
+                                                Ok(Some(document)) => {
+                                                    match crate::sharing::keyword_inactive(&launcher.store, &document) {
+                                                        Ok(true) => format!("Imported {} · Keyword inactive because it is already in use", document.entry.title),
+                                                        Ok(false) => format!("Imported {}", document.entry.title),
+                                                        Err(error) => format!("Imported {} · Could not check keyword: {error}", document.entry.title),
+                                                    }
                                                 }
                                                 Ok(None) if removing => "Shared copy removed · Refresh to reload".into(),
                                                 Ok(None) => "Copy shared with team · Back to shared items to view".into(),
@@ -9336,7 +9349,9 @@ impl Launcher {
                 .iter()
                 .map(|segment| segment.as_str())
                 .collect::<Vec<_>>();
-            let result = crate::saas::get_json(&parts);
+            let result = if kind == "shared" {
+                crate::sharing::list(parts.get(2).copied().unwrap_or_default()).and_then(crate::sharing::view_rows)
+            } else { crate::saas::get_json(&parts) };
             let _ = tx.send(result);
         });
         cx.spawn(async move |this, cx| loop {

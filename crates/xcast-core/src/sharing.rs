@@ -1,4 +1,4 @@
-use crate::{Entry, EntryKind, Store};
+use crate::{Entry, EntryKind, Store, ContentDocument, ContentMetadata, encode_content_document, decode_content_document};
 use anyhow::{bail, Result};
 use rusqlite::params;
 use serde::Serialize;
@@ -22,24 +22,26 @@ impl Store {
         Ok(())
     }
 
-    pub fn import_shared(&self, source: &str, team: &str, mut entry: Entry) -> Result<Entry> {
-        validate_shared_entry(&entry)?;
-        let remote_id = entry.id.clone();
-        let prefix = if entry.kind == EntryKind::Quicklink {
-            "link"
-        } else {
-            "snippet"
-        };
-        entry.id = format!("{prefix}:{}", uuid::Uuid::new_v4());
-        entry.title.push_str(" (shared copy)");
+    pub fn import_shared(&self, source: &str, team: &str, entry: Entry) -> Result<Entry> {
+        Ok(self.import_shared_content_document(source, team, ContentDocument { entry, metadata: ContentMetadata::default() })?.entry)
+    }
+
+    pub fn import_shared_content_document(&self, source: &str, team: &str, mut document: ContentDocument) -> Result<ContentDocument> {
+        validate_shared_entry(&document.entry)?;
+        encode_content_document(&document)?;
+        let remote_id = document.entry.id.clone();
+        let prefix = if document.entry.kind == EntryKind::Quicklink { "link" } else { "snippet" };
+        document.entry.id = format!("{prefix}:{}", uuid::Uuid::new_v4());
+        document.entry.title.push_str(" (shared copy)");
         let tx = self.db.unchecked_transaction()?;
-        Self::upsert_entry(&tx, &entry)?;
+        Self::upsert_entry(&tx, &document.entry)?;
+        Self::apply_content_metadata(&tx, &document, true)?;
         tx.execute(
             "INSERT INTO shared_imports(local_id,source,team,remote_id,snapshot) VALUES(?1,?2,?3,?4,?5)",
-            params![entry.id, source, team, remote_id, serde_json::to_string(&entry)?],
+            params![document.entry.id, source, team, remote_id, serde_json::to_string(&encode_content_document(&document)?)?],
         )?;
         tx.commit()?;
-        Ok(entry)
+        Ok(document)
     }
 
     pub fn shared_import_sources(&self) -> Result<Vec<(String, String)>> {
@@ -66,16 +68,15 @@ impl Store {
             if active.contains(&remote) {
                 continue;
             }
-            let snapshot: Entry = serde_json::from_str(&snapshot)?;
-            let current = self.get(&local)?;
+            let snapshot = decode_content_document(serde_json::from_str(&snapshot)?)?;
+            let current = self.content_document(&local)?;
             // Local customization belongs to the recipient, including metadata and expansion keywords.
             if current.as_ref() == Some(&snapshot)
                 && self.quicklink_metadata(&local)?.is_none()
-                && self.snippet_keyword(&local)?.is_none()
             {
                 tx.execute("INSERT INTO sync_items(id,kind,pending,deleted) VALUES(?1,?2,1,1)
                     ON CONFLICT(id) DO UPDATE SET pending=1,deleted=1,local_version=sync_items.local_version+1",
-                    params![local, snapshot.kind.as_str()])?;
+                    params![local, snapshot.entry.kind.as_str()])?;
                 tx.execute("DELETE FROM entries WHERE id=?1", [&local])?;
                 result.removed += 1;
             } else if current.is_some() {

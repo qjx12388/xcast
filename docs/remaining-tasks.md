@@ -55,6 +55,14 @@ adds argument prompts and date/time/UUID rendering to the preview. Original
 clipboard context remains unsupported until native privacy checks are connected.
 Native UUID keyword insertion, exact reference UUID semantics and richer formats
 remain open; Windows native validation stays open by user choice.
+The [metadata foundation](evidence/2026-11-14-r3-snippet-metadata/README.md)
+preserves tag labels and requested keywords through storage, private sync,
+conflict copies and v2 team sharing. Received duplicate keywords stay saved but
+inactive; explicit local assignment still rejects collisions. Tag editing and
+filters, rich content and native reference normalization remain open. Follow the
+[document contract](content-documents.md) for upgrade boundaries: same-profile
+downgrades are unsupported, and a content backlog over the 64 MiB staging cap
+cannot currently progress. Native Windows validation remains open by user choice.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 

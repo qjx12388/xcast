@@ -821,8 +821,14 @@ impl Launcher {
                             EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
                         )
                     }) {
-                        let keyword = if entry.kind == EntryKind::Snippet { self.store.snippet_keyword(&entry.id)?.unwrap_or_default() } else { String::new() };
+                        let (keyword, inactive) = if entry.kind == EntryKind::Snippet {
+                            let document = self.store.content_document(&entry.id)?.ok_or_else(|| anyhow::anyhow!("Snippet no longer exists"))?;
+                            let keyword = document.metadata.snippet_keyword;
+                            let inactive = !keyword.is_empty() && !self.store.snippet_keyword_is_active(&entry.id)?;
+                            (keyword, inactive)
+                        } else { (String::new(), false) };
                         self.edit(entry, &keyword, true, window, cx);
+                        if inactive { self.status = "Keyword inactive because it is already in use · Choose another keyword".into(); }
                     }
                 }
                 Action::Alias | Action::Shortcut => {
@@ -894,7 +900,12 @@ impl Launcher {
                             target: editor.body.read(cx).text().into(),
                         };
                         validate_local_entry(&entry)?;
-                        if let Some(keyword) = &editor.keyword { self.store.upsert_snippet_with_keyword(&entry, keyword.read(cx).text())?; }
+                        if let Some(keyword) = &editor.keyword {
+                            let mut document = self.store.content_document(&entry.id)?.unwrap_or_else(|| xcast_core::ContentDocument { entry: entry.clone(), metadata: Default::default() });
+                            document.entry = entry;
+                            document.metadata.snippet_keyword = keyword.read(cx).text().into();
+                            self.store.upsert_content_document(&document)?;
+                        }
                         else { self.store.upsert(&entry)?; }
                         self.editor = None;
                         window.focus(&self.input.focus_handle(cx));

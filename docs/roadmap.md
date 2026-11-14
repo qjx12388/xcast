@@ -236,12 +236,17 @@ and Auto Quit. Local launch/search remains available offline.
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.
-  Before tags, observe reference creation/editing, normalization and filtering:
-  current evidence establishes only an empty Tags field. Define a versioned
-  metadata transfer that covers private sync, conflict copies and team sharing;
-  the existing entry payload carries no tags. Test mixed-version preservation
-  and atomic entry/keyword/tag saves. Keep rich bodies structured through these
-  paths so a plain editor cannot silently discard formatting.
+  The [metadata foundation](evidence/2026-11-14-r3-snippet-metadata/README.md)
+  adds versioned tag/keyword documents through private sync, conflict copies and
+  team sharing, with atomic saves and inactive duplicate received keywords.
+  [Upgrade boundaries](content-documents.md) exclude same-profile downgrades;
+  larger-than-64-MiB download backlogs currently fail safely without progress.
+  [Primary documentation](evidence/2026-11-14-r3-snippet-metadata/reference.md)
+  establishes tag creation and single-tag filtering, but runtime evidence still
+  establishes only an empty Tags field. Observe native normalization, editing
+  and filter behavior before exposing tag UI. Define rich bodies from reference
+  evidence and preserve them through every transfer path so a plain editor
+  cannot silently discard formatting.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled
   backups and migration previews. Version schemas before sync; exclude credentials
   and provide recoverable import errors.

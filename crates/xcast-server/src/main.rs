@@ -425,6 +425,16 @@ async fn main() -> Result<()> {
                 .layer(axum::middleware::from_fn(sharing::private_response)),
         )
         .route(
+            "/v2/teams/{team}/shared",
+            get(sharing::list_v2).post(sharing::publish_v2)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
+        )
+        .route(
+            "/v2/teams/{team}/shared/{item}",
+            get(sharing::get_v2).delete(sharing::remove)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
+        )
+        .route(
             "/v1/teams/{team}/members",
             get(saas::list_members).post(saas::add_member),
         )

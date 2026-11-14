@@ -1,0 +1,19 @@
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+   Compiling xcast-server v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-server)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.68s
+     Running unittests src/main.rs (target/debug/deps/xcast_server-a97ca5bb4fddbe3d)
+
+running 11 tests
+test store_operations::tests::moderation_requires_independent_operator_and_valid_transition ... ok
+test saas::tests::same_second_events_use_provider_snapshot_not_event_id_order ... ok
+test auth::tests::credentials_are_normalized_and_bounded ... ok
+test saas::tests::only_active_and_trialing_grant_pro ... ok
+test oci::tests::strict_namespace_and_digest ... ok
+test auth::tests::reset_tokens_are_unstored_and_unpredictable_length ... ok
+test security::tests::names_and_envelopes_are_bounded_and_strict ... ok
+test sharing::tests::legacy_rejects_unknown_fields_and_versioned_reads ... ok
+test saas::tests::model_allowlist_is_bounded_ordered_and_deduplicated ... ok
+test sharing::tests::documents_preserve_metadata_and_reject_invalid_input ... ok
+test store_operations::tests::profile_and_reasons_reject_unsafe_values ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

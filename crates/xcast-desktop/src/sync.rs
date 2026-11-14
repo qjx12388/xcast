@@ -6,13 +6,14 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{File, OpenOptions},
+    io::Read,
     os::fd::AsRawFd,
     os::unix::fs::OpenOptionsExt,
     path::Path,
     time::Duration,
 };
 use uuid::Uuid;
-use xcast_core::{Entry, EntryKind, Store};
+use xcast_core::{decode_content_document, encode_content_document, ContentDocument, EntryKind, Store};
 
 #[derive(Deserialize)]
 struct Encryption {
@@ -153,11 +154,16 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
             None
         }
     };
-    for (collection, kind) in [
+    let collections = [
         ("quicklinks", EntryKind::Quicklink),
         ("snippets", EntryKind::Snippet),
         ("notes", EntryKind::Note),
-    ] {
+    ];
+    // Decode every content page before changing local data or uploading, so an
+    // unsupported future document cannot cause a partial sync.
+    let mut downloaded = Vec::new();
+    let mut remaining = 64 * 1024 * 1024usize;
+    for (collection, kind) in collections {
         let mut cursor = store.cursor(collection)?;
         loop {
             let response = client
@@ -166,21 +172,24 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
                 .bearer_auth(token)
                 .send()?
                 .error_for_status()?;
-            let changes: Changes = response.json()?;
+            let mut bytes = Vec::new();
+            response.take(remaining as u64 + 1).read_to_end(&mut bytes)?;
+            anyhow::ensure!(bytes.len() <= remaining, "private sync download exceeds 64 MiB; local data retained");
+            remaining -= bytes.len();
+            let changes: Changes = serde_json::from_slice(&bytes)?;
             let count = changes.items.len();
+            anyhow::ensure!(count <= 500, "server returned too many sync items");
             for item in changes.items {
                 if item.revision <= cursor {
                     bail!("server returned a non-increasing revision");
                 }
                 let (id, payload) = decode_item(key.as_ref(), &account, collection, &item)?;
-                let entry: Option<Entry> = if item.deleted {
+                let document = if item.deleted {
                     None
                 } else {
-                    Some(serde_json::from_value(
-                        payload.context("remote payload missing")?,
-                    )?)
+                    Some(content_document(payload.context("remote payload missing")?, &id, kind)?)
                 };
-                store.merge_sync_item(collection, kind, &id, entry.as_ref(), item.revision)?;
+                downloaded.push((collection, kind, id, document, item.revision));
                 cursor = item.revision;
             }
             if count < 500 {
@@ -190,12 +199,17 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
                 bail!("server cursor mismatch");
             }
         }
-        for change in store.pending(kind)? {
-            let deleted = change.entry.is_none();
+    }
+    for (collection, kind, id, document, revision) in &downloaded {
+        store.merge_sync_content_document(collection, *kind, id, document.as_ref(), *revision)?;
+    }
+    for (collection, kind) in collections {
+        for change in store.pending_content_documents(kind)? {
+            let deleted = change.document.is_none();
             let plain = change
-                .entry
+                .document
                 .as_ref()
-                .map(serde_json::to_value)
+                .map(encode_content_document)
                 .transpose()?;
             let (remote_id, payload) = encode_item(
                 key.as_ref(),
@@ -256,6 +270,12 @@ fn synchronize(store: &Store, base: &Url, token: &str) -> Result<()> {
     }
     println!("settings: synchronized");
     Ok(())
+}
+
+fn content_document(value: Value, id: &str, kind: EntryKind) -> Result<ContentDocument> {
+    let document = decode_content_document(value)?;
+    anyhow::ensure!(document.entry.id == id && document.entry.kind == kind, "remote content identity mismatch");
+    Ok(document)
 }
 
 fn encode_item(
@@ -436,6 +456,17 @@ pub fn encryption(
                         if item.revision <= cursor {
                             bail!("invalid migration revision");
                         }
+                        if !item.deleted {
+                            let kind = match collection {
+                                "quicklinks" => Some(EntryKind::Quicklink),
+                                "snippets" => Some(EntryKind::Snippet),
+                                "notes" => Some(EntryKind::Note),
+                                _ => None,
+                            };
+                            if let Some(kind) = kind {
+                                content_document(item.payload.clone().context("remote payload missing")?, &item.item_id, kind)?;
+                            }
+                        }
                         cursor = item.revision;
                         let (encrypted_id, payload) = encode_item(
                             Some(&key),
@@ -495,6 +526,121 @@ fn export_key_file(path: &Path, key: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn snippet(id: &str) -> xcast_core::Entry {
+        xcast_core::Entry { id: id.into(), kind: EntryKind::Snippet, title: "Fixture".into(), subtitle: String::new(), target: "body".into() }
+    }
+
+    #[test]
+    fn encrypted_content_preserves_legacy_and_metadata_documents() {
+        let key = Key::generate().unwrap();
+        for metadata in [xcast_core::ContentMetadata::default(), xcast_core::ContentMetadata { tags: vec!["work".into()], snippet_keyword: ";fixture".into() }] {
+            let document = ContentDocument { entry: snippet("fixture"), metadata };
+            let plain = encode_content_document(&document).unwrap();
+            let (item_id, payload) = encode_item(Some(&key), "account", "snippets", "fixture", false, Some(plain.clone())).unwrap();
+            let item = RemoteItem { item_id, payload, deleted: false, revision: 1 };
+            let (id, decrypted) = decode_item(Some(&key), "account", "snippets", &item).unwrap();
+            assert_eq!(decrypted.as_ref(), Some(&plain));
+            let restored = content_document(decrypted.unwrap(), &id, EntryKind::Snippet).unwrap();
+            assert_eq!(encode_content_document(&restored).unwrap(), plain);
+        }
+    }
+
+    #[test]
+    fn sync_download_and_upload_preserve_content_metadata() {
+        use std::{io::{BufRead, BufReader, Read, Write}, net::TcpListener, thread};
+        let local = ContentDocument { entry: snippet("local"), metadata: xcast_core::ContentMetadata { tags: vec!["local-tag".into()], snippet_keyword: ";local".into() } };
+        let remote = ContentDocument { entry: snippet("remote"), metadata: xcast_core::ContentMetadata { tags: vec!["remote-tag".into()], snippet_keyword: ";remote".into() } };
+        let remote_wire = encode_content_document(&remote).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = thread::spawn(move || {
+            let mut upload = None;
+            for _ in 0..7 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() { break; }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") { length = value.trim().parse().unwrap(); }
+                }
+                let mut request_body = vec![0; length];
+                reader.read_exact(&mut request_body).unwrap();
+                let body = if first.starts_with("PUT ") {
+                    upload = Some(serde_json::from_slice::<Value>(&request_body).unwrap());
+                    json!({"item_id":"local","payload":null,"deleted":false,"revision":2})
+                } else if first.contains("/v1/account ") {
+                    json!({"id":"3ba2478d-9c1d-4efe-a61c-b9f5bf0fa2f5"})
+                } else if first.contains("/v1/sync-encryption ") {
+                    json!({"key_id":null,"verifier":null})
+                } else if first.contains("/v1/sync/snippets?") {
+                    json!({"items":[{"item_id":"remote","payload":remote_wire,"deleted":false,"revision":1}],"next_cursor":1})
+                } else {
+                    json!({"items":[],"next_cursor":0})
+                }.to_string();
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            }
+            upload.unwrap()
+        });
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        store.upsert_content_document(&local).unwrap();
+        synchronize(&store, &base, "fixture").unwrap();
+        assert_eq!(store.content_document("remote").unwrap(), Some(remote));
+        assert_eq!(store.content_document("local").unwrap(), Some(local.clone()));
+        assert_eq!(server.join().unwrap()["payload"], encode_content_document(&local).unwrap());
+        assert!(store.pending_content_documents(EntryKind::Snippet).unwrap().is_empty());
+    }
+
+    #[test]
+    fn unsupported_download_does_not_merge_advance_or_upload() {
+        use std::{io::{BufRead, BufReader, Write}, net::TcpListener, thread};
+        for invalid in [json!({"version": 99}), json!({"version": 2, "entry": {}})] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+            let server = thread::spawn(move || {
+                let mut requests = Vec::new();
+                for _ in 0..4 {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut reader = BufReader::new(stream.try_clone().unwrap());
+                    let mut first = String::new();
+                    reader.read_line(&mut first).unwrap();
+                    loop {
+                        let mut line = String::new();
+                        reader.read_line(&mut line).unwrap();
+                        if line == "\r\n" || line.is_empty() { break; }
+                    }
+                    requests.push(first.clone());
+                    let body = if first.contains("/v1/account ") {
+                        json!({"id":"3ba2478d-9c1d-4efe-a61c-b9f5bf0fa2f5"})
+                    } else if first.contains("/v1/sync-encryption ") {
+                        json!({"key_id":null,"verifier":null})
+                    } else if first.contains("/v1/sync/quicklinks?") {
+                        json!({"items":[{"item_id":"remote","payload":{"id":"remote","kind":"quicklink","title":"remote","subtitle":"","target":"https://example.test"},"deleted":false,"revision":1}],"next_cursor":1})
+                    } else {
+                        json!({"items":[{"item_id":"future","payload":invalid,"deleted":false,"revision":1}],"next_cursor":1})
+                    }.to_string();
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+                }
+                requests
+            });
+            let store = Store::open(Path::new(":memory:")).unwrap();
+            store.upsert(&snippet("local")).unwrap();
+            let before = serde_json::to_value(store.pending(EntryKind::Snippet).unwrap()[0].entry.as_ref().unwrap()).unwrap();
+            assert!(synchronize(&store, &base, "fixture").is_err());
+            let requests = server.join().unwrap();
+            assert!(requests.iter().all(|request| request.starts_with("GET ")));
+            assert_eq!(store.cursor("quicklinks").unwrap(), 0);
+            assert_eq!(store.cursor("snippets").unwrap(), 0);
+            assert!(!store.list().unwrap().iter().any(|entry| entry.id == "remote"));
+            let pending = store.pending(EntryKind::Snippet).unwrap();
+            assert_eq!(pending.len(), 1);
+            assert_eq!(serde_json::to_value(pending[0].entry.as_ref().unwrap()).unwrap(), before);
+        }
+    }
 
     #[test]
     fn recovery_export_is_private_and_never_overwrites_or_follows_links() {

@@ -36,6 +36,8 @@ mod search;
 pub use search::{calculator_entry, SearchIndex};
 mod extension_store;
 mod sharing;
+mod content;
+pub use content::{ContentDocument, ContentMetadata, PendingContentChange, encode_content_document, decode_content_document};
 pub use extension_store::{StoreSafety, StoreRestriction,
     extract_store_package, verify_store_index, ContainerPackageManifest, StoreIndex, StorePackageManifest,
     MAX_STORE_ARCHIVE_BYTES,
@@ -198,6 +200,7 @@ impl Store {
         store.init_calculator_history()?;
         store.init_launcher_sync()?;
         store.init_text_expansion()?;
+        store.init_content()?;
         store.init_emoji_preferences()?;
         store.init_sharing()?;
         #[cfg(unix)]
@@ -609,34 +612,8 @@ impl Store {
         entry: Option<&Entry>,
         revision: i64,
     ) -> Result<()> {
-        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
-        if collection != format!("{}s", kind.as_str()) || revision <= self.cursor(collection)? {
-            bail!("invalid sync collection or revision");
-        }
-        self.validate_remote(id, kind, entry)?;
-        let pending = self.is_pending(id)?;
-        let local = self.get(id)?;
-        let pending_delete = pending && local.is_none();
-        if pending && self.revision(id)? == Some(revision) {
-            self.set_cursor(collection, revision)?;
-            tx.commit()?;
-            return Ok(());
-        }
-        // Validate before preserving either side of a conflict.
-        self.apply_remote_entry(&tx, id, kind, entry, revision)?;
-        if pending && local.as_ref() != entry {
-            if let Some(mut copy) = local.or_else(|| entry.cloned()) {
-                copy.id = format!("conflict:{}", uuid::Uuid::new_v4());
-                copy.title.push_str(" (conflict copy)");
-                Self::upsert_entry(&tx, &copy)?;
-            }
-        }
-        if pending_delete && entry.is_some() {
-            Self::delete_entry(&tx, id, false)?;
-        }
-        self.set_cursor(collection, revision)?;
-        tx.commit()?;
-        Ok(())
+        let document = entry.cloned().map(|entry| ContentDocument { entry, metadata: ContentMetadata::default() });
+        self.merge_sync_content_document(collection, kind, id, document.as_ref(), revision)
     }
 
     pub fn encryption_key_id(&self) -> Result<Option<String>> {

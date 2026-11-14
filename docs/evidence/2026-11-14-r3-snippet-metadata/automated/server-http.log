@@ -1,0 +1,17 @@
+PASS unauthenticated publish rejected
+PASS nonmember publish rejected
+PASS v2 publish returns expected envelope
+PASS publish preserves exact metadata and assigns ID
+PASS member gets exact v2 document
+PASS member lists exact v2 document
+PASS nonmember reads rejected
+PASS legacy reads require client update
+PASS legacy rejects unknown metadata field
+PASS future and malformed documents rejected
+PASS invalid requests insert no rows
+PASS legacy publish succeeds
+PASS mixed legacy and v2 catalog requires update without partial listing
+PASS v2 reads legacy record without alteration
+PASS nonpublisher member cannot revoke
+PASS publisher revokes item
+PASS team owner revokes member item

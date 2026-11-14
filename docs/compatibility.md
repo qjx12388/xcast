@@ -10,6 +10,24 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Versioned snippet metadata foundation (partial R3)
+
+Content documents preserve exact tag labels and requested snippet keywords
+through atomic storage, private sync, conflict copies and v2 team sharing.
+Duplicate received keywords remain saved but inactive for automatic expansion;
+explicit local assignment still rejects collisions. Unknown versions/fields
+fail decoding, and content downloads are validated before content merges or
+uploads. The 64 MiB staging cap can block a larger backlog. Team sharing requires
+the new v2 server routes and does not fall back to a format that drops metadata.
+
+See the [contract and downgrade boundary](content-documents.md) and
+[evidence](evidence/2026-11-14-r3-snippet-metadata/README.md). Older binaries must
+use separate profiles; opening the upgraded local database with an old binary is
+unsupported. Tags have storage/transfer support only: tag editing/filtering,
+rich snippets and exact reference normalization remain open. No new extension
+permissions or account requirements apply to local content. Native Windows
+verification remains open by user choice.
+
 ### 2026-11-14 — Portable snippet copy rendering (partial R3)
 
 The `xcast-launcher` preview, including when run on macOS, now prompts for

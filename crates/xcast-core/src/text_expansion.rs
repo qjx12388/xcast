@@ -34,12 +34,22 @@ pub struct SnippetExpansion {
     pub text: String,
 }
 
-fn validate_expansion(text: &str) -> Result<()> {
+pub(crate) fn validate_expansion(text: &str) -> Result<()> {
     if text.is_empty() || text.encode_utf16().count() > 16_384 {
         bail!("automatic expansion needs 1–16384 UTF-16 units");
     }
     parse_arguments(text)?;
     Ok(())
+}
+
+pub(crate) fn validate_keyword(keyword: &str, target: &str) -> Result<()> {
+    if keyword.is_empty() { return Ok(()); }
+    if !(2..=64).contains(&keyword.chars().count())
+        || keyword.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        bail!("keyword must contain 2–64 visible characters without spaces");
+    }
+    validate_expansion(target)
 }
 
 impl Store {
@@ -95,7 +105,14 @@ impl Store {
     }
 
     pub fn set_snippet_keyword(&self, id: &str, keyword: &str) -> Result<()> {
-        Self::set_snippet_keyword_in(&self.db, id, keyword)
+        let tx = self.db.unchecked_transaction()?;
+        let old = self.content_document(id)?.map(|doc| doc.metadata.snippet_keyword).unwrap_or_default();
+        Self::set_snippet_keyword_in(&tx, id, keyword)?;
+        if old != keyword {
+            tx.execute("UPDATE sync_items SET pending=1, local_version=local_version+1 WHERE id=?1", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn upsert_snippet_with_keyword(&self, entry: &crate::Entry, keyword: &str) -> Result<()> {
@@ -109,7 +126,7 @@ impl Store {
         Ok(())
     }
 
-    fn set_snippet_keyword_in(db: &Connection, id: &str, keyword: &str) -> Result<()> {
+    pub(crate) fn set_snippet_keyword_in(db: &Connection, id: &str, keyword: &str) -> Result<()> {
         let (kind, target): (String, String) = db.query_row(
             "SELECT kind, target FROM entries WHERE id=?1", [id],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -119,14 +136,11 @@ impl Store {
         }
         if keyword.is_empty() {
             db.execute("DELETE FROM snippet_keywords WHERE id=?1", [id])?;
+            db.execute("DELETE FROM deferred_snippet_keywords WHERE id=?1", [id])?;
             return Ok(());
         }
-        if !(2..=64).contains(&keyword.chars().count())
-            || keyword.chars().any(|c| c.is_whitespace() || c.is_control())
-        {
-            bail!("keyword must contain 2–64 visible characters without spaces");
-        }
-        validate_expansion(&target)?;
+        validate_keyword(keyword, &target)?;
+        let deferred_enabled: Option<bool> = db.query_row("SELECT enabled FROM deferred_snippet_keywords WHERE id=?1", [id], |r| r.get(0)).optional()?;
         let result = db.execute(
             "INSERT INTO snippet_keywords(id,keyword) VALUES(?1,?2)
              ON CONFLICT(id) DO UPDATE SET keyword=excluded.keyword",
@@ -140,6 +154,10 @@ impl Store {
             }
             result => { result?; }
         }
+        if let Some(enabled) = deferred_enabled {
+            db.execute("UPDATE snippet_keywords SET enabled=?2 WHERE id=?1", params![id, enabled])?;
+        }
+        db.execute("DELETE FROM deferred_snippet_keywords WHERE id=?1", [id])?;
         Ok(())
     }
 
