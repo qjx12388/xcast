@@ -76,6 +76,8 @@ impl AiState {
 
     pub fn new_chat(&mut self) -> Result<String> {
         ai::validate(&self.settings)?;
+        self.tools = false;
+        self.documents.clear();
         let id = self
             .history
             .start_provider(&self.settings, self.tools, self.documents.clone())?;
