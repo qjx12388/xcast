@@ -725,10 +725,12 @@ impl Render for Launcher {
 
 fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
     window.activate_window();
-    window.focus(&this.editor.as_ref().map_or_else(
-        || this.input.focus_handle(cx),
-        |editor| editor.title.focus_handle(cx),
-    ));
+    // An open editor keeps its current title/body focus; only the root search
+    // field is refocused explicitly. Applies to the hotkey and single-instance
+    // activation alike.
+    if this.editor.is_none() {
+        window.focus(&this.input.focus_handle(cx));
+    }
 }
 
 fn main() -> Result<()> {
