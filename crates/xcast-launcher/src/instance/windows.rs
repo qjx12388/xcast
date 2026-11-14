@@ -518,7 +518,7 @@ mod tests {
             .unwrap();
         let path = profile;
         let started = Instant::now();
-        let forwarded = thread::spawn(move || claim(&path).unwrap());
+        let forwarded = thread::spawn(move || claim(&path));
         assert_forwarded(forwarded.join().unwrap());
         assert!(started.elapsed() < ACTIVATION_DEADLINE + Duration::from_secs(1));
         assert!(receiver.try_recv().is_ok());
