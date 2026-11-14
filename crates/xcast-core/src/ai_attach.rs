@@ -46,8 +46,8 @@ fn read_verified(path: &Path) -> Result<Vec<u8>> {
 #[cfg(windows)]
 fn read_verified(path: &Path) -> Result<Vec<u8>> {
     use std::{io::Read, os::windows::{ffi::OsStrExt, io::FromRawHandle}};
-    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, OPEN_EXISTING};
-    use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, GetLastError};
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::Foundation::{INVALID_HANDLE_VALUE, GENERIC_READ, GetLastError};
     let wide = path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
     let raw = unsafe { CreateFileW(wide.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut()) };
     ensure!(raw != INVALID_HANDLE_VALUE, "Cannot open attachment ({})", unsafe { GetLastError() });

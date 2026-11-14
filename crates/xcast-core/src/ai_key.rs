@@ -7,6 +7,8 @@ use ring::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[cfg(any(target_os = "linux", windows))]
+use std::path::Path;
 
 #[derive(Clone)]
 pub struct Key([u8; 32]);
@@ -118,7 +120,7 @@ impl Key {
 
 #[cfg(target_os = "linux")]
 pub fn platform_history_key(scope: &str, create: bool) -> Result<Key> {
-    use std::{io::{Read, Write}, os::unix::fs::OpenOptionsExt};
+    use std::{io::{Read, Write}, os::unix::fs::{OpenOptionsExt, PermissionsExt}};
     let path = Path::new(scope).parent().context("AI history directory missing")?.join("ai-history.key");
     std::fs::create_dir_all(path.parent().unwrap())?;
     if path.exists() {
@@ -150,7 +152,7 @@ fn crypt(data: &[u8], protect: bool) -> Result<Vec<u8>> {
     };
     anyhow::ensure!(result != 0, "Windows DPAPI operation failed");
     let bytes = unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec() };
-    unsafe { LocalFree(output.pbData) };
+    unsafe { LocalFree(output.pbData.cast()) };
     Ok(bytes)
 }
 

@@ -857,9 +857,7 @@ fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<
     // An open editor keeps its current title/body focus; only the root search
     // field is refocused explicitly. Applies to the hotkey and single-instance
     // activation alike.
-    if let Some(state) = &this.ai {
-        window.focus(&state.prompt.focus_handle(cx));
-    } else if this.editor.is_none() {
+    if this.ai.is_none() && this.editor.is_none() {
         window.focus(&this.input.focus_handle(cx));
     }
 }

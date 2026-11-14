@@ -96,7 +96,11 @@ impl History {
         fs::create_dir_all(path.parent().context("AI history directory missing")?)?;
         let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
         let result = (|| -> Result<()> {
-            let mut file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&temporary)?;
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            let mut file = options.open(&temporary)?;
             file.write_all(&bytes)?; file.sync_all()?; fs::rename(&temporary, path)?; Ok(())
         })();
         let _ = fs::remove_file(temporary);
@@ -114,7 +118,11 @@ impl History {
             *self = Self::load_preserving_errors(path);
         } else {
             fs::create_dir_all(path.parent().context("AI history directory missing")?)?;
-            fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(marker)?.sync_all()?;
+            let mut options = fs::OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            options.mode(0o600);
+            options.open(marker)?.sync_all()?;
             self.private = true; self.conversations.clear(); self.load_error = None;
         }
         Ok(())

@@ -45,7 +45,7 @@ pub(crate) fn secure_config(path: &Path) -> Result<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{
         Foundation::LocalFree,
-        Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, DACL_SECURITY_INFORMATION, SE_FILE_OBJECT}},
+        Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, SE_FILE_OBJECT}, DACL_SECURITY_INFORMATION},
     };
     let sddl: Vec<u16> = "D:P(A;;GA;;;OW)".encode_utf16().chain(Some(0)).collect();
     let mut descriptor = std::ptr::null_mut();
@@ -53,7 +53,7 @@ pub(crate) fn secure_config(path: &Path) -> Result<()> {
     ensure!(converted != 0, "Cannot create AI config security descriptor");
     let result = unsafe {
         let path_wide = path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
-        let status = SetNamedSecurityInfoW(path_wide.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), descriptor, std::ptr::null_mut());
+        let status = SetNamedSecurityInfoW(path_wide.as_ptr(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, std::ptr::null_mut(), std::ptr::null_mut(), descriptor.cast(), std::ptr::null_mut());
         LocalFree(descriptor);
         status
     };
