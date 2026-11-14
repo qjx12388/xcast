@@ -181,6 +181,78 @@ pub fn select_uwp_logo(base: &Path, candidates: &[PathBuf]) -> Option<PathBuf> {
     matches.into_iter().next().map(|(_, _, path)| path)
 }
 
+pub fn prune_catalog_icons(
+    icons: &mut std::collections::HashMap<String, Option<PathBuf>>,
+    current_ids: &[String],
+) {
+    icons.retain(|id, path| path.is_some() && current_ids.contains(id));
+}
+
+pub fn apply_icon_results(
+    icons: &mut std::collections::HashMap<String, Option<PathBuf>>,
+    current_generation: u64,
+    result_generation: u64,
+    results: Vec<(String, Option<PathBuf>)>,
+) -> bool {
+    if current_generation != result_generation {
+        return false;
+    }
+    icons.extend(results);
+    true
+}
+
+pub fn linux_icon_roots() -> Vec<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"));
+    let mut roots = vec![data.join("icons/hicolor"), home.join(".icons/hicolor")];
+    let dirs = std::env::var_os("XDG_DATA_DIRS")
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    roots.extend(
+        std::env::split_paths(&dirs)
+            .filter(|path| path.is_absolute())
+            .map(|path| path.join("icons/hicolor")),
+    );
+    roots.extend(
+        std::env::split_paths(&dirs)
+            .filter(|path| path.is_absolute())
+            .map(|path| path.join("pixmaps")),
+    );
+    roots.push(PathBuf::from("/usr/share/pixmaps"));
+    roots
+}
+
+pub fn resolve_batch(
+    sources: Vec<(String, String)>,
+    roots: &[PathBuf],
+    cache_dir: &Path,
+) -> Vec<(String, Option<PathBuf>)> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = roots;
+        return resolve_windows_batch(&sources, cache_dir);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return sources
+            .into_iter()
+            .map(|(id, source)| {
+                let path = resolve_linux_icon(roots, &source)
+                    .and_then(|path| cache_icon_file(&path, cache_dir).ok());
+                (id, path)
+            })
+            .collect();
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (roots, cache_dir);
+        sources.into_iter().map(|(id, _)| (id, None)).collect()
+    }
+}
+
 #[cfg(target_os = "windows")]
 pub fn resolve_windows_batch(
     sources: &[(String, String)],
@@ -304,7 +376,7 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::{collections::HashMap, path::PathBuf};
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfixture";
     const ICO: &[u8] = b"\x00\x00\x01\x00fixture";
@@ -398,6 +470,32 @@ mod tests {
         assert_eq!(select_uwp_logo(&base, &candidates), Some(candidates[2].clone()));
         assert_eq!(select_uwp_logo(&base, &candidates[..2]), Some(candidates[1].clone()));
         assert_eq!(select_uwp_logo(&PathBuf::from("ms-resource:logo"), &candidates), None);
+    }
+
+    #[test]
+    fn new_catalog_keeps_hits_and_retries_failures_only_for_current_ids() {
+        let mut icons = HashMap::from([
+            ("kept".to_string(), Some(PathBuf::from("icon.png"))),
+            ("failed".to_string(), None),
+            ("removed".to_string(), Some(PathBuf::from("old.png"))),
+        ]);
+        prune_catalog_icons(&mut icons, &["kept".into(), "failed".into(), "new".into()]);
+        assert_eq!(icons.len(), 1);
+        assert_eq!(icons.get("kept"), Some(&Some(PathBuf::from("icon.png"))));
+    }
+
+    #[test]
+    fn stale_generation_does_not_apply_results() {
+        let mut icons = HashMap::new();
+        assert!(!apply_icon_results(
+            &mut icons,
+            2,
+            1,
+            vec![("app".into(), Some(PathBuf::from("old.png")))],
+        ));
+        assert!(icons.is_empty());
+        assert!(apply_icon_results(&mut icons, 2, 2, vec![("app".into(), None)]));
+        assert_eq!(icons.get("app"), Some(&None));
     }
 
     #[cfg(target_os = "windows")]

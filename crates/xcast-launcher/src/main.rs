@@ -2,17 +2,21 @@
 use anyhow::{Context as _, Result};
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{
-    div, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
+    div, img, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
     Entity, Focusable, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
     Window, WindowBounds, WindowOptions,
 };
 use std::{
-    collections::HashMap,
-    path::Path,
+    collections::{HashMap, HashSet},
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use xcast_core::{default_db_path, Entry, EntryKind, LauncherUsage, SearchIndex, Store};
-use xcast_launcher::{instance::Claim, scan_applications, validate_local_entry};
+use xcast_launcher::{
+    icons::{self, apply_icon_results, prune_catalog_icons},
+    instance::Claim,
+    scan_applications, validate_local_entry,
+};
 
 // Share the shipped controls/catalog directly so fixes reach both desktop clients.
 #[allow(dead_code)]
@@ -53,6 +57,10 @@ struct Launcher {
     index: SearchIndex,
     applications: Vec<Entry>,
     results: Vec<Entry>,
+    icon_sources: HashMap<String, String>,
+    entry_icons: HashMap<String, Option<PathBuf>>,
+    icon_pending: HashSet<String>,
+    icon_generation: u64,
     usage: HashMap<String, LauncherUsage>,
     selected: usize,
     scroll: UniformListScrollHandle,
@@ -100,6 +108,10 @@ impl Launcher {
             index: SearchIndex::default(),
             applications: vec![],
             results: vec![],
+            icon_sources: HashMap::new(),
+            entry_icons: HashMap::new(),
+            icon_pending: HashSet::new(),
+            icon_generation: 0,
             usage: HashMap::new(),
             selected: 0,
             scroll: UniformListScrollHandle::new(),
@@ -169,12 +181,59 @@ impl Launcher {
                 // Keep the previous catalog when a scan fails completely.
                 if !catalog.entries.is_empty() || catalog.warnings.is_empty() {
                     this.applications = catalog.entries;
+                    this.icon_sources = catalog.icons;
+                    this.icon_generation += 1;
+                    let current_ids = this
+                        .applications
+                        .iter()
+                        .map(|entry| entry.id.clone())
+                        .collect::<Vec<_>>();
+                    prune_catalog_icons(&mut this.entry_icons, &current_ids);
+                    this.icon_pending.clear();
+                    this.request_icons(cx);
                 }
                 this.refresh(cx);
             });
         })
         .detach();
         cx.notify();
+    }
+
+    fn request_icons(&mut self, cx: &mut Context<Self>) {
+        let mut sources = self
+            .icon_sources
+            .iter()
+            .filter(|(id, _)| {
+                !self.entry_icons.contains_key(*id) && !self.icon_pending.contains(*id)
+            })
+            .map(|(id, source)| (id.clone(), source.clone()))
+            .collect::<Vec<_>>();
+        sources.sort_by(|left, right| left.0.cmp(&right.0));
+        for ids in &sources {
+            self.icon_pending.insert(ids.0.clone());
+        }
+        let generation = self.icon_generation;
+        let roots = icons::linux_icon_roots();
+        let cache_dir = default_db_path().with_file_name("icons");
+        for batch in sources.chunks(16).map(<[_]>::to_vec) {
+            let task = cx.background_executor().spawn({
+                let roots = roots.clone();
+                let cache_dir = cache_dir.clone();
+                async move { icons::resolve_batch(batch, &roots, &cache_dir) }
+            });
+            cx.spawn(async move |this, cx| {
+                let results = task.await;
+                let _ = this.update(cx, |this, cx| {
+                    for (id, _) in &results {
+                        this.icon_pending.remove(id);
+                    }
+                    if apply_icon_results(&mut this.entry_icons, this.icon_generation, generation, results) {
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
     }
 
     fn edit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
@@ -589,14 +648,18 @@ impl Render for Launcher {
                                     })
                                     .hover(move |style| style.bg(colors.surface))
                                     .child(
-                                        div()
-                                            .size_8()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .rounded_md()
-                                            .bg(colors.card)
-                                            .child(symbol),
+                                        if let Some(Some(path)) = this.entry_icons.get(&entry.id) {
+                                            let fallback = symbol.clone();
+                                            img(path.clone())
+                                                .size_8()
+                                                .rounded_md()
+                                                .with_fallback(move || {
+                                                    application_marker(fallback.clone(), colors).into_any()
+                                                })
+                                                .into_any()
+                                        } else {
+                                            application_marker(symbol, colors).into_any()
+                                        },
                                     )
                                     .child(
                                         div()
@@ -721,6 +784,17 @@ impl Render for Launcher {
                 )),
         )
     }
+}
+
+fn application_marker(symbol: String, colors: theme::Palette) -> gpui::Div {
+    div()
+        .size_8()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_md()
+        .bg(colors.card)
+        .child(symbol)
 }
 
 fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
