@@ -49,8 +49,23 @@ resize/reset shortcuts and category filters, but does not establish its numerica
 default, persistence, complete category list or exact navigation semantics.
 See the [grid reference and evidence](evidence/2026-11-14-r2-emoji-grid/README.md).
 
+Both launchers provide **Edit Custom Keywords** for the selected sequence,
+with Cmd-E on macOS and Ctrl-E in the Windows/Linux preview. The local editor
+prefills existing text; Save trims and stores it, an empty save removes it, and
+Cancel discards edits. Search matches all terms case-insensitively across names,
+categories, source keywords and custom text before category filtering, tone
+selection, pins and the result cap. Custom text may use any language.
+
+XCast stores keywords against exact catalog sequences, with at most 1,000
+records and 512 Unicode characters per value, excluding control characters.
+A base-sequence match follows the default tone; an exact toned sequence retains
+that variant. Keywords do not inherit across tone families. These limits and
+matching details are XCast choices: Raycast documents the editor, shortcuts and
+custom keyword search, but its runtime storage and variant semantics remain
+unverified. See the [keyword reference and evidence](evidence/2026-11-14-r2-emoji-keywords/README.md).
+
 The catalog and picker require no account or network. UI labels are localized;
-catalog names and keywords are English. Custom keywords, inline colon completion,
+catalog names and source keywords are English. Inline colon completion,
 AI suggestions and locale-specific catalog names remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
 distinguishes documented behavior from unknown runtime details.
 [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)

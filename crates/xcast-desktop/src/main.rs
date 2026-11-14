@@ -468,6 +468,7 @@ fn update_host_form_field(
         || (view["developerHub"] != true
             && !view["xcastSaas"].is_string()
             && view["xcastLocalSettings"] != true
+            && view["xcastEmojiKeywords"] != true
             && view["xcastLocalAI"] != true
             && view["xcastDockerSettings"] != true
             && !view["xcastScriptEntry"].is_object())
@@ -1914,6 +1915,14 @@ mod action_tests {
     }
 
     #[test]
+    fn emoji_keyword_form_keeps_edits_without_a_worker() {
+        let mut view = serde_json::json!({"kind":"form", "xcastEmojiKeywords":true,
+            "fields":[{"id":"keywords", "value":""}]});
+        assert!(super::update_host_form_field(&mut view, 0, serde_json::json!("customquasar first")));
+        assert_eq!(view["fields"][0]["value"], "customquasar first");
+    }
+
+    #[test]
     fn native_developer_form_keeps_edits_without_a_worker() {
         let mut view = serde_json::json!({"kind":"form", "developerHub":true,
             "fields":[{"id":"tool","value":"echo"},{"id":"input","value":"{}"}]});
@@ -2990,6 +2999,7 @@ struct Launcher {
 
 enum HostForm {
     Clipboard,
+    EmojiKeywords { query: String, target: String },
     Docker(String),
     DockerInstall(String),
     DockerUpgrade(String),
@@ -3153,6 +3163,7 @@ impl Launcher {
             actions.push(serde_json::json!({"id":"paste_tone", "title":i18n::text("Paste with Skin Tone"),"shortcut":{"modifiers":["cmd","opt"],"key":"v"}}));
             actions.push(serde_json::json!({"id":"copy_tone", "title":i18n::text("Copy with Skin Tone"),"shortcut":{"modifiers":["cmd","opt"],"key":"c"}}));
         }
+        actions.push(serde_json::json!({"id":"emoji_keywords", "title":i18n::text("Edit Custom Keywords"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
         actions.push(serde_json::json!({"id":"default_tone", "title":i18n::text("Default Skin Tone")}));
         actions.push(serde_json::json!({"id":"primary_action", "title":i18n::text("Primary Action")}));
         actions.push(serde_json::json!({"id":"emoji_category", "title":i18n::text("Category")}));
@@ -3183,6 +3194,29 @@ impl Launcher {
             _ => {}
         }
         if self.selected != previous { self.notify_item_selection(); }
+    }
+
+    fn open_emoji_keywords(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let entry = self.entries.get(self.selected).context("No emoji or symbol selected")?.clone();
+        let preferences = self.store.emoji_preferences()?;
+        let keywords = preferences.custom_keywords.get(&entry.target).cloned().unwrap_or_default();
+        let query = self.query.clone();
+        self.set_host_form(HostForm::EmojiKeywords { query, target: entry.target.clone() }, Mode::ExtensionView {
+            title: format!("{}  {}", entry.target, entry.title),
+            view: serde_json::json!({"kind":"form", "xcastEmojiKeywords":true, "fields":[
+                {"id":"keywords", "kind":"textfield", "title":i18n::text("Custom Keywords"), "value":keywords, "placeholder":i18n::text("Add words to find this emoji")},
+                {"kind":"description", "text":i18n::text("Saved locally. Clear the field to remove custom keywords.")}
+            ], "actions":[{"id":"save", "title":i18n::text("Save")}, {"id":"cancel", "title":i18n::text("Cancel")}]})
+        }, &keywords, "Custom Keywords", cx);
+        Ok(())
+    }
+
+    fn return_to_emoji(&mut self, query: &str, target: &str, cx: &mut Context<Self>) {
+        self.set_mode(Mode::EmojiSearch, query, "Search English emoji and symbols", cx);
+        self.refresh_emoji(query);
+        self.selected = self.entries.iter().position(|entry| entry.target == target).unwrap_or(0);
+        self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
+        cx.notify();
     }
 
     fn emoji_set_columns(&mut self, columns: u8, cx: &mut Context<Self>) -> Result<()> {
@@ -3357,6 +3391,7 @@ impl Launcher {
             "paste_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PasteTone, cx),
             "default_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::DefaultTone, cx),
             "primary_action" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PrimaryAction, cx),
+            "emoji_keywords" if matches!(self.mode, Mode::EmojiSearch) => self.open_emoji_keywords(cx)?,
             "emoji_category" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Category, cx),
             "emoji_columns" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Columns, cx),
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
@@ -5971,6 +6006,9 @@ impl Launcher {
             cx.hide();
         } else if matches!(self.mode, Mode::ClipboardHistory) && self.clipboard_confirm_clear {
             self.clipboard_confirm_clear = false;
+        } else if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
+            let (query, target) = (query.clone(), target.clone());
+            self.return_to_emoji(&query, &target, cx);
         } else if matches!(self.host_form, Some(HostForm::CommandPreferences(_))) && self.command_settings_parent.is_some() {
             self.return_to_command_settings(cx);
         } else if self.settings_parent.is_some() {
@@ -6656,6 +6694,21 @@ impl Launcher {
             Mode::Search | Mode::FileSearch => return self.launch(cx),
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
+                if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
+                    let (query, target) = (query.clone(), target.clone());
+                    let cancel = extension_actions(view, self.selected).get(action_selection).and_then(|action| action["id"].as_str()) == Some("cancel");
+                    if !cancel {
+                        let keywords = raw_value.trim();
+                        let mut preferences = self.store.emoji_preferences()?;
+                        if keywords.is_empty() { preferences.custom_keywords.remove(&target); }
+                        else { preferences.custom_keywords.insert(target.clone(), keywords.to_owned()); }
+                        self.store.set_emoji_preferences(&preferences)?;
+                        self.emoji_preferences = preferences;
+                        self.emoji_preferences_error = None;
+                    }
+                    self.return_to_emoji(&query, &target, cx);
+                    return Ok(());
+                }
                 if matches!(self.host_form, Some(HostForm::Cloud)) {
                     cloud::Settings {url:view["fields"][0]["value"].as_str().unwrap_or("").trim().into(),
                         store_public_key:view["fields"][1]["value"].as_str().unwrap_or("").trim().into()}.save()?;
@@ -12197,6 +12250,13 @@ fn main() -> Result<()> {
                         && matches!(event.keystroke.key.as_str(), "left" | "right" | "up" | "down")
                     {
                         launcher.emoji_move_selection(&event.keystroke.key);
+                        cx.notify(); return true;
+                    }
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open && !launcher.entries.is_empty()
+                        && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
+                        && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control && event.keystroke.key == "e"
+                    {
+                        if let Err(error) = launcher.open_emoji_keywords(cx) { launcher.status = Some(format!("Emoji preferences could not be loaded: {error}")); }
                         cx.notify(); return true;
                     }
                     // macOS can interpret Command-period as cancel before the input's

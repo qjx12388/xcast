@@ -56,6 +56,12 @@ enum Action {
     EmojiColumnsDecrease,
     EmojiColumnsIncrease,
     EmojiColumnsReset,
+    EmojiKeywords,
+}
+struct EmojiKeywordEditor {
+    value: String,
+    title: String,
+    input: Entity<TextInput>,
 }
 struct Editor {
     id: String,
@@ -84,6 +90,7 @@ struct Launcher {
     scroll: UniformListScrollHandle,
     editor: Option<Editor>,
     alias_editor: Option<AliasEditor>,
+    emoji_keyword_editor: Option<EmojiKeywordEditor>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -150,6 +157,7 @@ impl Launcher {
             scroll: UniformListScrollHandle::new(),
             editor: None,
             alias_editor: None,
+            emoji_keyword_editor: None,
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -455,12 +463,24 @@ impl Launcher {
     }
 
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
-        let pinned_id = if matches!(action, Action::EmojiPin) {
+        let pinned_id = if matches!(action, Action::EmojiPin) || (matches!(action, Action::Save | Action::Cancel) && self.emoji_keyword_editor.is_some()) {
             self.results.get(self.selected).map(|entry| entry.id.clone())
         } else { None };
         self.status.clear();
         let result = (|| -> Result<()> {
             match action {
+                Action::EmojiKeywords => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        let preferences = self.store.emoji_preferences()?;
+                        let input = cx.new(TextInput::new);
+                        input.update(cx, |input, cx| {
+                            input.set_placeholder(&i18n::text("Custom Keywords"), cx);
+                            input.set_text(preferences.custom_keywords.get(&entry.target).map_or("", String::as_str), cx);
+                        });
+                        window.focus(&input.focus_handle(cx));
+                        self.emoji_keyword_editor = Some(EmojiKeywordEditor { value: entry.target.clone(), title: entry.title.clone(), input });
+                    }
+                }
                 Action::EmojiCategoryPrevious | Action::EmojiCategoryNext => {
                     let categories = xcast_core::emoji_symbols::categories();
                     let count = categories.len() + 1;
@@ -574,7 +594,16 @@ impl Launcher {
                     }
                 }
                 Action::Save => {
-                    if let Some(editor) = &self.alias_editor {
+                    if let Some(editor) = &self.emoji_keyword_editor {
+                        let mut preferences = self.store.emoji_preferences()?;
+                        let value = editor.input.read(cx).text().trim();
+                        if value.is_empty() { preferences.custom_keywords.remove(&editor.value); }
+                        else { preferences.custom_keywords.insert(editor.value.clone(), value.to_owned()); }
+                        self.store.set_emoji_preferences(&preferences)?;
+                        self.emoji_preferences = preferences;
+                        self.emoji_keyword_editor = None;
+                        window.focus(&self.input.focus_handle(cx));
+                    } else if let Some(editor) = &self.alias_editor {
                         if editor.shortcut {
                             let value = editor.input.read(cx).text();
                             if let Some(registry) = self.hotkeys.as_mut() {
@@ -608,6 +637,7 @@ impl Launcher {
                 Action::Cancel => {
                     self.editor = None;
                     self.alias_editor = None;
+                    self.emoji_keyword_editor = None;
                     self.pending_delete = None;
                     window.focus(&self.input.focus_handle(cx));
                 }
@@ -703,6 +733,14 @@ impl Launcher {
             ai::key(self, event, cx);
             return;
         }
+        if let Some(editor) = &self.emoji_keyword_editor {
+            if editor.input.read(cx).is_composing() { return; }
+            let action = if key.key == "escape" { Some(Action::Cancel) }
+                else if key.key == "enter" && key.modifiers.control && !key.modifiers.alt && !key.modifiers.platform { Some(Action::Save) }
+                else { None };
+            if let Some(action) = action { self.action(action, window, cx); cx.stop_propagation(); }
+            return;
+        }
         let composing = self.alias_editor.as_ref().map_or_else(
             || {
                 self.editor.as_ref().map_or_else(
@@ -731,6 +769,8 @@ impl Launcher {
                     Some(Action::EmojiVariants)
                 } else if key.key == "t" && key.modifiers.shift && !key.modifiers.alt && self.emoji_variant_source.is_none() {
                     Some(Action::EmojiDefaultTone)
+                } else if key.key == "e" && !key.modifiers.shift && !key.modifiers.alt && self.emoji_variant_source.is_none() {
+                    Some(Action::EmojiKeywords)
                 } else { None };
                 if let Some(action) = action {
                     self.action(action, window, cx);
@@ -895,7 +935,13 @@ impl Render for Launcher {
                             .child(self.button("Appearance", Action::Theme, cx)),
                     ),
             );
-        if let Some(editor) = &self.alias_editor {
+        if let Some(editor) = &self.emoji_keyword_editor {
+            content = content.child(div().id("emoji-keyword-editor").flex_1().p_4().flex().flex_col().gap_3()
+                .child(format!("{}: {}", i18n::text("Custom Keywords"), editor.title))
+                .child(editor.input.clone())
+                .child(div().flex().gap_2().child(self.button("Save", Action::Save, cx)).child(self.button("Cancel", Action::Cancel, cx)))
+                .child(div().text_sm().text_color(colors.muted).child(format!("Ctrl+Enter · {}    Esc · {}", i18n::text("Save"), i18n::text("Cancel")))));
+        } else if let Some(editor) = &self.alias_editor {
             content = content.child(
                 div()
                     .id("alias-editor")
@@ -1015,7 +1061,9 @@ impl Render for Launcher {
                         }).collect::<Vec<_>>()
                     })).w_full().flex_1().min_h_0().track_scroll(self.scroll.clone()));
                 if let Some(entry) = self.results.get(self.selected) {
-                    content = content.child(div().px_4().py_2().text_sm().child(format!("{} · {}", entry.title, entry.subtitle)));
+                    content = content.child(div().flex().items_center().justify_between().gap_2().px_4().py_2().text_sm()
+                        .child(div().flex_1().min_w_0().truncate().child(format!("{} · {}", entry.title, entry.subtitle)))
+                        .when(self.emoji_variant_source.is_none(), |row| row.child(self.button("Edit Custom Keywords", Action::EmojiKeywords, cx))));
                 }
             } else {
             content = content.child(
@@ -1191,7 +1239,7 @@ impl Render for Launcher {
         if !self.status.is_empty() {
             content = content.child(div().px_4().py_2().text_sm().child(self.status.clone()));
         }
-        content = content.child(
+        if self.emoji_keyword_editor.is_none() { content = content.child(
             div()
                 .px_4()
                 .pb_2()
@@ -1207,7 +1255,7 @@ impl Render for Launcher {
                     i18n::text("Select"),
                     i18n::text("Open")
                 ) }),
-        );
+        ); }
         content.child(
             div()
                 .px_4()

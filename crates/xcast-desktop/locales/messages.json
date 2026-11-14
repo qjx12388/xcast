@@ -3953,5 +3953,30 @@
     "Ctrl+Alt+C · 肤色   Ctrl+Shift+T · 默认肤色",
     "Ctrl+Alt+C · 膚色   Ctrl+Shift+T · 預設膚色",
     "Ctrl+Alt+C · 肌の色   Ctrl+Shift+T · 既定の肌の色"
+  ],
+  "Add Custom Keywords": [
+    "添加自定义关键词",
+    "新增自訂關鍵字",
+    "カスタムキーワードを追加"
+  ],
+  "Edit Custom Keywords": [
+    "编辑自定义关键词",
+    "編輯自訂關鍵字",
+    "カスタムキーワードを編集"
+  ],
+  "Custom Keywords": [
+    "自定义关键词",
+    "自訂關鍵字",
+    "カスタムキーワード"
+  ],
+  "Add words to find this emoji": [
+    "添加用于查找此表情的词语",
+    "新增用來尋找此表情符號的詞語",
+    "この絵文字を検索するための言葉を追加"
+  ],
+  "Saved locally. Clear the field to remove custom keywords.": [
+    "保存在本地。清空字段可移除自定义关键词。",
+    "儲存在本機。清空欄位可移除自訂關鍵字。",
+    "ローカルに保存されます。欄を空にするとカスタムキーワードを削除できます。"
   ]
 }

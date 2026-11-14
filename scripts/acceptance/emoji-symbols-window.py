@@ -103,6 +103,27 @@ def selected(expected, label):
     wait(lambda:selected_id()==expected, label)
 def control_value(id):
     return next((row.get('value') for row in tree() if row.get('id')==id), None)
+def keyword_editor(expected='', panel=False):
+    if panel:
+        key(40,'using command down')
+        wait(lambda:has('Edit Custom Keywords'), 'keyword action visible')
+        choose(4)  # The summation symbol has no tone actions.
+    else:
+        key(14,'using command down')
+    wait(lambda:any(row.get('id')=='field:0' for row in tree()), 'keyword form')
+    wait(lambda:control_value('field:0')==expected, 'keyword value')
+    assert any(row.get('id')=='field:0' and row.get('focused') for row in tree()), 'keyword field focused'
+def save_keywords(value):
+    act('set','field:0',value)
+    key(36)
+    wait(lambda:any(row.get('id')=='input' for row in tree()), 'return from keyword form')
+
+def window_screenshot(name):
+    assert f.front_pid() == gui.pid, 'XCast must be frontmost for screenshot'
+    window = next(row for row in tree() if row.get('role')=='AXWindow')
+    x,y,w,h = (round(n) for n in window['frame'])
+    assert w > 0 and h > 0, 'window rectangle'
+    subprocess.run(['screencapture','-x','-R',f'{x},{y},{w},{h}',str(out/name)],check=True)
 def grid_geometry(columns):
     wait(lambda:len(results()) > columns and results()[0]['frame'][2] > 0, 'visible grid geometry')
     rows = results()
@@ -189,6 +210,35 @@ try:
     copy('united states flag','flag: United States','🇺🇸')
     copy('thumbs up: medium skin tone','thumbs up: medium skin tone','👍🏽')
     copy('Ⓐ','circled latin capital letter a','Ⓐ')
+    # Custom keywords apply to the selected Unicode sequence and survive restart.
+    search('n-ary summation','n-ary summation')
+    original=selected_id(); keyword_editor()
+    act('set','field:0','customquasar first')
+    act('selection','field:0','6','0')
+    key(123)
+    wait(lambda:any(row.get('id')=='field:0' and row.get('selection')==[5,0] for row in tree()), 'left arrow edits keyword cursor')
+    key(124)
+    wait(lambda:any(row.get('id')=='field:0' and row.get('selection')==[6,0] for row in tree()), 'right arrow edits keyword cursor')
+    window_screenshot('keyword-editor.png')
+    key(36)
+    wait(lambda:selected_id()==original, 'save restores selection')
+    assert control_value('input')=='n-ary summation', 'save restores query'
+    search('summation customquasar','n-ary summation')
+    restart_picker(); search('customquasar','n-ary summation')
+    act('press','emoji-category'); wait(lambda:has('Flags'),'keyword category options'); choose(9)
+    wait(lambda:control_value('emoji-category')=='Flags' and not results(),'category filters custom keyword')
+    act('press','emoji-category'); wait(lambda:has('All Categories'),'keyword category reset'); choose(0)
+    search('customquasar','n-ary summation')
+    keyword_editor('customquasar first', panel=True); save_keywords('customquasar revised')
+    search('summation revised','n-ary summation')
+    keyword_editor('customquasar revised'); act('set','field:0','discardedkeyword'); key(53)
+    wait(lambda:selected_id()==original, 'cancel restores selection')
+    search('revised','n-ary summation')
+    act('set','input','discardedkeyword'); wait(lambda:not results(),'cancel discards edit')
+    search('customquasar','n-ary summation')
+    keyword_editor('customquasar revised'); save_keywords('')
+    act('set','input','customquasar'); wait(lambda:not results(),'clearing removes keyword')
+    restart_picker(); act('set','input','customquasar'); wait(lambda:not results(),'removal persists')
     # Pin an item beyond the initial browse limit and prove persistence and removal.
     search('∑','n-ary summation'); key(47,'using command down')
     act('set','input','')
@@ -202,7 +252,7 @@ try:
     wait(lambda:first_result() != 'entry:emoji:∑','unpin survives restart')
     # Set medium as the default, then use a light variant once without changing it.
     search('👍','thumbs up')
-    open_setting('Default Skin Tone',6)
+    open_setting('Default Skin Tone',7)
     wait(lambda:has('Medium-Light') and has('Medium-Dark'),'default tone choices')
     choose(3)
     search('thumbs up','thumbs up: medium skin tone')
@@ -214,15 +264,15 @@ try:
     wait_write('👍🏻')
     search('thumbs up','thumbs up: medium skin tone')
     # Change the primary action to copy, exercise Enter, and restore paste.
-    open_setting('Primary Action',7)
+    open_setting('Primary Action',8)
     wait(lambda:has('Paste') and has('Copy to Clipboard'),'primary action choices')
     choose(1)
     search('thumbs up','thumbs up: medium skin tone'); check_owned(); wrote=True; key(36)
     wait_write('👍🏽')
-    open_setting('Primary Action',7)
+    open_setting('Primary Action',8)
     wait(lambda:has('Paste') and has('Copy to Clipboard'),'primary action choices for reset')
     choose(0)
-    open_setting('Default Skin Tone',6)
+    open_setting('Default Skin Tone',7)
     wait(lambda:has('Medium-Light') and has('Medium-Dark'),'default tone choices for reset')
     choose(0)
     # Return to the launcher and ensure the original command query survives.
@@ -280,7 +330,7 @@ try:
     check_owned(); key(36)
     wait(lambda:has('Paste failed'), 'visible unavailable target error')
     adopt('👩‍💻')
-    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True}
+    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True,'custom_keywords_add_edit_cancel_clear_restart':True,'custom_keywords_mixed_search':True,'custom_keywords_category_filter':True,'keyword_form_cursor_navigation':True,'keyword_action_panel':True}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n'); print(json.dumps(result),flush=True); complete=True
 finally:
     for process in (gui,fixture):

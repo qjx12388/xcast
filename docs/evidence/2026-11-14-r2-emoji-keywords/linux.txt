@@ -1,0 +1,12 @@
+PASS: X11 command shortcut conflict/create/use/edit/restart/clear and alias preservation
+PASS: X11 alias create/search/edit/cancel/clear
+PASS: X11 category filter excludes non-matching emoji
+PASS: X11 eight-column grid row navigation and scrolling
+PASS: X11 emoji search copies the complete Unicode sequence
+PASS: X11 emoji pin/default persistence and per-use tone copy
+PASS: X11 emoji preferences restored and pin toggles after restart
+PASS: X11 emoji custom keywords add/restart/search/copy/edit/cancel/clear
+PASS: X11 delete releases shortcut, reassign and restart
+PASS: native application icon rendered in the real X11 window
+PASS: nonblank rendered content/X11 create/save/search/favorite/restart/edit/delete confirmation/calculator clipboard/native application launch/hotkey input
+PASS: per-user Linux installer and GIO launch with spaces, $, %, backslash and quotes in HOME

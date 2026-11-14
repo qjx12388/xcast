@@ -3,7 +3,7 @@ use crate::Store;
 use anyhow::{bail, Result};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -29,6 +29,8 @@ pub struct EmojiPreferences {
     pub default_skin_tone: Option<SkinTone>,
     pub primary_action: EmojiPrimaryAction,
     pub grid_columns: u8,
+    /// Keywords belong to exact sequences; base matches follow the configured default tone.
+    pub custom_keywords: BTreeMap<String, String>,
 }
 
 impl Default for EmojiPreferences {
@@ -38,6 +40,7 @@ impl Default for EmojiPreferences {
             default_skin_tone: None,
             primary_action: EmojiPrimaryAction::default(),
             grid_columns: 8,
+            custom_keywords: BTreeMap::new(),
         }
     }
 }
@@ -54,6 +57,17 @@ impl EmojiPreferences {
             })
         {
             bail!("favorites must contain at most 1000 distinct catalog values");
+        }
+        if self.custom_keywords.len() > 1000
+            || self.custom_keywords.iter().any(|(value, keywords)| {
+                !entries().iter().any(|entry| entry.value == *value)
+                    || keywords.is_empty()
+                    || keywords.trim() != keywords
+                    || keywords.chars().count() > 512
+                    || keywords.chars().any(char::is_control)
+            })
+        {
+            bail!("custom keywords must contain at most 1000 catalog entries with trimmed, nonempty text of at most 512 characters and no control characters");
         }
         Ok(())
     }
@@ -243,18 +257,19 @@ pub fn search_in_category(
     let exact_query = entries().iter().any(|entry| entry.value == query.trim());
     let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
-    let mut matches: Vec<_> = search(query, entries().len())
-        .into_iter()
-        .filter(|entry| category.is_none_or(|category| entry.category == category))
-        .filter_map(|entry| {
-            let selected = if exact_query || favorites.contains(entry.value.as_str()) {
-                entry
-            } else {
-                preferred_variant(&entry.value, prefs.default_skin_tone).unwrap_or(entry)
-            };
-            seen.insert(selected.value.as_str()).then_some(selected)
-        })
-        .collect();
+    let mut matches: Vec<_> =
+        search_with_keywords(query, entries().len(), Some(&prefs.custom_keywords))
+            .into_iter()
+            .filter(|entry| category.is_none_or(|category| entry.category == category))
+            .filter_map(|entry| {
+                let selected = if exact_query || favorites.contains(entry.value.as_str()) {
+                    entry
+                } else {
+                    preferred_variant(&entry.value, prefs.default_skin_tone).unwrap_or(entry)
+                };
+                seen.insert(selected.value.as_str()).then_some(selected)
+            })
+            .collect();
     matches.sort_by_key(|entry| !favorites.contains(entry.value.as_str()));
     matches.truncate(limit);
     matches
@@ -262,6 +277,14 @@ pub fn search_in_category(
 
 /// Search English Unicode names and source categories, or find an exact sequence.
 pub fn search(query: &str, limit: usize) -> Vec<&'static EmojiSymbol> {
+    search_with_keywords(query, limit, None)
+}
+
+fn search_with_keywords(
+    query: &str,
+    limit: usize,
+    custom_keywords: Option<&BTreeMap<String, String>>,
+) -> Vec<&'static EmojiSymbol> {
     if limit == 0 {
         return Vec::new();
     }
@@ -278,11 +301,17 @@ pub fn search(query: &str, limit: usize) -> Vec<&'static EmojiSymbol> {
             let name = entry.name.to_lowercase();
             let keywords = entry.keywords.to_lowercase();
             let category = entry.category.to_lowercase();
+            let custom = custom_keywords
+                .and_then(|keywords| keywords.get(&entry.value))
+                .map(|keywords| keywords.to_lowercase());
             if entry.value == original {
                 return Some((0u8, index, entry));
             }
             if !terms.iter().all(|term| {
-                name.contains(term) || keywords.contains(term) || category.contains(term)
+                name.contains(term)
+                    || keywords.contains(term)
+                    || category.contains(term)
+                    || custom.as_ref().is_some_and(|custom| custom.contains(term))
             }) {
                 return None;
             }
@@ -354,6 +383,7 @@ mod tests {
             default_skin_tone: Some(SkinTone::Medium),
             primary_action: EmojiPrimaryAction::Copy,
             grid_columns: 9,
+            ..Default::default()
         };
         store.set_emoji_preferences(&prefs).unwrap();
         assert!(store.pending_launcher_settings().unwrap().is_empty());
@@ -427,6 +457,92 @@ mod tests {
             .value,
             "👍🏿"
         );
+    }
+
+    #[test]
+    fn custom_keywords_persist_search_and_validate() {
+        let store = Store::open(std::path::Path::new(":memory:")).unwrap();
+        let old = r#"{"favorites":["👍"]}"#;
+        store
+            .db
+            .execute("INSERT INTO emoji_preferences VALUES(1,?1)", [old])
+            .unwrap();
+        let mut prefs = store.emoji_preferences().unwrap();
+        assert!(prefs.custom_keywords.is_empty());
+        prefs
+            .custom_keywords
+            .insert("👍".into(), "Workparty".into());
+        prefs.custom_keywords.insert("∑".into(), "Workparty".into());
+        prefs.default_skin_tone = Some(SkinTone::Dark);
+        store.set_emoji_preferences(&prefs).unwrap();
+        let mut prefs = store.emoji_preferences().unwrap();
+        assert_eq!(prefs.custom_keywords["👍"], "Workparty");
+        assert!(search("workparty", 10).is_empty());
+        assert_eq!(
+            search_with_preferences("WORKPARTY", 1, &prefs)[0].value,
+            "👍"
+        );
+        let category_results = search_in_category("workparty", 10, &prefs, Some("People & Body"));
+        assert_eq!(category_results.len(), 1);
+        assert_eq!(category_results[0].value, "👍");
+        assert!(search_in_category("workparty", 10, &prefs, Some("invalid")).is_empty());
+        assert_eq!(
+            search_with_preferences("workparty thumbs", 1, &prefs)[0].value,
+            "👍"
+        );
+        prefs.favorites.clear();
+        assert_eq!(
+            search_with_preferences("workparty thumbs", 1, &prefs)[0].value,
+            "👍🏿"
+        );
+        prefs
+            .custom_keywords
+            .insert("👍🏽".into(), "uniquetone".into());
+        let tone_matches = search_with_preferences("uniquetone", 10, &prefs);
+        assert_eq!(tone_matches.len(), 1);
+        assert_eq!(tone_matches[0].value, "👍🏽");
+        prefs.custom_keywords.insert("👍".into(), "Edited".into());
+        prefs.custom_keywords.remove("∑");
+        store.set_emoji_preferences(&prefs).unwrap();
+        assert_eq!(store.emoji_preferences().unwrap(), prefs);
+        assert!(search_with_preferences("workparty", 10, &prefs).is_empty());
+        assert!(!search_with_preferences("edited", 10, &prefs).is_empty());
+        let valid = prefs.clone();
+        let mut boundary = valid.clone();
+        boundary.custom_keywords.insert("👍".into(), "字".repeat(512));
+        store.set_emoji_preferences(&boundary).unwrap();
+        assert_eq!(store.emoji_preferences().unwrap(), boundary);
+        store.set_emoji_preferences(&valid).unwrap();
+        let mut too_many = valid.clone();
+        too_many.custom_keywords = entries().iter().take(1001)
+            .map(|entry| (entry.value.clone(), "x".into())).collect();
+        assert_eq!(too_many.custom_keywords.len(), 1001);
+        assert!(store.set_emoji_preferences(&too_many).is_err());
+        assert_eq!(store.emoji_preferences().unwrap(), valid);
+        for (key, value) in [
+            ("bad", "ok".to_owned()),
+            ("👍", "".to_owned()),
+            ("👍", " spaces ".to_owned()),
+            ("👍", "line\nbreak".to_owned()),
+            ("👍", "x".repeat(513)),
+        ] {
+            let mut invalid = valid.clone();
+            invalid.custom_keywords.insert(key.into(), value);
+            assert!(store.set_emoji_preferences(&invalid).is_err());
+            assert_eq!(store.emoji_preferences().unwrap(), valid);
+        }
+        let corrupt = r#"{"custom_keywords":{"bad":"text"}}"#;
+        store
+            .db
+            .execute("UPDATE emoji_preferences SET value=?1", [corrupt])
+            .unwrap();
+        assert!(store.emoji_preferences().is_err());
+        assert!(store.set_emoji_preferences(&valid).is_err());
+        let saved: String = store
+            .db
+            .query_row("SELECT value FROM emoji_preferences", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, corrupt);
     }
 
     #[test]
