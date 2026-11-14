@@ -601,9 +601,9 @@ mod tests {
         assert!(path_is_within(&package, &valid));
         let outside = dir.path().join("outside.png");
         assert!(!path_is_within(&package, &outside));
-        let link = assets.join("escape.png");
         #[cfg(unix)]
         {
+            let link = assets.join("escape.png");
             std::fs::write(&outside, PNG).unwrap();
             std::os::unix::fs::symlink(&outside, &link).unwrap();
             assert!(!path_is_within(&package, &link));
@@ -618,10 +618,10 @@ mod tests {
         assert!(validate_icon_file(&html).is_err());
         let source = dir.path().join("source.png");
         std::fs::write(&source, PNG).unwrap();
-        let actual = dir.path().join("actual");
-        let link = dir.path().join("linked");
         #[cfg(unix)]
         {
+            let actual = dir.path().join("actual");
+            let link = dir.path().join("linked");
             std::os::unix::fs::symlink(&actual, &link).unwrap();
             assert!(cache_icon_file(&source, &link).is_err());
         }
@@ -631,7 +631,8 @@ mod tests {
     #[test]
     fn extracts_a_real_executable_icon() {
         let cache = tempfile::tempdir().unwrap();
-        let executable = std::env::current_exe().unwrap();
+        let executable = PathBuf::from(r"C:\Windows\System32\notepad.exe");
+        assert!(executable.is_file());
         let shortcut_dir = cache.path().join("comma,directory");
         std::fs::create_dir_all(&shortcut_dir).unwrap();
         let shortcut = shortcut_dir.join("fixture.lnk");
