@@ -9,11 +9,19 @@ running Raycast extensions or matching its SDK is not a project requirement.
 
 The separate [Windows/Linux entry](cross-platform.md) delivers local application
 search/launch, favorites, Quicklink/Snippet/Note editing, calculation and shared
-language/appearance. Next steps are real Windows/Linux GPU/input/accessibility
-acceptance, native list icons, single-instance/tray/autostart integration, and
-porting AI/sync/extension screens and system tools. Wayland global shortcuts
-need compositor/portal support. Phone/tablet clients follow desktop work; no
-mobile client is implemented. See the feature matrix for current boundaries.
+language/appearance. Per-data-directory single-instance activation is implemented:
+Linux prefers D-Bus with an always-available `flock`/Unix-socket fallback, and
+Windows uses a named mutex/current-user pipe. Activation preserves search and
+unsaved form state, including the current form-field focus. Both Linux X11 routes
+passed real CI acceptance; see the
+[single-instance evidence](evidence/2026-11-13-single-instance-activation/README.md).
+
+Next steps are real Windows desktop focus, real GPU/Wayland compositor,
+physical-input/IME and accessibility acceptance, native list icons,
+tray/autostart integration, and porting AI/sync/extension screens and system
+tools. Wayland global shortcuts and window raising need compositor/portal
+support. Phone/tablet clients follow desktop work; no mobile client is
+implemented. See the feature matrix for current boundaries.
 
 ## Scoped domain completion — 2026-11-12
 

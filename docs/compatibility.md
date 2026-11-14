@@ -12,6 +12,34 @@ historical evidence, not release gates. New Docker support and its actual
 permission boundary is documented below. Native and real Docker acceptance
 are recorded in the [integration evidence](evidence/2026-11-10-independent-integration/README.md).
 
+### 2026-11-13 — Per-profile single-instance activation
+
+The Windows/Linux `xcast-launcher` GUI now has one primary per data directory.
+A second launch activates the existing window and exits successfully only after
+the primary accepts the request; failed delivery is a visible nonzero error,
+not a fallback second window. Separate `XCAST_DATA_DIR` profiles remain
+independent, and `--list-apps` stays independent of GUI claiming.
+
+Linux prefers profile-scoped D-Bus `org.freedesktop.Application` activation while
+always retaining its authoritative `flock` plus mode-0600 Unix socket. Primary
+D-Bus setup is bounded as well as secondary delivery: setup failure or timeout
+continues with the local primary. Windows uses a per-profile `Local\` named mutex
+and current-user-only named pipe. Secondary delivery, including one retry, has a
+three-second overall deadline; local socket/pipe I/O is capped at two seconds.
+
+Activation preserves the query, selection and unsaved form state. Root search
+refocuses its input, while an open form retains its current title/body field
+focus. The global shortcut uses the same behavior. Both real Ubuntu X11
+acceptance routes passed, with and without D-Bus, including profile isolation,
+state/focus preservation and restart. Windows desktop CI and the configured
+macOS workspace CI also passed. A separate full local macOS desktop test run
+still has the authorized `file_icon` baseline failure; complete local macOS
+desktop verification is not claimed green. Real Windows desktop focus, Wayland
+compositor activation, physical keyboard/IME and assistive technology remain
+unverified. No Raycast API or extension permission
+boundary changed. See [platform behavior](cross-platform.md#single-instance-activation)
+and [actual evidence](evidence/2026-11-13-single-instance-activation/README.md).
+
 ### 2026-11-12 — Windows/Linux desktop preview
 
 `xcast-launcher` adds a separate GPUI entry for Windows/Linux, reusing the Rust

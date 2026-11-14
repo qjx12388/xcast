@@ -123,8 +123,42 @@ only. Application/browser launches run off the GUI thread and show errors.
 Set `XCAST_HOTKEY` before launch to replace the default shortcut, for example
 `ctrl+shift+Space`. Registration conflicts are shown in the footer. Wayland
 global shortcuts are not implemented: launch from the desktop menu or use the
-compositor's window switcher. Closing the window quits this preview; there is no
-tray/autostart integration or single-instance activation yet.
+compositor's window switcher. Closing the window quits this preview; tray and
+autostart integration are not implemented.
+
+## Single-instance activation
+
+The GUI has one primary process per data directory. Starting another process
+with the same `XCAST_DATA_DIR` activates the existing window instead of opening
+another one. The second process exits successfully only after the primary accepts
+the activation request. If delivery fails, it reports an error and exits nonzero;
+it never responds by opening a second window. Separate data directories are
+independent profiles and can run concurrently. `--list-apps` is a diagnostic
+command and does not claim or activate the GUI instance.
+
+Activation preserves the current query, selection and unsaved form contents.
+Root search refocuses its input; an open form keeps focus in its current title or
+body field. Forwarded activation and the global shortcut use this same path.
+
+Linux always uses a per-profile `flock` on `instance.lock` and a mode-0600
+`instance.sock` as the authoritative local claim and fallback channel. When a
+session bus is available, D-Bus `org.freedesktop.Application` activation is
+preferred. Primary D-Bus connection, service setup and name acquisition are also
+bounded by the activation deadline; setup failure or timeout leaves the local
+lock/socket primary usable instead of blocking GUI startup. Windows uses a
+per-profile `Local\` named mutex and a current-user-only named pipe.
+
+Secondary activation, including one claim/delivery retry, has a three-second
+overall deadline. Individual local socket/pipe reads and writes are capped at two
+seconds. The channel carries only a bounded activation request, not queries,
+form contents or credentials. Normal shutdown releases the claim and listener;
+a later launch can become primary.
+
+See [single-instance evidence](evidence/2026-11-13-single-instance-activation/README.md)
+for the actual X11/D-Bus and Windows CI checks. Those checks do not establish
+real Windows desktop focus, Wayland compositor activation, physical keyboard/IME
+or assistive-technology acceptance. Wayland window raising remains dependent on
+compositor support for xdg-activation.
 
 ## Data
 
@@ -151,8 +185,9 @@ Raw OS errors and application names are not translated.
 
 ## Acceptance boundary
 
-See [verification evidence](evidence/2026-11-12-cross-platform/README.md) for actual
-checks. Windows/Linux CI checks compilation and automated logic; native GPU,
-physical keyboard/IME, screen reader, multi-monitor, packaged installation on a
-clean system and long-running acceptance remain separate work. Phone/tablet UI,
+See the [desktop preview evidence](evidence/2026-11-12-cross-platform/README.md)
+and [single-instance evidence](evidence/2026-11-13-single-instance-activation/README.md)
+for actual checks. Windows/Linux CI checks compilation and automated logic;
+native GPU, physical keyboard/IME, screen reader, multi-monitor, packaged
+installation on a clean system and long-running acceptance remain separate work. Phone/tablet UI,
 cross-device sync and desktop feature parity remain follow-up implementation.
