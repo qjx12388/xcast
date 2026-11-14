@@ -116,7 +116,9 @@ impl History {
         let marker = path.with_extension("disabled");
         if self.private {
             fs::remove_file(&marker)?;
-            *self = Self::load_preserving_errors(path);
+            *self = Self::load_with(path, self.key.clone()).unwrap_or_else(|error| Self {
+                conversations: vec![], load_error: Some(error.to_string()), ..Self::default()
+            });
         } else {
             fs::create_dir_all(path.parent().context("AI history directory missing")?)?;
             let mut options = fs::OpenOptions::new();
@@ -273,11 +275,22 @@ mod tests {
         let key = crate::ai_key::Key::generate().unwrap();
         let mut history = History::default();
         history.set_key(key.clone());
+        history.start_provider(&crate::ai::Settings {
+            protocol: "openai".into(),
+            base_url: "http://127.0.0.1:9/v1".into(),
+            model: "fixture".into(),
+            api_key: String::new(),
+        }, false, vec![]).unwrap();
         history.save(&path).unwrap();
         history.toggle_private(&path).unwrap();
-        let loaded = History::load_with(&path, Some(key)).unwrap();
+        let mut loaded = History::load_with(&path, Some(key.clone())).unwrap();
         assert!(loaded.is_private());
         assert!(loaded.conversations.is_empty());
+        loaded.set_key(key);
+        loaded.toggle_private(&path).unwrap();
+        assert!(!loaded.is_private());
+        assert!(loaded.load_error().is_none());
+        assert_eq!(loaded.conversations.len(), 1);
     }
     #[test]
     fn key_failure_blocks_history_without_replacing_the_loaded_file() {

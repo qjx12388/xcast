@@ -6401,7 +6401,13 @@ impl Launcher {
                         },
                         "private-ai" | "clear-ai" => {
                             // Leaving the active conversation cancels its stream before the next update.
-                            if action == "private-ai" { self.ai_history.toggle_private(&ai_history::path())?; }
+                            if action == "private-ai" {
+                                if self.ai_history.is_private() {
+                                    let key = crypto::Key::local_history(&ai_history::path().to_string_lossy(), true)?;
+                                    self.ai_history.set_key(key);
+                                }
+                                self.ai_history.toggle_private(&ai_history::path())?;
+                            }
                             else { self.ai_history.clear(&ai_history::path())?; }
                             self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:ai_views::list(&self.ai_history)}, "", "",cx);
                         },
