@@ -364,8 +364,8 @@ impl Render for ExtensionTooltip {
 }
 
 fn emoji_entries(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPreferences) -> Vec<Entry> {
-    xcast_core::emoji_symbols::search_with_preferences(query, 500, preferences).into_iter().map(|item| Entry {
-        id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: item.name.clone(),
+    xcast_core::emoji_symbols::search_with_preferences_locale(query, 500, preferences, i18n::emoji_locale()).into_iter().map(|item| Entry {
+        id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: i18n::emoji_name(item).to_owned(),
         subtitle: item.category.clone(), target: item.value.clone(),
     }).collect()
 }
@@ -3206,7 +3206,7 @@ impl Launcher {
         let Some(entry) = self.entries.get(self.selected) else { return serde_json::json!([]); };
         if let Some(menu) = self.emoji_menu {
             return match menu {
-                EmojiMenu::CopyTone | EmojiMenu::PasteTone => serde_json::Value::Array(emoji_tone_choices(&entry.target).iter().enumerate().map(|(index, item)| serde_json::json!({"id":format!("variant:{index}"), "title":format!("{}  {}", item.value, item.name)})).collect()),
+                EmojiMenu::CopyTone | EmojiMenu::PasteTone => serde_json::Value::Array(emoji_tone_choices(&entry.target).iter().enumerate().map(|(index, item)| serde_json::json!({"id":format!("variant:{index}"), "title":format!("{}  {}", item.value, i18n::emoji_name(item))})).collect()),
                 EmojiMenu::DefaultTone => serde_json::Value::Array(["Default", "Light", "Medium-Light", "Medium", "Medium-Dark", "Dark"].iter().enumerate().map(|(index, title)| serde_json::json!({"id":format!("default-tone:{index}"), "title":i18n::text(title)})).collect()),
                 EmojiMenu::Category | EmojiMenu::Columns => unreachable!(),
                 EmojiMenu::PrimaryAction => serde_json::json!([{"id":"primary:paste", "title":i18n::text("Paste")}, {"id":"primary:copy", "title":i18n::text("Copy to Clipboard")}]),
@@ -3276,7 +3276,7 @@ impl Launcher {
     }
 
     fn return_to_emoji(&mut self, query: &str, target: &str, cx: &mut Context<Self>) {
-        self.set_mode(Mode::EmojiSearch, query, "Search English emoji and symbols", cx);
+        self.set_mode(Mode::EmojiSearch, query, "Search emoji and symbols", cx);
         self.refresh_emoji(query);
         self.selected = self.entries.iter().position(|entry| entry.target == target).unwrap_or(0);
         self.results_scroll.scroll_to_item(self.selected / usize::from(self.emoji_preferences.grid_columns));
@@ -3330,10 +3330,10 @@ impl Launcher {
     fn refresh_emoji(&mut self, query: &str) {
         if self.query != query { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
         self.query = query.to_owned();
-        self.entries = xcast_core::emoji_symbols::search_in_category(query, 500, &self.emoji_preferences, self.emoji_category.as_deref()).into_iter().map(|item| Entry { id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: item.name.clone(), subtitle: item.category.clone(), target: item.value.clone() }).collect();
+        self.entries = xcast_core::emoji_symbols::search_in_category_locale(query, 500, &self.emoji_preferences, self.emoji_category.as_deref(), i18n::emoji_locale()).into_iter().map(|item| Entry { id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: i18n::emoji_name(item).to_owned(), subtitle: item.category.clone(), target: item.value.clone() }).collect();
         self.selected = 0;
         self.results_scroll.scroll_to_item(0);
-        self.status = Some(match &self.emoji_preferences_error { Some(error) => format!("Emoji preferences could not be loaded: {error}"), None => "Offline English catalog · up to 500 results".into() });
+        self.status = Some(match &self.emoji_preferences_error { Some(error) => format!("Emoji preferences could not be loaded: {error}"), None => "Offline catalog · up to 500 results".into() });
     }
 
     fn record_emoji_use(&mut self, value: &str) {
@@ -3526,7 +3526,7 @@ impl Launcher {
         let label = match &self.mode {
             Mode::Search => "Search".to_owned(),
             Mode::FileSearch => "Search Files · Spotlight".to_owned(),
-            Mode::EmojiSearch => "Search Emoji & Symbols · English catalog".to_owned(),
+            Mode::EmojiSearch => "Search Emoji & Symbols · Offline catalog".to_owned(),
             Mode::ClipboardHistory => "Clipboard History · local only".to_owned(),
             Mode::TextExpansion => "Text Expansion · excluded applications".to_owned(),
             Mode::SnippetKeyword { title, .. } => crate::i18n::text(&format!("Snippet keyword · {title}")),
@@ -8405,7 +8405,7 @@ impl Launcher {
                 },
             );
         }
-        self.entries.insert(0, Entry { id: "xcast:emoji-symbols".into(), kind: EntryKind::Command, title: "Search Emoji & Symbols".into(), subtitle: "Offline English catalog · copy or paste".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:emoji-symbols".into(), kind: EntryKind::Command, title: "Search Emoji & Symbols".into(), subtitle: "Offline catalog · copy or paste".into(), target: String::new() });
         {
             self.entries.insert(
                 0,
@@ -9087,7 +9087,7 @@ impl Launcher {
         }
         if entry.id == "xcast:emoji-symbols" {
             self.emoji_category = None;
-            self.set_mode(Mode::EmojiSearch, "", "Search English emoji and symbols", cx);
+            self.set_mode(Mode::EmojiSearch, "", "Search emoji and symbols", cx);
             self.refresh_emoji("");
             return Ok(());
         }

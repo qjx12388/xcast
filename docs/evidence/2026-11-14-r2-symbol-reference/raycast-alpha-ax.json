@@ -1,0 +1,1073 @@
+[
+  {
+    "actions" : [
+      "AXRaise"
+    ],
+    "depth" : 0,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXWindow",
+    "selected" : false,
+    "subrole" : "AXSystemDialog",
+    "title" : "Main Window",
+    "value" : ""
+  },
+  {
+    "actions" : [
+
+    ],
+    "depth" : 1,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+
+    ],
+    "depth" : 2,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 3,
+    "focused" : true,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXScrollArea",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 4,
+    "focused" : true,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "Raycast",
+    "role" : "AXWebArea",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 5,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 6,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 6,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 7,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 8,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 9,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      64
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXLandmarkBanner",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      72
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      540,
+      208,
+      23,
+      22
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "Back",
+    "role" : "AXButton",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "Back",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : true,
+    "frame" : [
+      575,
+      203,
+      517,
+      32
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "Search Emoji & Symbols…",
+    "role" : "AXTextField",
+    "selected" : false,
+    "selection" : [
+      24,
+      0
+    ],
+    "subrole" : "",
+    "title" : "Search Emoji & Symbols…",
+    "value" : "greek small letter alpha"
+  },
+  {
+    "actions" : [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      1103,
+      203,
+      157,
+      32
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXButton",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "All Categories",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      262,
+      187,
+      751,
+      1
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      262,
+      187,
+      751,
+      1
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      262,
+      187,
+      751,
+      1
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      262,
+      187,
+      751,
+      1
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      262,
+      187,
+      751,
+      1
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      262,
+      187,
+      751,
+      1
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 9,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXLandmarkMain",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      525,
+      187,
+      750,
+      475
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 11,
+    "focused" : false,
+    "frame" : [
+      541,
+      187,
+      718,
+      223
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      541,
+      187,
+      718,
+      10
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      541,
+      255,
+      39,
+      14
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 13,
+    "focused" : false,
+    "frame" : [
+      541,
+      255,
+      39,
+      14
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXStaticText",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : "Results"
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      591,
+      255,
+      8,
+      14
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 13,
+    "focused" : false,
+    "frame" : [
+      591,
+      255,
+      8,
+      14
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXStaticText",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : "2"
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      545,
+      242,
+      75,
+      149
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXStaticText",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : "α"
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      570,
+      292,
+      25,
+      50
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXStaticText",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : "α"
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      549,
+      250,
+      67,
+      133
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXStaticText",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : "α"
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      660,
+      292,
+      26,
+      50
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXStaticText",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "",
+    "value" : "ά"
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 12,
+    "focused" : false,
+    "frame" : [
+      541,
+      210,
+      718,
+      200
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 10,
+    "focused" : false,
+    "frame" : [
+      1266,
+      253,
+      6,
+      355
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXEmptyGroup",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 6,
+    "focused" : false,
+    "frame" : [
+      525,
+      618,
+      750,
+      44
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXGroup",
+    "selected" : false,
+    "subrole" : "AXLandmarkContentInfo",
+    "title" : "",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 7,
+    "focused" : false,
+    "frame" : [
+      537,
+      622,
+      337,
+      28
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXButton",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "Search Emoji & Symbols – Greek Small Letter Alpha",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 7,
+    "focused" : false,
+    "frame" : [
+      1028,
+      622,
+      130,
+      28
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXButton",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "Paste to Finder ↵",
+    "value" : ""
+  },
+  {
+    "actions" : [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth" : 7,
+    "focused" : false,
+    "frame" : [
+      1157,
+      622,
+      107,
+      28
+    ],
+    "help" : "",
+    "id" : "",
+    "label" : "",
+    "role" : "AXButton",
+    "selected" : false,
+    "subrole" : "",
+    "title" : "Actions ⌘\nK",
+    "value" : ""
+  },
+  {
+    "role" : "FocusedWindow",
+    "title" : "Main Window"
+  },
+  {
+    "id" : "",
+    "role" : "FocusedUIElement"
+  }
+]

@@ -13,7 +13,9 @@ reference availability conflicts and unverified workflows are explicit.
 
 **Search Emoji & Symbols** provides an offline catalog of 11,377 unique
 Unicode 17 emoji sequences and symbol characters, with English Unicode names
-and CLDR 48 English search keywords. Queries support multiple terms and exact
+and CLDR 48 search annotations. Simplified Chinese, Traditional Chinese and
+Japanese names and keywords follow the selected interface language; English
+search remains available in every locale. Queries support multiple terms and exact
 Unicode sequences; copies preserve ZWJ, variation selectors, flags and skin
 tones. Glyph appearance and availability depend on installed OS fonts.
 
@@ -78,8 +80,10 @@ system clipboard or typing into third-party applications.
 The supported field inventory, native checks and remaining limits are recorded
 in the [inline reference and evidence](evidence/2026-11-14-r2-emoji-inline/README.md).
 Native Windows validation and exact Raycast runtime comparison remain open.
-A subsequent macOS recheck reopened an intermittent same-token extension-field
-switch issue; see the [regression record](evidence/2026-11-14-r2-emoji-unicode/README.md).
+The same-token extension-field recheck exposed a test synchronization race and
+a dropped accessibility focus request during asynchronous value updates. Both
+were corrected; two consecutive full native regressions passed on the production
+build ([diagnosis and checks](evidence/2026-11-14-r2-emoji-localization/accessibility-focus.md)).
 
 The picker also offers **Copy Unicode**: macOS uses ⌥⇧⌘C in the picker or
 its action panel; the preview uses Ctrl+Alt+Shift+C or its visible button. It
@@ -90,11 +94,22 @@ included; usage is recorded against the original sequence. The
 separate observed Raycast payloads from XCast's selected-tone behavior.
 
 The catalog, picker and inline completion require no account or network.
-UI labels are localized; catalog names and source keywords are English.
+Catalog names and source keywords now support the four interface languages.
+Each non-English catalog has 4,468 source name annotations and falls back to
+English for the remaining 6,909 entries. Category identifiers remain English.
+Search normalizes canonical Unicode equivalents, including decomposed Japanese
+dakuten; inline tokens accept combining marks after a base character. Locale
+changes refresh active picker results and eligible inline suggestions without
+changing exact sequence IDs, custom keyword ownership, pins or usage identity.
+The [localization evidence](evidence/2026-11-14-r2-emoji-localization/README.md)
+records verified CLDR sources, fallback and client acceptance limits.
 Visible glyphs depend on installed fonts; Linux needs an emoji-capable font
 (the Xvfb check uses Noto Color Emoji), and some catalog symbols remain missing
 on the tested macOS fonts.
-AI suggestions and locale-specific catalog names remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
+AI suggestions, Greek/punctuation inventory coverage and exact Raycast runtime
+localization equivalence remain open. A [bounded Raycast 2.12.1.0 probe](evidence/2026-11-14-r2-symbol-reference/README.md)
+identified nine missing characters for the next catalog slice; it does not
+establish a complete reference inventory. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
 distinguishes documented behavior from unknown runtime details.
 [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
 record platform coverage; native Windows validation remains open by user choice.

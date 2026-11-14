@@ -117,6 +117,7 @@ pub struct TextInput {
     is_selecting: bool,
     history: EditHistory,
     inline_enabled: bool,
+    inline_locale: emoji_symbols::EmojiLocale,
     inline_prefs: EmojiPreferences,
     inline_usage: HashMap<String, LauncherUsage>,
     inline_query: Option<(Range<usize>, String)>,
@@ -305,6 +306,7 @@ impl TextInput {
             is_selecting: false,
             history: EditHistory::default(),
             inline_enabled: false,
+            inline_locale: super::i18n::emoji_locale(),
             inline_prefs: EmojiPreferences::default(),
             inline_usage: HashMap::new(),
             inline_query: None,
@@ -316,8 +318,10 @@ impl TextInput {
     }
 
     pub fn configure_inline_emoji(&mut self, enabled: bool, prefs: EmojiPreferences, usage: HashMap<String, LauncherUsage>, cx: &mut Context<Self>) {
-        if self.inline_enabled != enabled || self.inline_prefs != prefs || self.inline_usage != usage {
+        let locale = super::i18n::emoji_locale();
+        if self.inline_enabled != enabled || self.inline_prefs != prefs || self.inline_usage != usage || self.inline_locale != locale {
             self.inline_enabled = enabled;
+            self.inline_locale = locale;
             self.inline_prefs = prefs;
             self.inline_usage = usage;
             self.inline_query = None;
@@ -339,7 +343,7 @@ impl TextInput {
             self.inline_selected = 0;
             self.inline_query = query.clone();
             self.inline_items = query.as_ref().filter(|q| Some(*q) != self.inline_dismissed.as_ref())
-                .map(|(_, q)| emoji_symbols::inline_suggestions(q, 6, &self.inline_prefs, &self.inline_usage))
+                .map(|(_, q)| emoji_symbols::inline_suggestions_locale(q, 6, &self.inline_prefs, &self.inline_usage, self.inline_locale))
                 .unwrap_or_default();
         }
     }
@@ -354,7 +358,7 @@ impl TextInput {
     }
 
     pub fn inline_emoji_items(&self) -> Vec<(String, String)> {
-        self.inline_items.iter().map(|entry| (entry.value.clone(), entry.name.clone())).collect()
+        self.inline_items.iter().map(|entry| (entry.value.clone(), super::i18n::emoji_name(entry).to_owned())).collect()
     }
 
     pub fn inline_emoji_selected(&self) -> usize { self.inline_selected }
@@ -1348,7 +1352,7 @@ impl Render for TextInput {
                     .relative().children(self.inline_frame.map(|frame| frame(format!("inline-emoji:{index}"))))
                     .px(px(10.)).py(px(4.)).w_full().overflow_hidden().whitespace_nowrap()
                     .when(index == self.inline_selected, |row| row.bg(colors.selected))
-                    .child(format!("{}  {}", entry.value, entry.name))
+                    .child(format!("{}  {}", entry.value, super::i18n::emoji_name(entry)))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.inline_emoji_accept_index(index, window, cx);

@@ -1,0 +1,39 @@
+{
+  "sha256": "277d20c746f12ee1294bd02019238f196d918760179f1574210dd56ef53d9014",
+  "cases": {
+    "en": {
+      "localized_query": "snail",
+      "name": "snail",
+      "english_query": true,
+      "inline_suffix": true,
+      "exact_usage": true,
+      "japanese_fallback": false
+    },
+    "zh-CN": {
+      "localized_query": "蜗牛",
+      "name": "蜗牛",
+      "english_query": true,
+      "inline_suffix": true,
+      "exact_usage": true,
+      "japanese_fallback": false
+    },
+    "zh-TW": {
+      "localized_query": "蝸牛",
+      "name": "蝸牛",
+      "english_query": true,
+      "inline_suffix": true,
+      "exact_usage": true,
+      "japanese_fallback": false
+    },
+    "ja": {
+      "localized_query": "エスカルゴ",
+      "name": "かたつむり",
+      "english_query": true,
+      "inline_suffix": true,
+      "exact_usage": true,
+      "japanese_fallback": true
+    }
+  },
+  "input_method": "AX value injection; physical IME not tested",
+  "passed": true
+}

@@ -128,14 +128,18 @@ impl Launcher {
             if let Err(error) = this.store.record_launcher_use(&format!("emoji:{}", event.0)) {
                 this.status = error.to_string();
             }
-            let mut inputs = vec![(this.input.clone(), !this.emoji_picker)];
-            if let Some(editor) = &this.editor {
-                inputs.push((editor.title.clone(), true));
-                if editor.kind != EntryKind::Quicklink { inputs.push((editor.body.clone(), true)); }
-            }
-            if let Some(state) = &this.ai { inputs.push((state.prompt.clone(), true)); }
-            for (input, enabled) in inputs { this.configure_inline_emoji(&input, enabled, cx); }
+            this.refresh_inline_emoji(cx);
         }).detach();
+    }
+
+    fn refresh_inline_emoji(&mut self, cx: &mut Context<Self>) {
+        let mut inputs = vec![(self.input.clone(), !self.emoji_picker)];
+        if let Some(editor) = &self.editor {
+            inputs.push((editor.title.clone(), true));
+            if editor.kind != EntryKind::Quicklink { inputs.push((editor.body.clone(), true)); }
+        }
+        if let Some(state) = &self.ai { inputs.push((state.prompt.clone(), true)); }
+        for (input, enabled) in inputs { self.configure_inline_emoji(&input, enabled, cx); }
     }
 
     fn new(store: Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -211,18 +215,19 @@ impl Launcher {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.emoji_picker {
+            let locale = i18n::emoji_locale();
             self.results = if let Some(source) = &self.emoji_variant_source {
                 let family = xcast_core::emoji_symbols::variants(source);
                 let query = self.input.read(cx).text();
                 if query.trim().is_empty() {
-                    family.into_iter().map(emoji_entry).collect()
+                    family.into_iter().map(|symbol| emoji_entry(symbol, locale)).collect()
                 } else {
                     let members: HashSet<_> = family.iter().map(|entry| entry.value.as_str()).collect();
-                    xcast_core::emoji_symbols::search(query, usize::MAX).into_iter()
-                        .filter(|entry| members.contains(entry.value.as_str())).map(emoji_entry).collect()
+                    xcast_core::emoji_symbols::search_locale(query, usize::MAX, locale).into_iter()
+                        .filter(|entry| members.contains(entry.value.as_str())).map(|symbol| emoji_entry(symbol, locale)).collect()
                 }
             } else {
-                emoji_results(self.input.read(cx).text(), &self.emoji_preferences, self.emoji_category.as_deref())
+                emoji_results(self.input.read(cx).text(), &self.emoji_preferences, self.emoji_category.as_deref(), locale)
             };
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             cx.notify();
@@ -734,6 +739,8 @@ impl Launcher {
                     self.input.update(cx, |input, cx| {
                         input.set_placeholder(&i18n::text(if self.emoji_picker { "Search Emoji & Symbols" } else { "Search apps and commands" }), cx)
                     });
+                    self.refresh_inline_emoji(cx);
+                    self.refresh(cx);
                     self.scan(cx);
                 }
                 Action::Theme => {
@@ -1353,19 +1360,20 @@ impl Render for Launcher {
     }
 }
 
-fn emoji_entry(symbol: &xcast_core::emoji_symbols::EmojiSymbol) -> Entry {
+fn emoji_entry(symbol: &xcast_core::emoji_symbols::EmojiSymbol, locale: xcast_core::emoji_symbols::EmojiLocale) -> Entry {
     Entry {
         id: format!("emoji:{}", symbol.value),
         kind: EntryKind::Command,
-        title: symbol.name.clone(),
+        title: if locale == xcast_core::emoji_symbols::EmojiLocale::English { symbol.name.clone() }
+            else { xcast_core::emoji_symbols::localized_name(&symbol.value, locale).unwrap_or(&symbol.name).to_owned() },
         subtitle: symbol.category.clone(),
         target: symbol.value.clone(),
     }
 }
 
-fn emoji_results(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPreferences, category: Option<&str>) -> Vec<Entry> {
-    xcast_core::emoji_symbols::search_in_category(query, usize::MAX, preferences, category)
-        .into_iter().map(emoji_entry).collect()
+fn emoji_results(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPreferences, category: Option<&str>, locale: xcast_core::emoji_symbols::EmojiLocale) -> Vec<Entry> {
+    xcast_core::emoji_symbols::search_in_category_locale(query, usize::MAX, preferences, category, locale)
+        .into_iter().map(|symbol| emoji_entry(symbol, locale)).collect()
 }
 
 fn grid_move(selected: usize, len: usize, columns: usize, key: &str) -> usize {
@@ -1658,11 +1666,12 @@ mod ai_cli_tests {
 
     #[test]
     fn emoji_results_preserve_complete_unicode_sequences() {
-        let results = emoji_results("woman technologist", &Default::default(), None);
+        use xcast_core::emoji_symbols::EmojiLocale::English;
+        let results = emoji_results("woman technologist", &Default::default(), None, English);
         let symbol = results.iter().find(|entry| entry.target == "👩‍💻").unwrap();
         assert!(!symbol.title.is_empty());
         assert!(!symbol.subtitle.is_empty());
-        assert_eq!(emoji_results("👩‍💻", &Default::default(), None)[0].target, "👩‍💻");
+        assert_eq!(emoji_results("👩‍💻", &Default::default(), None, English)[0].target, "👩‍💻");
     }
 
     #[test]
@@ -1678,20 +1687,33 @@ mod ai_cli_tests {
 
     #[test]
     fn emoji_results_apply_saved_pin_and_default_tone() {
-        use xcast_core::emoji_symbols::SkinTone;
+        use xcast_core::emoji_symbols::{EmojiLocale::English, SkinTone};
         let preferences = xcast_core::emoji_symbols::EmojiPreferences {
             favorites: vec!["👍🏽".into()],
             default_skin_tone: Some(SkinTone::Light),
             ..Default::default()
         };
-        let results = emoji_results("thumbs", &preferences, None);
+        let results = emoji_results("thumbs", &preferences, None, English);
         assert_eq!(results[0].target, "👍🏽");
         assert!(results.iter().any(|entry| entry.target == "👍🏻"));
-        assert!(emoji_results("thumbs", &preferences, Some("Smileys & Emotion")).is_empty());
-        assert!(!emoji_results("thumbs", &preferences, Some("People & Body")).is_empty());
-        assert_eq!(emoji_results("👍", &preferences, None)[0].target, "👍");
-        let variants: Vec<_> = xcast_core::emoji_symbols::variants("👩‍💻").into_iter().map(emoji_entry).collect();
+        assert!(emoji_results("thumbs", &preferences, Some("Smileys & Emotion"), English).is_empty());
+        assert!(!emoji_results("thumbs", &preferences, Some("People & Body"), English).is_empty());
+        assert_eq!(emoji_results("👍", &preferences, None, English)[0].target, "👍");
+        let variants: Vec<_> = xcast_core::emoji_symbols::variants("👩‍💻").into_iter().map(|symbol| emoji_entry(symbol, English)).collect();
         assert!(variants.iter().any(|entry| entry.target == "👩🏽‍💻"));
+    }
+
+    #[test]
+    fn emoji_results_use_localized_query_and_title_without_changing_identity() {
+        use xcast_core::emoji_symbols::EmojiLocale::{English, Japanese};
+        let english = emoji_results("rocket", &Default::default(), None, English);
+        let japanese = emoji_results("ロケット", &Default::default(), None, Japanese);
+        let original = english.iter().find(|entry| entry.target == "🚀").unwrap();
+        let translated = japanese.iter().find(|entry| entry.target == "🚀").unwrap();
+        assert_eq!(translated.title, "ロケット");
+        assert_eq!(translated.id, original.id);
+        assert_eq!(translated.subtitle, original.subtitle);
+        assert!(emoji_results("rocket", &Default::default(), None, Japanese).iter().any(|entry| entry.target == "🚀"));
     }
 
     #[test]

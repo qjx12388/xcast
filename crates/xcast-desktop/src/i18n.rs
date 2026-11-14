@@ -59,6 +59,23 @@ pub fn save(value: &str) -> Result<()> {
 pub fn text(value: &str) -> String {
     text_in(LANGUAGE.load(Ordering::Relaxed), value)
 }
+pub fn emoji_locale() -> xcast_core::emoji_symbols::EmojiLocale {
+    emoji_locale_in(LANGUAGE.load(Ordering::Relaxed))
+}
+fn emoji_locale_in(language: usize) -> xcast_core::emoji_symbols::EmojiLocale {
+    use xcast_core::emoji_symbols::EmojiLocale;
+    match language {
+        1 => EmojiLocale::SimplifiedChinese,
+        2 => EmojiLocale::TraditionalChinese,
+        3 => EmojiLocale::Japanese,
+        _ => EmojiLocale::English,
+    }
+}
+pub fn emoji_name(symbol: &'static xcast_core::emoji_symbols::EmojiSymbol) -> &'static str {
+    let locale = emoji_locale();
+    if locale == xcast_core::emoji_symbols::EmojiLocale::English { return &symbol.name; }
+    xcast_core::emoji_symbols::localized_name(&symbol.value, locale).unwrap_or(&symbol.name)
+}
 fn text_in(language: usize, value: &str) -> String {
     if language == 0 { return value.into(); }
     if let Some(translations) = catalog().get(value) { return translations[language - 1].clone(); }
@@ -127,6 +144,10 @@ mod tests {
     fn locale_resolution_and_interpolation() {
         for (locale, expected) in [("zh-Hans-CN",1),("zh_HK",2),("zh-Hant",2),("ja-JP",3),("fr-FR",0)] {
             assert_eq!(resolve(locale), expected);
+        }
+        use xcast_core::emoji_symbols::EmojiLocale;
+        for (locale, expected) in [("zh-Hans-CN",EmojiLocale::SimplifiedChinese),("zh_HK",EmojiLocale::TraditionalChinese),("zh-Hant",EmojiLocale::TraditionalChinese),("ja-JP",EmojiLocale::Japanese),("fr-FR",EmojiLocale::English)] {
+            assert_eq!(emoji_locale_in(resolve(locale)), expected);
         }
         assert_eq!(text_in(1,"Paste failed: denied. The selected item remains on the clipboard."),"粘贴失败：denied。所选项目仍在剪贴板中。");
         assert_eq!(text_in(1,"Paste failed:"),"粘贴失败：");

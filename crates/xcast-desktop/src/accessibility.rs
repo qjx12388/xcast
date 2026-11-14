@@ -287,7 +287,25 @@ fn text(value: &Value) -> String {
     }
 }
 
+// Focus remains valid across value updates only while the target field and session remain the same.
+fn field_focus_scene(generation: u64, title: &str, view: &Value, modal_open: bool, id: &str) -> Option<String> {
+    let index = id.strip_prefix("field:")?.parse::<usize>().ok()?;
+    if view["kind"] != "form" || modal_open { return None; }
+    let mut field = view["fields"].get(index)?.clone();
+    if !editable_form_row(&field) { return None; }
+    field.as_object_mut()?.remove("value");
+    use std::hash::{Hash, Hasher};
+    let mut hash = std::collections::hash_map::DefaultHasher::new();
+    (generation, title, index, field.to_string()).hash(&mut hash);
+    Some(hash.finish().to_string())
+}
+
 impl Launcher {
+    fn ax_field_focus_scene(&self, id: &str) -> Option<String> {
+        let Mode::ExtensionView { title, view } = &self.mode else { return None; };
+        field_focus_scene(self.extension_generation, title, view, self.action_panel_open || self.dropdown_popup.is_some(), id)
+    }
+
     fn ax_scene(&self) -> String {
         let content = match &self.mode {
             Mode::ExtensionView { title, view } => {
@@ -693,6 +711,9 @@ impl Launcher {
         }
         for item in &mut nodes {
             item["scene"] = json!(scene);
+            if let Some(focus_scene) = item["id"].as_str().and_then(|id| self.ax_field_focus_scene(id)) {
+                item["focusScene"] = json!(focus_scene);
+            }
             item["focused"] = json!(item["id"] == focus);
             if item["id"] == focus && item["id"] != "input" && item["editable"] == true {
                 let (start, length) = self.input.read(cx).accessible_selection();
@@ -742,7 +763,10 @@ impl Launcher {
                 continue;
             }
             let scene = self.ax_scene();
-            if !accepts_scene(
+            let valid_field_focus = event["action"] == "focus"
+                && event["focusScene"].as_str().is_some_and(|token|
+                    self.ax_field_focus_scene(event["id"].as_str().unwrap_or("")).as_deref() == Some(token));
+            if !valid_field_focus && !accepts_scene(
                 &event,
                 &scene,
                 focus_transition
@@ -973,6 +997,24 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn field_focus_identity_survives_value_updates_but_not_field_or_session_changes() {
+        let view = json!({"kind":"form", "fields":[{"id":"first", "kind":"textfield", "value":"a"}, {"id":"second", "kind":"textfield", "value":"b"}]});
+        let token = field_focus_scene(1, "Form", &view, false, "field:0").unwrap();
+        let mut changed = view.clone();
+        changed["fields"][0]["value"] = json!("updated");
+        assert_eq!(field_focus_scene(1, "Form", &changed, false, "field:0"), Some(token.clone()));
+        changed["fields"][1]["value"] = json!("updated sibling");
+        assert_eq!(field_focus_scene(1, "Form", &changed, false, "field:0"), Some(token.clone()));
+        changed["fields"].as_array_mut().unwrap().swap(0, 1);
+        assert_ne!(field_focus_scene(1, "Form", &changed, false, "field:0"), Some(token.clone()));
+        changed = view.clone(); changed["fields"][0]["kind"] = json!("textarea");
+        assert_ne!(field_focus_scene(1, "Form", &changed, false, "field:0"), Some(token.clone()));
+        assert_ne!(field_focus_scene(2, "Form", &view, false, "field:0"), Some(token.clone()));
+        assert_ne!(field_focus_scene(1, "Other", &view, false, "field:0"), Some(token));
+        assert_eq!(field_focus_scene(1, "Form", &view, true, "field:0"), None);
+        assert_eq!(field_focus_scene(1, "Form", &json!({"kind":"list"}), false, "field:0"), None);
+    }
     #[test]
     fn focus_transition_accepts_only_edits_to_the_same_field_and_scene() {
         let transition = Some(("old", "new", "field:1"));

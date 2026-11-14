@@ -66,3 +66,14 @@ plain punctuation such as `!` is absent, although Raycast exposes it. The format
 unit test covers `!`; native XCast checks use `©` (macOS) and `$` (Linux) for low-codepoint cases.
 Catalog punctuation coverage, localization and optional AI suggestions remain
 subsequent work.
+
+## Subsequent regression resolution
+
+The localization slice supersedes the open inline-focus gate above. Synchronizing
+the field-switch predicate exposed a separate accessibility request rejected
+during asynchronous extension value updates. A target-field/session focus identity
+fix passed two consecutive full native inline regressions on the optimized build;
+[diagnosis and verification](../2026-11-14-r2-emoji-localization/accessibility-focus.md)
+record the contract and limits. The original failure and focused loops remain
+historical evidence. Localized catalog search is now implemented with the
+[fallback and platform limits](../2026-11-14-r2-emoji-localization/README.md).

@@ -3754,20 +3754,20 @@
     "搜尋表情符號與符號",
     "絵文字と記号を検索"
   ],
-  "Offline English catalog · copy or paste": [
-    "离线英文目录 · 复制或粘贴",
-    "離線英文目錄 · 複製或貼上",
-    "オフラインの英語カタログ · コピーまたはペースト"
+  "Offline catalog · copy or paste": [
+    "离线目录 · 复制或粘贴",
+    "離線目錄 · 複製或貼上",
+    "オフラインカタログ · コピーまたはペースト"
   ],
-  "Search Emoji & Symbols · English catalog": [
-    "搜索表情与符号 · 英文目录",
-    "搜尋表情符號與符號 · 英文目錄",
-    "絵文字と記号を検索 · 英語カタログ"
+  "Search Emoji & Symbols · Offline catalog": [
+    "搜索表情与符号 · 离线目录",
+    "搜尋表情符號與符號 · 離線目錄",
+    "絵文字と記号を検索 · オフラインカタログ"
   ],
-  "Search English emoji and symbols": [
-    "搜索英文表情与符号",
-    "搜尋英文表情符號與符號",
-    "英語の絵文字と記号を検索"
+  "Search emoji and symbols": [
+    "搜索表情与符号",
+    "搜尋表情符號與符號",
+    "絵文字と記号を検索"
   ],
   "Copy to Clipboard": [
     "复制到剪贴板",
@@ -3784,10 +3784,10 @@
     "表情符號或符號",
     "絵文字または記号"
   ],
-  "Offline English catalog · up to 500 results · Return copies · ⌘ Return pastes": [
-    "离线英文目录 · 最多 500 条结果 · 回车复制 · ⌘回车粘贴",
-    "離線英文目錄 · 最多 500 筆結果 · Return 複製 · ⌘ Return 貼上",
-    "オフラインの英語カタログ · 最大 500 件 · Return でコピー · ⌘ Return でペースト"
+  "Offline catalog · up to 500 results · Return copies · ⌘ Return pastes": [
+    "离线目录 · 最多 500 条结果 · 回车复制 · ⌘回车粘贴",
+    "離線目錄 · 最多 500 筆結果 · Return 複製 · ⌘ Return 貼上",
+    "オフラインカタログ · 最大 500 件 · Return でコピー · ⌘ Return でペースト"
   ],
   "↑ / ↓ select · Return copy · ⌘ Return paste · Esc back": [
     "↑ / ↓ 选择 · 回车复制 · ⌘回车粘贴 · Esc 返回",
@@ -3879,10 +3879,10 @@
     "貼上並保持開啟",
     "ペーストして開いたままにする"
   ],
-  "Offline English catalog · up to 500 results": [
-    "离线英语目录 · 最多 500 条结果",
-    "離線英語目錄 · 最多 500 筆結果",
-    "オフライン英語カタログ · 最大 500 件"
+  "Offline catalog · up to 500 results": [
+    "离线目录 · 最多 500 条结果",
+    "離線目錄 · 最多 500 筆結果",
+    "オフラインカタログ · 最大 500 件"
   ],
   "Emoji preferences could not be loaded: {error}": [
     "无法加载表情偏好设置：{error}",

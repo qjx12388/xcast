@@ -5,6 +5,7 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
+use unicode_normalization::UnicodeNormalization;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum SkinTone {
@@ -133,6 +134,73 @@ pub fn entries() -> &'static [EmojiSymbol] {
     })
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum EmojiLocale {
+    #[default]
+    English,
+    SimplifiedChinese,
+    TraditionalChinese,
+    Japanese,
+}
+
+fn locale_annotations(locale: EmojiLocale) -> Option<&'static HashMap<&'static str, (&'static str, &'static str)>> {
+    type Annotations = HashMap<&'static str, (&'static str, &'static str)>;
+    static ZH: OnceLock<Annotations> = OnceLock::new();
+    static ZH_HANT: OnceLock<Annotations> = OnceLock::new();
+    static JA: OnceLock<Annotations> = OnceLock::new();
+    let (cell, data) = match locale {
+        EmojiLocale::English => return None,
+        EmojiLocale::SimplifiedChinese => (&ZH, include_str!("../data/emoji-symbols-17.0-zh.tsv")),
+        EmojiLocale::TraditionalChinese => (&ZH_HANT, include_str!("../data/emoji-symbols-17.0-zh_Hant.tsv")),
+        EmojiLocale::Japanese => (&JA, include_str!("../data/emoji-symbols-17.0-ja.tsv")),
+    };
+    Some(cell.get_or_init(|| data.lines().map(|line| {
+        let mut fields = line.splitn(3, '\t');
+        (fields.next().expect("annotation value"), (fields.next().expect("annotation name"), fields.next().expect("annotation keywords")))
+    }).collect()))
+}
+
+/// Returns the localized catalog name, with English fallback for known values.
+pub fn localized_name(value: &str, locale: EmojiLocale) -> Option<&'static str> {
+    locale_annotations(locale).and_then(|annotations| annotations.get(value).map(|(name, _)| *name))
+        .or_else(|| entries().iter().find(|entry| entry.value == value).map(|entry| entry.name.as_str()))
+}
+
+fn normalized(value: &str) -> String {
+    value.nfc().flat_map(char::to_lowercase).nfc().collect()
+}
+
+struct SearchFields {
+    name: String,
+    keywords: String,
+    category: String,
+    local_name: String,
+    local_keywords: String,
+}
+
+fn search_fields(locale: EmojiLocale) -> &'static [SearchFields] {
+    static EN: OnceLock<Vec<SearchFields>> = OnceLock::new();
+    static ZH: OnceLock<Vec<SearchFields>> = OnceLock::new();
+    static ZH_HANT: OnceLock<Vec<SearchFields>> = OnceLock::new();
+    static JA: OnceLock<Vec<SearchFields>> = OnceLock::new();
+    let cell = match locale {
+        EmojiLocale::English => &EN,
+        EmojiLocale::SimplifiedChinese => &ZH,
+        EmojiLocale::TraditionalChinese => &ZH_HANT,
+        EmojiLocale::Japanese => &JA,
+    };
+    cell.get_or_init(|| entries().iter().map(|entry| {
+        let localized = locale_annotations(locale).and_then(|map| map.get(entry.value.as_str()));
+        SearchFields {
+            name: normalized(&entry.name),
+            keywords: normalized(&entry.keywords),
+            category: normalized(&entry.category),
+            local_name: localized.map_or_else(String::new, |(name, _)| normalized(name)),
+            local_keywords: localized.map_or_else(String::new, |(_, keywords)| normalized(keywords)),
+        }
+    }).collect())
+}
+
 /// Catalog categories in their first-appearance order.
 pub fn categories() -> Vec<&'static str> {
     let mut seen = HashSet::new();
@@ -247,7 +315,11 @@ pub fn search_with_preferences(
     limit: usize,
     prefs: &EmojiPreferences,
 ) -> Vec<&'static EmojiSymbol> {
-    search_in_category(query, limit, prefs, None)
+    search_with_preferences_locale(query, limit, prefs, EmojiLocale::English)
+}
+
+pub fn search_with_preferences_locale(query: &str, limit: usize, prefs: &EmojiPreferences, locale: EmojiLocale) -> Vec<&'static EmojiSymbol> {
+    search_in_category_locale(query, limit, prefs, None, locale)
 }
 
 pub fn search_in_category(
@@ -256,6 +328,10 @@ pub fn search_in_category(
     prefs: &EmojiPreferences,
     category: Option<&str>,
 ) -> Vec<&'static EmojiSymbol> {
+    search_in_category_locale(query, limit, prefs, category, EmojiLocale::English)
+}
+
+pub fn search_in_category_locale(query: &str, limit: usize, prefs: &EmojiPreferences, category: Option<&str>, locale: EmojiLocale) -> Vec<&'static EmojiSymbol> {
     if limit == 0 {
         return Vec::new();
     }
@@ -263,7 +339,7 @@ pub fn search_in_category(
     let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
     let mut seen = HashSet::new();
     let mut matches: Vec<_> =
-        search_with_keywords(query, entries().len(), Some(&prefs.custom_keywords))
+        search_with_keywords(query, entries().len(), Some(&prefs.custom_keywords), locale)
             .into_iter()
             .filter(|entry| category.is_none_or(|category| entry.category == category))
             .filter_map(|entry| {
@@ -288,7 +364,7 @@ pub fn inline_query(text: &str, cursor: usize) -> Option<(std::ops::Range<usize>
     // Do not replace the start of a token or split a combining/emoji sequence.
     if text[cursor..].chars().next().is_some_and(|c| {
         c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '\u{200d}')
-            || unicode_normalization::char::canonical_combining_class(c) != 0
+            || unicode_normalization::char::is_combining_mark(c)
             || ('\u{fe00}'..='\u{fe0f}').contains(&c)
             || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c)
     }) {
@@ -297,8 +373,11 @@ pub fn inline_query(text: &str, cursor: usize) -> Option<(std::ops::Range<usize>
     let before = &text[..cursor];
     let start = before.rfind(':')?;
     let token = &before[start + 1..];
-    if !token.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
-        return None;
+    let mut has_base = false;
+    for c in token.chars() {
+        if c.is_alphanumeric() { has_base = true; }
+        else if c == '_' || c == '-' { has_base = false; }
+        else if !has_base || !unicode_normalization::char::is_combining_mark(c) { return None; }
     }
     if before[..start].chars().next_back().is_some_and(|c| {
         !(c.is_whitespace() || matches!(c, '(' | '[' | '{' | '“' | '‘' | '"' | '\''))
@@ -315,8 +394,12 @@ pub fn inline_suggestions(
     prefs: &EmojiPreferences,
     usage: &HashMap<String, crate::LauncherUsage>,
 ) -> Vec<&'static EmojiSymbol> {
+    inline_suggestions_locale(query, limit, prefs, usage, EmojiLocale::English)
+}
+
+pub fn inline_suggestions_locale(query: &str, limit: usize, prefs: &EmojiPreferences, usage: &HashMap<String, crate::LauncherUsage>, locale: EmojiLocale) -> Vec<&'static EmojiSymbol> {
     if limit == 0 { return Vec::new(); }
-    let mut matches = search_with_preferences(query, entries().len(), prefs);
+    let mut matches = search_with_preferences_locale(query, entries().len(), prefs, locale);
     let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
     matches.sort_by_key(|entry| {
         let used = usage.get(&format!("emoji:{}", entry.value)).copied().unwrap_or_default();
@@ -328,33 +411,42 @@ pub fn inline_suggestions(
 
 /// Search English Unicode names and source categories, or find an exact sequence.
 pub fn search(query: &str, limit: usize) -> Vec<&'static EmojiSymbol> {
-    search_with_keywords(query, limit, None)
+    search_locale(query, limit, EmojiLocale::English)
+}
+
+pub fn search_locale(query: &str, limit: usize, locale: EmojiLocale) -> Vec<&'static EmojiSymbol> {
+    search_with_keywords(query, limit, None, locale)
 }
 
 fn search_with_keywords(
     query: &str,
     limit: usize,
     custom_keywords: Option<&BTreeMap<String, String>>,
+    locale: EmojiLocale,
 ) -> Vec<&'static EmojiSymbol> {
     if limit == 0 {
         return Vec::new();
     }
     let original = query.trim();
-    let query = original.to_lowercase();
+    let query = normalized(original);
     if query.is_empty() {
         return entries().iter().take(limit).collect();
     }
     let terms: Vec<_> = query.split_whitespace().collect();
+    let fields = search_fields(locale);
+    let custom_keywords: HashMap<_, _> = custom_keywords.into_iter().flat_map(|keywords| keywords.iter())
+        .map(|(value, keywords)| (value.as_str(), normalized(keywords))).collect();
     let mut matches: Vec<_> = entries()
         .iter()
         .enumerate()
         .filter_map(|(index, entry)| {
-            let name = entry.name.to_lowercase();
-            let keywords = entry.keywords.to_lowercase();
-            let category = entry.category.to_lowercase();
-            let custom = custom_keywords
-                .and_then(|keywords| keywords.get(&entry.value))
-                .map(|keywords| keywords.to_lowercase());
+            let fields = &fields[index];
+            let name = &fields.name;
+            let keywords = &fields.keywords;
+            let category = &fields.category;
+            let local_name = &fields.local_name;
+            let local_keywords = &fields.local_keywords;
+            let custom = custom_keywords.get(entry.value.as_str());
             if entry.value == original {
                 return Some((0u8, index, entry));
             }
@@ -363,14 +455,16 @@ fn search_with_keywords(
                     || keywords.contains(term)
                     || category.contains(term)
                     || custom.as_ref().is_some_and(|custom| custom.contains(term))
+                    || local_name.contains(term)
+                    || local_keywords.contains(term)
             }) {
                 return None;
             }
-            let rank = if name == query {
+            let rank = if *name == query || *local_name == query {
                 1
-            } else if name.starts_with(&query) {
+            } else if name.starts_with(&query) || local_name.starts_with(&query) {
                 2
-            } else if terms.iter().all(|term| name.contains(term)) {
+            } else if terms.iter().all(|term| name.contains(term) || local_name.contains(term)) {
                 3
             } else {
                 4
@@ -389,6 +483,40 @@ fn search_with_keywords(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn localized_catalog_search_keeps_english_fallback_and_normalizes_text() {
+        for (locale, query, name) in [
+            (EmojiLocale::SimplifiedChinese, "嘿嘿", "嘿嘿"),
+            (EmojiLocale::TraditionalChinese, "笑臉", "笑臉"),
+            (EmojiLocale::Japanese, "にっこり笑う", "にっこり笑う"),
+        ] {
+            assert_eq!(localized_name("😀", locale), Some(name));
+            assert!(search_locale(query, 50, locale).iter().any(|entry| entry.value == "😀"));
+            assert!(search_locale("grinning face", 50, locale).iter().any(|entry| entry.value == "😀"));
+        }
+        assert_eq!(localized_name("¦", EmojiLocale::Japanese), Some("broken bar"));
+        assert_eq!(localized_name("not a symbol", EmojiLocale::Japanese), None);
+        assert!(search_locale("カタツムリ", 20, EmojiLocale::Japanese).iter().any(|entry| entry.value == "🐌"));
+        assert_eq!(search_locale("エスカルゴ", 20, EmojiLocale::Japanese), search_locale("エスカルコ\u{3099}", 20, EmojiLocale::Japanese));
+        assert_eq!(inline_query(":エスカルコ\u{3099}", ":エスカルコ\u{3099}".len()).unwrap().1, "エスカルコ\u{3099}");
+        assert!(inline_query(":\u{3099}", ":\u{3099}".len()).is_none());
+    }
+
+    #[test]
+    fn localized_search_retains_exact_preference_category_and_frecency() {
+        let prefs = EmojiPreferences {
+            favorites: vec!["👍".into()], default_skin_tone: Some(SkinTone::Dark),
+            custom_keywords: BTreeMap::from([("👍".into(), "エスカルゴ特別".into())]), ..Default::default()
+        };
+        assert_eq!(search_with_preferences_locale("👍", 1, &prefs, EmojiLocale::Japanese)[0].value, "👍");
+        assert_eq!(search_with_preferences_locale("エスカルコ\u{3099}特別", 1, &prefs, EmojiLocale::Japanese)[0].value, "👍");
+        let category = entries().iter().find(|entry| entry.value == "👍").unwrap().category.as_str();
+        assert_eq!(search_in_category_locale("サムズアップ", 1, &prefs, Some(category), EmojiLocale::Japanese)[0].value, "👍");
+        assert!(search_in_category_locale("サムズアップ", 1, &prefs, Some("not a category"), EmojiLocale::Japanese).is_empty());
+        let usage = HashMap::from([("emoji:🐌".to_string(), crate::LauncherUsage { launches: 20, ..Default::default() })]);
+        assert_eq!(inline_suggestions_locale("エスカルゴ", 1, &EmojiPreferences::default(), &usage, EmojiLocale::Japanese)[0].value, "🐌");
+    }
+
     #[test]
     fn unicode_codepoints_preserve_every_scalar_without_padding() {
         assert_eq!(unicode_codepoints("!"), "U+21");

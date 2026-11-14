@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated X11 acceptance. Needs xdotool, ImageMagick, GIO and a built launcher."""
+"""Isolated X11 acceptance. Needs xdotool, xclip, ImageMagick, GIO and a built launcher."""
 import json
 import os
 from pathlib import Path
@@ -59,6 +59,10 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
     def search(value):
         key("ctrl+a")
         text(value)
+
+    def paste(value):
+        subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=value, text=True, check=True)
+        key("ctrl+v")
 
     def start(log):
         global process
@@ -432,6 +436,49 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
             text("editedzebra")
             key("ctrl+Return")
             wait_for(lambda: json.loads(query("SELECT value FROM emoji_preferences")[0][0])["custom_keywords"].get("🚀") == "editedzebra")
+            # Change languages while the picker is open, then prove the selected
+            # localized result by copying its scalars into the persisted note.
+            def localized_copy(search_term, value, scalars):
+                key("ctrl+a")
+                paste(search_term)
+                if search_term == "ロケット" and os.environ.get("XCAST_LOCALIZED_SCREENSHOT"):
+                    window = run("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).splitlines()[0]
+                    time.sleep(1)
+                    run("import", "-window", window, os.environ["XCAST_LOCALIZED_SCREENSHOT"])
+                rows = query("SELECT launches FROM launcher_usage WHERE id='emoji:" + value + "'")
+                before = rows[0][0] if rows else 0
+                key("ctrl+alt+shift+c")
+                wait_for(lambda: query("SELECT launches FROM launcher_usage WHERE id='emoji:" + value + "'") == [(before + 1,)])
+                key("Escape")
+                search("CalculatorCopy")
+                key("ctrl+e")
+                key("Tab")
+                key("ctrl+a")
+                key("ctrl+v")
+                key("ctrl+Return")
+                wait_for(lambda: query("SELECT target FROM entries") == [(scalars,)])
+                search("Search Emoji & Symbols")
+                key("Return")
+
+            key("ctrl+shift+l")  # English -> Simplified Chinese
+            localized_copy("独角兽", "🦄", "U+1F984")
+            key("ctrl+shift+l")  # Traditional Chinese
+            localized_copy("獨角獸", "🦄", "U+1F984")
+            key("Escape")
+            key("ctrl+a")
+            paste(":ロケット")
+            rocket_uses = query("SELECT launches FROM launcher_usage WHERE id='emoji:🚀'")[0][0]
+            key("ctrl+shift+l")  # Japanese; refresh the existing inline query
+            key("Return")
+            wait_for(lambda: query("SELECT launches FROM launcher_usage WHERE id='emoji:🚀'") == [(rocket_uses + 1,)])
+            search("Search Emoji & Symbols")
+            key("Return")
+            localized_copy("ロケット", "🚀", "U+1F680")
+            localized_copy("broken bar", "¦", "U+A6")
+            localized_copy("editedzebra", "🚀", "U+1F680")
+            print("PASS: X11 live language changes refresh picker and inline search; localized queries, English fallback and custom keywords preserve symbol identity")
+            key("ctrl+shift+l")  # system
+            key("ctrl+shift+l")  # English
             key("ctrl+a")
             text("editedzebra")
             key("ctrl+e")

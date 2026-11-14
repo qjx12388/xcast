@@ -103,3 +103,5 @@ same-token field-switch failure: the focused second field showed no popup.
 Focused repeated AX/keyboard loops passed but did not establish a cause or fix.
 The original acceptance above remains a record of that run; this regression gate
 is reopened pending diagnosis.
+
+The original field-switch test also had a focus synchronization race: its popup predicate could match the previous field before the focus request completed. After synchronizing that predicate, another run exposed a distinct AX focus request that returned success without moving focus. Following the desktop focus fix, two consecutive full runs passed on optimized binary SHA-256 `24ac808121531f6f960e581aa89ffeb81aa5c11d374ed4bbad30d55a71d2af9c`: [first](macos-recheck-1.json), [second](macos-recheck-2.json), with a [reviewed inline screenshot](macos-recheck.png). These bounded runs do not prove every focus race is eliminated. Localized catalog acceptance is documented [separately](../2026-11-14-r2-emoji-localization/README.md); the earlier statement that names remain English describes the original run.

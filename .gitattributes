@@ -1,0 +1,2 @@
+# Localized TSV rows retain the delimiter for an empty final keyword column.
+crates/xcast-core/data/emoji-symbols-17.0-*.tsv whitespace=-blank-at-eol

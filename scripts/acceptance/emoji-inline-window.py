@@ -135,11 +135,11 @@ try:
     wait(lambda:value('field:0')=='🚀' and row('field:1') is not None,'extension accepts without submit')
     begin('',0,':rocket','field:0')
     begin('',0,':rocket','field:1')
-    act('focus','field:0'); wait(lambda:bool(items()),'first seeded field suggestions')
+    act('focus','field:0'); wait(lambda:(row('field:0') or {}).get('focused') and bool(items()),'first seeded field suggestions')
     key(53)
     wait(lambda:not items() and value('field:0')==':rocket','dismiss first field')
     act('focus','field:1')
-    wait(lambda:bool(items()),'identical token in second field shows suggestions')
+    wait(lambda:(row('field:1') or {}).get('focused') and bool(items()),'identical token in second field shows suggestions')
     key(36); wait(lambda:value('field:1')=='🚀' and not items(),'second field accepts without submit')
     act('focus','field:2'); type_text(':rocket'); time.sleep(.5)
     assert not items(), 'masked password must not show completion'

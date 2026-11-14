@@ -103,10 +103,11 @@ preview supports copying and tone/pin controls. Both launchers now provide a
 6–10-column grid, persisted width and catalog-derived category filters
 ([grid evidence](evidence/2026-11-14-r2-emoji-grid/README.md)), plus local custom
 keyword add/edit/remove and search ([keyword evidence](evidence/2026-11-14-r2-emoji-keywords/README.md)).
-Inline colon completion is implemented in shared XCast inputs; see the [field inventory and acceptance limits](evidence/2026-11-14-r2-emoji-inline/README.md). Copy Unicode now uses the [observed Raycast scalar format](evidence/2026-11-14-r2-emoji-unicode/README.md) in both clients. Localized catalog names and native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
-A subsequent macOS inline recheck reopened an intermittent same-token extension-field
-switch regression; the Unicode evidence records the failure and the limits of
-green focused loops. Keep this interaction gate open pending diagnosis.
+Inline colon completion is implemented in shared XCast inputs; see the [field inventory and acceptance limits](evidence/2026-11-14-r2-emoji-inline/README.md). Copy Unicode now uses the [observed Raycast scalar format](evidence/2026-11-14-r2-emoji-unicode/README.md) in both clients. Simplified Chinese, Traditional Chinese and Japanese catalog names/search now follow the interface language, with English fallback and stable sequence identity ([localization evidence](evidence/2026-11-14-r2-emoji-localization/README.md)). Native Windows acceptance and exact reference runtime equivalence remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
+The same-token extension-field regression is resolved for the reproduced scenario:
+the acceptance test now waits for focus, and accessibility focus survives
+asynchronous field value updates. Two consecutive full native regressions passed
+([diagnosis and limits](evidence/2026-11-14-r2-emoji-localization/accessibility-focus.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -118,8 +119,10 @@ open. R1's outstanding acceptance gates remain release gates.
   persistent pins, default/per-use tones, copy/paste actions, category navigation
   and the configurable 6–10-column grid are implemented with the platform limits
   above. Custom keywords support add/edit/remove and local search; inline colon
-  completion supports the eligible XCast fields listed in its evidence. Complete symbol inventory coverage: plain punctuation such as `!` is present
-  in Raycast but absent from the current Sm/Sc/Sk/So catalog. Validate optional
+  completion supports the eligible XCast fields listed in its evidence. Next, add the nine [runtime-observed missing characters](evidence/2026-11-14-r2-symbol-reference/README.md):
+  `α`, `Α`, `Ω`, `π`, `!`, `?`, `;`, `.`, `,`, including the observed Period
+  alias. Broader Greek and punctuation inventory coverage requires further
+  comparison; the current catalog uses Sm/Sc/Sk/So categories. Validate optional
   AI suggestions separately from the offline picker. Runtime comparison must establish any
   undocumented ordering and the remaining exact interaction details
   before this row can close.

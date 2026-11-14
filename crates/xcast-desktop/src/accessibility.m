@@ -80,6 +80,7 @@ static void attachHitTest(id object) {
 - (void)send:(NSString *)action value:(id)value {
     if (!events) events = [NSMutableArray new];
     NSMutableDictionary *event = [@{@"id": self.model[@"id"], @"action": action, @"scene": self.model[@"scene"]} mutableCopy];
+    if (self.model[@"focusScene"]) event[@"focusScene"] = self.model[@"focusScene"];
     if (value) event[@"value"] = value;
     [events addObject:event];
     [event release];
