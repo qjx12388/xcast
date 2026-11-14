@@ -1,6 +1,14 @@
 {
-  "Hide Application": ["隐藏应用程序", "隱藏應用程式", "アプリケーションを隠す"],
-  "Quit Application": ["退出应用程序", "結束應用程式", "アプリケーションを終了"],
+  "Hide Application": [
+    "隐藏应用程序",
+    "隱藏應用程式",
+    "アプリケーションを隠す"
+  ],
+  "Quit Application": [
+    "退出应用程序",
+    "結束應用程式",
+    "アプリケーションを終了"
+  ],
   "\nXCast saves this configuration but does not start it. Future tool use may require separate approval.": [
     "\nXCast 会保存此配置，但不会启动服务。后续工具调用可能需要另行授权。",
     "\nXCast 會儲存此設定，但不會啟動服務。後續工具呼叫可能需要另行授權。",
@@ -3740,5 +3748,85 @@
     "网址",
     "網址",
     "URL"
+  ],
+  "Search Emoji & Symbols": [
+    "搜索表情与符号",
+    "搜尋表情符號與符號",
+    "絵文字と記号を検索"
+  ],
+  "Offline English catalog · copy or paste": [
+    "离线英文目录 · 复制或粘贴",
+    "離線英文目錄 · 複製或貼上",
+    "オフラインの英語カタログ · コピーまたはペースト"
+  ],
+  "Search Emoji & Symbols · English catalog": [
+    "搜索表情与符号 · 英文目录",
+    "搜尋表情符號與符號 · 英文目錄",
+    "絵文字と記号を検索 · 英語カタログ"
+  ],
+  "Search English emoji and symbols": [
+    "搜索英文表情与符号",
+    "搜尋英文表情符號與符號",
+    "英語の絵文字と記号を検索"
+  ],
+  "Copy to Clipboard": [
+    "复制到剪贴板",
+    "複製到剪貼簿",
+    "クリップボードにコピー"
+  ],
+  "Paste into Previous Application": [
+    "粘贴到之前的应用",
+    "貼上至先前的應用程式",
+    "直前のアプリケーションにペースト"
+  ],
+  "Emoji or Symbol": [
+    "表情或符号",
+    "表情符號或符號",
+    "絵文字または記号"
+  ],
+  "Offline English catalog · up to 500 results · Return copies · ⌘ Return pastes": [
+    "离线英文目录 · 最多 500 条结果 · 回车复制 · ⌘回车粘贴",
+    "離線英文目錄 · 最多 500 筆結果 · Return 複製 · ⌘ Return 貼上",
+    "オフラインの英語カタログ · 最大 500 件 · Return でコピー · ⌘ Return でペースト"
+  ],
+  "↑ / ↓ select · Return copy · ⌘ Return paste · Esc back": [
+    "↑ / ↓ 选择 · 回车复制 · ⌘回车粘贴 · Esc 返回",
+    "↑ / ↓ 選擇 · Return 複製 · ⌘ Return 貼上 · Esc 返回",
+    "↑ / ↓ 選択 · Return コピー · ⌘ Return ペースト · Esc 戻る"
+  ],
+  "Another clipboard action is in progress": [
+    "另一个剪贴板操作正在进行",
+    "另一個剪貼簿操作正在進行",
+    "別のクリップボード操作を実行中です"
+  ],
+  "Copying…": [
+    "正在复制…",
+    "正在複製…",
+    "コピー中…"
+  ],
+  "Clipboard write failed: {error}": [
+    "写入剪贴板失败：{error}",
+    "寫入剪貼簿失敗：{error}",
+    "クリップボードへの書き込みに失敗しました: {error}"
+  ],
+  "Paste failed: {error}. The selected item remains on the clipboard.": [
+    "粘贴失败：{error}。所选项目仍在剪贴板中。",
+    "貼上失敗：{error}。所選項目仍在剪貼簿中。",
+    "ペーストに失敗しました: {error}。選択した項目はクリップボードに残っています。"
+  ],
+  "Browse and copy emoji and Unicode symbols offline": [
+    "离线浏览和复制表情与 Unicode 符号",
+    "離線瀏覽及複製表情符號與 Unicode 符號",
+    "絵文字と Unicode 記号をオフラインで閲覧・コピー"
+  ],
+  "↑↓ · Select   Enter · Copy   Esc · Back": [
+    "↑↓ · 选择   Enter · 复制   Esc · 返回",
+    "↑↓ · 選擇   Enter · 複製   Esc · 返回",
+    "↑↓ · 選択   Enter · コピー   Esc · 戻る"
+  ],
+  "Paste failed:": [
+    "粘贴失败：",
+    "貼上失敗：",
+    "ペーストに失敗しました:"
   ]
 }

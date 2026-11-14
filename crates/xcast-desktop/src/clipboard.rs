@@ -53,10 +53,36 @@ pub fn request(request: &Value) -> Result<Value> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
+pub fn require_paste_target() -> Result<u32> {
+    validate_paste_target(PASTE_TARGET_PID.load(Ordering::SeqCst))
+}
+
+fn validate_paste_target(pid: u32) -> Result<u32> {
+    if pid == 0 || pid == std::process::id() {
+        bail!("clipboard paste target is unavailable; activate the target application first");
+    }
+    Ok(pid)
+}
+
+pub fn paste_to_captured_target(target_pid: u32) -> Result<()> {
+    paste_to_target(target_pid)
+}
+
 /// Shared by the SDK and history UI. macOS restores the previous application on hide.
 pub fn paste() -> Result<()> {
     let target_pid = PASTE_TARGET_PID.load(Ordering::SeqCst);
     if target_pid != 0 && target_pid != std::process::id() {
+        return paste_to_target(target_pid);
+    }
+    // Clipboard history can be invoked without a launcher activation snapshot.
+    // Preserve its legacy macOS focus handoff in that case.
+    let script = "on run argv\ntell application \"System Events\"\nset visible of first application process whose unix id is (item 1 of argv as integer) to false\ndelay 0.2\nkeystroke \"v\" using command down\nend tell\nend run";
+    let output = Command::new("/usr/bin/osascript").arg("-e").arg(script).arg(std::process::id().to_string()).output()?;
+    if !output.status.success() { bail!("clipboard paste failed: {}", String::from_utf8_lossy(&output.stderr).trim()); }
+    Ok(())
+}
+
+fn paste_to_target(target_pid: u32) -> Result<()> {
         let script = "on run argv\nset xcastPid to item 1 of argv as integer\nset targetPid to item 2 of argv as integer\nset failure to \"\"\ntell application \"System Events\"\nset xcastProcess to first application process whose unix id is xcastPid\ntry\nset targetProcess to first application process whose unix id is targetPid\nset visible of xcastProcess to false\ndelay 0.2\nset frontmost of targetProcess to true\ndelay 0.1\nif (frontmost of targetProcess) is false then error \"paste target could not be activated\"\nkeystroke \"v\" using command down\non error errMsg\nset failure to errMsg\nend try\nif failure is not \"\" then\nset visible of xcastProcess to true\nset frontmost of xcastProcess to true\nerror failure\nend if\nend tell\nend run";
         let output = Command::new("/usr/bin/osascript")
             .arg("-e")
@@ -70,23 +96,7 @@ pub fn paste() -> Result<()> {
                 String::from_utf8_lossy(&output.stderr).trim()
             );
         }
-        return Ok(());
-    }
-    // Clipboard history can be invoked without a launcher activation snapshot.
-    // Preserve its legacy macOS focus handoff in that case.
-    let script = "on run argv\ntell application \"System Events\"\nset visible of first application process whose unix id is (item 1 of argv as integer) to false\ndelay 0.2\nkeystroke \"v\" using command down\nend tell\nend run";
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(script)
-        .arg(std::process::id().to_string())
-        .output()?;
-    if !output.status.success() {
-        bail!(
-            "clipboard paste failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(())
+        Ok(())
 }
 
 /// Paste into the application that was active immediately before XCast.
@@ -387,6 +397,13 @@ fn watch_child(
 #[cfg(test)]
 mod binary_path_tests {
     use super::*;
+
+    #[test]
+    fn emoji_paste_requires_an_external_captured_target() {
+        assert!(validate_paste_target(0).is_err());
+        assert!(validate_paste_target(std::process::id()).is_err());
+        assert_eq!(validate_paste_target(u32::MAX).unwrap(), u32::MAX);
+    }
     use std::os::unix::ffi::OsStringExt;
 
     #[test]

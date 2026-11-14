@@ -96,6 +96,10 @@ instance and termination refusal; [evidence and limits](evidence/2026-11-14-r2-n
 File Search adds action-panel Open/Reveal/Quick Look with checked background
 Open/Reveal results and bounded preview ownership/cancellation. Native acceptance
 verifies Open, Finder reveal, preview lifecycle and later preview failure reporting.
+Emoji/symbol search now uses an offline Unicode 17 catalog with CLDR 48 English
+keywords, exact-sequence copy and explicit macOS target-app paste. The preview
+supports search/copy; favorites, variant selection, localized catalog names and
+native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.

@@ -363,9 +363,17 @@ impl Render for ExtensionTooltip {
     }
 }
 
+fn emoji_entries(query: &str) -> Vec<Entry> {
+    xcast_core::emoji_symbols::search(query, 500).into_iter().map(|item| Entry {
+        id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: item.name.clone(),
+        subtitle: item.category.clone(), target: item.value.clone(),
+    }).collect()
+}
+
 enum Mode {
     Search,
     FileSearch,
+    EmojiSearch,
     ClipboardHistory,
     TextExpansion,
     SnippetKeyword {
@@ -512,6 +520,7 @@ fn mode_name(mode: &Mode) -> &'static str {
     match mode {
         Mode::Search => "Search",
         Mode::FileSearch => "FileSearch",
+        Mode::EmojiSearch => "EmojiSearch",
         Mode::ClipboardHistory => "ClipboardHistory",
         Mode::TextExpansion => "TextExpansion",
         Mode::SnippetKeyword { .. } => "SnippetKeyword",
@@ -1637,6 +1646,14 @@ fn extension_rgba(color: [u8; 4]) -> gpui::Rgba {
 
 #[cfg(test)]
 mod action_tests {
+    #[test]
+    fn emoji_results_keep_the_exact_selected_sequence() {
+        for value in ["👩‍💻", "👍🏽", "∑"] {
+            let entries = super::emoji_entries(value);
+            assert_eq!(entries[0].target, value);
+        }
+        assert!(super::emoji_entries("not-a-real-unicode-symbol-query").is_empty());
+    }
     #[test]
     fn command_shortcuts_preserve_open_modes_and_action_panel() {
         assert!(super::can_dispatch_command_shortcut(&super::Mode::Search, false));
@@ -2892,6 +2909,8 @@ struct Launcher {
     action_selection: usize,
     action_panel_open: bool,
     app_action_pending: bool,
+    emoji_action_pending: bool,
+    emoji_generation: u64,
     tag_option_selection: usize,
     dropdown_popup: Option<DropdownPopup>,
     selected_text: Option<String>,
@@ -3018,6 +3037,10 @@ impl Launcher {
     fn current_actions(&self) -> serde_json::Value {
         match &self.mode {
             Mode::ExtensionView { view, .. } => extension_actions(view, self.selected).clone(),
+            Mode::EmojiSearch => self.entries.get(self.selected).map(|_| serde_json::json!([
+                {"id":"copy_emoji", "title":crate::i18n::text("Copy to Clipboard"), "shortcut":{"modifiers":[],"key":"enter"}},
+                {"id":"paste_emoji", "title":crate::i18n::text("Paste into Previous Application"), "shortcut":{"modifiers":["cmd"],"key":"enter"}},
+            ])).unwrap_or_else(|| serde_json::json!([])),
             Mode::FileSearch => self.entries.get(self.selected).map(|_| serde_json::json!([
                 {"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}},
                 {"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}},
@@ -3051,11 +3074,11 @@ impl Launcher {
     }
 
     fn toggle_action_panel(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::ExtensionView { .. }) { return; }
+        if !matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }) { return; }
         self.action_panel_open = !self.action_panel_open;
         self.ax_focus = None;
         if self.action_panel_open {
-            if matches!(self.mode, Mode::Search | Mode::FileSearch) {
+            if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
                 self.action_selection = 0;
             }
             self.action_query.clear();
@@ -3064,6 +3087,52 @@ impl Launcher {
             self.action_panel_scroll.scroll_to_item(index);
         }
         cx.notify();
+    }
+
+    fn refresh_emoji(&mut self, query: &str) {
+        if self.query != query { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
+        self.query = query.to_owned();
+        self.entries = emoji_entries(query);
+        self.selected = 0;
+        self.results_scroll.scroll_to_item(0);
+        self.status = Some("Offline English catalog · up to 500 results · Return copies · ⌘ Return pastes".into());
+    }
+
+    fn emoji_action(&mut self, paste: bool, cx: &mut Context<Self>) -> Result<()> {
+        if self.emoji_action_pending {
+            self.status = Some("Another clipboard action is in progress".into());
+            cx.notify();
+            return Ok(());
+        }
+        let value = self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone();
+        let target = if paste { Some(clipboard::require_paste_target()?) } else { None };
+        let generation = self.emoji_generation;
+        let query = self.query.clone();
+        self.emoji_action_pending = true;
+        self.status = Some(if paste { "Pasting…" } else { "Copying…" }.into());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let status = cx.background_executor().spawn(async move {
+                match clipboard::request(&serde_json::json!({"method":"write", "text":value})) {
+                    Err(error) => format!("Clipboard write failed: {error}"),
+                    Ok(_) => match target {
+                        None => "Copied to clipboard".into(),
+                        Some(pid) => match clipboard::paste_to_captured_target(pid) {
+                            Ok(()) => "Paste sent to the previous application".into(),
+                            Err(error) => format!("Paste failed: {error}. The selected item remains on the clipboard."),
+                        },
+                    },
+                }
+            }).await;
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.emoji_action_pending = false;
+                if matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation && launcher.query == query {
+                    launcher.status = Some(status);
+                }
+                cx.notify();
+            });
+        }).detach();
+        Ok(())
     }
 
     fn run_file_action(&mut self, path: PathBuf, action: file_actions::FileAction, cx: &mut Context<Self>) {
@@ -3097,6 +3166,8 @@ impl Launcher {
                 self.selected = self.entries.iter().position(|item| item.id == entry.id).unwrap_or(0);
                 self.results_scroll.scroll_to_item(self.selected);
             }
+            "copy_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(false, cx)?,
+            "paste_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(true, cx)?,
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
             "reveal" => { Command::new("/usr/bin/open").arg("-R").arg(&entry.target).spawn()?; }
             "quick_look" if matches!(self.mode, Mode::FileSearch) => {
@@ -3147,6 +3218,7 @@ impl Launcher {
         let label = match &self.mode {
             Mode::Search => "Search".to_owned(),
             Mode::FileSearch => "Search Files · Spotlight".to_owned(),
+            Mode::EmojiSearch => "Search Emoji & Symbols · English catalog".to_owned(),
             Mode::ClipboardHistory => "Clipboard History · local only".to_owned(),
             Mode::TextExpansion => "Text Expansion · excluded applications".to_owned(),
             Mode::SnippetKeyword { title, .. } => crate::i18n::text(&format!("Snippet keyword · {title}")),
@@ -3274,7 +3346,7 @@ impl Launcher {
                 return;
             }
         }
-        if matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::ExtensionView { .. })
+        if matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. })
             && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
             && event.keystroke.key == "k"
         {
@@ -3297,7 +3369,7 @@ impl Launcher {
             }
         }
         if self.action_panel_open {
-            if matches!(self.mode, Mode::Search | Mode::FileSearch) {
+            if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
                 let actions = self.current_actions();
                 let view = serde_json::json!({"kind":"launcher", "actions":actions});
                 if let Some(id) = extension_shortcut_action(&view, 0, &event.keystroke, true) {
@@ -3452,6 +3524,9 @@ impl Launcher {
                 return;
             }
             match event.keystroke.key.as_str() {
+                "enter" if matches!(self.mode, Mode::EmojiSearch) => {
+                    if let Err(error) = self.emoji_action(true, cx) { self.status = Some(format!("{} {error}", i18n::text("Paste failed:"))); }
+                }
                 "enter" if matches!(self.mode, Mode::FileSearch) => {
                     if let Some(entry) = self.entries.get(self.selected) {
                         self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx);
@@ -3675,6 +3750,7 @@ impl Launcher {
                 self.mode,
                 Mode::Search
                     | Mode::FileSearch
+                    | Mode::EmojiSearch
                     | Mode::ClipboardHistory
                     | Mode::ExtensionView { .. }
             ) =>
@@ -3711,6 +3787,7 @@ impl Launcher {
                     self.mode,
                     Mode::Search
                         | Mode::FileSearch
+                        | Mode::EmojiSearch
                         | Mode::ClipboardHistory
                         | Mode::ExtensionView { .. }
                 ) =>
@@ -5234,7 +5311,7 @@ impl Launcher {
     }
 
     fn notify_item_selection(&mut self) {
-        if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::ClipboardHistory) {
+        if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) {
             self.results_scroll.scroll_to_item(self.selected);
         }
         if let Mode::ExtensionView { view, .. } = &self.mode {
@@ -5786,6 +5863,7 @@ impl Launcher {
     }
 
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
+        if matches!(self.mode, Mode::EmojiSearch) { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
         self.ai_generation.fetch_add(1, Ordering::Relaxed);
         if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAi"].is_string()) {
             if let Err(error) = self.ai_history.save(&ai_history::path()) { self.status = Some(error.to_string()); }
@@ -6321,7 +6399,7 @@ impl Launcher {
         action_selection: usize,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if self.action_panel_open && matches!(self.mode, Mode::Search | Mode::FileSearch) {
+        if self.action_panel_open && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
             return self.submit_launcher_action(action_selection, cx);
         }
         if self.form_date_action_blocked(cx) {
@@ -6361,6 +6439,7 @@ impl Launcher {
                         .into(),
                 );
             }
+            Mode::EmojiSearch => return self.emoji_action(false, cx),
             Mode::Search | Mode::FileSearch => return self.launch(cx),
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
@@ -7962,6 +8041,7 @@ impl Launcher {
                 },
             );
         }
+        self.entries.insert(0, Entry { id: "xcast:emoji-symbols".into(), kind: EntryKind::Command, title: "Search Emoji & Symbols".into(), subtitle: "Offline English catalog · copy or paste".into(), target: String::new() });
         {
             self.entries.insert(
                 0,
@@ -8641,6 +8721,11 @@ impl Launcher {
             });
             return Ok(());
         }
+        if entry.id == "xcast:emoji-symbols" {
+            self.set_mode(Mode::EmojiSearch, "", "Search English emoji and symbols", cx);
+            self.refresh_emoji("");
+            return Ok(());
+        }
         if entry.id == "xcast:search-files" {
             self.set_mode(
                 Mode::FileSearch,
@@ -9299,10 +9384,10 @@ impl Render for Launcher {
             self.request_entry_icons(cx);
         }
         let rows = self.entries.iter().enumerate()
-            .filter(|_| matches!(self.mode, Mode::Search | Mode::FileSearch))
+            .filter(|_| matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch))
             .map(|(index, entry)| {
                 let selected = index == self.selected;
-                let (symbol, kind) = match entry.kind {
+                let (symbol, kind) = if matches!(self.mode, Mode::EmojiSearch) { ("text-16", "Emoji or Symbol") } else { match entry.kind {
                     EntryKind::Application => ("app-window-16", "Application"),
                     EntryKind::Quicklink => ("link-16", "Quicklink"),
                     EntryKind::Snippet => ("text-16", "Snippet"),
@@ -9312,7 +9397,7 @@ impl Render for Launcher {
                     EntryKind::Calculator => ("calculator-16", "Calculator"),
                     EntryKind::File => ("text-16", "File"),
                     EntryKind::ScriptCommand => ("code-16", "Script"),
-                };
+                }};
                 let icon = self.entry_icons.get(&entry.target).cloned().flatten()
                     .or_else(|| (entry.kind == EntryKind::Quicklink)
                         .then(|| self.store.quicklink_metadata(&entry.id).ok().flatten())
@@ -9335,7 +9420,8 @@ impl Render for Launcher {
                         this.selected = index;
                         cx.notify();
                     }))
-                    .when_some(icon, |row, path| row.child(themed_icon(path, colors).size(px(22.)).flex_shrink_0()))
+                    .when(matches!(self.mode, Mode::EmojiSearch), |row| row.child(div().w(px(26.)).text_size(px(20.)).child(entry.target.clone())))
+                    .when_some(icon.filter(|_| !matches!(self.mode, Mode::EmojiSearch)), |row, path| row.child(themed_icon(path, colors).size(px(22.)).flex_shrink_0()))
                     .child(div().min_w_0().flex_1().flex().items_center().gap_2()
                         .child(div().min_w_0().overflow_hidden().text_ellipsis()
                             .font_weight(gpui::FontWeight::MEDIUM).child(i18n::entry_title(entry)))
@@ -10505,6 +10591,8 @@ impl Render for Launcher {
             "Return save exclusions · ⌘E enable/retry · ⌘P pause · Esc back".to_owned()
         } else if matches!(self.mode, Mode::SnippetKeyword { .. }) {
             "Return save keyword · empty removes keyword · Esc cancel".to_owned()
+        } else if matches!(self.mode, Mode::EmojiSearch) {
+            "↑ / ↓ select · Return copy · ⌘ Return paste · Esc back".to_owned()
         } else if matches!(self.mode, Mode::FileSearch) {
             "↑ / ↓ select · Return open · ⌘ Return reveal · Esc back".to_owned()
         } else {
@@ -10690,7 +10778,7 @@ impl Render for Launcher {
         };
         let panel_view = match &self.mode {
             Mode::ExtensionView { view, .. } => Some(view.clone()),
-            Mode::Search => Some(serde_json::json!({"kind":"launcher", "actionPanelTitle":self.entries.get(self.selected).map(|entry| entry.title.as_str()).unwrap_or("Actions")})),
+            Mode::Search | Mode::FileSearch | Mode::EmojiSearch => Some(serde_json::json!({"kind":"launcher", "actionPanelTitle":self.entries.get(self.selected).map(|entry| entry.title.as_str()).unwrap_or("Actions")})),
             _ => None,
         };
         let action_panel = if self.action_panel_open {
@@ -10929,7 +11017,7 @@ impl Render for Launcher {
                 || (view["kind"] == "form" && !host_text_editable_form_row(&view["fields"][self.selected]))), |root| root.child(
                     div().absolute().size(px(0.)).overflow_hidden().child(self.input.clone())
             ))
-            .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::ExtensionView { .. }), |root| root.child(
+            .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }), |root| root.child(
                 div()
                     .px_4()
                     .pt_3()
@@ -10939,7 +11027,7 @@ impl Render for Launcher {
             ))
             .child(div().relative().flex_shrink_0().flex().items_center().px_4()
                 .border_b_1().border_color(colors.subtle_divider)
-                .when(matches!(self.mode, Mode::Search | Mode::FileSearch), |header| header.child(accessibility::frame("heading")))
+                .when(matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |header| header.child(accessibility::frame("heading")))
                 .when(!matches!(&self.mode, Mode::Search), |header| header.child(
                     div().id("launcher-back").relative().child(accessibility::frame("back")).w(px(30.)).h(px(30.)).flex().items_center().rounded_md().cursor_pointer()
                         .hover(|button| button.bg(colors.surface))
@@ -10950,8 +11038,8 @@ impl Render for Launcher {
                             this.navigate_back(cx);
                         }))
                 ))
-                .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::ExtensionView { .. }), |header| header.py_2())
-                .when(matches!(&self.mode, Mode::Search | Mode::FileSearch) || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
+                .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }), |header| header.py_2())
+                .when(matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.h(px(45.)).py_0())
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.child(div().relative().child(accessibility::frame("input")).flex_1().child(self.input.clone())))
                 .when(self.remote_permission.is_some(), |header| header.child(
@@ -10988,7 +11076,7 @@ impl Render for Launcher {
                             .flex()
                             .flex_col()
                             .children(rows)
-                            .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch), |list| list.child(
+                            .when(self.entries.is_empty() && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |list| list.child(
                                 div().flex().flex_1().flex_col().items_center().justify_center().gap_2().text_size(px(13.))
                                     .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text("No results")))
                                     .child(div().text_color(colors.muted).child(crate::i18n::text("Try a different name or keyword.")))))
@@ -11045,7 +11133,7 @@ impl Render for Launcher {
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings(cx)))
                             ))
                             .when(!matches!(self.mode, Mode::Search), |label| label.child(mode_label.clone())))
-                        .when(!matches!(self.mode, Mode::Search | Mode::FileSearch) || !self.entries.is_empty(), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
+                        .when(!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || !self.entries.is_empty(), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
                             .flex().items_center().gap_2().h(px(30.)).px_2().rounded_md().cursor_pointer()
                             .hover(|button| button.bg(colors.surface))
                             .text_size(px(12.)).text_color(colors.text)
@@ -11058,6 +11146,7 @@ impl Render for Launcher {
                                     _ => "Open",
                                 },
                                 Mode::FileSearch => "Open File",
+                                Mode::EmojiSearch => "Copy to Clipboard",
                                 Mode::ClipboardHistory => "Paste",
                                 Mode::Note { .. } => "Save Note",
                                 Mode::ConfirmDelete { .. } => "Delete",
@@ -11782,6 +11871,8 @@ fn main() -> Result<()> {
                             action_selection: 0,
                             action_panel_open: false,
                             app_action_pending: false,
+                            emoji_action_pending: false,
+                            emoji_generation: 0,
                             tag_option_selection: 0,
                             dropdown_popup: None,
                             selected_text: initial_selected_text,
@@ -11905,6 +11996,9 @@ fn main() -> Result<()> {
                     if let Err(error) = launcher.refresh_clipboard(&query) { launcher.status = Some(error.to_string()); }
                 } else if matches!(launcher.mode, Mode::FileSearch) {
                     launcher.request_files(query, cx);
+                } else if matches!(launcher.mode, Mode::EmojiSearch) {
+                    launcher.refresh_emoji(&query);
+                    cx.notify();
                 } else if matches!(launcher.mode, Mode::ExtensionView { .. }) {
                     if launcher.dropdown_popup.is_some() && !query.trim().is_empty() {
                         launcher.dropdown_popup = launcher.dropdown_popup.map(|popup| match popup {

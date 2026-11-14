@@ -77,6 +77,9 @@ struct Launcher {
     editor: Option<Editor>,
     alias_editor: Option<AliasEditor>,
     ai: Option<ai::AiState>,
+    emoji_picker: bool,
+    root_query: String,
+    root_selected_id: Option<String>,
     pending_delete: Option<Entry>,
     status: String,
     scanning: bool,
@@ -136,6 +139,9 @@ impl Launcher {
             editor: None,
             alias_editor: None,
             ai: None,
+            emoji_picker: false,
+            root_query: String::new(),
+            root_selected_id: None,
             pending_delete: None,
             status: String::new(),
             scanning: false,
@@ -150,8 +156,21 @@ impl Launcher {
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        if self.emoji_picker {
+            self.results = emoji_results(self.input.read(cx).text());
+            self.selected = self.selected.min(self.results.len().saturating_sub(1));
+            cx.notify();
+            return;
+        }
         let result = (|| -> Result<()> {
             let mut entries = self.applications.clone();
+            entries.push(Entry {
+                id: "xcast:emoji-symbols".into(),
+                kind: EntryKind::Command,
+                title: "Search Emoji & Symbols".into(),
+                subtitle: "Browse and copy emoji and Unicode symbols offline".into(),
+                target: String::new(),
+            });
             entries.push(Entry {
                 id: "xcast:ai-commands".into(),
                 kind: EntryKind::Command,
@@ -314,6 +333,27 @@ impl Launcher {
     }
 
     fn run_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.emoji_picker && entry.id.starts_with("emoji:") {
+            cx.write_to_clipboard(ClipboardItem::new_string(entry.target));
+            self.status = format!("{} {}", i18n::text("Copied"), entry.title);
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:emoji-symbols" {
+            self.root_query = self.input.read(cx).text().to_owned();
+            self.root_selected_id = self.results.get(self.selected).map(|entry| entry.id.clone());
+            self.emoji_picker = true;
+            self.status.clear();
+            self.input.update(cx, |input, cx| {
+                input.set_placeholder(&i18n::text("Search Emoji & Symbols"), cx);
+                input.set_text("", cx);
+            });
+            self.selected = 0;
+            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+            self.refresh(cx);
+            window.focus(&self.input.focus_handle(cx));
+            return;
+        }
         if entry.id == "xcast:ai-commands" {
             self.ai = Some(ai::AiState::new(cx));
             if let Some(state) = &self.ai {
@@ -505,7 +545,7 @@ impl Launcher {
                         .unwrap_or(0);
                     i18n::save(languages[(position + 1) % languages.len()])?;
                     self.input.update(cx, |input, cx| {
-                        input.set_placeholder(&i18n::text("Search apps and commands"), cx)
+                        input.set_placeholder(&i18n::text(if self.emoji_picker { "Search Emoji & Symbols" } else { "Search apps and commands" }), cx)
                     });
                     self.scan(cx);
                 }
@@ -562,6 +602,9 @@ impl Launcher {
             return;
         }
         if key.modifiers.control || key.modifiers.platform {
+            if self.emoji_picker && !(key.key == "t" || (key.key == "l" && key.modifiers.shift)) {
+                return;
+            }
             let action = match key.key.as_str() {
                 "q" => {
                     cx.quit();
@@ -598,7 +641,19 @@ impl Launcher {
             return;
         }
         if key.key == "escape" {
-            if self.editor.is_some() || self.alias_editor.is_some() || self.pending_delete.is_some()
+            if self.emoji_picker {
+                self.emoji_picker = false;
+                self.status.clear();
+                let query = std::mem::take(&mut self.root_query);
+                self.input.update(cx, |input, cx| {
+                    input.set_placeholder(&i18n::text("Search apps and commands"), cx);
+                    input.set_text(&query, cx);
+                });
+                self.refresh(cx);
+                self.selected = selection_after_refresh(&self.results, self.root_selected_id.take().as_deref(), 0);
+                self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
+                window.focus(&self.input.focus_handle(cx));
+            } else if self.editor.is_some() || self.alias_editor.is_some() || self.pending_delete.is_some()
             {
                 self.action(Action::Cancel, window, cx);
             } else if !self.input.read(cx).text().is_empty() {
@@ -773,7 +828,7 @@ impl Render for Launcher {
                         .border_color(colors.divider)
                         .child(self.input.clone()),
                 )
-                .child(
+                .when(!self.emoji_picker, |content| content.child(
                     div()
                         .flex()
                         .gap_2()
@@ -784,7 +839,7 @@ impl Render for Launcher {
                         .child(self.button("Snippet", Action::Snippet, cx))
                         .child(self.button("Note", Action::Note, cx))
                         .child(self.button("Refresh", Action::Refresh, cx)),
-                );
+                ));
             content = content.child(
                 uniform_list(
                     "results",
@@ -799,7 +854,9 @@ impl Render for Launcher {
                                     .usage
                                     .get(&entry.id)
                                     .is_some_and(|usage| usage.favorite);
-                                let symbol = if favorite {
+                                let symbol = if this.emoji_picker {
+                                    entry.target.clone()
+                                } else if favorite {
                                     "★".into()
                                 } else {
                                     entry
@@ -853,7 +910,9 @@ impl Render for Launcher {
                                                     .text_color(colors.muted)
                                                     .truncate()
                                                     .child(
-                                                        if matches!(
+                                                        if this.emoji_picker {
+                                                            entry.subtitle.clone()
+                                                        } else if matches!(
                                                             entry.kind,
                                                             EntryKind::Note | EntryKind::Snippet
                                                         ) {
@@ -892,6 +951,7 @@ impl Render for Launcher {
                     },
                 )));
             }
+            if !self.emoji_picker {
             content = content.child(
                 div()
                     .flex()
@@ -909,6 +969,7 @@ impl Render for Launcher {
                     .child(self.button("Global Shortcut", Action::Shortcut, cx))
                     .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+H")),
             );
+            }
             if self.pending_delete.is_some() {
                 content = content.child(
                     div()
@@ -938,14 +999,16 @@ impl Render for Launcher {
                 .pb_2()
                 .text_xs()
                 .text_color(colors.muted)
-                .child(format!(
+                .child(if self.emoji_picker {
+                    i18n::text("↑↓ · Select   Enter · Copy   Esc · Back")
+                } else { format!(
                     "Ctrl+L/S/N · {} / {} / {}   ↑↓ · {}   Enter · {}",
                     i18n::text("Quicklink"),
                     i18n::text("Snippet"),
                     i18n::text("Note"),
                     i18n::text("Select"),
                     i18n::text("Open")
-                )),
+                ) }),
         );
         content.child(
             div()
@@ -967,6 +1030,16 @@ impl Render for Launcher {
                 )),
         )
     }
+}
+
+fn emoji_results(query: &str) -> Vec<Entry> {
+    xcast_core::emoji_symbols::search(query, usize::MAX).into_iter().map(|symbol| Entry {
+        id: format!("emoji:{}", symbol.value),
+        kind: EntryKind::Command,
+        title: symbol.name.clone(),
+        subtitle: symbol.category.clone(),
+        target: symbol.value.clone(),
+    }).collect()
 }
 
 fn selection_after_refresh(results: &[Entry], selected_id: Option<&str>, fallback: usize) -> usize {
@@ -1173,7 +1246,7 @@ fn main() -> Result<()> {
                                 if let Some(registry) = &this.hotkeys {
                                     if registry.is_launcher(event.id) { activate = true; }
                                     else if let Some(id) = registry.command(event.id) {
-                                        if this.editor.is_some() || this.alias_editor.is_some() || this.ai.is_some() {
+                                        if this.editor.is_some() || this.alias_editor.is_some() || this.ai.is_some() || this.emoji_picker {
                                             this.status = "Finish editing before running a shortcut".into();
                                             activate = true;
                                             cx.notify();
@@ -1215,6 +1288,15 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod ai_cli_tests {
     use super::*;
+
+    #[test]
+    fn emoji_results_preserve_complete_unicode_sequences() {
+        let results = emoji_results("woman technologist");
+        let symbol = results.iter().find(|entry| entry.target == "👩‍💻").unwrap();
+        assert!(!symbol.title.is_empty());
+        assert!(!symbol.subtitle.is_empty());
+        assert_eq!(emoji_results("👩‍💻")[0].target, "👩‍💻");
+    }
 
     #[test]
     fn catalog_refresh_keeps_selected_id_or_clamps_when_removed() {

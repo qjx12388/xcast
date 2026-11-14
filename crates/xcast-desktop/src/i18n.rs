@@ -128,6 +128,8 @@ mod tests {
         for (locale, expected) in [("zh-Hans-CN",1),("zh_HK",2),("zh-Hant",2),("ja-JP",3),("fr-FR",0)] {
             assert_eq!(resolve(locale), expected);
         }
+        assert_eq!(text_in(1,"Paste failed: denied. The selected item remains on the clipboard."),"粘贴失败：denied。所选项目仍在剪贴板中。");
+        assert_eq!(text_in(1,"Paste failed:"),"粘贴失败：");
         assert_eq!(text_in(1,"Search"),"搜索");
         assert_eq!(text_in(2,"Search"),"搜尋");
         assert_eq!(text_in(3,"Search"),"検索");

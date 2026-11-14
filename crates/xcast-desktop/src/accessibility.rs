@@ -386,7 +386,7 @@ impl Launcher {
             }
         } else {
             match &self.mode {
-                Mode::Search | Mode::FileSearch => {
+                Mode::Search | Mode::FileSearch | Mode::EmojiSearch => {
                     for (index, entry) in self.entries.iter().enumerate() {
                         let id = format!("entry:{}", entry.id);
                         let mut item = node(&id, "AXButton", &crate::i18n::entry_title(entry), &crate::i18n::entry_subtitle(entry));
@@ -661,7 +661,7 @@ impl Launcher {
             if id == "actions" && matches!(&self.mode, Mode::ExtensionView { view, .. }
                 if !extension_actions(view, self.selected).as_array().is_some_and(|actions| !actions.is_empty())) { continue; }
             if (id == "submit" || id == "actions")
-                && matches!(self.mode, Mode::Search | Mode::FileSearch)
+                && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch)
                 && self.entries.is_empty() && !self.action_panel_open { continue; }
             let mut item = node(id, "AXButton", &crate::i18n::text(label), "");
             item["press"] = json!(true);

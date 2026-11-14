@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "sha256": "cbd4cfb90a66bb61907519f4d32eb65e681180d76d31346a8f6eb27cceee24d5",
+  "command_discovery": true,
+  "browse": true,
+  "multiword_search": true,
+  "action_panel": true,
+  "copy_zwj_flag_skin_tone_uppercase_symbol": true,
+  "paste_to_disposable_target": true,
+  "unavailable_target_error": true,
+  "query_preserved": true
+}

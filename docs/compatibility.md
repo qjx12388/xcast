@@ -9,6 +9,29 @@ gates. These supersede older parity/completion summaries below, preserving their
 dated evidence. This is a documentation audit, not a fresh runtime test; Windows
 reference availability conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Emoji and symbols (partial R2)
+
+**Search Emoji & Symbols** provides an offline catalog of 11,377 unique
+Unicode 17 emoji sequences and symbol characters, with English Unicode names
+and CLDR 48 English search keywords. Queries support multiple terms and exact
+Unicode sequences; copies preserve ZWJ, variation selectors, flags and skin
+tones. Glyph appearance and availability depend on installed OS fonts.
+
+macOS displays up to 500 matches, offers Return to copy and Cmd-Return to paste
+into the application captured before launcher activation, and exposes both
+actions through the action panel and native accessibility. Paste requires an
+external captured target and macOS automation/accessibility permissions. A
+failed paste reports the error and leaves the selected item on the clipboard;
+only one picker clipboard action runs at a time. Escape restores the root
+query and selected command. The Windows/Linux preview provides search and copy,
+with Escape restoring the root query; native insertion remains open there.
+
+The catalog and picker require no account or network. UI labels are localized;
+catalog names and keywords are English. Favorites, an explicit variant selector,
+locale-specific catalog names and richer reference layout remain open. Search
+can find tone variants individually. [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
+record platform coverage; native Windows validation remains open by user choice.
+
 ### 2026-11-14 — File Search actions (partial R2)
 
 macOS File Search has an action panel with **Open File**, **Show in Finder** and
