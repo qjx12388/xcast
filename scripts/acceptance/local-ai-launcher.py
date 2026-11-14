@@ -20,6 +20,7 @@ external_connections = []
 release_slow = threading.Event()
 slow_started = threading.Event()
 lock = threading.Lock()
+NETWORK_ENV = {}
 
 
 def event(value):
@@ -168,7 +169,7 @@ def wait_for(check, label, process=None, timeout=30):
 def cli_acceptance(root, protocol):
     profile = root / (protocol + "-cli")
     profile.mkdir()
-    env = dict(os.environ, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en")
+    env = dict(os.environ, **NETWORK_ENV, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en")
     config = Path(run(BINARY, "ai-provider", "init", env=env))
     assert config == profile / "ai-provider.json"
     if sys.platform != "win32":
@@ -213,7 +214,7 @@ def cli_acceptance(root, protocol):
 def x11_acceptance(root, protocol):
     profile = root / (protocol + "-ui")
     profile.mkdir()
-    env = dict(os.environ, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en",
+    env = dict(os.environ, **NETWORK_ENV, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en",
                XCAST_HOTKEY="ctrl+alt+F12")
     config = Path(run(BINARY, "ai-provider", "init", env=env))
     log_path = root / (protocol + "-launcher.log")
@@ -270,12 +271,17 @@ def x11_acceptance(root, protocol):
             wait_for(lambda: focused_name(env) == "XCast", "picker completion", process)
             frame("attachment")
             click(560, 421)
+            ready = frame("ready")
             before = request_count(protocol)
-            text("ui fixture")
+            text("ui fixture needle")
             key("ctrl+Return")
             wait_for(lambda: request_count(protocol) == before + 2, "UI tool response", process)
             time.sleep(0.8)
-            frame("answer")
+            answer = frame("answer")
+            assert "Native picker fixture needle." in json.dumps(requests[-2]["body"]), \
+                "UI request omitted the picker-granted attachment"
+            assert image_signature(ready, env, transcript=True) != \
+                image_signature(answer, env, transcript=True), "streamed answer did not render"
 
             click(180, 481)
             wait_for(lambda: request_count(protocol) == before + 4, "UI retry", process)
@@ -367,9 +373,56 @@ def image_signature(path, env, transcript=False):
     return run(*args, env=env)
 
 
+def install_network_guard(root):
+    if sys.platform != "linux":
+        return None
+    source = root / "loopback-only.c"
+    library = root / "loopback-only.so"
+    violations = root / "non-loopback-attempts"
+    source.write_text(r'''
+#define _GNU_SOURCE
+#include <arpa/inet.h>
+#include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+int connect(int socket_fd, const struct sockaddr *address, socklen_t length) {
+    static int (*real_connect)(int, const struct sockaddr *, socklen_t);
+    if (!real_connect) real_connect = dlsym(RTLD_NEXT, "connect");
+    int external = 0;
+    if (address && address->sa_family == AF_INET) {
+        const struct sockaddr_in *ip = (const struct sockaddr_in *)address;
+        external = (ntohl(ip->sin_addr.s_addr) >> 24) != 127;
+    } else if (address && address->sa_family == AF_INET6) {
+        const struct sockaddr_in6 *ip = (const struct sockaddr_in6 *)address;
+        external = !IN6_IS_ADDR_LOOPBACK(&ip->sin6_addr);
+    }
+    if (external) {
+        const char *path = getenv("XCAST_NETWORK_VIOLATIONS");
+        if (path) {
+            int marker = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
+            if (marker >= 0) { write(marker, "blocked\n", 8); close(marker); }
+        }
+        errno = EPERM;
+        return -1;
+    }
+    return real_connect(socket_fd, address, length);
+}
+''')
+    subprocess.run(["cc", "-shared", "-fPIC", str(source), "-o", str(library), "-ldl"],
+                   check=True, capture_output=True, text=True)
+    NETWORK_ENV.update(LD_PRELOAD=str(library), XCAST_NETWORK_VIOLATIONS=str(violations))
+    return violations
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="xcast-launcher-ai-") as temporary:
         root = Path(temporary)
+        violations = install_network_guard(root)
         try:
             for protocol in ("openai", "anthropic"):
                 cli_acceptance(root, protocol)
@@ -378,6 +431,8 @@ def main():
                     x11_acceptance(root, protocol)
             assert not errors, errors
             assert not external_connections, external_connections
+            assert violations is None or not violations.exists(), \
+                "a non-loopback IP connection was attempted"
             print("PASS: owned loopback dual-protocol acceptance; no real provider used")
         finally:
             release_slow.set()

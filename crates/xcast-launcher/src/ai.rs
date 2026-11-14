@@ -11,7 +11,7 @@ use std::{
 };
 use xcast_core::{
     ai, ai_attach,
-    ai_history::{self, History},
+    ai_history::{self, History, Message},
 };
 
 #[derive(Clone)]
@@ -35,6 +35,17 @@ pub struct AiState {
     pub model_receiver: Option<mpsc::Receiver<std::result::Result<Vec<String>, String>>>,
     pub status: String,
     history_path: PathBuf,
+    failed_send: Option<(String, Vec<Message>)>,
+}
+
+fn restore_failed_send(history: &mut History, id: &str, messages: Vec<Message>) {
+    if let Ok(chat) = history.get_mut(id) {
+        chat.messages = messages;
+    }
+}
+
+fn picker_matches(mode: &AiMode, id: &str) -> bool {
+    matches!(mode, AiMode::Chat { id: current } if current == id)
 }
 
 fn ensure_not_running(running: bool) -> Result<()> {
@@ -50,7 +61,10 @@ impl AiState {
             input.set_placeholder(&i18n::text("Message"), cx);
         });
         let history = load_history();
-        let settings = ai::load().unwrap_or_default();
+        let (settings, status) = match ai::load() {
+            Ok(settings) => (settings, String::new()),
+            Err(error) => (ai::Settings::default(), error.to_string()),
+        };
         let mut state = Self {
             history,
             settings,
@@ -63,8 +77,9 @@ impl AiState {
             generation: Arc::new(AtomicU64::new(1)),
             receiver: None,
             model_receiver: None,
-            status: String::new(),
+            status,
             history_path: ai_history::path(),
+            failed_send: None,
         };
         if ai::validate(&state.settings).is_ok() {
             if let Err(error) = state.new_chat() {
@@ -100,7 +115,9 @@ impl AiState {
         let id = chat.id.clone();
         let documents = chat.documents.clone();
         let tools = chat.tools;
+        let previous_messages = chat.messages.clone();
         let messages = self.history.send(&id, &prompt)?;
+        self.failed_send = Some((id.clone(), previous_messages));
         let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
         let active_generation = Arc::clone(&self.generation);
         let (sender, receiver) = mpsc::sync_channel(32);
@@ -150,6 +167,7 @@ impl AiState {
         self.generation.fetch_add(1, Ordering::AcqRel);
         self.running = false;
         self.receiver = None;
+        self.failed_send = None;
         self.history.save(&self.history_path)
     }
 
@@ -173,6 +191,7 @@ impl AiState {
                 Ok(None) => {
                     finished = true;
                     self.running = false;
+                    self.failed_send = None;
                     if let Err(error) = self.history.save(&self.history_path) {
                         self.status = error.to_string();
                     }
@@ -181,6 +200,9 @@ impl AiState {
                     finished = true;
                     self.running = false;
                     self.status = error;
+                    if let Some((id, messages)) = self.failed_send.take() {
+                        restore_failed_send(&mut self.history, &id, messages);
+                    }
                     let _ = self.history.save(&self.history_path);
                 }
             }
@@ -315,6 +337,7 @@ fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>)
                 }
             }
             AiAction::Attach => {
+                let conversation = state.chat()?.id.clone();
                 let task = cx.prompt_for_paths(gpui::PathPromptOptions {
                     files: true,
                     directories: false,
@@ -336,6 +359,9 @@ fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>)
                         let Some(state) = launcher.ai.as_mut() else {
                             return;
                         };
+                        if !picker_matches(&state.mode, &conversation) {
+                            return;
+                        }
                         match result {
                             Ok(documents) => {
                                 if let Ok(id) = state.chat().map(|chat| chat.id.clone()) {
@@ -636,6 +662,31 @@ mod tests {
     fn running_state_rejects_duplicate_send() {
         assert!(ensure_not_running(false).is_ok());
         assert!(ensure_not_running(true).is_err());
+    }
+
+    #[test]
+    fn failed_send_restores_the_pre_request_messages() {
+        let settings = ai::Settings {
+            protocol: "openai".into(),
+            base_url: "http://127.0.0.1:9/v1".into(),
+            model: "fixture".into(),
+            api_key: String::new(),
+        };
+        let mut history = History::default();
+        let id = history.start_provider(&settings, false, vec![]).unwrap();
+        history.send(&id, "saved question").unwrap();
+        history.append(&id, "saved answer").unwrap();
+        let snapshot = history.get(&id).unwrap().messages.clone();
+        history.send(&id, "failed question").unwrap();
+        restore_failed_send(&mut history, &id, snapshot.clone());
+        assert_eq!(serde_json::to_value(&history.get(&id).unwrap().messages).unwrap(), serde_json::to_value(snapshot).unwrap());
+    }
+
+    #[test]
+    fn picker_result_only_applies_to_its_originating_conversation() {
+        assert!(picker_matches(&AiMode::Chat { id: "one".into() }, "one"));
+        assert!(!picker_matches(&AiMode::Chat { id: "two".into() }, "one"));
+        assert!(!picker_matches(&AiMode::History, "one"));
     }
 
     #[test]

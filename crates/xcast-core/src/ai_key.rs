@@ -141,7 +141,8 @@ pub fn platform_history_key(scope: &str, create: bool) -> Result<Key> {
 #[cfg(windows)]
 fn crypt(data: &[u8], protect: bool) -> Result<Vec<u8>> {
     use windows_sys::Win32::{Foundation::LocalFree, Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN}};
-    let mut input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    anyhow::ensure!(data.len() <= 16 * 1024, "Windows DPAPI input exceeds size limit");
+    let mut input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len())?, pbData: data.as_ptr() as *mut u8 };
     let mut output = CRYPT_INTEGER_BLOB::default();
     let result = unsafe {
         if protect {
@@ -164,7 +165,8 @@ pub fn platform_history_key(scope: &str, create: bool) -> Result<Key> {
     if path.exists() {
         anyhow::ensure!(std::fs::symlink_metadata(&path)?.is_file(), "AI history key must be a regular file");
         let mut bytes = Vec::new();
-        std::fs::File::open(path)?.read_to_end(&mut bytes)?;
+        std::fs::File::open(path)?.take(16 * 1024 + 1).read_to_end(&mut bytes)?;
+        anyhow::ensure!(bytes.len() <= 16 * 1024, "AI history key exceeds size limit");
         let encoded = crypt(&bytes, false)?;
         return Key::parse(std::str::from_utf8(&encoded)?);
     }

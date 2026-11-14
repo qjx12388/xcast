@@ -42,6 +42,7 @@ fn client() -> Result<Client> {
 pub fn settings_path() -> PathBuf { crate::default_db_path().with_file_name("ai-provider.json") }
 #[cfg(windows)]
 pub(crate) fn secure_config(path: &Path) -> Result<()> {
+    ensure!(std::fs::symlink_metadata(path)?.is_file(), "AI configuration must be a regular file without links");
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{
         Foundation::LocalFree,
@@ -186,6 +187,13 @@ pub struct RunLabels<'a> {
     pub read_only_tool: &'a str,
 }
 
+fn remaining_budget(elapsed: Duration) -> Result<Duration> {
+    let remaining = Duration::from_secs(180).checked_sub(elapsed)
+        .filter(|remaining| !remaining.is_zero());
+    ensure!(remaining.is_some(), "AI generation stopped or timed out");
+    Ok(remaining.unwrap().min(Duration::from_secs(90)))
+}
+
 pub fn run(settings: &Settings, history: &[crate::ai_history::Message], docs: &[Document], allow_tools: bool,
     labels: &RunLabels, active: impl Fn() -> bool, output: impl FnMut(&str) -> Result<()>) -> Result<()> {
     validate(settings)?; crate::ai_history::validate_messages(history)?;
@@ -212,7 +220,7 @@ pub fn run(settings: &Settings, history: &[crate::ai_history::Message], docs: &[
         ensure!(active() && started.elapsed() < Duration::from_secs(180), "AI generation stopped or timed out");
         let body = body(settings, &messages, allow_tools)?;
         let resource = if settings.protocol == "anthropic" {"messages"} else {"chat/completions"};
-        let response = request(settings, resource)?.json(&body).send().map_err(|_|anyhow::anyhow!("AI connection failed or timed out"))?;
+        let response = request(settings, resource)?.json(&body).timeout(remaining_budget(started.elapsed())?).send().map_err(|_|anyhow::anyhow!("AI connection failed or timed out"))?;
         ensure!(response.status().is_success(), "AI provider HTTP {}", response.status().as_u16());
         ensure!(response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|s|s.starts_with("text/event-stream")), "AI endpoint did not return SSE");
         let reply = read_reply(response, &settings.protocol, &active, &mut output)?;
@@ -358,6 +366,12 @@ mod tests {
     fn parse(protocol: &str, events: &str) -> Result<Value> {read_reply(events.as_bytes(),protocol,&||true,&mut |_|Ok(()))}
     fn event(value: Value) -> String {format!("data: {value}\n\n")}
     fn labels() -> RunLabels<'static> {RunLabels {shared_sources:"Shared Sources",read_only_tool:"Read-only Tool"}}
+    #[test]
+    fn overall_deadline_bounds_each_new_request() {
+        assert!(remaining_budget(Duration::ZERO).unwrap() <= Duration::from_secs(90));
+        assert!(remaining_budget(Duration::from_secs(180)).is_err());
+        assert!(remaining_budget(Duration::from_secs(181)).is_err());
+    }
     #[test]
     fn endpoint_validation_and_secret_free_ui() {
         for url in ["https://example.invalid/v1", "http://127.0.0.1:1234/custom/v1/"] {assert!(origin(url).is_ok());}

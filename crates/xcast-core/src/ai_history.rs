@@ -44,6 +44,7 @@ impl History {
         Self::load_with(path, None)
     }
     pub fn load_with(path: &Path, key: Option<crate::ai_key::Key>) -> Result<Self> {
+        if path.with_extension("disabled").exists() { return Ok(Self { private: true, ..Self::default() }); }
         use std::io::Read;
         let mut bytes = Vec::new();
         fs::File::open(path)?.take((MAX_FILE * 2) as u64 + 1).read_to_end(&mut bytes)?;
@@ -237,6 +238,8 @@ mod tests {
         assert!(!path.exists());
         history.save(&path).unwrap();
         assert!(!path.exists());
+        history.toggle_private(&path).unwrap();
+        assert!(!history.is_private());
         let mut envelope: Value = serde_json::from_slice(&encrypted).unwrap(); envelope["ciphertext"] = json!("AAAA");
         fs::write(&path,serde_json::to_vec(&envelope).unwrap()).unwrap();
         assert!(History::load_with(&path,Some(crate::ai_key::Key::parse(&key).unwrap())).is_err());
@@ -262,6 +265,19 @@ mod tests {
         assert_eq!(chat.documents[0].text,"private attachment");
         let legacy: Conversation = serde_json::from_value(json!({"id":id,"team":uuid::Uuid::nil(),"server":"http://127.0.0.1:5002","messages":[]})).unwrap();
         assert!(legacy.protocol.is_empty() && !legacy.tools && legacy.documents.is_empty());
+    }
+    #[test]
+    fn private_marker_is_honored_with_an_injected_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("history.json");
+        let key = crate::ai_key::Key::generate().unwrap();
+        let mut history = History::default();
+        history.set_key(key.clone());
+        history.save(&path).unwrap();
+        history.toggle_private(&path).unwrap();
+        let loaded = History::load_with(&path, Some(key)).unwrap();
+        assert!(loaded.is_private());
+        assert!(loaded.conversations.is_empty());
     }
     #[test]
     fn key_failure_blocks_history_without_replacing_the_loaded_file() {
