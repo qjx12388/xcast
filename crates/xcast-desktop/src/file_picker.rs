@@ -28,7 +28,7 @@ pub fn prompt_for_paths_with_hidden_files(
                 panel.setAllowsMultipleSelection_(options.multiple as _);
                 let _: () = msg_send![panel, setShowsHiddenFiles: cocoa::base::YES];
                 let _: () = msg_send![panel, setCanCreateDirectories: cocoa::base::YES];
-                panel.setResolvesAliases_(false);
+                panel.setResolvesAliases_(cocoa::base::NO);
                 if let Some(prompt) = options.prompt {
                     let prompt = cocoa::foundation::NSString::alloc(nil).init_str(&prompt);
                     let _: () = msg_send![panel, setPrompt: prompt];

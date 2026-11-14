@@ -56,8 +56,21 @@ fn endpoint(base: &Url, collection: &str, item: Option<&str>) -> Result<Url> {
     Ok(url)
 }
 
-// flock is released by the OS on exit/crash; the lock file must never be unlinked.
-fn lock(path: &Path) -> Result<File> {
+struct SyncLock(File);
+
+impl Drop for SyncLock {
+    fn drop(&mut self) {
+        // A forked child can retain the descriptor until exec, so unlock explicitly.
+        while unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } != 0 {
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+    }
+}
+
+// The lock file must never be unlinked; the OS also unlocks on exit/crash.
+fn lock(path: &Path) -> Result<SyncLock> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -69,7 +82,7 @@ fn lock(path: &Path) -> Result<File> {
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         bail!("private sync is already running for this database");
     }
-    Ok(file)
+    Ok(SyncLock(file))
 }
 
 pub fn run(store: &Store, path: &Path) -> Result<()> {
@@ -549,6 +562,33 @@ mod tests {
         std::os::unix::fs::symlink(&target, path.with_file_name("symlink.sync-lock")).unwrap();
         assert!(lock(&path.with_file_name("symlink.sqlite")).is_err());
         assert_eq!(std::fs::read_to_string(target).unwrap(), "retained");
+    }
+
+    #[test]
+    fn dropped_sync_lock_is_released_even_if_fork_inherited_descriptor() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("db.sqlite");
+        let first = lock(&path).unwrap();
+        let mut pipe = [0; 2];
+        assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+        let pid = unsafe { libc::fork() };
+        assert!(pid >= 0);
+        if pid == 0 {
+            unsafe {
+                libc::close(pipe[1]);
+                let mut byte = 0u8;
+                libc::read(pipe[0], (&mut byte as *mut u8).cast(), 1);
+                libc::_exit(0);
+            }
+        }
+        unsafe { libc::close(pipe[0]) };
+        drop(first);
+        let released = lock(&path).is_ok();
+        unsafe {
+            libc::close(pipe[1]);
+            libc::waitpid(pid, std::ptr::null_mut(), 0);
+        }
+        assert!(released, "forked child retained the dropped sync lock");
     }
 
     #[test]
