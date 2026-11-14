@@ -217,8 +217,11 @@ mod tests {
         history.key = Some(crate::ai_key::Key::parse(&encoded).unwrap());
         history.save(&path).unwrap();
         assert!(!fs::read_to_string(&path).unwrap().contains("follow up"));
-        use std::os::unix::fs::PermissionsExt;
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777,0o600);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777,0o600);
+        }
         assert_eq!(History::load_with(&path,Some(crate::ai_key::Key::parse(&encoded).unwrap())).unwrap().get(&id).unwrap().messages.len(),4);
         fs::remove_file(path).unwrap();
     }

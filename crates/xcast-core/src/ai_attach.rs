@@ -51,7 +51,7 @@ fn read_verified(path: &Path) -> Result<Vec<u8>> {
     let wide = path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
     let raw = unsafe { CreateFileW(wide.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, std::ptr::null(), OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, std::ptr::null_mut()) };
     ensure!(raw != INVALID_HANDLE_VALUE, "Cannot open attachment ({})", unsafe { GetLastError() });
-    let mut file = unsafe { std::fs::File::from_raw_handle(raw) };
+    let file = unsafe { std::fs::File::from_raw_handle(raw) };
     let mut before = BY_HANDLE_FILE_INFORMATION::default();
     let result = unsafe { GetFileInformationByHandle(raw, &mut before) };
     ensure!(result != 0, "Cannot verify attachment identity");

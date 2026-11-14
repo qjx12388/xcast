@@ -160,8 +160,9 @@ def wait_for(check, label, process=None, timeout=30):
     while time.monotonic() < deadline:
         if process is not None:
             assert process.poll() is None, f"launcher exited during {label}"
-        if check():
-            return
+        value = check()
+        if value:
+            return value
         time.sleep(0.1)
     raise AssertionError(label)
 
