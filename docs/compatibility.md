@@ -10,6 +10,22 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Snippet UUID placeholder (partial R3)
+
+macOS system-wide snippet keyword expansion evaluates `{uuid}` in both its
+ordinary helper and interactive argument/clipboard paths. Each occurrence gets
+a fresh uppercase UUID v4; inserted argument/default/clipboard values stay
+literal and the 16,384 UTF-16-unit rendered limit remains enforced. This uses
+existing local generators and requires no account, schema change or network.
+The [manual reference and checks](evidence/2026-11-14-r3-snippet-uuid/README.md)
+do not establish Raycast runtime casing or repeated-token identity. Native UUID
+insertion remains unverified while macOS Secure Keyboard Entry blocks acceptance.
+Windows validation remains open by user choice after GitHub Actions billing
+blocked execution. See the [placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
+for separate macOS launch/copy, Quicklink and preview boundaries; those paths
+do not gain UUID rendering in this slice. Rich snippets and full R3 parity
+remain open. The trusted native helper's permission boundary is unchanged.
+
 ### 2026-11-14 — Emoji and symbols (partial R2)
 
 **Search Emoji & Symbols** provides an offline catalog of 11,472 unique

@@ -238,6 +238,10 @@ fn render_gap(
                 "{clipboard}",
                 clipboard.context("clipboard text is unavailable")?,
             )
+        } else if gap.starts_with("{uuid}") {
+            append_snippet(result, &uuid::Uuid::new_v4().to_string().to_uppercase())?;
+            gap = &gap["{uuid}".len()..];
+            continue;
         } else {
             append_snippet(result, "{")?;
             gap = &gap[1..];
@@ -261,6 +265,63 @@ fn append_snippet(result: &mut String, value: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_uuid_tokens_are_unique_and_values_stay_literal() {
+        let output =
+            render_snippet_template("{uuid}/{uuid}/{argument}", &["{uuid}".into()], "", "", None)
+                .unwrap();
+        let parts: Vec<_> = output.split('/').collect();
+        assert_eq!(parts.len(), 3);
+        for value in &parts[..2] {
+            let parsed = uuid::Uuid::parse_str(value).unwrap();
+            assert_eq!(*value, parsed.to_string().to_uppercase());
+            assert_eq!(parsed.get_version_num(), 4);
+        }
+        assert_ne!(parts[0], parts[1]);
+        assert_eq!(parts[2], "{uuid}");
+        assert_ne!(
+            output,
+            render_snippet_template("{uuid}/{uuid}/{argument}", &["{uuid}".into()], "", "", None,)
+                .unwrap()
+        );
+        assert_eq!(
+            render_snippet_template(
+                r#"{clipboard}/{argument default="{uuid}"}/{uuid"#,
+                &[String::new()],
+                "",
+                "",
+                Some("{uuid}"),
+            )
+            .unwrap(),
+            "{uuid}/{uuid}/{uuid"
+        );
+        assert!(render_snippet_template("{uuid}{argument", &[], "", "", None).is_err());
+        assert_eq!(
+            render_snippet_template(&format!("{}{{uuid}}", "😀".repeat(8174)), &[], "", "", None)
+                .unwrap()
+                .encode_utf16()
+                .count(),
+            16_384
+        );
+        assert!(render_snippet_template(
+            &format!("{}{{uuid}}", "😀".repeat(8175)),
+            &[],
+            "",
+            "",
+            None
+        )
+        .is_err());
+        let many = format!("{}😀😀", "{uuid}".repeat(455));
+        assert_eq!(
+            render_snippet_template(&many, &[], "", "", None)
+                .unwrap()
+                .encode_utf16()
+                .count(),
+            16_384
+        );
+        assert!(render_snippet_template(&(many + "x"), &[], "", "", None).is_err());
+    }
 
     #[test]
     fn repeated_arguments_share_input_and_keep_first_occurrence_order() {

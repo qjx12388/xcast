@@ -215,7 +215,10 @@ and Auto Quit. Local launch/search remains available offline.
   and AI handoff. Keep exclusions, retention and storage/payload limits explicit.
 - Snippets/Quicklinks: simultaneous plain name/body/keyword editing now exists
   with atomic saves ([scope](evidence/2026-11-14-r2-emoji-snippet-editor/README.md));
-  continue rich editor, tags/filters, nested snippets, cursor, UUID,
+  macOS keyword expansion now adds `{uuid}` with a
+  [per-workflow placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
+  and [bounded automated checks](evidence/2026-11-14-r3-snippet-uuid/README.md).
+  Continue rich editor, tags/filters, nested snippets, cursor,
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.

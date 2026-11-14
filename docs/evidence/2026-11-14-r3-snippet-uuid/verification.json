@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-14",
+  "platform": "macOS ARM64",
+  "sha256": {
+    "crates/xcast-core/src/arguments.rs": "a098c6c3f2bc0afa7508d6370da8289777ee94acadd0a80c723494fc95e65164",
+    "crates/xcast-desktop/src/text_expander.swift": "37f4b54d55f11aca2f4c3b2da10a9b8a2da28f9e52b8a772df9bb7101fe6c10f",
+    "target/release/xcast-desktop": "215f4cea3a9dd997bc1c30eeb859c7445a3d7c18a0c609f8d03a6ac9200d7171",
+    "/tmp/xcast-uuid-text-expander": "3d045dbfb6eca233c0e637086e94bccbba1921c08bc456ce67198f075e91262d"
+  },
+  "checks": {
+    "core_tests": 99,
+    "desktop_tests": 306,
+    "swift_self_test": "passed",
+    "core_build": "passed (dev)",
+    "desktop_build": "passed (dev and release)",
+    "source_review": "no material findings"
+  },
+  "native_uuid_insertion": "not run: Secure Keyboard Entry active",
+  "windows_native_validation": "open by user choice after GitHub Actions billing blocked execution",
+  "raycast_uuid_runtime": "not observed"
+}

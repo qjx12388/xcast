@@ -33,15 +33,19 @@ struct Matcher {
 func requiresExactRange(_ keyword: String) -> Bool { !keyword.utf8.allSatisfy { $0 < 128 } }
 
 func expandDynamic(_ text: String, date: Date = Date()) -> String? {
-    guard text.contains("{date}") || text.contains("{time}") else { return text }
+    guard text.contains("{date}") || text.contains("{time}") || text.contains("{uuid}") else { return text }
     let formatter = DateFormatter()
     formatter.locale = Locale(identifier: "en_US_POSIX")
     formatter.dateFormat = "yyyy-MM-dd"
     let day = formatter.string(from: date)
     formatter.dateFormat = "HH:mm:ss"
     let time = formatter.string(from: date)
-    let expanded = text.replacingOccurrences(of: "{date}", with: day)
+    var expanded = text.replacingOccurrences(of: "{date}", with: day)
         .replacingOccurrences(of: "{time}", with: time)
+    while let range = expanded.range(of: "{uuid}") {
+        expanded.replaceSubrange(range, with: UUID().uuidString)
+        if expanded.utf16.count > 16_384 { return nil }
+    }
     return expanded.utf16.count <= 16_384 ? expanded : nil
 }
 
@@ -397,6 +401,17 @@ if args.contains("--self-test") {
     let expanded = expandDynamic("{date} {time}", date: Date(timeIntervalSince1970: 0))!
     assert(expanded.count == 19 && !expanded.contains("{"))
     assert(expandDynamic(String(repeating: "{date}", count: 2000)) == nil)
+    let uuids = expandDynamic("{uuid}/{uuid}")!.split(separator: "/")
+    assert(uuids.count == 2 && UUID(uuidString: String(uuids[0])) != nil && UUID(uuidString: String(uuids[1])) != nil)
+    assert(uuids[0] != uuids[1] && uuids.allSatisfy { $0 == $0.uppercased() })
+    assert(expandDynamic("{uuid}") != expandDynamic("{uuid}"))
+    assert(expandDynamic(String(repeating: "😀", count: 8174) + "{uuid}")?.utf16.count == 16_384)
+    assert(expandDynamic(String(repeating: "😀", count: 8175) + "{uuid}") == nil)
+    assert(expandDynamic("{uuid") == "{uuid")
+    let manyUUIDs = String(repeating: "{uuid}", count: 455) + "😀😀"
+    assert(expandDynamic(manyUUIDs)?.utf16.count == 16_384)
+    assert(expandDynamic(manyUUIDs + "x") == nil)
+    assert(expandDynamic(String(repeating: "{uuid}", count: 500)) == nil)
     insertion = Insertion(units: [65])
     matcher = Matcher(snippets: [";max": "fixture"])
     for c in ";ma" { _ = matcher.accept(String(c)) }

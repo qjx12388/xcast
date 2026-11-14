@@ -1,0 +1,9 @@
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.33s
+     Running unittests src/lib.rs (target/debug/deps/xcast_core-0aee3c2e4ce5079d)
+
+running 1 test
+test arguments::tests::snippet_uuid_tokens_are_unique_and_values_stay_literal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 98 filtered out; finished in 0.00s
+

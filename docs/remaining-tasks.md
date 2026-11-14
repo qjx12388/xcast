@@ -40,6 +40,11 @@ passed; final-build macOS acceptance remains open after Secure Keyboard Entry
 stopped preflight. Tags, icons, rich formatting,
 two-pane layout, paragraph serialization, exact validation equivalence and
 broader return cases remain open.
+The [R3 UUID slice](evidence/2026-11-14-r3-snippet-uuid/README.md) adds `{uuid}`
+to macOS keyword expansion and publishes a
+[per-workflow placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14).
+Native UUID insertion, other launch paths and richer placeholder/format support
+remain open.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 

@@ -26,7 +26,12 @@ source changes also reset matching. Commands using ⌘/Control/Option and held-k
 repeat do not expand.
 
 `{date}` and `{time}` in a body expand at trigger time in the local time zone
-as `yyyy-MM-dd` and `HH:mm:ss`. `{argument name="Name"}` opens the launcher's
+as `yyyy-MM-dd` and `HH:mm:ss`. `{uuid}` generates an uppercase UUID v4 for
+each occurrence at trigger time, including a fresh value on subsequent expansions.
+This follows the UUID token documented in the
+[Raycast manual](https://manual.raycast.com/dynamic-placeholders); its uppercase
+example does not establish runtime casing or repeated-token identity.
+`{argument name="Name"}` opens the launcher's
 argument form; required fields, defaults and repeated names use the existing
 snippet argument rules. Escape cancels and keeps the typed keyword. `{clipboard}`
 reads the current plain text without changing the clipboard; privacy-marked or
@@ -55,7 +60,7 @@ Use the launcher permission action when macOS grants are missing.
 ## Permission boundary and limitations
 
 The trusted Swift helper observes session keyboard events with CGEventTap and
-injects tagged backspace/Unicode events for ordinary and date/time snippets.
+injects tagged backspace/Unicode events for ordinary, date/time and UUID snippets.
 Interactive and clipboard templates instead retain the typed keyword until the
 host has rendered a result. They require a writable AX selected-text field and
 replace only after checking the same application, field, complete text and
@@ -108,6 +113,40 @@ A full or disconnected queue stops the helper and clears its configuration;
 asynchronous write failures are detected by the next reconciliation or response.
 Queueing a reply does not acknowledge helper delivery. See the
 [busy-editor and pipe regression evidence](evidence/2026-11-11-expansion-recovery/README.md).
+
+## Placeholder and format support matrix — 2026-11-14
+
+These are XCast implementation boundaries, not a claim of full Raycast parity.
+The [UUID evidence](evidence/2026-11-14-r3-snippet-uuid/README.md) separates
+automated rendering checks from the still-open native insertion checks.
+
+| Body capability | macOS keyword expansion | macOS snippet launch/copy | Windows/Linux snippet launch/copy |
+| --- | --- | --- | --- |
+| Plain Unicode/multiline text | Supported within the limits above | Copies plain text | Copies stored plain text |
+| Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Copied literally |
+| `{date}`, `{time}` | Local fixed formats above | Copied literally | Copied literally |
+| `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Copied literally | Copied literally |
+| `{uuid}` | Fresh uppercase UUID v4 per occurrence | Copied literally | Copied literally |
+| Cursor, selection, nested snippets, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
+| Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
+
+Quicklinks on macOS substitute named arguments with URL-component encoding;
+the other placeholders above are not evaluated there. Preview Quicklinks do not
+evaluate templates. Placeholder support is restricted to the listed body/target
+paths; snippet names and keywords are not templates.
+
+Malformed argument syntax is rejected by the argument parser. Other unrecognized
+brace-delimited tokens remain literal, including unsupported UUID attributes.
+Argument input/defaults and clipboard text are never recursively expanded.
+Nested snippets and cycles are not evaluated. Missing clipboard text or an
+oversized rendered keyword body fails before insertion; runtime target changes
+and secure input follow the cancellation rules above. Exact Raycast validation
+and unsupported-token behavior remain unverified.
+
+Snippet storage, sync and sharing currently carry plain strings. Rich editing
+must establish a versioned representation with a plain fallback and verified
+save/reopen, backup/sync and rich/plain target round-trips before those formats
+can be declared supported.
 
 Reference: [Raycast Snippets](https://manual.raycast.com/snippets).
 
