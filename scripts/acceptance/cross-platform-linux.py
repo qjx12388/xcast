@@ -35,8 +35,11 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
     app_marker = root / "application-opened"
     app_script = root / "fixture.py"
     app_script.write_text(f"from pathlib import Path\nPath({str(app_marker)!r}).touch()\n")
+    app_icon = root / "fixture-icon.png"
+    run("convert", "-size", "64x64", "xc:#FF00FF", str(app_icon))
     (applications / "xcast-acceptance.desktop").write_text(
         "[Desktop Entry]\nType=Application\nName=XCastAcceptanceApp\n"
+        f"Icon={app_icon}\n"
         f"Exec=/usr/bin/python3 {app_script}\n")
     env = dict(os.environ, XCAST_DATA_DIR=str(profile), XCAST_LANGUAGE="en",
                XCAST_HOTKEY="ctrl+alt+F12", XDG_DATA_HOME=str(root / "xdg"))
@@ -120,6 +123,18 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
             wait_for(lambda: query("SELECT target FROM entries") == [("4",)])
             key("Escape")
             search("XCastAcceptanceApp")
+
+            def icon_pixels():
+                window = run("xdotool", "search", "--onlyvisible", "--pid",
+                             str(process.pid)).splitlines()[0]
+                run("import", "-window", window, str(root / "icon-frame.png"))
+                histogram = run("convert", str(root / "icon-frame.png"),
+                                "-format", "%c", "histogram:info:-")
+                return sum(int(line.split(":", 1)[0]) for line in histogram.splitlines()
+                           if "#FF00FF" in line.upper())
+
+            wait_for(lambda: icon_pixels() >= 400)
+            print("PASS: native application icon rendered in the real X11 window")
             key("Return")
             wait_for(app_marker.exists)
             key("ctrl+alt+F12")
