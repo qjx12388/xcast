@@ -400,6 +400,14 @@ mod tests {
         }
     }
 
+    fn assert_forwarded(result: Result<Claim>) {
+        match result {
+            Ok(Claim::Forwarded) => {}
+            Ok(Claim::Primary(_)) => panic!("secondary claim became primary"),
+            Err(error) => panic!("secondary activation failed: {error:#}"),
+        }
+    }
+
     #[test]
     fn windows_primary_forwards_and_releases() {
         let dir = tempfile::tempdir().unwrap();
@@ -417,18 +425,21 @@ mod tests {
     #[test]
     fn windows_rejects_unknown_pipe_request() {
         let dir = tempfile::tempdir().unwrap();
-        let primary = match claim(dir.path()).unwrap() {
+        let profile = dir.path().canonicalize().unwrap();
+        let primary = match claim(&profile).unwrap() {
             Claim::Primary(primary) => primary,
             Claim::Forwarded => panic!("first process was forwarded"),
         };
         let mut pipe = OpenOptions::new()
             .read(true)
             .write(true)
-            .open(pipe_name(dir.path()))
+            .open(pipe_name(&profile))
             .unwrap();
         pipe.write_all(b"not-activate\n").unwrap();
         let mut reply = [0; 6];
-        pipe.read_exact(&mut reply).unwrap();
+        pipe.read_exact(&mut reply)
+            .context("Read the unknown-request reply")
+            .unwrap();
         assert_eq!(&reply, b"error\n");
         assert!(!primary.activation_pending());
     }
@@ -478,35 +489,37 @@ mod tests {
     #[test]
     fn windows_vanished_client_does_not_block_activation() {
         let dir = tempfile::tempdir().unwrap();
-        let (_primary, receiver) = claim_platform(dir.path());
+        let profile = dir.path().canonicalize().unwrap();
+        let (_primary, receiver) = claim_platform(&profile);
         // A client that connects and closes without writing must not stop the
         // listener (ERROR_NO_DATA on accept, or a failed peek in handle_client).
         OpenOptions::new()
             .read(true)
             .write(true)
-            .open(pipe_name(dir.path()))
+            .open(pipe_name(&profile))
             .unwrap();
         // claim waits via WaitNamedPipeW, so no PIPE_BUSY race with the server
         // resetting the instance after the vanished client.
-        assert!(matches!(claim(dir.path()).unwrap(), Claim::Forwarded));
+        assert_forwarded(claim(&profile));
         assert!(receiver.try_recv().is_ok());
     }
 
     #[test]
     fn windows_busy_instance_is_awaited_within_deadline() {
         let dir = tempfile::tempdir().unwrap();
-        let (_primary, receiver) = claim_platform(dir.path());
+        let profile = dir.path().canonicalize().unwrap();
+        let (_primary, receiver) = claim_platform(&profile);
         // Occupy the single pipe instance without writing; the server drops
         // it after LOCAL_IO_TIMEOUT while the secondary keeps waiting.
         let _busy = OpenOptions::new()
             .read(true)
             .write(true)
-            .open(pipe_name(dir.path()))
+            .open(pipe_name(&profile))
             .unwrap();
-        let path = dir.path().to_path_buf();
+        let path = profile;
         let started = Instant::now();
         let forwarded = thread::spawn(move || claim(&path).unwrap());
-        assert!(matches!(forwarded.join().unwrap(), Claim::Forwarded));
+        assert_forwarded(forwarded.join().unwrap());
         assert!(started.elapsed() < ACTIVATION_DEADLINE + Duration::from_secs(1));
         assert!(receiver.try_recv().is_ok());
     }

@@ -125,6 +125,7 @@ def self_test():
         socket = Path(profile) / "instance.sock"
         socket.touch()
         disable_unix_fallback(profile)
+        disable_unix_fallback(profile)
         assert not socket.exists()
     print("PASS: xdotool and D-Bus fallback-disable helper self-test")
 
@@ -178,7 +179,10 @@ def assert_bus_owner(data_dir):
 def disable_unix_fallback(data_dir):
     """Unlink the socket pathname so only D-Bus can deliver a secondary's
     activation; the primary's bound listener and flock remain alive."""
-    (Path(data_dir) / "instance.sock").unlink()
+    try:
+        (Path(data_dir) / "instance.sock").unlink()
+    except FileNotFoundError:
+        pass
 
 
 def stop(process):
