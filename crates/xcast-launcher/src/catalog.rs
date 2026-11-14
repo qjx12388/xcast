@@ -306,7 +306,7 @@ pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyh
     let mut child = command
         .creation_flags(0x08000000)
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()?;
     let mut stdout = child.stdout.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -319,11 +319,24 @@ pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyh
             .map(|_| bytes);
         let _ = tx.send(result);
     });
+    let mut stderr = child.stderr.take().unwrap();
+    let (stderr_tx, stderr_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = stderr
+            .take(64 * 1024)
+            .read_to_end(&mut bytes);
+        let _ = stderr_tx.send(bytes);
+    });
     let received = rx.recv_timeout(Duration::from_secs(8));
     if received.is_err() {
         let _ = child.kill();
         let _ = child.wait();
-        anyhow::bail!("Windows PowerShell process timed out");
+        let detail = stderr_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        anyhow::bail!(
+            "Windows PowerShell process timed out: {}",
+            String::from_utf8_lossy(&detail).trim()
+        );
     }
     let bytes = match received? {
         Ok(bytes) => bytes,
@@ -351,10 +364,14 @@ pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyh
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    anyhow::ensure!(
-        status.success() && bytes.len() <= 4 * 1024 * 1024,
-        "Windows PowerShell process failed"
-    );
+    if !status.success() {
+        let detail = stderr_rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
+        anyhow::bail!(
+            "Windows PowerShell process failed: {}",
+            String::from_utf8_lossy(&detail).trim()
+        );
+    }
+    anyhow::ensure!(bytes.len() <= 4 * 1024 * 1024, "Windows PowerShell output exceeded 4 MiB");
     Ok(bytes)
 }
 
