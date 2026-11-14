@@ -3,6 +3,11 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[cfg(feature = "ai")]
+pub mod ai;
+#[cfg(feature = "ai")]
+pub mod ai_history;
+
 mod arguments;
 pub use arguments::{
     parse_arguments, render_snippet_template, snippet_template_uses_clipboard,

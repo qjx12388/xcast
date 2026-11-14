@@ -8365,10 +8365,13 @@ name = "xcast-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "ed25519-dalek",
  "evalexpr",
  "flate2",
  "pinyin",
+ "reqwest",
+ "ring",
  "rusqlite",
  "semver",
  "serde",
@@ -8379,6 +8382,7 @@ dependencies = [
  "tempfile",
  "unicode-normalization",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

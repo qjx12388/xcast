@@ -4,8 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+ai = ["dep:reqwest", "dep:ring", "dep:base64", "dep:windows-sys"]
+
 [dependencies]
 anyhow.workspace = true
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"], optional = true }
+ring = { version = "0.17.14", optional = true }
+base64 = { version = "0.22", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 rusqlite = { version = "0.32", features = ["bundled"] }
@@ -17,10 +23,12 @@ uuid.workspace = true
 semver = { version = "1.0.28", features = ["serde"] }
 ed25519-dalek = "3.0.0"
 
-
 flate2 = "1"
 tar = "0.4"
 pinyin = { version = "0.11", default-features = false, features = ["plain"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization"], optional = true }
 
 [dev-dependencies]
 tempfile = "3"
