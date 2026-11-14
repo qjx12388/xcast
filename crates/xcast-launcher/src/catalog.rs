@@ -1,5 +1,6 @@
 #[cfg(any(target_os = "linux", test))]
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use xcast_core::{Entry, EntryKind};
 pub struct Catalog {
     pub entries: Vec<Entry>,
     pub warnings: Vec<String>,
+    pub icons: HashMap<String, String>,
 }
 
 pub fn scan_applications(language: &str) -> Catalog {
@@ -157,10 +159,14 @@ fn linux_catalog(roots: &[PathBuf], language: &str, desktop: &str) -> Catalog {
             }
             match read_desktop(path) {
                 Ok(text) => {
-                    if let Some(name) = desktop_name(&text, language, desktop) {
+                    if let Some(info) = desktop_entry_info(&text, language, desktop) {
+                        let id = format!("linux:{id}");
+                        if let Some(icon) = info.icon {
+                            output.icons.insert(id.clone(), icon);
+                        }
                         output.entries.push(app(
-                            format!("linux:{id}"),
-                            name,
+                            id,
+                            info.name,
                             path.to_string_lossy().into_owned(),
                         ));
                     }
@@ -187,7 +193,13 @@ fn read_desktop(path: &Path) -> std::io::Result<String> {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn desktop_name(text: &str, language: &str, desktop: &str) -> Option<String> {
+struct DesktopEntryInfo {
+    name: String,
+    icon: Option<String>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn desktop_entry_info(text: &str, language: &str, desktop: &str) -> Option<DesktopEntryInfo> {
     let mut in_entry = false;
     let mut values = BTreeMap::new();
     for line in text.lines().map(str::trim).filter(|s| !s.starts_with('#')) {
@@ -245,7 +257,15 @@ fn desktop_name(text: &str, language: &str, desktop: &str) -> Option<String> {
         .replace("\\t", " ")
         .replace("\\r", " ")
         .replace("\\\\", "\\");
-    (!name.trim().is_empty()).then_some(name)
+    if name.trim().is_empty() {
+        return None;
+    }
+    let icon = values
+        .get("Icon")
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    Some(DesktopEntryInfo { name, icon })
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -369,7 +389,16 @@ fn windows_catalog() -> Catalog {
             });
         }
     }
+    output.icons = windows_icon_sources(&output.entries);
     output
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn windows_icon_sources(entries: &[Entry]) -> HashMap<String, String> {
+    entries
+        .iter()
+        .map(|entry| (entry.id.clone(), entry.target.clone()))
+        .collect()
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -404,6 +433,15 @@ fn parse_windows_apps(bytes: &[u8]) -> anyhow::Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linux_entry_preserves_icon_source() {
+        let text = "[Desktop Entry]\nType=Application\nName=Fixture\nIcon=fixture-icon\nExec=fixture\n";
+        let parsed = desktop_entry_info(text, "en", "GNOME").unwrap();
+        assert_eq!(parsed.name, "Fixture");
+        assert_eq!(parsed.icon.as_deref(), Some("fixture-icon"));
+    }
+
     #[test]
     fn linux_localization_visibility_and_precedence() {
         let root = tempfile::tempdir().unwrap();
@@ -434,7 +472,7 @@ mod tests {
         assert_eq!(catalog.entries.len(), 2);
         assert_eq!(catalog.entries[0].title, "编辑器");
         assert_eq!(catalog.entries[1].id, "linux:nested-other.desktop");
-        assert_eq!(desktop_name(desktop, "ja-JP", "GNOME").unwrap(), "エディタ");
+        assert_eq!(desktop_entry_info(desktop, "ja-JP", "GNOME").unwrap().name, "エディタ");
         for extra in [
             "NoDisplay=true",
             "Hidden=true",
@@ -443,12 +481,12 @@ mod tests {
             "TryExec=/xcast/missing/program",
         ] {
             assert!(
-                desktop_name(&format!("{desktop}{extra}\n"), "en", "GNOME").is_none(),
+                desktop_entry_info(&format!("{desktop}{extra}\n"), "en", "GNOME").is_none(),
                 "{extra}"
             );
         }
         assert!(
-            desktop_name(&format!("{desktop}OnlyShowIn=GNOME;"), "en", "GNOME:Unity").is_some()
+            desktop_entry_info(&format!("{desktop}OnlyShowIn=GNOME;"), "en", "GNOME:Unity").is_some()
         );
     }
     #[test]
@@ -456,6 +494,8 @@ mod tests {
         let entries = parse_windows_apps(br#"[{"Name":"Editor & Notes","AppID":"Pkg!App"},{"Name":"Duplicate","AppID":"Pkg!App"},{"Name":"Bad","AppID":"bad\napp"}]"#).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].target, "shell:AppsFolder\\Pkg!App");
+        let icons = windows_icon_sources(&entries);
+        assert_eq!(icons.get(&entries[0].id), Some(&entries[0].target));
         assert!(parse_windows_apps(b"broken").is_err());
         assert!(parse_windows_apps(b"[]").unwrap().is_empty());
         assert_eq!(

@@ -75,12 +75,10 @@ pub fn claim(data_dir: &Path) -> Result<Claim> {
 /// Stable FNV-1a (64-bit) profile identifier for a canonical data directory.
 #[allow(dead_code)] // Used by the Linux D-Bus bus name and Windows resource names; unused on other Unix targets.
 pub(crate) fn profile_id(data_dir: &Path) -> String {
-    let mut hash = 0xcbf29ce484222325u64;
-    for byte in data_dir.as_os_str().to_string_lossy().as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("{hash:016x}")
+    format!(
+        "{:016x}",
+        crate::hash::fnv1a64(data_dir.as_os_str().to_string_lossy().as_bytes())
+    )
 }
 
 #[cfg(all(test, unix))]

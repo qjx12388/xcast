@@ -1,5 +1,7 @@
 //! Platform catalog and safe local actions, independent of the GUI/event loop.
 mod catalog;
+mod hash;
+pub mod icons;
 pub mod instance;
 use anyhow::{bail, ensure, Context, Result};
 pub use catalog::{scan_applications, Catalog};
