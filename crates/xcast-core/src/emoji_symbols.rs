@@ -110,6 +110,11 @@ pub struct EmojiSymbol {
     pub category: String,
 }
 
+/// Format every Unicode scalar in the selected sequence as an unpadded code point.
+pub fn unicode_codepoints(value: &str) -> String {
+    value.chars().map(|ch| format!("U+{:X}", ch as u32)).collect::<Vec<_>>().join(" ")
+}
+
 pub fn entries() -> &'static [EmojiSymbol] {
     static ENTRIES: OnceLock<Vec<EmojiSymbol>> = OnceLock::new();
     ENTRIES.get_or_init(|| {
@@ -384,6 +389,15 @@ fn search_with_keywords(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unicode_codepoints_preserve_every_scalar_without_padding() {
+        assert_eq!(unicode_codepoints("!"), "U+21");
+        assert_eq!(unicode_codepoints("❤️"), "U+2764 U+FE0F");
+        assert_eq!(unicode_codepoints("👩‍💻"), "U+1F469 U+200D U+1F4BB");
+        assert_eq!(unicode_codepoints("👍🏽"), "U+1F44D U+1F3FD");
+        assert_eq!(unicode_codepoints(""), "");
+    }
+
     #[test]
     fn preferences_choose_real_variants_and_pin_before_limit() {
         assert_eq!(

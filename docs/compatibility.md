@@ -78,6 +78,16 @@ system clipboard or typing into third-party applications.
 The supported field inventory, native checks and remaining limits are recorded
 in the [inline reference and evidence](evidence/2026-11-14-r2-emoji-inline/README.md).
 Native Windows validation and exact Raycast runtime comparison remain open.
+A subsequent macOS recheck reopened an intermittent same-token extension-field
+switch issue; see the [regression record](evidence/2026-11-14-r2-emoji-unicode/README.md).
+
+The picker also offers **Copy Unicode**: macOS uses ⌥⇧⌘C in the picker or
+its action panel; the preview uses Ctrl+Alt+Shift+C or its visible button. It
+copies every scalar in the selected sequence as uppercase unpadded code points
+separated by spaces (`$` → `U+24`, `❤️` → `U+2764 U+FE0F`). The selected tone is
+included; usage is recorded against the original sequence. The
+[Copy Unicode reference and checks](evidence/2026-11-14-r2-emoji-unicode/README.md)
+separate observed Raycast payloads from XCast's selected-tone behavior.
 
 The catalog, picker and inline completion require no account or network.
 UI labels are localized; catalog names and source keywords are English.

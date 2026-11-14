@@ -94,3 +94,12 @@ Default tone/pin persistence is covered by core and previous picker evidence;
 it was not separately exercised in this native inline run. Catalog names remain
 English, and optional AI suggestions remain open. The shared implementation does
 not add general text completion in third-party applications.
+
+## Subsequent recheck
+
+The [Copy Unicode slice](../2026-11-14-r2-emoji-unicode/README.md) reran the native
+inline acceptance on its optimized desktop build and observed an intermittent
+same-token field-switch failure: the focused second field showed no popup.
+Focused repeated AX/keyboard loops passed but did not establish a cause or fix.
+The original acceptance above remains a record of that run; this regression gate
+is reopened pending diagnosis.

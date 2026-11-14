@@ -374,7 +374,7 @@ fn emoji_entries(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPref
 enum EmojiMenu { CopyTone, PasteTone, DefaultTone, PrimaryAction, Category, Columns }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum EmojiAction { Copy, Paste, PasteKeepOpen }
+enum EmojiAction { Copy, CopyUnicode, Paste, PasteKeepOpen }
 
 fn is_emoji_pin_shortcut(key: &gpui::Keystroke) -> bool {
     key.modifiers.platform && !key.modifiers.shift && !key.modifiers.alt && !key.modifiers.control && key.key == "."
@@ -3231,6 +3231,7 @@ impl Launcher {
         actions.push(serde_json::json!({"id":"primary_action", "title":i18n::text("Primary Action")}));
         actions.push(serde_json::json!({"id":"emoji_category", "title":i18n::text("Category")}));
         actions.push(serde_json::json!({"id":"emoji_columns", "title":i18n::text("Grid Columns")}));
+        actions.push(serde_json::json!({"id":"copy_unicode", "title":i18n::text("Copy Unicode"), "shortcut":{"modifiers":["cmd","opt","shift"],"key":"c"}}));
         serde_json::Value::Array(actions)
     }
 
@@ -3350,13 +3351,14 @@ impl Launcher {
     }
 
     fn emoji_action(&mut self, action: EmojiAction, value: Option<String>, cx: &mut Context<Self>) -> Result<()> {
-        let paste = action != EmojiAction::Copy;
+        let paste = matches!(action, EmojiAction::Paste | EmojiAction::PasteKeepOpen);
         if self.emoji_action_pending {
             self.status = Some("Another clipboard action is in progress".into());
             cx.notify();
             return Ok(());
         }
         let value = match value { Some(value) => value, None => self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone() };
+        let clipboard_value = if action == EmojiAction::CopyUnicode { xcast_core::emoji_symbols::unicode_codepoints(&value) } else { value.clone() };
         let target = if paste { Some(clipboard::require_paste_target()?) } else { None };
         let generation = self.emoji_generation;
         let query = self.query.clone();
@@ -3366,7 +3368,7 @@ impl Launcher {
         cx.spawn(async move |this, cx| {
             let (status, did_paste, succeeded, value) = cx.background_executor().spawn(async move {
                 let mut did_paste = false;
-                let status = match clipboard::request(&serde_json::json!({"method":"write", "text":value})) {
+                let status = match clipboard::request(&serde_json::json!({"method":"write", "text":clipboard_value})) {
                     Err(error) => format!("Clipboard write failed: {error}"),
                     Ok(_) => match target {
                         None => "Copied to clipboard".into(),
@@ -3463,6 +3465,7 @@ impl Launcher {
                 self.results_scroll.scroll_to_item(self.selected);
             }
             "copy_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::Copy, None, cx)?,
+            "copy_unicode" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::CopyUnicode, None, cx)?,
             "paste_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::Paste, None, cx)?,
             "paste_keep_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::PasteKeepOpen, None, cx)?,
             "pin_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_toggle_pin(cx)?,
@@ -3675,6 +3678,10 @@ impl Launcher {
         }
         if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open && event.keystroke.modifiers.platform {
             let key = event.keystroke.key.as_str();
+            if event.keystroke.modifiers.alt && event.keystroke.modifiers.shift && !event.keystroke.modifiers.control && key == "c" {
+                if let Err(error) = self.emoji_action(EmojiAction::CopyUnicode, None, cx) { self.status = Some(format!("Action failed: {error}")); }
+                cx.notify(); return;
+            }
             if is_emoji_pin_shortcut(&event.keystroke) {
                 if let Err(error) = self.emoji_toggle_pin(cx) { self.status = Some(format!("Emoji preferences could not be saved: {error}")); }
                 cx.notify(); return;

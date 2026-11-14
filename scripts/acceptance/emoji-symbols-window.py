@@ -7,7 +7,7 @@ restored only when the last observed test payload still owns the pasteboard.
 NSPasteboard has no atomic compare-and-write; an identical concurrent write is
 indistinguishable from the test's own write.
 """
-import hashlib, importlib.util, json, os, pathlib, shutil, subprocess, tempfile, time
+import hashlib, importlib.util, json, os, pathlib, shutil, sqlite3, subprocess, tempfile, time
 
 root = pathlib.Path(__file__).resolve().parents[2]
 binary = pathlib.Path(os.environ.get('XCAST_ACCEPTANCE_BINARY', root/'target/release/xcast-desktop'))
@@ -118,6 +118,28 @@ def save_keywords(value):
     key(36)
     wait(lambda:any(row.get('id')=='input' for row in tree()), 'return from keyword form')
 
+def usage():
+    with sqlite3.connect(data/'xcast.sqlite') as db:
+        return dict(db.execute("SELECT id, launches FROM launcher_usage WHERE id LIKE 'emoji:%'"))
+def unicode_copy(query, name, character, encoded, panel=False):
+    global wrote
+    search(query, name)
+    assert selected_id() == 'entry:emoji:' + character, 'expected Unicode source'
+    before = usage(); check_owned(); wrote = True
+    if panel:
+        key(40, 'using command down')
+        wait(lambda:has('Copy Unicode'), 'Copy Unicode action')
+        for _ in range(9): key(125)  # No skin-tone actions for the chosen symbol.
+        window_screenshot('unicode-action.png')
+        key(36)
+    else:
+        key(8, 'using {command down, option down, shift down}')
+    wait_write(encoded)
+    expected = dict(before)
+    source = 'emoji:' + character
+    expected[source] = expected.get(source, 0) + 1
+    wait(lambda: usage() == expected, 'Unicode action records original character exactly once')
+
 def window_screenshot(name):
     assert f.front_pid() == gui.pid, 'XCast must be frontmost for screenshot'
     window = next(row for row in tree() if row.get('role')=='AXWindow')
@@ -210,6 +232,13 @@ try:
     copy('united states flag','flag: United States','🇺🇸')
     copy('thumbs up: medium skin tone','thumbs up: medium skin tone','👍🏽')
     copy('Ⓐ','circled latin capital letter a','Ⓐ')
+    # Match observed Raycast scalar formatting and record usage against the source.
+    unicode_copy('copyright sign', 'copyright sign', '©', 'U+A9', panel=True)
+    unicode_copy('∑', 'n-ary summation', '∑', 'U+2211')
+    unicode_copy('rocket', 'rocket', '🚀', 'U+1F680')
+    unicode_copy('red heart', 'red heart', '❤️', 'U+2764 U+FE0F')
+    unicode_copy('woman technologist', 'woman technologist', '👩‍💻', 'U+1F469 U+200D U+1F4BB')
+    unicode_copy('thumbs up: medium skin tone', 'thumbs up: medium skin tone', '👍🏽', 'U+1F44D U+1F3FD')
     # Custom keywords apply to the selected Unicode sequence and survive restart.
     search('n-ary summation','n-ary summation')
     original=selected_id(); keyword_editor()
@@ -330,7 +359,7 @@ try:
     check_owned(); key(36)
     wait(lambda:has('Paste failed'), 'visible unavailable target error')
     adopt('👩‍💻')
-    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True,'custom_keywords_add_edit_cancel_clear_restart':True,'custom_keywords_mixed_search':True,'custom_keywords_category_filter':True,'keyword_form_cursor_navigation':True,'keyword_action_panel':True}
+    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_unicode_menu_shortcut':True,'copy_unicode_scalar_symbol_astral_vs16_zwj_tone':True,'copy_unicode_records_original_usage':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True,'grid_geometry_6_8_10':True,'grid_resize_clamp_reset_persistence':True,'grid_navigation_incomplete_row':True,'category_filter':True,'custom_keywords_add_edit_cancel_clear_restart':True,'custom_keywords_mixed_search':True,'custom_keywords_category_filter':True,'keyword_form_cursor_navigation':True,'keyword_action_panel':True}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n'); print(json.dumps(result),flush=True); complete=True
 finally:
     for process in (gui,fixture):

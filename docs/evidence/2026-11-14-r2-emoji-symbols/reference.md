@@ -29,3 +29,5 @@ These are tests of the documented contract, not claims that XCast already provid
 ## Not established by these sources
 
 The manual does not establish a separate recents view, the standalone picker's exact recency/frequency scoring or tie-breaking, pinned-item ordering, retention or sync behavior, default-tone migration or multi-person tone-selection rules, Unicode-copy encoding, accessibility tree/focus semantics, or precise dismissal and error behavior. It does not establish that all documented capabilities work identically in a particular installed Raycast release. These require controlled observation of a specific build and platform before being called runtime parity. No Raycast app runtime was inspected for this note.
+
+Follow-up observation: the [Copy Unicode runtime note](../2026-11-14-r2-emoji-unicode/reference.md) records actual payloads from installed Raycast for macOS 2.12.1.0. It resolves the representation for those samples; the remaining unknowns above still apply.

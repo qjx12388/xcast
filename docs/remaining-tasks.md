@@ -10,7 +10,8 @@ The baseline includes Raycast macOS/Windows 2.12 and iOS/iPadOS 1.5.4, including
 advanced AI, expanded calculator, rich content, mobile and enterprise workflows.
 Subsequent R1/R2 slices add interaction/release safeguards, native app/file
 actions, and offline emoji search, preferences, categories, custom keywords and
-[inline completion](evidence/2026-11-14-r2-emoji-inline/README.md). Their dated
+[inline completion](evidence/2026-11-14-r2-emoji-inline/README.md), and
+[Copy Unicode](evidence/2026-11-14-r2-emoji-unicode/README.md). Their dated
 evidence records scoped macOS/Linux checks; native Windows validation remains
 open by user choice after GitHub Actions billing blocked execution. See the
 roadmap for the current progress and remaining gates.

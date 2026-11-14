@@ -103,7 +103,10 @@ preview supports copying and tone/pin controls. Both launchers now provide a
 6–10-column grid, persisted width and catalog-derived category filters
 ([grid evidence](evidence/2026-11-14-r2-emoji-grid/README.md)), plus local custom
 keyword add/edit/remove and search ([keyword evidence](evidence/2026-11-14-r2-emoji-keywords/README.md)).
-Inline colon completion is implemented in shared XCast inputs; see the [field inventory and acceptance limits](evidence/2026-11-14-r2-emoji-inline/README.md). Localized catalog names and native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
+Inline colon completion is implemented in shared XCast inputs; see the [field inventory and acceptance limits](evidence/2026-11-14-r2-emoji-inline/README.md). Copy Unicode now uses the [observed Raycast scalar format](evidence/2026-11-14-r2-emoji-unicode/README.md) in both clients. Localized catalog names and native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
+A subsequent macOS inline recheck reopened an intermittent same-token extension-field
+switch regression; the Unicode evidence records the failure and the limits of
+green focused loops. Keep this interaction gate open pending diagnosis.
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -115,9 +118,10 @@ open. R1's outstanding acceptance gates remain release gates.
   persistent pins, default/per-use tones, copy/paste actions, category navigation
   and the configurable 6–10-column grid are implemented with the platform limits
   above. Custom keywords support add/edit/remove and local search; inline colon
-  completion supports the eligible XCast fields listed in its evidence. Validate optional AI suggestions
-  separately from the offline picker. Runtime comparison must establish any
-  undocumented ordering, Unicode-copy format and exact interaction details
+  completion supports the eligible XCast fields listed in its evidence. Complete symbol inventory coverage: plain punctuation such as `!` is present
+  in Raycast but absent from the current Sm/Sc/Sk/So catalog. Validate optional
+  AI suggestions separately from the offline picker. Runtime comparison must establish any
+  undocumented ordering and the remaining exact interaction details
   before this row can close.
 - Second slice: calendar agenda/join/create and meeting settings; contacts
   search/create; screenshots with local OCR/text/date search and paste latest;

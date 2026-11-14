@@ -49,6 +49,7 @@ enum Action {
     Cancel,
     ConfirmDelete,
     EmojiPin,
+    EmojiCopyUnicode,
     EmojiVariants,
     EmojiDefaultTone,
     EmojiCategoryPrevious,
@@ -543,6 +544,13 @@ impl Launcher {
                     self.store.set_emoji_preferences(&preferences)?;
                     self.emoji_preferences = preferences;
                 }
+                Action::EmojiCopyUnicode => {
+                    if let Some(entry) = self.results.get(self.selected).filter(|entry| entry.id.starts_with("emoji:")) {
+                        cx.write_to_clipboard(ClipboardItem::new_string(xcast_core::emoji_symbols::unicode_codepoints(&entry.target)));
+                        self.status = format!("{} {}", i18n::text("Copied"), entry.title);
+                        self.store.record_launcher_use(&entry.id)?;
+                    }
+                }
                 Action::EmojiPin => {
                     if let Some(entry) = self.results.get(self.selected) {
                         let mut preferences = self.store.emoji_preferences()?;
@@ -815,7 +823,10 @@ impl Launcher {
         if key.modifiers.control || key.modifiers.platform {
             if self.emoji_picker {
                 if !key.modifiers.control || key.modifiers.platform { return; }
-                let action = if key.modifiers.alt && !key.modifiers.shift && key.key == "left" && self.emoji_variant_source.is_none() {
+                let action = if key.modifiers.alt && key.modifiers.shift && key.key == "c"
+                    && self.editor.is_none() && self.alias_editor.is_none() && self.pending_delete.is_none() {
+                    Some(Action::EmojiCopyUnicode)
+                } else if key.modifiers.alt && !key.modifiers.shift && key.key == "left" && self.emoji_variant_source.is_none() {
                     Some(Action::EmojiCategoryPrevious)
                 } else if key.modifiers.alt && !key.modifiers.shift && key.key == "right" && self.emoji_variant_source.is_none() {
                     Some(Action::EmojiCategoryNext)
@@ -1237,6 +1248,10 @@ impl Render for Launcher {
                         "No results"
                     },
                 )));
+            }
+            if self.emoji_picker {
+                content = content.child(div().px_4().py_2().text_sm()
+                    .child(self.button("Copy Unicode", Action::EmojiCopyUnicode, cx)));
             }
             if self.emoji_picker && self.emoji_variant_source.is_none() {
                 let selected = self.results.get(self.selected);
