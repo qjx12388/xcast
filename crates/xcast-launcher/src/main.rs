@@ -200,40 +200,40 @@ impl Launcher {
     }
 
     fn request_icons(&mut self, cx: &mut Context<Self>) {
-        let mut sources = self
-            .icon_sources
-            .iter()
-            .filter(|(id, _)| {
-                !self.entry_icons.contains_key(*id) && !self.icon_pending.contains(*id)
-            })
-            .map(|(id, source)| (id.clone(), source.clone()))
-            .collect::<Vec<_>>();
-        sources.sort_by(|left, right| left.0.cmp(&right.0));
-        for ids in &sources {
-            self.icon_pending.insert(ids.0.clone());
+        let sources = icons::sources_to_schedule(&self.icon_sources, &self.icon_pending);
+        for (id, _) in &sources {
+            self.icon_pending.insert(id.clone());
+        }
+        if sources.is_empty() {
+            return;
         }
         let generation = self.icon_generation;
         let roots = icons::linux_icon_roots();
         let cache_dir = default_db_path().with_file_name("icons");
-        for batch in sources.chunks(16).map(<[_]>::to_vec) {
-            let task = cx.background_executor().spawn({
-                let roots = roots.clone();
-                let cache_dir = cache_dir.clone();
-                async move { icons::resolve_batch(batch, &roots, &cache_dir) }
-            });
-            cx.spawn(async move |this, cx| {
-                let results = task.await;
+        cx.spawn(async move |this, cx| {
+            for batch in sources.chunks(16).map(<[_]>::to_vec) {
+                let results = cx
+                    .background_executor()
+                    .spawn({
+                        let roots = roots.clone();
+                        let cache_dir = cache_dir.clone();
+                        async move { icons::resolve_batch(batch, &roots, &cache_dir) }
+                    })
+                    .await;
                 let _ = this.update(cx, |this, cx| {
+                    if this.icon_generation != generation {
+                        return;
+                    }
                     for (id, _) in &results {
                         this.icon_pending.remove(id);
                     }
-                    if apply_icon_results(&mut this.entry_icons, this.icon_generation, generation, results) {
+                    if apply_icon_results(&mut this.entry_icons, generation, generation, results) {
                         cx.notify();
                     }
                 });
-            })
-            .detach();
-        }
+            }
+        })
+        .detach();
     }
 
     fn edit(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {

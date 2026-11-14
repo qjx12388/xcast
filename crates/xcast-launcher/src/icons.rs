@@ -7,6 +7,25 @@ use std::{
 
 const MAX_ICON_BYTES: u64 = 2 * 1024 * 1024;
 
+fn valid_svg(bytes: &[u8]) -> bool {
+    let mut text = String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_owned();
+    loop {
+        text = text.trim_start().to_owned();
+        if let Some(rest) = text.strip_prefix("<?xml") {
+            let Some((_, after)) = rest.split_once("?>") else { return false };
+            text = after.to_owned();
+        } else if let Some(rest) = text.strip_prefix("<!--") {
+            let Some((_, after)) = rest.split_once("-->") else { return false };
+            text = after.to_owned();
+        } else {
+            break;
+        }
+    }
+    text.strip_prefix("<svg")
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|character| character.is_whitespace() || matches!(character, '>' | '/'))
+}
+
 pub fn validate_icon_file(path: &Path) -> Result<PathBuf> {
     let canonical = path.canonicalize().context("Resolve icon file")?;
     let metadata = canonical.metadata().context("Read icon metadata")?;
@@ -25,7 +44,7 @@ pub fn validate_icon_file(path: &Path) -> Result<PathBuf> {
     let valid = match extension.as_str() {
         "png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         "ico" => bytes.starts_with(b"\x00\x00\x01\x00"),
-        "svg" => String::from_utf8_lossy(&bytes).contains("<svg"),
+        "svg" => valid_svg(&bytes),
         _ => false,
     };
     ensure!(valid, "Icon signature does not match its format");
@@ -46,9 +65,23 @@ pub fn cache_icon_file(source: &Path, cache_dir: &Path) -> Result<PathBuf> {
     key.extend_from_slice(&modified.to_le_bytes());
     let key = crate::hash::fnv1a64(&key);
     let extension = source.extension().and_then(|value| value.to_str()).unwrap();
+    if cache_dir
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.file_type().is_symlink())
+    {
+        anyhow::bail!("Icon cache directory cannot be a symlink");
+    }
     std::fs::create_dir_all(cache_dir)?;
+    if cache_dir
+        .symlink_metadata()?
+        .file_type()
+        .is_symlink()
+    {
+        anyhow::bail!("Icon cache directory cannot be a symlink");
+    }
+    let cache_dir = cache_dir.canonicalize()?;
     #[cfg(unix)]
-    std::fs::set_permissions(cache_dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
+    std::fs::set_permissions(&cache_dir, std::os::unix::fs::PermissionsExt::from_mode(0o700))?;
     let target = cache_dir.join(format!("{key:016x}.{extension}"));
     if target.symlink_metadata().is_ok() {
         if target.symlink_metadata()?.file_type().is_symlink() {
@@ -164,7 +197,7 @@ pub fn select_uwp_logo(base: &Path, candidates: &[PathBuf]) -> Option<PathBuf> {
         if !name.to_ascii_lowercase().ends_with(".png") {
             return None;
         }
-        let suffix = name.get(stem.len()..)?;
+        let suffix = name.strip_prefix(stem)?;
         let (pixels, target_size) = if let Some(scale) = suffix.strip_prefix(".scale-") {
             let scale = scale.strip_suffix(".png")?.parse::<u32>().ok()?;
             (44 * scale / 100, false)
@@ -179,6 +212,31 @@ pub fn select_uwp_logo(base: &Path, candidates: &[PathBuf]) -> Option<PathBuf> {
     }).collect::<Vec<_>>();
     matches.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)).then_with(|| left.2.cmp(&right.2)));
     matches.into_iter().next().map(|(_, _, path)| path)
+}
+
+pub fn sources_to_schedule(
+    sources: &std::collections::HashMap<String, String>,
+    pending: &std::collections::HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut sources = sources
+        .iter()
+        .filter(|(id, _)| !pending.contains(*id))
+        .map(|(id, source)| (id.clone(), source.clone()))
+        .collect::<Vec<_>>();
+    sources.sort_by(|left, right| left.0.cmp(&right.0));
+    sources
+}
+
+pub fn path_is_within(directory: &Path, path: &Path) -> bool {
+    let directory = directory.canonicalize().unwrap_or_else(|_| directory.to_path_buf());
+    let path = path.canonicalize().unwrap_or_else(|_| {
+        let parent = path
+            .parent()
+            .and_then(|parent| parent.canonicalize().ok())
+            .unwrap_or_else(|| path.parent().unwrap_or(Path::new("")).to_path_buf());
+        parent.join(path.file_name().unwrap_or_default())
+    });
+    path.starts_with(directory)
 }
 
 pub fn prune_catalog_icons(
@@ -274,6 +332,8 @@ pub fn resolve_windows_batch(
         base: Option<String>,
         #[serde(rename = "Candidates")]
         candidates: Option<Vec<String>>,
+        #[serde(rename = "Package")]
+        package: Option<String>,
     }
     const SCRIPT: &str = r#"
 $ErrorActionPreference = 'Stop'
@@ -297,13 +357,25 @@ foreach ($record in @($records)) {
             $base = Join-Path $package.InstallLocation $logo
             $directory = Split-Path -Parent $base
             $candidates = @(Get-ChildItem -LiteralPath $directory -File | ForEach-Object { $_.FullName })
-            $results += @{ Id = $record.Id; Base = $base; Candidates = $candidates }
+            $results += @{ Id = $record.Id; Base = $base; Candidates = $candidates; Package = $package.InstallLocation }
             continue
         }
         $path = $appId
         if ($path.EndsWith('.lnk')) {
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($path)
-            $path = if ($shortcut.IconLocation) { $shortcut.IconLocation.Split(',')[0] } else { $shortcut.TargetPath }
+            if ($shortcut.IconLocation) {
+                $location = [string]$shortcut.IconLocation
+                $match = [regex]::Match($location, '^(.*),(-?\d+)$')
+                if ($match.Success -and [int]$match.Groups[2].Value -ne 0) {
+                    $path = $shortcut.TargetPath
+                } elseif ($match.Success) {
+                    $path = $match.Groups[1].Value
+                } else {
+                    $path = $location
+                }
+            } else {
+                $path = $shortcut.TargetPath
+            }
         }
         if ($path.EndsWith('.appref-ms') -or -not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
         $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($path)
@@ -337,8 +409,9 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
             .create_new(true)
             .open(&input)?
             .write_all(&serde_json::to_vec(&inputs)?)?;
-        let bytes = crate::catalog::run_windows_powershell(SCRIPT, Some(&input))?;
+        let output = crate::catalog::run_windows_powershell(SCRIPT, Some(&input));
         let _ = std::fs::remove_file(&input);
+        let bytes = output?;
         if bytes.iter().all(|byte| byte.is_ascii_whitespace()) {
             return Ok(Vec::new());
         }
@@ -363,7 +436,12 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
                         .iter()
                         .map(PathBuf::from)
                         .collect::<Vec<_>>();
-                    select_uwp_logo(&base, &candidates)
+                    select_uwp_logo(&base, &candidates).filter(|path| {
+                        record
+                            .package
+                            .as_ref()
+                            .is_some_and(|package| path_is_within(Path::new(package), path))
+                    })
                 }
             });
             let cached = source.and_then(|path| cache_icon_file(&path, cache_dir).ok());
@@ -378,7 +456,7 @@ ConvertTo-Json -InputObject @($results) -Depth 4 -Compress
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{collections::HashMap, path::PathBuf};
+    use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\nfixture";
     const ICO: &[u8] = b"\x00\x00\x01\x00fixture";
@@ -453,7 +531,7 @@ mod tests {
         std::fs::write(&source, [PNG, b"changed"].concat()).unwrap();
         let second = cache_icon_file(&source, &cache).unwrap();
         assert_ne!(first, second);
-        assert!(second.starts_with(&cache));
+        assert!(second.starts_with(cache.canonicalize().unwrap()));
     }
 
     #[test]
@@ -500,16 +578,93 @@ mod tests {
         assert_eq!(icons.get("app"), Some(&None));
     }
 
+    #[test]
+    fn schedules_current_sources_again_without_pending_duplicates() {
+        let sources = HashMap::from([
+            ("changed".into(), "same-path.png".into()),
+            ("pending".into(), "pending.png".into()),
+        ]);
+        let pending = HashSet::from(["pending".into()]);
+        assert_eq!(sources_to_schedule(&sources, &pending), vec![("changed".into(), "same-path.png".into())]);
+    }
+
+    #[test]
+    fn rejects_fake_uwp_prefix_and_package_escape() {
+        let dir = tempfile::tempdir().unwrap();
+        let package = dir.path().join("package");
+        let assets = package.join("Assets");
+        std::fs::create_dir_all(&assets).unwrap();
+        let base = assets.join("Square44x44Logo");
+        let valid = assets.join("Square44x44Logo.scale-150.png");
+        let fake = assets.join("Fake.scale-150.png");
+        assert_eq!(select_uwp_logo(&base, &[valid.clone(), fake]), Some(valid.clone()));
+        assert!(path_is_within(&package, &valid));
+        let outside = dir.path().join("outside.png");
+        assert!(!path_is_within(&package, &outside));
+        let link = assets.join("escape.png");
+        #[cfg(unix)]
+        {
+            std::fs::write(&outside, PNG).unwrap();
+            std::os::unix::fs::symlink(&outside, &link).unwrap();
+            assert!(!path_is_within(&package, &link));
+        }
+    }
+
+    #[test]
+    fn rejects_svg_lookalikes_and_cache_directory_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let html = dir.path().join("fake.svg");
+        std::fs::write(&html, b"<html><svg></svg></html>").unwrap();
+        assert!(validate_icon_file(&html).is_err());
+        let source = dir.path().join("source.png");
+        std::fs::write(&source, PNG).unwrap();
+        let actual = dir.path().join("actual");
+        let link = dir.path().join("linked");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&actual, &link).unwrap();
+            assert!(cache_icon_file(&source, &link).is_err());
+        }
+    }
+
     #[cfg(target_os = "windows")]
     #[test]
     fn extracts_a_real_executable_icon() {
         let cache = tempfile::tempdir().unwrap();
         let executable = std::env::current_exe().unwrap();
-        let sources = vec![("executable".to_string(), executable.to_string_lossy().into_owned())];
+        let shortcut_dir = cache.path().join("comma,directory");
+        std::fs::create_dir_all(&shortcut_dir).unwrap();
+        let shortcut = shortcut_dir.join("fixture.lnk");
+        let indexed = shortcut_dir.join("indexed.lnk");
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:XCAST_TEST_LINK); $s.TargetPath=$env:XCAST_TEST_TARGET; $s.IconLocation=$env:XCAST_TEST_ICON; $s.Save()"])
+            .env("XCAST_TEST_TARGET", &executable)
+            .env("XCAST_TEST_ICON", format!("{},0", executable.display()))
+            .env("XCAST_TEST_LINK", &shortcut)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command",
+                "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:XCAST_TEST_LINK); $s.TargetPath=$env:XCAST_TEST_TARGET; $s.IconLocation=$env:XCAST_TEST_ICON; $s.Save()"])
+            .env("XCAST_TEST_TARGET", &executable)
+            .env("XCAST_TEST_ICON", format!("{},2", executable.display()))
+            .env("XCAST_TEST_LINK", &indexed)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let sources = vec![
+            ("executable".to_string(), executable.to_string_lossy().into_owned()),
+            ("shortcut".to_string(), shortcut.to_string_lossy().into_owned()),
+            ("indexed".to_string(), indexed.to_string_lossy().into_owned()),
+        ];
         let result = resolve_windows_batch(&sources, cache.path());
-        let path = result[0].1.as_ref().expect("executable icon");
-        let bytes = std::fs::read(path).unwrap();
-        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
-        assert!(bytes.len() > 100);
+        for (_, path) in result {
+            let path = path.expect("executable or shortcut icon");
+            let bytes = std::fs::read(path).unwrap();
+            assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert!(bytes.len() > 100);
+        }
     }
 }
