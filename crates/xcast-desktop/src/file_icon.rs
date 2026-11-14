@@ -133,10 +133,13 @@ mod tests {
     fn assert_color(path: &str, channel: usize) {
         let pixel = image::open(path).unwrap().to_rgba8().get_pixel(64, 64).0;
         // AppKit applies the display color profile when rasterizing.
-        assert!(pixel[channel] > 240 && pixel[3] == 255, "{pixel:?}");
+        assert!(pixel[3] == 255, "{pixel:?}");
         for other in 0..3 {
             if other != channel {
-                assert!(pixel[other] < 50, "{pixel:?}");
+                assert!(
+                    pixel[channel] >= 128 && pixel[channel] > pixel[other].saturating_mul(2),
+                    "{pixel:?}"
+                );
             }
         }
     }

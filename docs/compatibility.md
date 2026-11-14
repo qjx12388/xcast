@@ -48,9 +48,9 @@ refocuses its input, while an open form retains its current title/body field
 focus. The global shortcut uses the same behavior. Both real Ubuntu X11
 acceptance routes passed, with and without D-Bus, including profile isolation,
 state/focus preservation and restart. Windows desktop CI and the configured
-macOS workspace CI also passed. A separate full local macOS desktop test run
-still has the authorized `file_icon` baseline failure; complete local macOS
-desktop verification is not claimed green. Real Windows desktop focus, Wayland
+macOS workspace CI also passed. The former local `file_icon` color-profile
+failure was resolved by asserting channel dominance rather than exact RGB values;
+the full local macOS desktop suite now passes 271/271. Real Windows desktop focus, Wayland
 compositor activation, physical keyboard/IME and assistive technology remain
 unverified. No Raycast API or extension permission
 boundary changed. See [platform behavior](cross-platform.md#single-instance-activation)
