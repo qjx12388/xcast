@@ -64,8 +64,26 @@ matching details are XCast choices: Raycast documents the editor, shortcuts and
 custom keyword search, but its runtime storage and variant semantics remain
 unverified. See the [keyword reference and evidence](evidence/2026-11-14-r2-emoji-keywords/README.md).
 
-The catalog and picker require no account or network. UI labels are localized;
-catalog names and source keywords are English. Inline colon completion,
+Inline `:` completion now uses the shared input component in both launchers.
+Eligible fields show up to six suggestions, with pinned sequences before local
+usage frequency, last-use time and name-match order. The exact scoring and
+tie-breaking are XCast choices. Default skin tone and custom keywords apply.
+Up/Down changes the selected suggestion; unmodified Enter or Tab inserts it,
+and Escape dismisses suggestions while preserving the text. Insertion replaces
+only the active token as one undoable edit, preserving the suffix and cursor.
+Completion is suppressed during IME composition, for nonempty selections, and
+in masked or read-only fields. It operates inside XCast, without changing the
+system clipboard or typing into third-party applications.
+
+The supported field inventory, native checks and remaining limits are recorded
+in the [inline reference and evidence](evidence/2026-11-14-r2-emoji-inline/README.md).
+Native Windows validation and exact Raycast runtime comparison remain open.
+
+The catalog, picker and inline completion require no account or network.
+UI labels are localized; catalog names and source keywords are English.
+Visible glyphs depend on installed fonts; Linux needs an emoji-capable font
+(the Xvfb check uses Noto Color Emoji), and some catalog symbols remain missing
+on the tested macOS fonts.
 AI suggestions and locale-specific catalog names remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
 distinguishes documented behavior from unknown runtime details.
 [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)

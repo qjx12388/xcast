@@ -654,6 +654,15 @@ impl Launcher {
                 nodes.push(item);
             }
         }
+        if !self.action_panel_open && self.dropdown_popup.is_none() {
+            let input = self.input.read(cx);
+            for (index, (value, name)) in input.inline_emoji_items().iter().enumerate() {
+                let mut item = node(&format!("inline-emoji:{index}"), "AXButton", name, value);
+                item["selected"] = json!(index == input.inline_emoji_selected());
+                item["press"] = json!(true);
+                nodes.push(item);
+            }
+        }
         if matches!(self.mode, Mode::Search) && !self.action_panel_open {
             let mut settings = node("settings", "AXButton", &crate::i18n::text("XCast Settings, Command comma"), "");
             settings["press"] = json!(true);
@@ -709,7 +718,7 @@ impl Launcher {
         );
     }
 
-    pub(super) fn accessibility_events(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn accessibility_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let value = unsafe {
             let ptr = xcast_ax_events();
             if ptr.is_null() {
@@ -848,7 +857,12 @@ impl Launcher {
                 } else {
                     None
                 };
-                let result = if let Some(item) = control {
+                let result = if let Some(index) = id.strip_prefix("inline-emoji:").and_then(|i| i.parse::<usize>().ok()) {
+                    if !self.action_panel_open && self.dropdown_popup.is_none() {
+                        self.input.update(cx, |input, cx| { input.inline_emoji_accept_index(index, window, cx); });
+                    }
+                    Ok(())
+                } else if let Some(item) = control {
                     if let Some(control) = &self.extension_control {
                         let _ = control.send(item["message"].clone());
                     }

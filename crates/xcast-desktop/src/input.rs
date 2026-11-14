@@ -1,13 +1,15 @@
 // Adapted from the GPUI 0.2.2 text input example (Apache-2.0).
 // GPUI's EntityInputHandler is required for macOS marked-text/IME events.
 use gpui::{
-    actions, div, fill, point, prelude::*, px, relative, rgba, size, App, Bounds, ClipboardItem,
+    actions, anchored, deferred, div, fill, point, prelude::*, px, relative, rgba, size, App, Bounds, ClipboardItem,
     Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle,
     Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
     MouseUpEvent, PaintQuad, Pixels, Point, ScrollHandle, ShapedLine, SharedString, Style, TextRun,
     UTF16Selection, UnderlineStyle, Window,
 };
 use std::ops::Range;
+use std::collections::HashMap;
+use xcast_core::{emoji_symbols::{self, EmojiPreferences, EmojiSymbol}, LauncherUsage};
 use unicode_segmentation::*;
 
 pub fn bind_keys(cx: &mut App) {
@@ -114,7 +116,18 @@ pub struct TextInput {
     scroll_handle: ScrollHandle,
     is_selecting: bool,
     history: EditHistory,
+    inline_enabled: bool,
+    inline_prefs: EmojiPreferences,
+    inline_usage: HashMap<String, LauncherUsage>,
+    inline_query: Option<(Range<usize>, String)>,
+    inline_items: Vec<&'static EmojiSymbol>,
+    inline_selected: usize,
+    inline_dismissed: Option<(Range<usize>, String)>,
+    inline_frame: Option<fn(String) -> gpui::AnyElement>,
 }
+
+pub struct InlineEmojiAccepted(pub String);
+impl gpui::EventEmitter<InlineEmojiAccepted> for TextInput {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EditState {
@@ -258,6 +271,19 @@ struct VisualLine {
     layout: ShapedLine,
 }
 
+fn inline_query_at_boundary(text: &str, cursor: usize) -> Option<(Range<usize>, String)> {
+    if cursor != text.len() && !text.grapheme_indices(true).any(|(offset, _)| offset == cursor) {
+        return None;
+    }
+    emoji_symbols::inline_query(text, cursor)
+}
+
+fn eligible_inline_query(text: &str, selection: &Range<usize>, enabled: bool, editable: bool, masked: bool, composing: bool, focused: bool) -> Option<(Range<usize>, String)> {
+    if enabled && editable && !masked && !composing && focused && selection.is_empty() {
+        inline_query_at_boundary(text, selection.end)
+    } else { None }
+}
+
 impl TextInput {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
@@ -278,7 +304,92 @@ impl TextInput {
             scroll_handle: ScrollHandle::new(),
             is_selecting: false,
             history: EditHistory::default(),
+            inline_enabled: false,
+            inline_prefs: EmojiPreferences::default(),
+            inline_usage: HashMap::new(),
+            inline_query: None,
+            inline_items: Vec::new(),
+            inline_selected: 0,
+            inline_dismissed: None,
+            inline_frame: None,
         }
+    }
+
+    pub fn configure_inline_emoji(&mut self, enabled: bool, prefs: EmojiPreferences, usage: HashMap<String, LauncherUsage>, cx: &mut Context<Self>) {
+        if self.inline_enabled != enabled || self.inline_prefs != prefs || self.inline_usage != usage {
+            self.inline_enabled = enabled;
+            self.inline_prefs = prefs;
+            self.inline_usage = usage;
+            self.inline_query = None;
+            self.inline_items.clear();
+            if !enabled { self.inline_dismissed = None; }
+            cx.notify();
+        }
+    }
+
+    pub fn set_inline_emoji_frame(&mut self, frame: fn(String) -> gpui::AnyElement) {
+        self.inline_frame = Some(frame);
+    }
+
+    pub(crate) fn refresh_inline_emoji(&mut self, window: &Window) {
+        let query = eligible_inline_query(&self.content, &self.selected_range, self.inline_enabled,
+            self.editable, self.masked, self.marked_range.is_some(), self.focus_handle.is_focused(window));
+        if query != self.inline_query {
+            if query != self.inline_dismissed { self.inline_dismissed = None; }
+            self.inline_selected = 0;
+            self.inline_query = query.clone();
+            self.inline_items = query.as_ref().filter(|q| Some(*q) != self.inline_dismissed.as_ref())
+                .map(|(_, q)| emoji_symbols::inline_suggestions(q, 6, &self.inline_prefs, &self.inline_usage))
+                .unwrap_or_default();
+        }
+    }
+
+    fn inline_emoji_anchor(&self) -> Option<Point<Pixels>> {
+        let bounds = self.last_bounds?;
+        if self.last_layout.is_empty() { return None; }
+        let row = line_for_offset(&self.last_layout, self.selected_range.end);
+        let line = &self.last_layout[row];
+        let index = self.selected_range.end.clamp(line.range.start, line.range.end) - line.range.start;
+        Some(point(bounds.left() + line.layout.x_for_index(index), bounds.top() + self.last_line_height * (row + 1) as f32))
+    }
+
+    pub fn inline_emoji_items(&self) -> Vec<(String, String)> {
+        self.inline_items.iter().map(|entry| (entry.value.clone(), entry.name.clone())).collect()
+    }
+
+    pub fn inline_emoji_selected(&self) -> usize { self.inline_selected }
+
+    pub fn inline_emoji_accept_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        self.refresh_inline_emoji(window);
+        let value = self.inline_items.get(index)?.value.clone();
+        let range = self.inline_query.as_ref()?.0.clone();
+        let range_utf16 = self.range_to_utf16(&range);
+        self.replace_text_in_range(Some(range_utf16), &value, window, cx);
+        self.inline_query = None;
+        self.inline_items.clear();
+        cx.emit(InlineEmojiAccepted(value.clone()));
+        Some(value)
+    }
+
+    pub fn inline_emoji_accept(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        self.inline_emoji_accept_index(self.inline_selected, window, cx)
+    }
+
+    pub fn inline_emoji_key(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+        self.refresh_inline_emoji(window);
+        if self.inline_items.is_empty() { return None; }
+        match key {
+            "up" => self.inline_selected = (self.inline_selected + self.inline_items.len() - 1) % self.inline_items.len(),
+            "down" => self.inline_selected = (self.inline_selected + 1) % self.inline_items.len(),
+            "enter" | "tab" => return self.inline_emoji_accept(window, cx),
+            "escape" => {
+                self.inline_dismissed = self.inline_query.clone();
+                self.inline_items.clear();
+            }
+            _ => return None,
+        }
+        cx.notify();
+        Some(String::new())
     }
 
     pub fn set_compact(&mut self, value: bool) {
@@ -341,7 +452,16 @@ impl TextInput {
         self.marked_range.is_some()
     }
 
+    pub fn reset_inline_emoji(&mut self, cx: &mut Context<Self>) {
+        self.inline_query = None;
+        self.inline_items.clear();
+        self.inline_selected = 0;
+        self.inline_dismissed = None;
+        cx.notify();
+    }
+
     pub fn set_text(&mut self, value: &str, cx: &mut Context<Self>) {
+        self.reset_inline_emoji(cx);
         self.history = EditHistory::default();
         self.selection_reversed = false;
         self.user_edited = false;
@@ -1206,16 +1326,39 @@ impl Element for TextElement {
             }
         }
 
-        self.input.update(cx, |input, _cx| {
+        self.input.update(cx, |input, cx| {
+            let previous_anchor = input.inline_emoji_anchor();
             input.last_layout = std::mem::take(&mut prepaint.lines);
             input.last_bounds = Some(bounds);
             input.last_line_height = line_height;
+            if !input.inline_items.is_empty() && previous_anchor != input.inline_emoji_anchor() {
+                cx.notify();
+            }
         });
     }
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.refresh_inline_emoji(window);
+        let colors = super::theme::palette(cx);
+        let popup = self.inline_emoji_anchor().filter(|_| !self.inline_items.is_empty()).map(|anchor| {
+            let rows = self.inline_items.iter().enumerate().map(|(index, entry)| {
+                div().id(SharedString::from(format!("inline-emoji:{index}")))
+                    .relative().children(self.inline_frame.map(|frame| frame(format!("inline-emoji:{index}"))))
+                    .px(px(10.)).py(px(4.)).w_full().overflow_hidden().whitespace_nowrap()
+                    .when(index == self.inline_selected, |row| row.bg(colors.selected))
+                    .child(format!("{}  {}", entry.value, entry.name))
+                    .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.inline_emoji_accept_index(index, window, cx);
+                    }))
+            }).collect::<Vec<_>>();
+            deferred(anchored().position(anchor).child(
+                div().w(px(300.)).rounded(px(6.)).bg(colors.background).text_color(colors.text)
+                    .text_size(px(14.)).children(rows)
+            )).with_priority(2)
+        });
         div()
             .flex()
             .key_context("TextInput")
@@ -1257,6 +1400,7 @@ impl Render for TextInput {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
+            .children(popup)
             .text_color(super::theme::palette(cx).text)
             .line_height(px(if self.compact || !self.multiline {
                 22.
@@ -1291,7 +1435,7 @@ impl Focusable for TextInput {
 mod tests {
     use super::{
         content_index, line_boundary, line_ranges, marked_selection, masked_index, utf16_offset,
-        valid_text_range, word_boundary, EditHistory, EditState,
+        valid_text_range, word_boundary, inline_query_at_boundary, eligible_inline_query, EditHistory, EditState,
     };
 
     fn edit(text: &str, selection: std::ops::Range<usize>) -> EditState {
@@ -1300,6 +1444,27 @@ mod tests {
             selection,
             reversed: false,
         }
+    }
+
+    #[test]
+    fn inline_completion_requires_an_editable_focused_plain_collapsed_input() {
+        let query = |range, enabled, editable, masked, composing, focused| {
+            eligible_inline_query(":wave", &range, enabled, editable, masked, composing, focused)
+        };
+        assert!(query(5..5, true, true, false, false, true).is_some());
+        assert!(query(0..5, true, true, false, false, true).is_none());
+        assert!(query(5..5, false, true, false, false, true).is_none());
+        assert!(query(5..5, true, false, false, false, true).is_none());
+        assert!(query(5..5, true, true, true, false, true).is_none());
+        assert!(query(5..5, true, true, false, true, true).is_none());
+        assert!(query(5..5, true, true, false, false, false).is_none());
+    }
+
+    #[test]
+    fn inline_query_rejects_cursor_inside_a_grapheme() {
+        assert!(inline_query_at_boundary(":wave👩‍💻", ":wave".len()).is_some());
+        assert!(inline_query_at_boundary(":wave‍💻", ":wave".len()).is_none());
+        assert!(inline_query_at_boundary(":wave suffix", ":wave".len()).is_some());
     }
 
     #[test]

@@ -103,7 +103,7 @@ preview supports copying and tone/pin controls. Both launchers now provide a
 6–10-column grid, persisted width and catalog-derived category filters
 ([grid evidence](evidence/2026-11-14-r2-emoji-grid/README.md)), plus local custom
 keyword add/edit/remove and search ([keyword evidence](evidence/2026-11-14-r2-emoji-keywords/README.md)).
-Inline completion, localized catalog names and native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
+Inline colon completion is implemented in shared XCast inputs; see the [field inventory and acceptance limits](evidence/2026-11-14-r2-emoji-inline/README.md). Localized catalog names and native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -114,8 +114,8 @@ open. R1's outstanding acceptance gates remain release gates.
   For the emoji workflow, use the [documented reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md):
   persistent pins, default/per-use tones, copy/paste actions, category navigation
   and the configurable 6–10-column grid are implemented with the platform limits
-  above. Custom keywords now support add/edit/remove and local search. Next add
-  inline colon completion in XCast inputs. Validate optional AI suggestions
+  above. Custom keywords support add/edit/remove and local search; inline colon
+  completion supports the eligible XCast fields listed in its evidence. Validate optional AI suggestions
   separately from the offline picker. Runtime comparison must establish any
   undocumented ordering, Unicode-copy format and exact interaction details
   before this row can close.

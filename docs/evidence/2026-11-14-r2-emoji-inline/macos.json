@@ -1,0 +1,17 @@
+{
+  "passed": true,
+  "sha256": "f735781a54e703d07821b8c613884de9ef7733b5337b6f6d38fcee1513e3d1c8",
+  "unicode_suffix_keyboard_accept": true,
+  "undo_redo": true,
+  "escape": true,
+  "ax_accept": true,
+  "keyboard_navigation": true,
+  "mouse_accept": true,
+  "notes_title_body": true,
+  "snippet_quicklink_titles": true,
+  "snippet_body": true,
+  "ai_prompt_no_send": true,
+  "extension_text_no_submit": true,
+  "identical_token_field_switch_after_dismissal": true,
+  "password_date_excluded": true
+}

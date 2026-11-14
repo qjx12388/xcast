@@ -8,7 +8,12 @@ gates. They supersede the planning order and broad completion claims below;
 dated implementation/acceptance records remain evidence for their stated scope.
 The baseline includes Raycast macOS/Windows 2.12 and iOS/iPadOS 1.5.4, including
 advanced AI, expanded calculator, rich content, mobile and enterprise workflows.
-No feature implementation or new runtime certification accompanies this update.
+Subsequent R1/R2 slices add interaction/release safeguards, native app/file
+actions, and offline emoji search, preferences, categories, custom keywords and
+[inline completion](evidence/2026-11-14-r2-emoji-inline/README.md). Their dated
+evidence records scoped macOS/Linux checks; native Windows validation remains
+open by user choice after GitHub Actions billing blocked execution. See the
+roadmap for the current progress and remaining gates.
 
 This is a product and acceptance inventory, not a statement that every item is
 currently unimplemented. Check the linked documentation and dated evidence for

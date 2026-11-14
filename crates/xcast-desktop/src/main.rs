@@ -453,6 +453,69 @@ fn can_dispatch_command_shortcut(mode: &Mode, action_panel_open: bool) -> bool {
     matches!(mode, Mode::Search) && !action_panel_open
 }
 
+fn inline_emoji_enabled(mode: &Mode, selected: usize, extension_active: bool) -> bool {
+    match mode {
+        Mode::Search | Mode::Note { .. } => true,
+        Mode::Name { kind, .. } => matches!(kind, EntryKind::Snippet | EntryKind::Quicklink),
+        Mode::Value { kind, .. } => *kind == EntryKind::Snippet,
+        Mode::ExtensionView { view, .. } if extension_active
+            && matches!(view["kind"].as_str(), Some("list" | "grid"))
+            && view["searchBarDisabled"] != true => true,
+        Mode::ExtensionView { view, .. } if view["kind"] == "form" => {
+            if !extension_active && view["xcastLocalAI"] != true { return false; }
+            let field = &view["fields"][selected];
+            editable_form_row(field)
+                && field["editable"] != false
+                && field["readOnly"] != true
+                && matches!(field["kind"].as_str(), Some("text" | "textfield" | "textarea"))
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod inline_emoji_eligibility_tests {
+    use super::*;
+
+    #[test]
+    fn completion_is_limited_to_plain_text_surfaces() {
+        assert!(inline_emoji_enabled(&Mode::Search, 0, false));
+        for field in [NoteField::Title, NoteField::Body] {
+            assert!(inline_emoji_enabled(&Mode::Note { id: None, title: String::new(), body: String::new(), field }, 0, false));
+        }
+        for kind in [EntryKind::Snippet, EntryKind::Quicklink] {
+            assert!(inline_emoji_enabled(&Mode::Name { kind, id: None, existing_target: String::new(), quicklink_icon: None, quicklink_application: None, snippet_keyword: None }, 0, false));
+        }
+        for (kind, expected) in [(EntryKind::Snippet, true), (EntryKind::Quicklink, false)] {
+            assert_eq!(inline_emoji_enabled(&Mode::Value { kind, id: None, name: String::new(), quicklink_icon: None, quicklink_application: None, snippet_keyword: None }, 0, false), expected);
+        }
+        for mode in [Mode::EmojiSearch, Mode::FileSearch, Mode::ClipboardHistory, Mode::TextExpansion, Mode::SnippetKeyword { id: String::new(), title: String::new() }] {
+            assert!(!inline_emoji_enabled(&mode, 0, false));
+        }
+        let view = serde_json::json!({"kind":"form", "fields":[
+            {"id":"a","kind":"text"}, {"id":"b","kind":"textarea"},
+            {"id":"c","kind":"password"}, {"id":"d","kind":"date"},
+            {"id":"e","kind":"url"}, {"id":"f","kind":"textfield","readOnly":true},
+            {"id":"g","kind":"textfield","editable":false}, {"id":"h","kind":"dropdown"}
+        ]});
+        let form = Mode::ExtensionView { title: String::new(), view: view.clone() };
+        for (index, expected) in [true, true, false, false, false, false, false, false].into_iter().enumerate() {
+            assert_eq!(inline_emoji_enabled(&form, index, true), expected, "field {index}");
+            assert!(!inline_emoji_enabled(&form, index, false));
+        }
+        let mut ai = view;
+        ai["xcastLocalAI"] = true.into();
+        assert!(inline_emoji_enabled(&Mode::ExtensionView { title: String::new(), view: ai }, 0, false));
+        for kind in ["list", "grid"] {
+            let mode = Mode::ExtensionView { title: String::new(), view: serde_json::json!({"kind":kind}) };
+            assert!(inline_emoji_enabled(&mode, 0, true));
+            assert!(!inline_emoji_enabled(&mode, 0, false));
+            let disabled = Mode::ExtensionView { title: String::new(), view: serde_json::json!({"kind":kind,"searchBarDisabled":true}) };
+            assert!(!inline_emoji_enabled(&disabled, 0, true));
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NoteField {
     Title,
@@ -3272,6 +3335,20 @@ impl Launcher {
         self.status = Some(match &self.emoji_preferences_error { Some(error) => format!("Emoji preferences could not be loaded: {error}"), None => "Offline English catalog · up to 500 results".into() });
     }
 
+    fn record_emoji_use(&mut self, value: &str) {
+        match self.store.record_launcher_use(&format!("emoji:{value}")).and_then(|_| self.store.launcher_usage()) {
+            Ok(usage) => self.launcher_usage = usage,
+            Err(error) => self.status = Some(format!("Emoji usage could not be saved or refreshed: {error}")),
+        }
+    }
+
+    fn configure_inline_emoji(&mut self, cx: &mut Context<Self>) {
+        let enabled = inline_emoji_enabled(&self.mode, self.selected, self.extension_control.is_some());
+        let prefs = self.emoji_preferences.clone();
+        let usage = self.launcher_usage.clone();
+        self.input.update(cx, |input, cx| input.configure_inline_emoji(enabled, prefs, usage, cx));
+    }
+
     fn emoji_action(&mut self, action: EmojiAction, value: Option<String>, cx: &mut Context<Self>) -> Result<()> {
         let paste = action != EmojiAction::Copy;
         if self.emoji_action_pending {
@@ -3287,7 +3364,7 @@ impl Launcher {
         self.status = Some(if paste { "Pasting…" } else { "Copying…" }.into());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let (status, did_paste) = cx.background_executor().spawn(async move {
+            let (status, did_paste, succeeded, value) = cx.background_executor().spawn(async move {
                 let mut did_paste = false;
                 let status = match clipboard::request(&serde_json::json!({"method":"write", "text":value})) {
                     Err(error) => format!("Clipboard write failed: {error}"),
@@ -3299,7 +3376,8 @@ impl Launcher {
                         },
                     },
                 };
-                (status, did_paste)
+                let succeeded = if paste { did_paste } else { status == "Copied to clipboard" };
+                (status, did_paste, succeeded, value)
             }).await;
             let _ = this.update(cx, |launcher, cx| {
                 launcher.emoji_action_pending = false;
@@ -3308,6 +3386,7 @@ impl Launcher {
                 } else if did_paste && action == EmojiAction::Paste {
                     cx.activate(true);
                 }
+                if succeeded { launcher.record_emoji_use(&value); }
                 cx.notify();
             });
         }).detach();
@@ -5621,6 +5700,7 @@ impl Launcher {
     }
 
     fn show_selected_form_field(&mut self, cx: &mut Context<Self>) {
+        self.input.update(cx, |input, cx| input.reset_inline_emoji(cx));
         if let Mode::ExtensionView { view, .. } = &self.mode {
             if view["kind"] == "form" {
                 self.results_scroll.scroll_to_item(self.selected);
@@ -5633,6 +5713,7 @@ impl Launcher {
                         input.set_placeholder("", cx);
                         input.set_text("", cx);
                     });
+                    self.configure_inline_emoji(cx);
                     return;
                 }
                 let choice = field["kind"] == "checkbox"
@@ -5665,6 +5746,7 @@ impl Launcher {
                 });
             }
         }
+        self.configure_inline_emoji(cx);
     }
 
     fn open_form_date_picker(&mut self, cx: &mut Context<Self>) {
@@ -6113,6 +6195,14 @@ impl Launcher {
     }
 
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
+        let changed_surface = std::mem::discriminant(&self.mode) != std::mem::discriminant(&mode)
+            || match (&self.mode, &mode) {
+                (Mode::Note { id: a, field: af, .. }, Mode::Note { id: b, field: bf, .. }) => a != b || af != bf,
+                (Mode::ExtensionView { title: a, view: av }, Mode::ExtensionView { title: b, view: bv }) =>
+                    a != b || av["kind"] != bv["kind"] || av["fields"][self.selected]["id"] != bv["fields"][self.selected]["id"],
+                _ => false,
+            };
+        if changed_surface { self.input.update(cx, |input, cx| input.reset_inline_emoji(cx)); }
         self.emoji_menu = None;
         if matches!(self.mode, Mode::EmojiSearch) { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
         self.ai_generation.fetch_add(1, Ordering::Relaxed);
@@ -6224,6 +6314,7 @@ impl Launcher {
                 input.set_text(value, cx);
             }
         });
+        self.configure_inline_emoji(cx);
         debug_dev_launch(format!(
             "set_mode completed mode={} cx.notify",
             mode_name(&self.mode)
@@ -9645,6 +9736,7 @@ impl Render for Launcher {
             window.focus(&input.read(cx).focus_handle(cx));
             self.action_panel_was_open = self.action_panel_open;
         }
+        self.input.update(cx, |input, _| input.refresh_inline_emoji(window));
         let mode_label = self.mode_label();
         self.update_accessibility(&mode_label, true, cx);
         if matches!(self.mode, Mode::Search | Mode::FileSearch) {
@@ -12109,7 +12201,11 @@ fn main() -> Result<()> {
                 },
                 |window, cx| {
                     window.set_window_title("XCast");
-                    let input = cx.new(TextInput::new);
+                    let input = cx.new(|cx| {
+                        let mut input = TextInput::new(cx);
+                        input.set_inline_emoji_frame(|id| accessibility::frame(id).into_any_element());
+                        input
+                    });
                     let action_input = cx.new(|cx| {
                         let mut input = TextInput::new(cx);
                         input.set_compact(true);
@@ -12208,6 +12304,11 @@ fn main() -> Result<()> {
                         };
                         if let Err(error) = launcher.start_clipboard() { launcher.status = Some(error.to_string()); }
                         if let Err(error) = launcher.text_expander.sync(&launcher.store, &Launcher::expansion_data()) { launcher.status = Some(error.to_string()); }
+                        cx.subscribe(&launcher.input, |launcher: &mut Launcher, _, event: &input::InlineEmojiAccepted, cx| {
+                            launcher.record_emoji_use(&event.0);
+                            launcher.configure_inline_emoji(cx);
+                        }).detach();
+                        launcher.configure_inline_emoji(cx);
                         if let Some(hotkeys) = launcher.hotkeys.as_mut() {
                             let errors = hotkeys.restore_commands(&launcher.store);
                             if !errors.is_empty() { launcher.status = Some(crate::i18n::text(&format!("Some command shortcuts could not be registered: {}", errors.join("; ")))); }
@@ -12235,6 +12336,15 @@ fn main() -> Result<()> {
                 .update(cx, |launcher, cx| {
                     if composing || (launcher.action_panel_open && launcher.action_input.read(cx).is_composing()) {
                         return false;
+                    }
+                    if !launcher.action_panel_open && launcher.dropdown_popup.is_none()
+                        && launcher.input.read(cx).focus_handle(cx).is_focused(window)
+                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt
+                        && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift
+                    {
+                        let handled = launcher.input.update(cx, |input, cx|
+                            input.inline_emoji_key(&event.keystroke.key, window, cx).is_some());
+                        if handled { return true; }
                     }
                     if event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
                         && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control
@@ -12417,7 +12527,7 @@ fn main() -> Result<()> {
                     }
                     cx.notify();
                 }
-                launcher.accessibility_events(cx);
+                launcher.accessibility_events(window, cx);
                 let mut changed = false;
                 let mut message = None;
                 if last_sync_check.elapsed() >= Duration::from_secs(1) {

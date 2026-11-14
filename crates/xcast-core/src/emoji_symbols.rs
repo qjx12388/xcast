@@ -3,7 +3,7 @@ use crate::Store;
 use anyhow::{bail, Result};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -275,6 +275,52 @@ pub fn search_in_category(
     matches
 }
 
+/// Find a colon token at a UTF-8 cursor. Callers must reject selections and IME composition.
+pub fn inline_query(text: &str, cursor: usize) -> Option<(std::ops::Range<usize>, String)> {
+    if cursor > text.len() || !text.is_char_boundary(cursor) {
+        return None;
+    }
+    // Do not replace the start of a token or split a combining/emoji sequence.
+    if text[cursor..].chars().next().is_some_and(|c| {
+        c.is_alphanumeric() || matches!(c, '_' | '-' | ':' | '\u{200d}')
+            || unicode_normalization::char::canonical_combining_class(c) != 0
+            || ('\u{fe00}'..='\u{fe0f}').contains(&c)
+            || ('\u{1f3fb}'..='\u{1f3ff}').contains(&c)
+    }) {
+        return None;
+    }
+    let before = &text[..cursor];
+    let start = before.rfind(':')?;
+    let token = &before[start + 1..];
+    if !token.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '-') {
+        return None;
+    }
+    if before[..start].chars().next_back().is_some_and(|c| {
+        !(c.is_whitespace() || matches!(c, '(' | '[' | '{' | '“' | '‘' | '"' | '\''))
+    }) {
+        return None;
+    }
+    Some((start..cursor, token.replace(['_', '-'], " ")))
+}
+
+/// Local deterministic ordering: pinned first, then uses and last use, then search rank.
+pub fn inline_suggestions(
+    query: &str,
+    limit: usize,
+    prefs: &EmojiPreferences,
+    usage: &HashMap<String, crate::LauncherUsage>,
+) -> Vec<&'static EmojiSymbol> {
+    if limit == 0 { return Vec::new(); }
+    let mut matches = search_with_preferences(query, entries().len(), prefs);
+    let favorites: HashSet<_> = prefs.favorites.iter().map(String::as_str).collect();
+    matches.sort_by_key(|entry| {
+        let used = usage.get(&format!("emoji:{}", entry.value)).copied().unwrap_or_default();
+        (!favorites.contains(entry.value.as_str()), std::cmp::Reverse(used.launches), std::cmp::Reverse(used.last_used))
+    });
+    matches.truncate(limit);
+    matches
+}
+
 /// Search English Unicode names and source categories, or find an exact sequence.
 pub fn search(query: &str, limit: usize) -> Vec<&'static EmojiSymbol> {
     search_with_keywords(query, limit, None)
@@ -457,6 +503,59 @@ mod tests {
             .value,
             "👍🏿"
         );
+    }
+
+    #[test]
+    fn inline_tokens_respect_cursor_and_boundaries() {
+        assert_eq!(inline_query(":", 1), Some((0..1, "".into())));
+        assert_eq!(inline_query("Hi (:thumbs_up!", 14), Some((4..14, "thumbs up".into())));
+        assert_eq!(inline_query("a :heart ", 8), Some((2..8, "heart".into())));
+        for text in ["http://", "12:30", "::", ":smile:", "abc:smile"] {
+            assert_eq!(inline_query(text, text.len()), None, "{text}");
+        }
+        let text = "你好 :heart🙂";
+        let cursor = text.find('🙂').unwrap();
+        assert_eq!(inline_query(text, cursor), Some((7..cursor, "heart".into())));
+        let text = ":heart。";
+        assert_eq!(inline_query(text, 6), Some((0..6, "heart".into())));
+        assert!(inline_query(":smile:", 6).is_none());
+        assert!(inline_query(":smile", 3).is_none());
+        assert!(inline_query(":a\u{301}", 2).is_none());
+        assert!(inline_query(":é", 2).is_none());
+    }
+
+    #[test]
+    fn inline_suggestions_rank_before_limit_and_apply_preferences() {
+        let mut prefs = EmojiPreferences::default();
+        prefs.custom_keywords.insert("👍".into(), "specialneedle".into());
+        prefs.custom_keywords.insert("∑".into(), "specialneedle".into());
+        prefs.favorites.push("∑".into());
+        prefs.default_skin_tone = Some(SkinTone::Dark);
+        let mut usage = HashMap::new();
+        usage.insert("emoji:👍🏿".into(), crate::LauncherUsage { launches: 9, last_used: 30, ..Default::default() });
+        assert_eq!(inline_suggestions("specialneedle", 1, &prefs, &usage)[0].value, "∑");
+        prefs.favorites.clear();
+        assert_eq!(inline_suggestions("SPECIALNEEDLE", 1, &prefs, &usage)[0].value, "👍🏿");
+        assert!(inline_suggestions("specialneedle", 0, &prefs, &usage).is_empty());
+        usage.insert("emoji:∑".into(), crate::LauncherUsage { launches: 9, last_used: 31, ..Default::default() });
+        assert_eq!(inline_suggestions("specialneedle", 1, &prefs, &usage)[0].value, "∑");
+        usage.clear();
+        assert_eq!(inline_suggestions("heart", 10, &prefs, &usage), search_with_preferences("heart", 10, &prefs));
+        prefs.favorites.push("∑".into());
+        assert_eq!(inline_suggestions("", 1, &prefs, &usage)[0].value, "∑");
+    }
+
+    #[test]
+    fn inline_usage_persists_locally_without_sync() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("store.sqlite");
+        let store = Store::open(&path).unwrap();
+        store.record_launcher_use("emoji:👍").unwrap();
+        assert!(store.pending_launcher_settings().unwrap().is_empty());
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.launcher_usage().unwrap()["emoji:👍"].launches, 1);
+        assert!(store.pending_launcher_settings().unwrap().is_empty());
     }
 
     #[test]

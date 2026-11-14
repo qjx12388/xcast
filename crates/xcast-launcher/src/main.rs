@@ -109,6 +109,34 @@ struct Launcher {
 }
 
 impl Launcher {
+    fn configure_inline_emoji(&mut self, input: &Entity<TextInput>, enabled: bool, cx: &mut Context<Self>) {
+        let prefs = match self.store.emoji_preferences() {
+            Ok(prefs) => prefs,
+            Err(error) => { self.status = error.to_string(); cx.notify(); Default::default() }
+        };
+        let usage = match self.store.launcher_usage() {
+            Ok(usage) => usage,
+            Err(error) => { self.status = error.to_string(); cx.notify(); Default::default() }
+        };
+        input.update(cx, |input, cx| input.configure_inline_emoji(enabled, prefs, usage, cx));
+    }
+
+    fn enable_inline_emoji(&mut self, input: &Entity<TextInput>, cx: &mut Context<Self>) {
+        self.configure_inline_emoji(input, true, cx);
+        cx.subscribe(input, |this, _, event: &input::InlineEmojiAccepted, cx| {
+            if let Err(error) = this.store.record_launcher_use(&format!("emoji:{}", event.0)) {
+                this.status = error.to_string();
+            }
+            let mut inputs = vec![(this.input.clone(), !this.emoji_picker)];
+            if let Some(editor) = &this.editor {
+                inputs.push((editor.title.clone(), true));
+                if editor.kind != EntryKind::Quicklink { inputs.push((editor.body.clone(), true)); }
+            }
+            if let Some(state) = &this.ai { inputs.push((state.prompt.clone(), true)); }
+            for (input, enabled) in inputs { this.configure_inline_emoji(&input, enabled, cx); }
+        }).detach();
+    }
+
     fn new(store: Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(TextInput::new);
         input.update(cx, |input, cx| {
@@ -174,6 +202,7 @@ impl Launcher {
             hotkeys,
             _input_observer: observer,
         };
+        this.enable_inline_emoji(&this.input.clone(), cx);
         this.refresh(cx);
         this.scan(cx);
         this
@@ -351,6 +380,10 @@ impl Launcher {
             );
             input.set_text(&entry.target, cx);
         });
+        self.enable_inline_emoji(&title, cx);
+        if entry.kind != EntryKind::Quicklink {
+            self.enable_inline_emoji(&body, cx);
+        }
         window.focus(&title.focus_handle(cx));
         self.editor = Some(Editor {
             id: entry.id,
@@ -372,6 +405,9 @@ impl Launcher {
         if self.emoji_picker && entry.id.starts_with("emoji:") {
             cx.write_to_clipboard(ClipboardItem::new_string(entry.target));
             self.status = format!("{} {}", i18n::text("Copied"), entry.title);
+            if let Err(error) = self.store.record_launcher_use(&entry.id) {
+                self.status = error.to_string();
+            }
             if self.emoji_variant_source.is_some() {
                 self.leave_emoji_variants(cx);
             }
@@ -389,6 +425,7 @@ impl Launcher {
             self.root_selected_id = self.results.get(self.selected).map(|entry| entry.id.clone());
             self.emoji_picker = true;
             self.status.clear();
+            self.configure_inline_emoji(&self.input.clone(), false, cx);
             self.input.update(cx, |input, cx| {
                 input.set_placeholder(&i18n::text("Search Emoji & Symbols"), cx);
                 input.set_text("", cx);
@@ -401,6 +438,10 @@ impl Launcher {
         }
         if entry.id == "xcast:ai-commands" {
             self.ai = Some(ai::AiState::new(cx));
+            if let Some(state) = &self.ai {
+                let prompt = state.prompt.clone();
+                self.enable_inline_emoji(&prompt, cx);
+            }
             if let Some(state) = &self.ai {
                 window.focus(&state.prompt.focus_handle(cx));
             }
@@ -717,6 +758,24 @@ impl Launcher {
             cx.quit();
             return;
         }
+        if !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt && !key.modifiers.shift {
+            let input = if let Some(state) = &self.ai {
+                Some(state.prompt.clone())
+            } else if self.emoji_keyword_editor.is_some() || self.alias_editor.is_some() || self.emoji_picker || self.pending_delete.is_some() {
+                None
+            } else if let Some(editor) = &self.editor {
+                if editor.title.focus_handle(cx).is_focused(window) { Some(editor.title.clone()) }
+                else if editor.body.focus_handle(cx).is_focused(window) { Some(editor.body.clone()) }
+                else { None }
+            } else { Some(self.input.clone()) };
+            if let Some(input) = input {
+                if input.read(cx).focus_handle(cx).is_focused(window)
+                    && input.update(cx, |input, cx| input.inline_emoji_key(&key.key, window, cx)).is_some() {
+                    cx.stop_propagation();
+                    return;
+                }
+            }
+        }
         if self.ai.is_some() {
             if key.modifiers.control || key.modifiers.platform {
                 let action = match key.key.as_str() {
@@ -820,6 +879,7 @@ impl Launcher {
             } else if self.emoji_picker {
                 self.emoji_picker = false;
                 self.status.clear();
+                self.configure_inline_emoji(&self.input.clone(), true, cx);
                 let query = std::mem::take(&mut self.root_query);
                 self.input.update(cx, |input, cx| {
                     input.set_placeholder(&i18n::text("Search apps and commands"), cx);
