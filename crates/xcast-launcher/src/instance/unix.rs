@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{SyncSender, TrySendError},
+        mpsc::{self, SyncSender, TrySendError},
         Arc,
     },
     thread::{self, JoinHandle},
@@ -39,8 +39,6 @@ pub(crate) struct LocalPrimary {
 impl Drop for LocalPrimary {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
-        // Wake the nonblocking accept loop so it observes the stop flag.
-        let _ = UnixStream::connect(&self.socket_path);
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -88,11 +86,28 @@ pub(crate) fn activate(data_dir: &Path) -> Result<()> {
     activate_with_deadline(data_dir, Instant::now() + ACTIVATION_DEADLINE)
 }
 
+fn connect_with_deadline(
+    socket_path: PathBuf,
+    deadline: Instant,
+    connector: impl FnOnce(PathBuf) -> std::io::Result<UnixStream> + Send + 'static,
+) -> Result<UnixStream> {
+    let (result, receiver) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let _ = result.send(connector(socket_path));
+    });
+    receiver
+        .recv_timeout(remaining(deadline)?)
+        .context("Connect to the primary instance timed out")?
+        .context("Connect to the primary instance")
+}
+
 /// Forwards one activation request to the primary within the shared deadline.
 pub(crate) fn activate_with_deadline(data_dir: &Path, deadline: Instant) -> Result<()> {
-    remaining(deadline)?;
-    let mut stream = UnixStream::connect(data_dir.join("instance.sock"))
-        .context("Connect to the primary instance")?;
+    let mut stream = connect_with_deadline(
+        data_dir.join("instance.sock"),
+        deadline,
+        UnixStream::connect,
+    )?;
     stream
         .set_read_timeout(Some(remaining(deadline)?))
         .context("Configure the activation request")?;
@@ -236,6 +251,24 @@ mod tests {
         );
         assert!(result.is_err());
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn connect_times_out_within_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let result = connect_with_deadline(
+            dir.path().join("instance.sock"),
+            started + Duration::from_millis(50),
+            |_path| {
+                thread::sleep(Duration::from_millis(500));
+                Err(std::io::Error::new(ErrorKind::TimedOut, "late connection"))
+            },
+        );
+        assert!(result.is_err());
+        let elapsed = started.elapsed();
+        assert!(elapsed >= Duration::from_millis(40), "elapsed: {elapsed:?}");
+        assert!(elapsed < Duration::from_millis(250), "elapsed: {elapsed:?}");
     }
 
     #[test]

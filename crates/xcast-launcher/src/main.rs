@@ -733,6 +733,27 @@ fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<
     }
 }
 
+#[cfg(target_os = "windows")]
+fn show_activation_error(error: &anyhow::Error) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let message: Vec<u16> = format!("XCast single-instance activation failed:\n{error:#}")
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let title: Vec<u16> = "XCast".encode_utf16().chain(Some(0)).collect();
+    // SAFETY: both UTF-16 buffers are null-terminated and outlive the call;
+    // a null owner keeps the error modal independent of any GUI window.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -751,9 +772,14 @@ fn main() -> Result<()> {
         .parent()
         .map(Path::to_path_buf)
         .context("XCast data directory is missing")?;
-    let primary = match xcast_launcher::instance::claim(&data_dir)? {
-        Claim::Primary(primary) => primary,
-        Claim::Forwarded => return Ok(()),
+    let primary = match xcast_launcher::instance::claim(&data_dir) {
+        Ok(Claim::Primary(primary)) => primary,
+        Ok(Claim::Forwarded) => return Ok(()),
+        Err(error) => {
+            #[cfg(target_os = "windows")]
+            show_activation_error(&error);
+            return Err(error);
+        }
     };
     let store = Store::open(&default_db_path())?;
     Application::new().run(move |cx: &mut App| {

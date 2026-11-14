@@ -9,7 +9,8 @@ Modes:
 - default: DBUS_SESSION_BUS_ADDRESS points at a missing socket, forcing the
   flock + Unix-socket fallback route;
 - --require-dbus: run under dbus-run-session; the script verifies the primary
-  owns cc.corrin.xcast.profile<fnv> via NameHasOwner before relying on it.
+  owns cc.corrin.xcast.profile<fnv> via NameHasOwner and unlinks instance.sock
+  before every secondary activation so the Unix fallback cannot make it pass.
 
 Needs xdotool, GIO and a built launcher; --require-dbus also needs gdbus."""
 import argparse
@@ -120,7 +121,12 @@ def self_test():
     assert command == ["xdotool", "search", "--onlyvisible", "--pid", "4242"]
     assert "--name" not in command and "XCast" not in command, \
         "per-pid window queries must not filter by name"
-    print("PASS: xdotool search classification and command self-test")
+    with tempfile.TemporaryDirectory() as profile:
+        socket = Path(profile) / "instance.sock"
+        socket.touch()
+        disable_unix_fallback(profile)
+        assert not socket.exists()
+    print("PASS: xdotool and D-Bus fallback-disable helper self-test")
 
 
 def expect_single_window(process, label, window=None):
@@ -167,6 +173,12 @@ def assert_bus_owner(data_dir):
                  "--method", "org.freedesktop.DBus.NameHasOwner", name)
     assert output.startswith("(true"), \
         f"NameHasOwner({name}) returned {output}; D-Bus route is not active"
+
+
+def disable_unix_fallback(data_dir):
+    """Unlink the socket pathname so only D-Bus can deliver a secondary's
+    activation; the primary's bound listener and flock remain alive."""
+    (Path(data_dir) / "instance.sock").unlink()
 
 
 def stop(process):
@@ -246,6 +258,8 @@ def main():
             return process, window
 
         def activate(env):
+            if ARGS.require_dbus:
+                disable_unix_fallback(env["XCAST_DATA_DIR"])
             second = subprocess.run([str(BINARY)], env=env, capture_output=True,
                                     text=True, timeout=15)
             assert second.returncode == 0, second.stderr
