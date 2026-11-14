@@ -1,0 +1,23 @@
+{
+  "passed": true,
+  "sha256": "483b9d7d7876562c2da0ef1511d53f43509fbe2ed4b5923c8bde4ee633783a8e",
+  "command_discovery": true,
+  "browse": true,
+  "multiword_search": true,
+  "action_panel": true,
+  "copy_zwj_flag_skin_tone_uppercase_symbol": true,
+  "paste_to_disposable_target": true,
+  "paste_keep_open": true,
+  "unavailable_target_error": true,
+  "query_preserved": true,
+  "pin_and_unpin_persist": true,
+  "default_tone_persists": true,
+  "per_use_tone_preserves_default": true,
+  "primary_action_preference": true,
+  "clipboard_original_restored_and_verified": true,
+  "keep_open_frontmost_verified": true,
+  "pin_shortcut": "Command-period",
+  "unpin_method": "action panel",
+  "harness": "scripts/acceptance/emoji-symbols-window.py",
+  "run_directory": "/tmp/xce-3qxhv6j_"
+}

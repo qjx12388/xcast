@@ -17,19 +17,32 @@ and CLDR 48 English search keywords. Queries support multiple terms and exact
 Unicode sequences; copies preserve ZWJ, variation selectors, flags and skin
 tones. Glyph appearance and availability depend on installed OS fonts.
 
-macOS displays up to 500 matches, offers Return to copy and Cmd-Return to paste
-into the application captured before launcher activation, and exposes both
-actions through the action panel and native accessibility. Paste requires an
-external captured target and macOS automation/accessibility permissions. A
-failed paste reports the error and leaves the selected item on the clipboard;
-only one picker clipboard action runs at a time. Escape restores the root
-query and selected command. The Windows/Linux preview provides search and copy,
-with Escape restoring the root query; native insertion remains open there.
+Both launchers support device-local pinned sequences and a default skin tone.
+Pins sort before the result limit; pinning preserves the exact sequence even
+when the default tone changes. Per-use tone menus offer the catalog base and up
+to five uniform tones and leave the default unchanged. Mixed-tone sequences
+remain searchable for direct copying/pasting. Exact Unicode
+queries retain the requested sequence. Preferences require no account and are
+stored separately from launcher synchronization; malformed settings report an
+error and are preserved.
+
+macOS displays up to 500 matches. By default, Return pastes into the application
+captured before launcher activation and Cmd-Return copies; the primary action
+can be changed. Cmd-Shift-Return pastes and keeps the picker open. Cmd-period
+pins/unpins; the action panel provides copy/paste tone choices, default tone and
+primary-action settings through native accessibility. Paste requires an external
+captured target and macOS automation/accessibility permissions. Failed paste
+reports the error and leaves the selected item on the clipboard; only one picker
+clipboard action runs at a time. Escape restores the root query and command.
+The Windows/Linux preview provides copying, Ctrl-period pinning, per-use tone
+choices and a default-tone control; native insertion remains open there.
 
 The catalog and picker require no account or network. UI labels are localized;
-catalog names and keywords are English. Favorites, an explicit variant selector,
-locale-specific catalog names and richer reference layout remain open. Search
-can find tone variants individually. [Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
+catalog names and keywords are English. Category filters, the configurable
+reference grid, custom keywords, inline colon completion, AI suggestions and
+locale-specific catalog names remain open. The [reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md)
+distinguishes documented behavior from unknown runtime details.
+[Acceptance and limits](evidence/2026-11-14-r2-emoji-symbols/README.md)
 record platform coverage; native Windows validation remains open by user choice.
 
 ### 2026-11-14 — File Search actions (partial R2)

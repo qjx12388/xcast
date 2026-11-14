@@ -73,12 +73,51 @@ docker run --init --rm -v "$PWD:/work:ro" \
 
 The container images/volumes follow the [R1 Linux setup](../2026-11-14-r1-foundations/linux.md).
 
+## Follow-up: preferences and actions
+
+The [reference contract](reference.md) separates the current public manual from
+runtime behavior that still needs observation. This batch adds device-local
+exact-sequence pins, default skin tone and per-use variant choices to both
+launchers. Pins sort before the result limit and survive restarts; changing the
+default does not rewrite a pinned sequence. Preferences are separate from
+launcher sync, and invalid persisted data is reported without being overwritten.
+The shared catalog family lookup includes mixed-tone sequences. The macOS
+per-use menu shows the base and up to five uniform tones; mixed-tone sequences
+remain searchable for direct copy/paste. The preview offers the full family.
+Raycast's runtime behavior for multi-person tone menus remains unverified.
+
+On macOS, Enter now pastes by default and Command-Enter copies; users can swap
+the primary action. Command-Shift-Enter pastes while keeping the picker open.
+The action panel exposes tone/default/action controls; pinned rows have visible
+and accessible markers. The preview offers copying with pin/tone controls.
+
+Core with AI enabled: **82 passed**; desktop: **289 passed**; preview:
+**56 passed**, zero failures. The optimized desktop build also passed after
+moving Command-period interception ahead of native cancel handling. Compiler
+warnings remain. The earlier results above describe the original picker batch.
+
+Final [native macOS acceptance](macos-preferences.json) passed Command-period
+pinning, action-panel unpinning and restart persistence, saved default tone,
+per-use tone without changing that default, primary-action swap/reset, exact
+Unicode copy, insertion into the disposable editor, paste-and-keep-open with
+frontmost-PID verification, query restoration and the disappeared-target error.
+The original clipboard was restored and verified. Raw artifacts:
+`/tmp/xce-3qxhv6j_/`. Optimized binary SHA-256:
+`483b9d7d7876562c2da0ef1511d53f43509fbe2ed4b5923c8bde4ee633783a8e`.
+
+The final Linux ARM64 container build and full Xvfb X11 acceptance passed pin
+and default-tone persistence, exact `👩🏽‍💻` per-use clipboard copying, unchanged
+default tone and restart/unpin/repin behavior. [Retained output](linux-preferences.txt).
+Debug binary SHA-256:
+`5603c0aa596a6fdd016b8ad021421e5395ae72dcd94f1ed56c9d58712f6c1788`.
+
 ## Limits
 
 Catalog names/keywords remain English, though picker UI labels use the existing
 localization system. OS/font support controls visible glyphs. macOS displays up
-to 500 search matches; search finds individual tone variants, but favorites,
-an explicit variant selector and the richer reference layout remain open.
+to 500 search matches. Category navigation, the configurable 6–10-column grid,
+custom keywords, inline colon completion, AI suggestions and localized catalog
+names remain open. Exact reference runtime behavior has not been established.
 Native Windows validation remains open by user choice after GitHub billing
 blocked the validation job. Preview insertion, Wayland, physical keyboard/IME
 and human screen-reader acceptance remain open.

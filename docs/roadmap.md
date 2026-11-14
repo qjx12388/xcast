@@ -97,9 +97,11 @@ File Search adds action-panel Open/Reveal/Quick Look with checked background
 Open/Reveal results and bounded preview ownership/cancellation. Native acceptance
 verifies Open, Finder reveal, preview lifecycle and later preview failure reporting.
 Emoji/symbol search now uses an offline Unicode 17 catalog with CLDR 48 English
-keywords, exact-sequence copy and explicit macOS target-app paste. The preview
-supports search/copy; favorites, variant selection, localized catalog names and
-native Windows acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
+keywords, exact-sequence copy, persistent pins and default/per-use skin tones.
+macOS provides configurable primary copy/paste and paste-and-keep-open; the
+preview supports copying and tone/pin controls. Reference grid/category workflows,
+custom keywords, inline completion, localized catalog names and native Windows
+acceptance remain open ([emoji evidence](evidence/2026-11-14-r2-emoji-symbols/README.md)).
 Platform ports,
 the remaining application actions and richer file/utilities workflows are still
 open. R1's outstanding acceptance gates remain release gates.
@@ -107,6 +109,13 @@ open. R1's outstanding acceptance gates remain release gates.
 - First slice: running-app actions; dedicated file results with metadata/recent
   files, folder navigation/sort, Quick Look, duplicate, terminal, share and AI
   handoff; emoji/symbol search, variants, favorites and target-app insertion.
+  For the emoji workflow, use the [documented reference contract](evidence/2026-11-14-r2-emoji-symbols/reference.md):
+  first persistent pins, default/per-use tones and copy/paste actions; then
+  category navigation and the configurable 6–10-column grid, custom keywords
+  and inline colon completion in XCast inputs. Validate optional AI suggestions
+  separately from the offline picker. Runtime comparison must establish any
+  undocumented ordering, Unicode-copy format and exact interaction details
+  before this row can close.
 - Second slice: calendar agenda/join/create and meeting settings; contacts
   search/create; screenshots with local OCR/text/date search and paste latest;
   camera preview/remembered device. Request permissions at use time and show

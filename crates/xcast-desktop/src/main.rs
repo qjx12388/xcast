@@ -363,11 +363,41 @@ impl Render for ExtensionTooltip {
     }
 }
 
-fn emoji_entries(query: &str) -> Vec<Entry> {
-    xcast_core::emoji_symbols::search(query, 500).into_iter().map(|item| Entry {
+fn emoji_entries(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPreferences) -> Vec<Entry> {
+    xcast_core::emoji_symbols::search_with_preferences(query, 500, preferences).into_iter().map(|item| Entry {
         id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: item.name.clone(),
         subtitle: item.category.clone(), target: item.value.clone(),
     }).collect()
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmojiMenu { CopyTone, PasteTone, DefaultTone, PrimaryAction }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmojiAction { Copy, Paste, PasteKeepOpen }
+
+fn is_emoji_pin_shortcut(key: &gpui::Keystroke) -> bool {
+    key.modifiers.platform && !key.modifiers.shift && !key.modifiers.alt && !key.modifiers.control && key.key == "."
+}
+
+fn emoji_primary_action(primary: xcast_core::emoji_symbols::EmojiPrimaryAction, alternate: bool) -> EmojiAction {
+    match (primary, alternate) {
+        (xcast_core::emoji_symbols::EmojiPrimaryAction::Paste, false) | (xcast_core::emoji_symbols::EmojiPrimaryAction::Copy, true) => EmojiAction::Paste,
+        _ => EmojiAction::Copy,
+    }
+}
+
+fn emoji_tone_choices(value: &str) -> Vec<&'static xcast_core::emoji_symbols::EmojiSymbol> {
+    use xcast_core::emoji_symbols::{preferred_variant, variants, SkinTone};
+    let family = variants(value);
+    let Some(base) = family.iter().find(|item| !item.value.chars().any(|c| ('🏻'..='🏿').contains(&c))) else { return Vec::new(); };
+    let mut choices = vec![*base];
+    for tone in [SkinTone::Light, SkinTone::MediumLight, SkinTone::Medium, SkinTone::MediumDark, SkinTone::Dark] {
+        if let Some(item) = preferred_variant(&base.value, Some(tone)) {
+            if !choices.iter().any(|choice| choice.value == item.value) { choices.push(item); }
+        }
+    }
+    choices
 }
 
 enum Mode {
@@ -1647,12 +1677,28 @@ fn extension_rgba(color: [u8; 4]) -> gpui::Rgba {
 #[cfg(test)]
 mod action_tests {
     #[test]
+    fn emoji_pin_shortcut_does_not_match_cancel_or_modified_keys() {
+        for (key, expected) in [("cmd-.", true), ("escape", false), ("cmd-shift-.", false), ("cmd-alt-.", false), ("ctrl-.", false)] {
+            assert_eq!(super::is_emoji_pin_shortcut(&gpui::Keystroke::parse(key).unwrap()), expected, "{key}");
+        }
+    }
+    #[test]
+    fn emoji_primary_shortcuts_and_tone_choices() {
+        use xcast_core::emoji_symbols::EmojiPrimaryAction;
+        assert!(matches!(super::emoji_primary_action(EmojiPrimaryAction::Paste, false), super::EmojiAction::Paste));
+        assert!(matches!(super::emoji_primary_action(EmojiPrimaryAction::Paste, true), super::EmojiAction::Copy));
+        assert!(matches!(super::emoji_primary_action(EmojiPrimaryAction::Copy, false), super::EmojiAction::Copy));
+        assert!(matches!(super::emoji_primary_action(EmojiPrimaryAction::Copy, true), super::EmojiAction::Paste));
+        assert_eq!(super::emoji_tone_choices("👍").len(), 6);
+        assert_eq!(super::emoji_tone_choices("∑").len(), 1);
+    }
+    #[test]
     fn emoji_results_keep_the_exact_selected_sequence() {
         for value in ["👩‍💻", "👍🏽", "∑"] {
-            let entries = super::emoji_entries(value);
+            let entries = super::emoji_entries(value, &Default::default());
             assert_eq!(entries[0].target, value);
         }
-        assert!(super::emoji_entries("not-a-real-unicode-symbol-query").is_empty());
+        assert!(super::emoji_entries("not-a-real-unicode-symbol-query", &Default::default()).is_empty());
     }
     #[test]
     fn command_shortcuts_preserve_open_modes_and_action_panel() {
@@ -2909,6 +2955,9 @@ struct Launcher {
     action_selection: usize,
     action_panel_open: bool,
     app_action_pending: bool,
+    emoji_preferences: xcast_core::emoji_symbols::EmojiPreferences,
+    emoji_preferences_error: Option<String>,
+    emoji_menu: Option<EmojiMenu>,
     emoji_action_pending: bool,
     emoji_generation: u64,
     tag_option_selection: usize,
@@ -3037,10 +3086,7 @@ impl Launcher {
     fn current_actions(&self) -> serde_json::Value {
         match &self.mode {
             Mode::ExtensionView { view, .. } => extension_actions(view, self.selected).clone(),
-            Mode::EmojiSearch => self.entries.get(self.selected).map(|_| serde_json::json!([
-                {"id":"copy_emoji", "title":crate::i18n::text("Copy to Clipboard"), "shortcut":{"modifiers":[],"key":"enter"}},
-                {"id":"paste_emoji", "title":crate::i18n::text("Paste into Previous Application"), "shortcut":{"modifiers":["cmd"],"key":"enter"}},
-            ])).unwrap_or_else(|| serde_json::json!([])),
+            Mode::EmojiSearch => self.emoji_actions(),
             Mode::FileSearch => self.entries.get(self.selected).map(|_| serde_json::json!([
                 {"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}},
                 {"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}},
@@ -3073,9 +3119,66 @@ impl Launcher {
         }
     }
 
+    fn emoji_actions(&self) -> serde_json::Value {
+        use xcast_core::emoji_symbols::EmojiPrimaryAction;
+        let Some(entry) = self.entries.get(self.selected) else { return serde_json::json!([]); };
+        if let Some(menu) = self.emoji_menu {
+            return match menu {
+                EmojiMenu::CopyTone | EmojiMenu::PasteTone => serde_json::Value::Array(emoji_tone_choices(&entry.target).iter().enumerate().map(|(index, item)| serde_json::json!({"id":format!("variant:{index}"), "title":format!("{}  {}", item.value, item.name)})).collect()),
+                EmojiMenu::DefaultTone => serde_json::Value::Array(["Default", "Light", "Medium-Light", "Medium", "Medium-Dark", "Dark"].iter().enumerate().map(|(index, title)| serde_json::json!({"id":format!("default-tone:{index}"), "title":i18n::text(title)})).collect()),
+                EmojiMenu::PrimaryAction => serde_json::json!([{"id":"primary:paste", "title":i18n::text("Paste")}, {"id":"primary:copy", "title":i18n::text("Copy to Clipboard")}]),
+            };
+        }
+        let copy_first = self.emoji_preferences.primary_action == EmojiPrimaryAction::Copy;
+        let primary = if copy_first { "copy_emoji" } else { "paste_emoji" };
+        let secondary = if copy_first { "paste_emoji" } else { "copy_emoji" };
+        let title = |id| i18n::text(if id == "copy_emoji" { "Copy to Clipboard" } else { "Paste into Previous Application" });
+        let mut actions = vec![
+            serde_json::json!({"id":primary,"title":title(primary),"shortcut":{"modifiers":[],"key":"enter"}}),
+            serde_json::json!({"id":secondary,"title":title(secondary),"shortcut":{"modifiers":["cmd"],"key":"enter"}}),
+            serde_json::json!({"id":"paste_keep_emoji","title":i18n::text("Paste and Keep Open"),"shortcut":{"modifiers":["cmd","shift"],"key":"enter"}}),
+            serde_json::json!({"id":"pin_emoji","title":i18n::text(if self.emoji_preferences.favorites.contains(&entry.target) {"Unpin"} else {"Pin"}),"shortcut":{"modifiers":["cmd"],"key":"."}}),
+        ];
+        if emoji_tone_choices(&entry.target).len() > 1 {
+            actions.push(serde_json::json!({"id":"paste_tone", "title":i18n::text("Paste with Skin Tone"),"shortcut":{"modifiers":["cmd","opt"],"key":"v"}}));
+            actions.push(serde_json::json!({"id":"copy_tone", "title":i18n::text("Copy with Skin Tone"),"shortcut":{"modifiers":["cmd","opt"],"key":"c"}}));
+        }
+        actions.push(serde_json::json!({"id":"default_tone", "title":i18n::text("Default Skin Tone")}));
+        actions.push(serde_json::json!({"id":"primary_action", "title":i18n::text("Primary Action")}));
+        serde_json::Value::Array(actions)
+    }
+
+    fn emoji_open_menu(&mut self, menu: EmojiMenu, cx: &mut Context<Self>) {
+        self.emoji_menu = Some(menu);
+        self.action_panel_open = true;
+        self.action_selection = 0;
+        self.action_query.clear();
+        self.action_input.update(cx, |input, cx| input.set_text("", cx));
+        self.action_panel_scroll.scroll_to_item(0);
+        cx.notify();
+    }
+
+    fn emoji_toggle_pin(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let value = self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone();
+        let mut preferences = self.store.emoji_preferences()?;
+        if let Some(index) = preferences.favorites.iter().position(|item| item == &value) { preferences.favorites.remove(index); }
+        else { preferences.favorites.push(value.clone()); }
+        self.store.set_emoji_preferences(&preferences)?;
+        self.emoji_preferences = preferences;
+        self.emoji_preferences_error = None;
+        self.emoji_generation = self.emoji_generation.wrapping_add(1);
+        let query = self.query.clone();
+        self.refresh_emoji(&query);
+        self.selected = self.entries.iter().position(|item| item.target == value).unwrap_or(0);
+        self.results_scroll.scroll_to_item(self.selected);
+        cx.notify();
+        Ok(())
+    }
+
     fn toggle_action_panel(&mut self, cx: &mut Context<Self>) {
         if !matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }) { return; }
         self.action_panel_open = !self.action_panel_open;
+        self.emoji_menu = None;
         self.ax_focus = None;
         if self.action_panel_open {
             if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
@@ -3092,19 +3195,20 @@ impl Launcher {
     fn refresh_emoji(&mut self, query: &str) {
         if self.query != query { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
         self.query = query.to_owned();
-        self.entries = emoji_entries(query);
+        self.entries = emoji_entries(query, &self.emoji_preferences);
         self.selected = 0;
         self.results_scroll.scroll_to_item(0);
-        self.status = Some("Offline English catalog · up to 500 results · Return copies · ⌘ Return pastes".into());
+        self.status = Some(match &self.emoji_preferences_error { Some(error) => format!("Emoji preferences could not be loaded: {error}"), None => "Offline English catalog · up to 500 results".into() });
     }
 
-    fn emoji_action(&mut self, paste: bool, cx: &mut Context<Self>) -> Result<()> {
+    fn emoji_action(&mut self, action: EmojiAction, value: Option<String>, cx: &mut Context<Self>) -> Result<()> {
+        let paste = action != EmojiAction::Copy;
         if self.emoji_action_pending {
             self.status = Some("Another clipboard action is in progress".into());
             cx.notify();
             return Ok(());
         }
-        let value = self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone();
+        let value = match value { Some(value) => value, None => self.entries.get(self.selected).context("No emoji or symbol selected")?.target.clone() };
         let target = if paste { Some(clipboard::require_paste_target()?) } else { None };
         let generation = self.emoji_generation;
         let query = self.query.clone();
@@ -3112,22 +3216,26 @@ impl Launcher {
         self.status = Some(if paste { "Pasting…" } else { "Copying…" }.into());
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let status = cx.background_executor().spawn(async move {
-                match clipboard::request(&serde_json::json!({"method":"write", "text":value})) {
+            let (status, did_paste) = cx.background_executor().spawn(async move {
+                let mut did_paste = false;
+                let status = match clipboard::request(&serde_json::json!({"method":"write", "text":value})) {
                     Err(error) => format!("Clipboard write failed: {error}"),
                     Ok(_) => match target {
                         None => "Copied to clipboard".into(),
-                        Some(pid) => match clipboard::paste_to_captured_target(pid) {
-                            Ok(()) => "Paste sent to the previous application".into(),
+                        Some(pid) => match if action == EmojiAction::PasteKeepOpen { clipboard::paste_keep_open_to_captured_target(pid) } else { clipboard::paste_to_captured_target(pid) } {
+                            Ok(()) => { did_paste = true; "Paste sent to the previous application".into() },
                             Err(error) => format!("Paste failed: {error}. The selected item remains on the clipboard."),
                         },
                     },
-                }
+                };
+                (status, did_paste)
             }).await;
             let _ = this.update(cx, |launcher, cx| {
                 launcher.emoji_action_pending = false;
                 if matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation && launcher.query == query {
                     launcher.status = Some(status);
+                } else if did_paste && action == EmojiAction::Paste {
+                    cx.activate(true);
                 }
                 cx.notify();
             });
@@ -3155,6 +3263,32 @@ impl Launcher {
         let Some(entry) = self.entries.get(self.selected).cloned() else { return Ok(()); };
         self.action_panel_open = false;
         self.action_selection = 0;
+        if matches!(self.mode, Mode::EmojiSearch) {
+            let menu = self.emoji_menu.take();
+            if let Some(index) = id.strip_prefix("variant:").and_then(|n| n.parse::<usize>().ok()) {
+                let value = emoji_tone_choices(&entry.target).get(index).context("Invalid skin tone")?.value.clone();
+                return self.emoji_action(if menu == Some(EmojiMenu::PasteTone) { EmojiAction::Paste } else { EmojiAction::Copy }, Some(value), cx);
+            }
+            if let Some(index) = id.strip_prefix("default-tone:").and_then(|n| n.parse::<usize>().ok()) {
+                use xcast_core::emoji_symbols::SkinTone;
+                let tones = [None, Some(SkinTone::Light), Some(SkinTone::MediumLight), Some(SkinTone::Medium), Some(SkinTone::MediumDark), Some(SkinTone::Dark)];
+                let mut prefs = self.store.emoji_preferences()?;
+                prefs.default_skin_tone = *tones.get(index).context("Invalid skin tone")?;
+                self.store.set_emoji_preferences(&prefs)?;
+                self.emoji_preferences = prefs;
+                self.emoji_preferences_error = None;
+                self.emoji_generation = self.emoji_generation.wrapping_add(1);
+                let query = self.query.clone(); self.refresh_emoji(&query);
+                cx.notify(); return Ok(());
+            }
+            if id == "primary:paste" || id == "primary:copy" {
+                let mut prefs = self.store.emoji_preferences()?;
+                prefs.primary_action = if id == "primary:paste" { xcast_core::emoji_symbols::EmojiPrimaryAction::Paste } else { xcast_core::emoji_symbols::EmojiPrimaryAction::Copy };
+                self.store.set_emoji_preferences(&prefs)?; self.emoji_preferences = prefs; self.emoji_preferences_error = None;
+                self.emoji_generation = self.emoji_generation.wrapping_add(1);
+                cx.notify(); return Ok(());
+            }
+        }
         match id {
             "open" => self.launch(cx)?,
             "favorite" => {
@@ -3166,8 +3300,14 @@ impl Launcher {
                 self.selected = self.entries.iter().position(|item| item.id == entry.id).unwrap_or(0);
                 self.results_scroll.scroll_to_item(self.selected);
             }
-            "copy_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(false, cx)?,
-            "paste_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(true, cx)?,
+            "copy_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::Copy, None, cx)?,
+            "paste_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::Paste, None, cx)?,
+            "paste_keep_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::PasteKeepOpen, None, cx)?,
+            "pin_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_toggle_pin(cx)?,
+            "copy_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::CopyTone, cx),
+            "paste_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PasteTone, cx),
+            "default_tone" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::DefaultTone, cx),
+            "primary_action" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::PrimaryAction, cx),
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
             "reveal" => { Command::new("/usr/bin/open").arg("-R").arg(&entry.target).spawn()?; }
             "quick_look" if matches!(self.mode, Mode::FileSearch) => {
@@ -3368,6 +3508,19 @@ impl Launcher {
                 return;
             }
         }
+        if matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open && event.keystroke.modifiers.platform {
+            let key = event.keystroke.key.as_str();
+            if is_emoji_pin_shortcut(&event.keystroke) {
+                if let Err(error) = self.emoji_toggle_pin(cx) { self.status = Some(format!("Emoji preferences could not be saved: {error}")); }
+                cx.notify(); return;
+            }
+            if event.keystroke.modifiers.alt && !event.keystroke.modifiers.shift && matches!(key, "c" | "v") {
+                if self.entries.get(self.selected).is_some_and(|entry| emoji_tone_choices(&entry.target).len() > 1) {
+                    self.emoji_open_menu(if key == "c" { EmojiMenu::CopyTone } else { EmojiMenu::PasteTone }, cx);
+                }
+                return;
+            }
+        }
         if self.action_panel_open {
             if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
                 let actions = self.current_actions();
@@ -3525,7 +3678,7 @@ impl Launcher {
             }
             match event.keystroke.key.as_str() {
                 "enter" if matches!(self.mode, Mode::EmojiSearch) => {
-                    if let Err(error) = self.emoji_action(true, cx) { self.status = Some(format!("{} {error}", i18n::text("Paste failed:"))); }
+                    if let Err(error) = self.emoji_action(if event.keystroke.modifiers.shift { EmojiAction::PasteKeepOpen } else { emoji_primary_action(self.emoji_preferences.primary_action, true) }, None, cx) { self.status = Some(format!("{} {error}", i18n::text("Paste failed:"))); }
                 }
                 "enter" if matches!(self.mode, Mode::FileSearch) => {
                     if let Some(entry) = self.entries.get(self.selected) {
@@ -5863,6 +6016,7 @@ impl Launcher {
     }
 
     fn set_mode(&mut self, mode: Mode, text: &str, placeholder: &str, cx: &mut Context<Self>) {
+        self.emoji_menu = None;
         if matches!(self.mode, Mode::EmojiSearch) { self.emoji_generation = self.emoji_generation.wrapping_add(1); }
         self.ai_generation.fetch_add(1, Ordering::Relaxed);
         if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAi"].is_string()) {
@@ -6439,7 +6593,7 @@ impl Launcher {
                         .into(),
                 );
             }
-            Mode::EmojiSearch => return self.emoji_action(false, cx),
+            Mode::EmojiSearch => return self.emoji_action(emoji_primary_action(self.emoji_preferences.primary_action, false), None, cx),
             Mode::Search | Mode::FileSearch => return self.launch(cx),
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
@@ -9432,7 +9586,7 @@ impl Render for Launcher {
                         div().max_w(px(88.)).overflow_hidden().text_ellipsis().text_size(px(12.)).text_color(colors.muted).child(pref.alias.clone())))
                     .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
                         div().max_w(px(150.)).overflow_hidden().text_ellipsis().text_size(px(11.)).text_color(colors.muted).child(pref.hotkey.clone())))
-                    .when(self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
+                    .when((matches!(self.mode, Mode::EmojiSearch) && self.emoji_preferences.favorites.contains(&entry.target)) || self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
                         div().text_color(colors.muted).text_size(px(12.)).child("★")))
                     .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
             }).collect::<Vec<_>>();
@@ -11146,7 +11300,7 @@ impl Render for Launcher {
                                     _ => "Open",
                                 },
                                 Mode::FileSearch => "Open File",
-                                Mode::EmojiSearch => "Copy to Clipboard",
+                                Mode::EmojiSearch => if self.emoji_preferences.primary_action == xcast_core::emoji_symbols::EmojiPrimaryAction::Copy { "Copy to Clipboard" } else { "Paste into Previous Application" },
                                 Mode::ClipboardHistory => "Paste",
                                 Mode::Note { .. } => "Save Note",
                                 Mode::ConfirmDelete { .. } => "Delete",
@@ -11159,7 +11313,7 @@ impl Render for Launcher {
                                 if let Err(error) = result { this.status = Some(crate::i18n::text(&format!("Action failed: {error}"))); }
                                 cx.notify();
                             })))))
-                    .when(matches!(self.mode, Mode::Search) && !self.entries.is_empty(), |row| row.child(
+                    .when(matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !self.entries.is_empty(), |row| row.child(
                         div().id("launcher-actions").relative().child(accessibility::frame("actions"))
                             .border_l_1().border_color(colors.divider).pl_3().flex().items_center().gap_2()
                             .h(px(28.)).cursor_pointer().text_size(px(12.)).child(crate::i18n::text("Actions")).child(shortcut_badges("⌘K", colors))
@@ -11844,6 +11998,8 @@ fn main() -> Result<()> {
                             settings_parent: None,
                             command_settings_parent: None,
                             search_parent: None,
+                            emoji_preferences_error: store.emoji_preferences().err().map(|error| error.to_string()),
+                            emoji_preferences: store.emoji_preferences().unwrap_or_default(),
                             store,
                             input,
                             action_input,
@@ -11871,6 +12027,7 @@ fn main() -> Result<()> {
                             action_selection: 0,
                             action_panel_open: false,
                             app_action_pending: false,
+                            emoji_menu: None,
                             emoji_action_pending: false,
                             emoji_generation: 0,
                             tag_option_selection: 0,
@@ -11942,6 +12099,15 @@ fn main() -> Result<()> {
                         && event.keystroke.key == ","
                     {
                         launcher.open_settings(cx);
+                        return true;
+                    }
+                    // macOS can interpret Command-period as cancel before the input's
+                    // bubbling key handler sees it. Handle the picker shortcut here.
+                    if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open && is_emoji_pin_shortcut(&event.keystroke) {
+                        if let Err(error) = launcher.emoji_toggle_pin(cx) {
+                            launcher.status = Some(format!("Emoji preferences could not be saved: {error}"));
+                        }
+                        cx.notify();
                         return true;
                     }
                     let Mode::ExtensionView { view, .. } = &launcher.mode else {

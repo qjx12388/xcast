@@ -195,6 +195,7 @@ impl Store {
         store.init_calculator_history()?;
         store.init_launcher_sync()?;
         store.init_text_expansion()?;
+        store.init_emoji_preferences()?;
         store.init_sharing()?;
         #[cfg(unix)]
         if path != Path::new(":memory:") {

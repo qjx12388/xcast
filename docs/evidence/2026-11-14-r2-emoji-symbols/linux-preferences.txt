@@ -1,0 +1,23 @@
+Linux ARM64 container / Xvfb X11 acceptance, 2026-11-14
+
+Build: docker image xcast-linux-test:1.99.1, cargo build --locked --offline -p xcast-launcher
+   Compiling xcast-launcher v0.0.1 (/work/crates/xcast-launcher)
+   Compiling xcast-core v0.0.1 (/work/crates/xcast-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 13.43s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 3`
+
+Binary SHA-256: 5603c0aa596a6fdd016b8ad021421e5395ae72dcd94f1ed56c9d58712f6c1788  /target/debug/xcast-launcher
+
+Acceptance: xcast-icon-acceptance:local, xvfb-run -a -s "-screen 0 1280x800x24" python3 scripts/acceptance/cross-platform-linux.py /target/debug/xcast-launcher
+PASS: X11 command shortcut conflict/create/use/edit/restart/clear and alias preservation
+PASS: X11 alias create/search/edit/cancel/clear
+PASS: X11 emoji search copies the complete Unicode sequence
+PASS: X11 emoji pin/default persistence and per-use tone copy
+PASS: X11 emoji preferences restored and pin toggles after restart
+PASS: X11 delete releases shortcut, reassign and restart
+PASS: native application icon rendered in the real X11 window
+PASS: nonblank rendered content/X11 create/save/search/favorite/restart/edit/delete confirmation/calculator clipboard/native application launch/hotkey input
+PASS: per-user Linux installer and GIO launch with spaces, $, %, backslash and quotes in HOME
+
+Virtual X11 only; physical desktop, Wayland and Windows were not tested.

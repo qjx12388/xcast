@@ -697,7 +697,7 @@
   "Dark": [
     "深色",
     "深色",
-    "ダーク"
+    "暗い"
   ],
   "Date picker failed: {result:?}": [
     "日期选择器失败：{result:?}",
@@ -1297,7 +1297,7 @@
   "Light": [
     "浅色",
     "淺色",
-    "ライト"
+    "明るい"
   ],
   "Load more": [
     "加载更多",
@@ -1851,8 +1851,8 @@
   ],
   "Pin": [
     "固定",
-    "固定",
-    "固定"
+    "釘選",
+    "ピン留め"
   ],
   "Pin or unpin": [
     "固定或取消固定",
@@ -2831,8 +2831,8 @@
   ],
   "Unpin": [
     "取消固定",
-    "取消固定",
-    "固定を解除"
+    "取消釘選",
+    "ピン留め解除"
   ],
   "Unreferenced data · may be needed for manual recovery": [
     "未引用的数据 · 手动恢复时可能需要",
@@ -3828,5 +3828,80 @@
     "粘贴失败：",
     "貼上失敗：",
     "ペーストに失敗しました:"
+  ],
+  "Copy with Skin Tone": [
+    "按肤色复制",
+    "依膚色複製",
+    "肌の色を選んでコピー"
+  ],
+  "Paste with Skin Tone": [
+    "按肤色粘贴",
+    "依膚色貼上",
+    "肌の色を選んでペースト"
+  ],
+  "Default Skin Tone": [
+    "默认肤色",
+    "預設膚色",
+    "デフォルトの肌の色"
+  ],
+  "Default": [
+    "默认",
+    "預設",
+    "デフォルト"
+  ],
+  "Medium-Light": [
+    "中浅色",
+    "中淺色",
+    "やや明るい"
+  ],
+  "Medium": [
+    "中等",
+    "中等",
+    "中間"
+  ],
+  "Medium-Dark": [
+    "中深色",
+    "中深色",
+    "やや暗い"
+  ],
+  "Primary Action": [
+    "主要操作",
+    "主要操作",
+    "主な操作"
+  ],
+  "Paste and Keep Open": [
+    "粘贴并保持打开",
+    "貼上並保持開啟",
+    "ペーストして開いたままにする"
+  ],
+  "Offline English catalog · up to 500 results": [
+    "离线英语目录 · 最多 500 条结果",
+    "離線英語目錄 · 最多 500 筆結果",
+    "オフライン英語カタログ · 最大 500 件"
+  ],
+  "Emoji preferences could not be loaded: {error}": [
+    "无法加载表情偏好设置：{error}",
+    "無法載入表情偏好設定：{error}",
+    "絵文字の設定を読み込めませんでした: {error}"
+  ],
+  "Emoji preferences could not be saved: {error}": [
+    "无法保存表情偏好设置：{error}",
+    "無法儲存表情偏好設定：{error}",
+    "絵文字の設定を保存できませんでした: {error}"
+  ],
+  "↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin": [
+    "↑↓ · 选择   Enter · 复制   Esc · 返回   Ctrl+. · 固定/取消固定",
+    "↑↓ · 選擇   Enter · 複製   Esc · 返回   Ctrl+. · 釘選/取消釘選",
+    "↑↓ · 選択   Enter · コピー   Esc · 戻る   Ctrl+. · ピン留め/解除"
+  ],
+  "↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone": [
+    "↑↓ · 选择   Enter · 复制   Esc · 返回   Ctrl+. · 固定/取消固定   Ctrl+Alt+C · 肤色   Ctrl+Shift+T · 默认肤色",
+    "↑↓ · 選擇   Enter · 複製   Esc · 返回   Ctrl+. · 釘選/取消釘選   Ctrl+Alt+C · 膚色   Ctrl+Shift+T · 預設膚色",
+    "↑↓ · 選択   Enter · コピー   Esc · 戻る   Ctrl+. · ピン留め/解除   Ctrl+Alt+C · 肌の色   Ctrl+Shift+T · デフォルトの肌の色"
+  ],
+  "Pinned": [
+    "已固定",
+    "已釘選",
+    "ピン留め済み"
   ]
 }

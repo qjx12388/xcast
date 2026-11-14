@@ -111,6 +111,11 @@ pub fn paste_keep_open() -> Result<()> {
     if target_pid == 0 || target_pid == std::process::id() {
         bail!("clipboard paste target is unavailable; activate the target application first");
     }
+    paste_keep_open_to_captured_target(target_pid)
+}
+
+pub fn paste_keep_open_to_captured_target(target_pid: u32) -> Result<()> {
+    validate_paste_target(target_pid)?;
     let script = "on run argv\nset xcastPid to item 1 of argv as integer\nset targetPid to item 2 of argv as integer\nset failure to \"\"\ntell application \"System Events\"\nset xcastProcess to first application process whose unix id is xcastPid\ntry\nset targetProcess to first application process whose unix id is targetPid\nif (unix id of targetProcess) is xcastPid then error \"invalid paste target\"\nset visible of xcastProcess to false\ndelay 0.2\nset frontmost of targetProcess to true\ndelay 0.1\nif (frontmost of targetProcess) is false then error \"paste target could not be activated\"\nkeystroke \"v\" using command down\ndelay 0.1\non error errMsg\nset failure to errMsg\nend try\ntry\nset visible of xcastProcess to true\nset frontmost of xcastProcess to true\non error restoreError\nif failure is \"\" then set failure to restoreError\nend try\nif failure is not \"\" then error failure\nend tell\nend run";
     let output = Command::new("/usr/bin/osascript")
         .arg("-e")

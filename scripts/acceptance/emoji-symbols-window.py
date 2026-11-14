@@ -57,17 +57,48 @@ def adopt(value):
     if first != second or first['count'] != owned+1 or first['items'] != expected:
         raise RuntimeError('Clipboard write was not uniquely attributable to acceptance; current clipboard retained')
     owned, owned_items = first['count'], first['items']
+def wait_write(value):
+    expected = [[['public.utf8-plain-text', f.encoded(value)]]]
+    def ready():
+        try:
+            current = f.board({'op':'read'})
+            return current['count'] == owned+1 and current['items'] == expected
+        except subprocess.CalledProcessError:
+            # The writer can change the board between the read's two count checks.
+            return False
+    wait(ready, 'expected clipboard write')
+    adopt(value)
 def search(query, name):
     act('set','input',query)
     wait(lambda:has(name), 'search result '+name)
     rows=tree()
     assert any(str(row.get('id','')).startswith('entry:emoji:') and row.get('selected') and name.lower() in str(row).lower() for row in rows), 'expected first result '+name
 
+def picker():
+    act('set','input','Search Emoji & Symbols')
+    wait(lambda:any(row.get('id')=='entry:xcast:emoji-symbols' for row in tree()),'discover command')
+    act('focus','input'); key(36)
+    wait(lambda:any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'picker results')
+def restart_picker():
+    global gui
+    gui.terminate(); gui.wait(timeout=8)
+    with (out/'gui.log').open('a') as log:
+        gui=subprocess.Popen([str(binary)],env=env,stdout=log,stderr=subprocess.STDOUT)
+    wait(lambda:any(row.get('id')=='input' for row in tree()),'restarted launcher')
+    picker()
+def choose(index):
+    for _ in range(index): key(125)
+    key(36)
+def open_setting(label, index):
+    key(40,'using command down')
+    wait(lambda:has(label),'setting '+label)
+    choose(index)
+def first_result():
+    return next((row.get('id') for row in tree() if str(row.get('id','')).startswith('entry:emoji:')), None)
 def copy(query, name, value):
     global wrote
-    search(query,name); check_owned(); wrote=True; key(36)
-    wait(lambda:has('Copied to clipboard'), 'copy status')
-    adopt(value)
+    search(query,name); check_owned(); wrote=True; key(36,'using command down')
+    wait_write(value)
 
 try:
     with (out/'gui.log').open('w') as log:
@@ -84,6 +115,42 @@ try:
     copy('united states flag','flag: United States','🇺🇸')
     copy('thumbs up: medium skin tone','thumbs up: medium skin tone','👍🏽')
     copy('Ⓐ','circled latin capital letter a','Ⓐ')
+    # Pin an item beyond the initial browse limit and prove persistence and removal.
+    search('∑','n-ary summation'); key(47,'using command down')
+    act('set','input','')
+    wait(lambda:first_result()=='entry:emoji:∑','pinned item leads browse')
+    restart_picker()
+    wait(lambda:first_result()=='entry:emoji:∑','pin survives restart')
+    search('∑','n-ary summation'); open_setting('Unpin',3)
+    act('set','input','')
+    wait(lambda:first_result() != 'entry:emoji:∑','unpin updates browse')
+    restart_picker()
+    wait(lambda:first_result() != 'entry:emoji:∑','unpin survives restart')
+    # Set medium as the default, then use a light variant once without changing it.
+    search('👍','thumbs up')
+    open_setting('Default Skin Tone',6)
+    wait(lambda:has('Medium-Light') and has('Medium-Dark'),'default tone choices')
+    choose(3)
+    search('thumbs up','thumbs up: medium skin tone')
+    restart_picker()
+    search('thumbs up','thumbs up: medium skin tone')
+    check_owned(); key(8,'using {command down, option down}')
+    wait(lambda:has('thumbs up: light skin tone'),'copy tone choices')
+    wrote=True; choose(1)
+    wait_write('👍🏻')
+    search('thumbs up','thumbs up: medium skin tone')
+    # Change the primary action to copy, exercise Enter, and restore paste.
+    open_setting('Primary Action',7)
+    wait(lambda:has('Paste') and has('Copy to Clipboard'),'primary action choices')
+    choose(1)
+    search('thumbs up','thumbs up: medium skin tone'); check_owned(); wrote=True; key(36)
+    wait_write('👍🏽')
+    open_setting('Primary Action',7)
+    wait(lambda:has('Paste') and has('Copy to Clipboard'),'primary action choices for reset')
+    choose(0)
+    open_setting('Default Skin Tone',6)
+    wait(lambda:has('Medium-Light') and has('Medium-Dark'),'default tone choices for reset')
+    choose(0)
     # Return to the launcher and ensure the original command query survives.
     key(53)
     wait(lambda:any(row.get('id')=='input' and 'Search Emoji & Symbols' in str(row.get('value','')) for row in tree()),'launcher query preserved')
@@ -104,12 +171,26 @@ try:
     wait(lambda:any(row.get('id')=='entry:xcast:emoji-symbols' for row in tree()),'discover command after activation')
     act('focus','input'); key(36); wait(lambda:any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'picker after activation')
     search('woman technologist','woman technologist'); check_owned(); wrote=True
-    key(36,'using command down')
+    key(36)
     wait(lambda:result_path.read_text()=='👩‍💻','paste inserted in editor')
     adopt('👩‍💻')
-    result_path.unlink()
-    # Capture the owned editor, then remove it before requesting paste.
+    # Restart with the owned editor frontmost, then use the keep-open action.
     wait(lambda:f.front_pid()==fixture.pid,'editor frontmost after paste')
+    gui.terminate(); gui.wait(timeout=8)
+    wait(lambda:f.front_pid()==fixture.pid,'editor frontmost for keep-open')
+    with (out/'gui.log').open('a') as log:
+        gui=subprocess.Popen([str(binary)],env=env,stdout=log,stderr=subprocess.STDOUT)
+    wait(lambda:f.front_pid()==gui.pid and any(row.get('id')=='input' for row in tree()),'launcher for keep-open')
+    act('set','input','Search Emoji & Symbols')
+    wait(lambda:any(row.get('id')=='entry:xcast:emoji-symbols' for row in tree()),'command for keep-open')
+    act('focus','input'); key(36)
+    wait(lambda:any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'picker for keep-open')
+    search('woman technologist','woman technologist'); check_owned()
+    key(36,'using {command down, shift down}')
+    wait(lambda:result_path.read_text()=='👩‍💻👩‍💻','keep-open paste inserted')
+    adopt('👩‍💻')
+    wait(lambda:f.front_pid()==gui.pid and any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'picker remains open')
+    # Capture the owned editor, then remove it before requesting paste.
     gui.terminate(); gui.wait(timeout=8)
     subprocess.run(['osascript','-e',f'tell application "System Events"\nset frontmost of first application process whose unix id is {fixture.pid} to true\nend tell'],check=True)
     wait(lambda:f.front_pid()==fixture.pid,'editor frontmost for stale target')
@@ -122,10 +203,10 @@ try:
     wait(lambda:any(str(row.get('id','')).startswith('entry:emoji:') for row in tree()),'picker for stale target')
     search('woman technologist','woman technologist')
     fixture.terminate(); fixture.wait(timeout=8)
-    check_owned(); key(36,'using command down')
+    check_owned(); key(36)
     wait(lambda:has('Paste failed'), 'visible unavailable target error')
     adopt('👩‍💻')
-    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'unavailable_target_error':True,'query_preserved':True}
+    result={'passed':True,'sha256':hashlib.sha256(binary.read_bytes()).hexdigest(), 'command_discovery':True,'browse':True,'multiword_search':True,'action_panel':True,'copy_zwj_flag_skin_tone_uppercase_symbol':True,'paste_to_disposable_target':True,'paste_keep_open':True,'unavailable_target_error':True,'query_preserved':True,'pin_and_unpin_persist':True,'default_tone_persists':True,'per_use_tone_preserves_default':True,'primary_action_preference':True}
     (out/'result.json').write_text(json.dumps(result,indent=2)+'\n'); print(json.dumps(result),flush=True); complete=True
 finally:
     for process in (gui,fixture):

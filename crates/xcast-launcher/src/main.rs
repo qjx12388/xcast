@@ -48,6 +48,9 @@ enum Action {
     Save,
     Cancel,
     ConfirmDelete,
+    EmojiPin,
+    EmojiVariants,
+    EmojiDefaultTone,
 }
 struct Editor {
     id: String,
@@ -78,6 +81,9 @@ struct Launcher {
     alias_editor: Option<AliasEditor>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
+    emoji_preferences: xcast_core::emoji_symbols::EmojiPreferences,
+    emoji_variant_source: Option<String>,
+    emoji_variant_query: String,
     root_query: String,
     root_selected_id: Option<String>,
     pending_delete: Option<Entry>,
@@ -140,6 +146,9 @@ impl Launcher {
             alias_editor: None,
             ai: None,
             emoji_picker: false,
+            emoji_preferences: Default::default(),
+            emoji_variant_source: None,
+            emoji_variant_query: String::new(),
             root_query: String::new(),
             root_selected_id: None,
             pending_delete: None,
@@ -157,7 +166,19 @@ impl Launcher {
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
         if self.emoji_picker {
-            self.results = emoji_results(self.input.read(cx).text());
+            self.results = if let Some(source) = &self.emoji_variant_source {
+                let family = xcast_core::emoji_symbols::variants(source);
+                let query = self.input.read(cx).text();
+                if query.trim().is_empty() {
+                    family.into_iter().map(emoji_entry).collect()
+                } else {
+                    let members: HashSet<_> = family.iter().map(|entry| entry.value.as_str()).collect();
+                    xcast_core::emoji_symbols::search(query, usize::MAX).into_iter()
+                        .filter(|entry| members.contains(entry.value.as_str())).map(emoji_entry).collect()
+                }
+            } else {
+                emoji_results(self.input.read(cx).text(), &self.emoji_preferences)
+            };
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             cx.notify();
             return;
@@ -336,10 +357,18 @@ impl Launcher {
         if self.emoji_picker && entry.id.starts_with("emoji:") {
             cx.write_to_clipboard(ClipboardItem::new_string(entry.target));
             self.status = format!("{} {}", i18n::text("Copied"), entry.title);
+            if self.emoji_variant_source.is_some() {
+                self.leave_emoji_variants(cx);
+            }
             cx.notify();
             return;
         }
         if entry.id == "xcast:emoji-symbols" {
+            match self.store.emoji_preferences() {
+                Ok(preferences) => self.emoji_preferences = preferences,
+                Err(error) => { self.status = error.to_string(); cx.notify(); return; }
+            }
+            self.emoji_variant_source = None;
             self.root_query = self.input.read(cx).text().to_owned();
             self.root_selected_id = self.results.get(self.selected).map(|entry| entry.id.clone());
             self.emoji_picker = true;
@@ -407,10 +436,60 @@ impl Launcher {
         self.refresh(cx);
     }
 
+    fn leave_emoji_variants(&mut self, cx: &mut Context<Self>) {
+        let source = self.emoji_variant_source.take();
+        let query = std::mem::take(&mut self.emoji_variant_query);
+        self.input.update(cx, |input, cx| input.set_text(&query, cx));
+        self.refresh(cx);
+        let id = source.map(|value| format!("emoji:{value}"));
+        self.selected = selection_after_refresh(&self.results, id.as_deref(), 0);
+        self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
+    }
+
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        let pinned_id = if matches!(action, Action::EmojiPin) {
+            self.results.get(self.selected).map(|entry| entry.id.clone())
+        } else { None };
         self.status.clear();
         let result = (|| -> Result<()> {
             match action {
+                Action::EmojiPin => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        let mut preferences = self.store.emoji_preferences()?;
+                        if let Some(index) = preferences.favorites.iter().position(|value| value == &entry.target) {
+                            preferences.favorites.remove(index);
+                        } else {
+                            preferences.favorites.push(entry.target.clone());
+                        }
+                        self.store.set_emoji_preferences(&preferences)?;
+                        self.emoji_preferences = preferences;
+                    }
+                }
+                Action::EmojiVariants => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        if xcast_core::emoji_symbols::variants(&entry.target).len() > 1 {
+                            self.emoji_variant_source = Some(entry.target.clone());
+                            self.emoji_variant_query = self.input.read(cx).text().to_owned();
+                            self.input.update(cx, |input, cx| input.set_text("", cx));
+                            self.selected = 0;
+                            self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        }
+                    }
+                }
+                Action::EmojiDefaultTone => {
+                    use xcast_core::emoji_symbols::SkinTone;
+                    let mut preferences = self.store.emoji_preferences()?;
+                    preferences.default_skin_tone = match preferences.default_skin_tone {
+                        None => Some(SkinTone::Light),
+                        Some(SkinTone::Light) => Some(SkinTone::MediumLight),
+                        Some(SkinTone::MediumLight) => Some(SkinTone::Medium),
+                        Some(SkinTone::Medium) => Some(SkinTone::MediumDark),
+                        Some(SkinTone::MediumDark) => Some(SkinTone::Dark),
+                        Some(SkinTone::Dark) => None,
+                    };
+                    self.store.set_emoji_preferences(&preferences)?;
+                    self.emoji_preferences = preferences;
+                }
                 Action::Link | Action::Snippet | Action::Note => {
                     let kind = match action {
                         Action::Link => EntryKind::Quicklink,
@@ -565,6 +644,10 @@ impl Launcher {
             self.status = error.to_string();
         }
         self.refresh(cx);
+        if pinned_id.is_some() {
+            self.selected = selection_after_refresh(&self.results, pinned_id.as_deref(), self.selected);
+            self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
+        }
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -602,8 +685,20 @@ impl Launcher {
             return;
         }
         if key.modifiers.control || key.modifiers.platform {
-            if self.emoji_picker && !(key.key == "t" || (key.key == "l" && key.modifiers.shift)) {
-                return;
+            if self.emoji_picker {
+                let action = if key.key == "." && self.emoji_variant_source.is_none() {
+                    Some(Action::EmojiPin)
+                } else if key.key == "c" && key.modifiers.alt && self.emoji_variant_source.is_none() {
+                    Some(Action::EmojiVariants)
+                } else if key.key == "t" && key.modifiers.shift && self.emoji_variant_source.is_none() {
+                    Some(Action::EmojiDefaultTone)
+                } else { None };
+                if let Some(action) = action {
+                    self.action(action, window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if !(key.key == "t" || (key.key == "l" && key.modifiers.shift)) { return; }
             }
             let action = match key.key.as_str() {
                 "q" => {
@@ -641,7 +736,9 @@ impl Launcher {
             return;
         }
         if key.key == "escape" {
-            if self.emoji_picker {
+            if self.emoji_picker && self.emoji_variant_source.is_some() {
+                self.leave_emoji_variants(cx);
+            } else if self.emoji_picker {
                 self.emoji_picker = false;
                 self.status.clear();
                 let query = std::mem::take(&mut self.root_query);
@@ -951,6 +1048,16 @@ impl Render for Launcher {
                     },
                 )));
             }
+            if self.emoji_picker && self.emoji_variant_source.is_none() {
+                let selected = self.results.get(self.selected);
+                let pinned = selected.is_some_and(|entry| self.emoji_preferences.favorites.contains(&entry.target));
+                let supports_tone = selected.is_some_and(|entry| xcast_core::emoji_symbols::variants(&entry.target).len() > 1);
+                content = content.child(div().flex().gap_2().px_4().py_2().text_sm()
+                    .child(self.button(if pinned { "Unpin" } else { "Pin" }, Action::EmojiPin, cx))
+                    .when(supports_tone, |row| row.child(self.button("Copy with Skin Tone", Action::EmojiVariants, cx)))
+                    .child(self.button("Default Skin Tone", Action::EmojiDefaultTone, cx))
+                    .child(div().py_2().child(i18n::text(emoji_tone_name(self.emoji_preferences.default_skin_tone)))));
+            }
             if !self.emoji_picker {
             content = content.child(
                 div()
@@ -1000,7 +1107,7 @@ impl Render for Launcher {
                 .text_xs()
                 .text_color(colors.muted)
                 .child(if self.emoji_picker {
-                    i18n::text("↑↓ · Select   Enter · Copy   Esc · Back")
+                    i18n::text("↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone")
                 } else { format!(
                     "Ctrl+L/S/N · {} / {} / {}   ↑↓ · {}   Enter · {}",
                     i18n::text("Quicklink"),
@@ -1032,14 +1139,31 @@ impl Render for Launcher {
     }
 }
 
-fn emoji_results(query: &str) -> Vec<Entry> {
-    xcast_core::emoji_symbols::search(query, usize::MAX).into_iter().map(|symbol| Entry {
+fn emoji_entry(symbol: &xcast_core::emoji_symbols::EmojiSymbol) -> Entry {
+    Entry {
         id: format!("emoji:{}", symbol.value),
         kind: EntryKind::Command,
         title: symbol.name.clone(),
         subtitle: symbol.category.clone(),
         target: symbol.value.clone(),
-    }).collect()
+    }
+}
+
+fn emoji_results(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPreferences) -> Vec<Entry> {
+    xcast_core::emoji_symbols::search_with_preferences(query, usize::MAX, preferences)
+        .into_iter().map(emoji_entry).collect()
+}
+
+fn emoji_tone_name(tone: Option<xcast_core::emoji_symbols::SkinTone>) -> &'static str {
+    use xcast_core::emoji_symbols::SkinTone;
+    match tone {
+        None => "Default",
+        Some(SkinTone::Light) => "Light",
+        Some(SkinTone::MediumLight) => "Medium-Light",
+        Some(SkinTone::Medium) => "Medium",
+        Some(SkinTone::MediumDark) => "Medium-Dark",
+        Some(SkinTone::Dark) => "Dark",
+    }
 }
 
 fn selection_after_refresh(results: &[Entry], selected_id: Option<&str>, fallback: usize) -> usize {
@@ -1291,11 +1415,27 @@ mod ai_cli_tests {
 
     #[test]
     fn emoji_results_preserve_complete_unicode_sequences() {
-        let results = emoji_results("woman technologist");
+        let results = emoji_results("woman technologist", &Default::default());
         let symbol = results.iter().find(|entry| entry.target == "👩‍💻").unwrap();
         assert!(!symbol.title.is_empty());
         assert!(!symbol.subtitle.is_empty());
-        assert_eq!(emoji_results("👩‍💻")[0].target, "👩‍💻");
+        assert_eq!(emoji_results("👩‍💻", &Default::default())[0].target, "👩‍💻");
+    }
+
+    #[test]
+    fn emoji_results_apply_saved_pin_and_default_tone() {
+        use xcast_core::emoji_symbols::SkinTone;
+        let preferences = xcast_core::emoji_symbols::EmojiPreferences {
+            favorites: vec!["👍🏽".into()],
+            default_skin_tone: Some(SkinTone::Light),
+            ..Default::default()
+        };
+        let results = emoji_results("thumbs", &preferences);
+        assert_eq!(results[0].target, "👍🏽");
+        assert!(results.iter().any(|entry| entry.target == "👍🏻"));
+        assert_eq!(emoji_results("👍", &preferences)[0].target, "👍");
+        let variants: Vec<_> = xcast_core::emoji_symbols::variants("👩‍💻").into_iter().map(emoji_entry).collect();
+        assert!(variants.iter().any(|entry| entry.target == "👩🏽‍💻"));
     }
 
     #[test]

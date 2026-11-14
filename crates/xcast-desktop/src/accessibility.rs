@@ -389,7 +389,9 @@ impl Launcher {
                 Mode::Search | Mode::FileSearch | Mode::EmojiSearch => {
                     for (index, entry) in self.entries.iter().enumerate() {
                         let id = format!("entry:{}", entry.id);
-                        let mut item = node(&id, "AXButton", &crate::i18n::entry_title(entry), &crate::i18n::entry_subtitle(entry));
+                        let subtitle = crate::i18n::entry_subtitle(entry);
+                        let description = if matches!(self.mode, Mode::EmojiSearch) && self.emoji_preferences.favorites.contains(&entry.target) { format!("{} · {}", subtitle, crate::i18n::text("Pinned")) } else { subtitle };
+                        let mut item = node(&id, "AXButton", &crate::i18n::entry_title(entry), &description);
                         item["press"] = json!(true);
                         item["selected"] = json!(index == self.selected);
                         nodes.push(item);
