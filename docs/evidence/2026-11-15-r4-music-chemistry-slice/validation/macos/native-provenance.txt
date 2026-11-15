@@ -1,0 +1,5 @@
+Executable: target/release/xcast-desktop
+Executable SHA-256: b42e195ed109f784c3d7efd2f3e16f6d2e617a6747300a04e460cda407c01890
+Harness: native-harness.py
+Harness SHA-256: 5c0df7e995a318bc9531f80560ceef4617e1e784dd21f2aeb9295934df43bbbe
+Result: 219 positive cases, 40 negative cases, and 2 owned application fixture checks passed; 219 screenshots; exit 0. No input retries were logged, and the temporary fixture was removed.

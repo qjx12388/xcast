@@ -113,6 +113,8 @@ pub(crate) fn calculate(input: &str) -> Option<String> {
                         ([2,0,0], "m", "m" | "ft") => unit("m2")?,
                         ([1,0,-1], "m", "s") => unit("m/s")?,
                         ([1,0,-1], "km", "hour") => unit("km/hour")?,
+                        ([1,0,-1], "km", "s") if operation == b'/' => Unit { dims, factor: factor("1000")?, label: "km/s".into() },
+                        ([1,1,0], "kg", "m") if operation == b'*' => Unit { dims, factor: factor("1")?, label: "kg·m".into() },
                         _ => return None,
                     }
                 };
@@ -159,6 +161,18 @@ mod tests {
             if actual.as_deref() != expected || super::claims(input) != claimed { failures.push(format!("{input}: {actual:?}, expected {expected:?}, claimed {}", super::claims(input))); }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+    #[test]
+    fn compound_unit_results_match_native_shared_route() {
+        let fixture = include_str!("../../../docs/evidence/2026-11-15-r4-specialized-dimensional-slice/open-boundaries-native.jsonl");
+        for line in fixture.lines() {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = record["expression"].as_str().unwrap();
+            let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            for query in [input.to_owned(), format!("={input}")] {
+                assert_eq!(crate::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+            }
+        }
     }
     #[test]
     fn supplemental_native_fixture_and_claim_boundaries() {

@@ -197,6 +197,8 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('factorial-implicit-power', '2pi!^2', '1,515,614.4081656947'),
          ('dimension-speed', '1 m/s to km/h', '3.6 km/h'),
          ('dimension-area', '10m*2m', '20 m²'),
+         ('dimension-spaced-divide', '1 km / 2 s', '0.5 km/s'),
+         ('dimension-spaced-product', '1 kg * 2 m', '2 kg·m'),
          ('dimension-density', '1 kg/m3 to g/cm3', '0.001 g/cm³'),
          ('dimension-duration', '1h+1s', '1 hour 1 s'),
          ('implicit-percent-power-base', '50%pi^2', '2.4674011003'),
@@ -207,7 +209,17 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('pace-speed', '5 min/km to km/h', '12 km/h'),
          ('pace-conversion', '5 min/km to min/mile', '8.04672 min/mi'),
          ('data-rate', '100 Mbps to MB/s', '12.5 MB/s'),
-         ('data-size', '1 GB to MiB', '953.6743164063 MiB')]
+         ('data-size', '1 GB to MiB', '953.6743164063 MiB'),
+         ('music-note-frequency', 'A4 to Hz', '440 Hz'),
+         ('music-flat-frequency', 'Bb4 to Hz', '466.1637615181 Hz'),
+         ('music-frequency-note', '277.18 Hz to note', 'C#4'),
+         ('music-frequency-conversion', '440 Hz to kHz', '0.44 kHz'),
+         ('chemistry-heavy-element', 'molar mass Og', '294 g/mol'),
+         ('chemistry-group', 'molar mass Al2(SO4)3', '342.132 g/mol'),
+         ('chemistry-moles-mass', '1 mol H2O to grams', '18.015 g'),
+         ('chemistry-mass-moles', '18.015 g H2O to mol', '1 mol'),
+         ('chemistry-millimoles-mass', '1 mmol H2O to g', '0.018015 g'),
+         ('chemistry-mol-millimol', '1 mol to mmol', '1,000 mmol')]
 
 INVALID_CASES = [
     ('expanded-invalid-asin', 'asin(1.1)'),
@@ -246,6 +258,10 @@ INVALID_CASES = [
     ('dimension-divide-zero', '1m/0s'),
     ('pace-invalid-reverse', '12 km/h to min/km'),
     ('pace-invalid-zero', '0 min/km to km/h'),
+    ('music-invalid-sharp', 'A#4 to Hz'),
+    ('chemistry-invalid-element', 'molar mass Xx2'),
+    ('chemistry-invalid-zero-mass', '1 g H0 to mol'),
+    ('chemistry-invalid-group', 'molar mass Ca(OH'),
 ]
 
 def run(*args, **kwargs):

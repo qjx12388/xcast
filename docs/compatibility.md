@@ -10,6 +10,21 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Music, chemistry and dimensional boundaries (partial R4)
+
+The [music/chemistry slice](evidence/2026-11-15-r4-music-chemistry-slice/README.md)
+adds all 118 measured elemental weights, bounded grouped formulas and selected
+mass/mol conversions, natural and flat note-to-Hz and Hz-to-note conversions,
+and simple Hz/kHz and mol/mmol conversions. Two dimensional boundary closures
+extend shared-route comparisons to 69 native records, including the original 67.
+The music/chemistry fixture has 194 records: 172 compared, 19 unsupported and
+three excluded hydrate or trailing-text cases. Validation and its scope are
+recorded in the linked slice as available.
+
+Concentrations, broader formula and unit grammar, numerical precision, locales,
+copy behavior and platform acceptance remain open. These bounded observations
+are not complete calculator parity. Local features remain usable without an account.
+
 ### 2026-11-15 — Pace and data conversions (partial R4)
 
 The [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md) adds measured

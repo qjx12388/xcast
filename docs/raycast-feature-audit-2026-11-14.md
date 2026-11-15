@@ -267,6 +267,17 @@ acceptance are still open. No percentage-of-parity estimate is inferred.
 The [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md) adds bounded
 scalar pace, decimal/binary data-size and transfer-rate conversions against 39
 native records through plain and explicit shared calculator routing. Observed
-speed-to-pace rejection and case-sensitive aliases are preserved. Music,
-chemistry, broader arithmetic/grammar, copy/locale and platform acceptance remain
-open; these comparisons do not establish complete CALC-02 fidelity.
+speed-to-pace rejection and case-sensitive aliases are preserved. Broader
+arithmetic/grammar, copy/locale and platform acceptance remain open; these comparisons do not establish complete CALC-02 fidelity.
+
+### CALC-02 music/chemistry and dimensional follow-up — 2026-11-15
+
+The [music/chemistry slice](evidence/2026-11-15-r4-music-chemistry-slice/README.md)
+adds all 118 measured elemental weights, bounded grouped formulas and selected
+mass/mol conversions, natural and flat note-to-Hz and Hz-to-note conversions,
+and simple Hz/kHz and mol/mmol conversions. Its 194-record fixture contains
+172 compared cases, 19 unsupported cases and three hydrate/trailing-text
+exclusions. Two dimensional boundary closures extend the earlier 67 native
+records to 69. See the linked slice for validation and its scope. Concentrations,
+broader grammar, precision, locales, copy behavior and platform acceptance remain
+open; these bounded comparisons do not establish complete fidelity.

@@ -438,6 +438,12 @@ mod tests {
             ("1 kg/m3 to g/cm3", "0.001 g/cm³"),
             ("5 min/km to km/h", "12 km/h"), ("100 Mbps to MB/s", "12.5 MB/s"),
             ("1 GB to MiB", "953.6743164063 MiB"),
+            ("1 km / 2 s", "0.5 km/s"), ("1 kg * 2 m", "2 kg·m"),
+            ("A4 to Hz", "440 Hz"), ("440 Hz to note", "A4"),
+            ("molar mass H2O", "18.015 g/mol"),
+            ("molar mass Ca(OH)2", "74.092 g/mol"),
+            ("1 mol H2O to g", "18.015 g"),
+            ("440 Hz to kHz", "0.44 kHz"), ("1 mol to mmol", "1,000 mmol"),
             ("0x2pi-2pi", "0"), ("50%pi^2", "2.4674011003"),
             ("1.5e-28+0", "2e-28")] {
             let arguments = json!({"expression":expression}).to_string();

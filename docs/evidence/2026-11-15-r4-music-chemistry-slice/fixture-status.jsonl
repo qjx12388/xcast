@@ -1,0 +1,194 @@
+{"file": "native.jsonl", "line": 1, "expression": "1 Hz to kHz", "status": "compared"}
+{"file": "native.jsonl", "line": 2, "expression": "440 Hz to kHz", "status": "compared"}
+{"file": "native.jsonl", "line": 3, "expression": "120 bpm to hz", "status": "unsupported"}
+{"file": "native.jsonl", "line": 4, "expression": "120 bpm to ms", "status": "unsupported"}
+{"file": "native.jsonl", "line": 5, "expression": "60 bpm to seconds", "status": "unsupported"}
+{"file": "native.jsonl", "line": 6, "expression": "1 beat to seconds", "status": "unsupported"}
+{"file": "native.jsonl", "line": 7, "expression": "A4 to Hz", "status": "compared"}
+{"file": "native.jsonl", "line": 8, "expression": "440 Hz to note", "status": "compared"}
+{"file": "native.jsonl", "line": 9, "expression": "C4 to Hz", "status": "compared"}
+{"file": "native.jsonl", "line": 10, "expression": "middle C to Hz", "status": "unsupported"}
+{"file": "native.jsonl", "line": 11, "expression": "1 semitone to cents", "status": "unsupported"}
+{"file": "native.jsonl", "line": 12, "expression": "1 octave to cents", "status": "unsupported"}
+{"file": "native.jsonl", "line": 13, "expression": "12 semitones to octave", "status": "unsupported"}
+{"file": "native.jsonl", "line": 14, "expression": "1 mol to molecules", "status": "compared"}
+{"file": "native.jsonl", "line": 15, "expression": "1 mole to atoms", "status": "compared"}
+{"file": "native.jsonl", "line": 16, "expression": "1 mol H2O to grams", "status": "compared"}
+{"file": "native.jsonl", "line": 17, "expression": "1 mole of water to grams", "status": "unsupported"}
+{"file": "native.jsonl", "line": 18, "expression": "H2O molar mass", "status": "unsupported"}
+{"file": "native.jsonl", "line": 19, "expression": "molar mass H2O", "status": "compared"}
+{"file": "native.jsonl", "line": 20, "expression": "molar mass of H2O", "status": "compared"}
+{"file": "native.jsonl", "line": 21, "expression": "CO2 molecular weight", "status": "unsupported"}
+{"file": "native.jsonl", "line": 22, "expression": "1 g H2O to mol", "status": "compared"}
+{"file": "native.jsonl", "line": 23, "expression": "1 ppm to percent", "status": "unsupported"}
+{"file": "native.jsonl", "line": 24, "expression": "1 percent to ppm", "status": "unsupported"}
+{"file": "native.jsonl", "line": 25, "expression": "1 mol/L to mmol/L", "status": "unsupported"}
+{"file": "native.jsonl", "line": 26, "expression": "1 M to mM", "status": "unsupported"}
+{"file": "native.jsonl", "line": 27, "expression": "1 mol to kg", "status": "compared"}
+{"file": "native.jsonl", "line": 28, "expression": "A#4 to Hz", "status": "compared"}
+{"file": "native.jsonl", "line": 29, "expression": "Bb4 to Hz", "status": "compared"}
+{"file": "native.jsonl", "line": 30, "expression": "A3 to Hz", "status": "compared"}
+{"file": "native.jsonl", "line": 31, "expression": "A5 to Hz", "status": "compared"}
+{"file": "native.jsonl", "line": 32, "expression": "0 Hz to note", "status": "compared"}
+{"file": "native.jsonl", "line": 33, "expression": "-1 Hz to note", "status": "compared"}
+{"file": "native.jsonl", "line": 34, "expression": "441 Hz to note", "status": "compared"}
+{"file": "native.jsonl", "line": 35, "expression": "432 Hz to note", "status": "compared"}
+{"file": "native.jsonl", "line": 36, "expression": "1000 Hz to note", "status": "compared"}
+{"file": "native.jsonl", "line": 37, "expression": "molar mass NaCl", "status": "compared"}
+{"file": "native.jsonl", "line": 38, "expression": "molar mass C6H12O6", "status": "compared"}
+{"file": "native.jsonl", "line": 39, "expression": "molar mass CO2", "status": "compared"}
+{"file": "native.jsonl", "line": 40, "expression": "molar mass Xx2", "status": "compared"}
+{"file": "native.jsonl", "line": 41, "expression": "2 mol H2O to g", "status": "compared"}
+{"file": "native.jsonl", "line": 42, "expression": "18.015 g H2O to mol", "status": "compared"}
+{"file": "native.jsonl", "line": 43, "expression": "1 mol CO2 to g", "status": "compared"}
+{"file": "native.jsonl", "line": 44, "expression": "1 mmol/L to mol/L", "status": "unsupported"}
+{"file": "native.jsonl", "line": 45, "expression": "2 mol/L to mmol/L", "status": "unsupported"}
+{"file": "native.jsonl", "line": 46, "expression": "1 mol/l to mmol/l", "status": "unsupported"}
+{"file": "native.jsonl", "line": 47, "expression": "1 mmol to mol", "status": "compared"}
+{"file": "native.jsonl", "line": 48, "expression": "1 mol to mmol", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 1, "expression": "C#4 to Hz", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 2, "expression": "Db4 to Hz", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 3, "expression": "C8 to Hz", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 4, "expression": "C0 to Hz", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 5, "expression": "1 Hz to note", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 6, "expression": "100000 Hz to note", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 7, "expression": "molar mass H2", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 8, "expression": "molar mass Fe2O3", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 9, "expression": "molar mass H0", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 10, "expression": "molar mass H2O2", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 11, "expression": "1 mmol H2O to g", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 12, "expression": "1 kg H2O to mol", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 13, "expression": "1 mol H2O to mmol", "status": "compared"}
+{"file": "extra-native.jsonl", "line": 14, "expression": "1 mol/L to g/L", "status": "unsupported"}
+{"file": "additional-native.jsonl", "line": 1, "expression": "277.18 Hz to note", "status": "compared"}
+{"file": "additional-native.jsonl", "line": 2, "expression": "466.16 Hz to note", "status": "compared"}
+{"file": "additional-native.jsonl", "line": 3, "expression": "molar mass H2O garbage", "status": "excluded"}
+{"file": "additional-native.jsonl", "line": 4, "expression": "1 mol H2O to m/s", "status": "compared"}
+{"file": "additional-native.jsonl", "line": 5, "expression": "1 mol H2O to mmol", "status": "compared"}
+{"file": "zero-native.jsonl", "line": 1, "expression": "1 mol H0 to g", "status": "compared"}
+{"file": "zero-native.jsonl", "line": 2, "expression": "1 g H0 to mol", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 1, "expression": "molar mass H", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 2, "expression": "molar mass He", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 3, "expression": "molar mass Li", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 4, "expression": "molar mass Be", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 5, "expression": "molar mass B", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 6, "expression": "molar mass C", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 7, "expression": "molar mass N", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 8, "expression": "molar mass O", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 9, "expression": "molar mass F", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 10, "expression": "molar mass Ne", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 11, "expression": "molar mass Na", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 12, "expression": "molar mass Mg", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 13, "expression": "molar mass Al", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 14, "expression": "molar mass Si", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 15, "expression": "molar mass P", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 16, "expression": "molar mass S", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 17, "expression": "molar mass Cl", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 18, "expression": "molar mass Ar", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 19, "expression": "molar mass K", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 20, "expression": "molar mass Ca", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 21, "expression": "molar mass Sc", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 22, "expression": "molar mass Ti", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 23, "expression": "molar mass V", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 24, "expression": "molar mass Cr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 25, "expression": "molar mass Mn", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 26, "expression": "molar mass Fe", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 27, "expression": "molar mass Co", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 28, "expression": "molar mass Ni", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 29, "expression": "molar mass Cu", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 30, "expression": "molar mass Zn", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 31, "expression": "molar mass Ga", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 32, "expression": "molar mass Ge", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 33, "expression": "molar mass As", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 34, "expression": "molar mass Se", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 35, "expression": "molar mass Br", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 36, "expression": "molar mass Kr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 37, "expression": "molar mass Rb", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 38, "expression": "molar mass Sr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 39, "expression": "molar mass Y", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 40, "expression": "molar mass Zr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 41, "expression": "molar mass Nb", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 42, "expression": "molar mass Mo", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 43, "expression": "molar mass Tc", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 44, "expression": "molar mass Ru", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 45, "expression": "molar mass Rh", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 46, "expression": "molar mass Pd", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 47, "expression": "molar mass Ag", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 48, "expression": "molar mass Cd", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 49, "expression": "molar mass In", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 50, "expression": "molar mass Sn", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 51, "expression": "molar mass Sb", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 52, "expression": "molar mass Te", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 53, "expression": "molar mass I", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 54, "expression": "molar mass Xe", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 55, "expression": "molar mass Cs", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 56, "expression": "molar mass Ba", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 57, "expression": "molar mass La", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 58, "expression": "molar mass Ce", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 59, "expression": "molar mass Pr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 60, "expression": "molar mass Nd", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 61, "expression": "molar mass Pm", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 62, "expression": "molar mass Sm", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 63, "expression": "molar mass Eu", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 64, "expression": "molar mass Gd", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 65, "expression": "molar mass Tb", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 66, "expression": "molar mass Dy", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 67, "expression": "molar mass Ho", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 68, "expression": "molar mass Er", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 69, "expression": "molar mass Tm", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 70, "expression": "molar mass Yb", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 71, "expression": "molar mass Lu", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 72, "expression": "molar mass Hf", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 73, "expression": "molar mass Ta", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 74, "expression": "molar mass W", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 75, "expression": "molar mass Re", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 76, "expression": "molar mass Os", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 77, "expression": "molar mass Ir", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 78, "expression": "molar mass Pt", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 79, "expression": "molar mass Au", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 80, "expression": "molar mass Hg", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 81, "expression": "molar mass Tl", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 82, "expression": "molar mass Pb", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 83, "expression": "molar mass Bi", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 84, "expression": "molar mass Po", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 85, "expression": "molar mass At", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 86, "expression": "molar mass Rn", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 87, "expression": "molar mass Fr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 88, "expression": "molar mass Ra", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 89, "expression": "molar mass Ac", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 90, "expression": "molar mass Th", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 91, "expression": "molar mass Pa", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 92, "expression": "molar mass U", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 93, "expression": "molar mass Np", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 94, "expression": "molar mass Pu", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 95, "expression": "molar mass Am", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 96, "expression": "molar mass Cm", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 97, "expression": "molar mass Bk", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 98, "expression": "molar mass Cf", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 99, "expression": "molar mass Es", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 100, "expression": "molar mass Fm", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 101, "expression": "molar mass Md", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 102, "expression": "molar mass No", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 103, "expression": "molar mass Lr", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 104, "expression": "molar mass Rf", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 105, "expression": "molar mass Db", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 106, "expression": "molar mass Sg", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 107, "expression": "molar mass Bh", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 108, "expression": "molar mass Hs", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 109, "expression": "molar mass Mt", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 110, "expression": "molar mass Ds", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 111, "expression": "molar mass Rg", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 112, "expression": "molar mass Cn", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 113, "expression": "molar mass Nh", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 114, "expression": "molar mass Fl", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 115, "expression": "molar mass Mc", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 116, "expression": "molar mass Lv", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 117, "expression": "molar mass Ts", "status": "compared"}
+{"file": "elements-native.jsonl", "line": 118, "expression": "molar mass Og", "status": "compared"}
+{"file": "groups-native.jsonl", "line": 1, "expression": "molar mass Ca(OH)2", "status": "compared"}
+{"file": "groups-native.jsonl", "line": 2, "expression": "molar mass Al2(SO4)3", "status": "compared"}
+{"file": "groups-native.jsonl", "line": 3, "expression": "molar mass CuSO4·5H2O", "status": "excluded"}
+{"file": "groups-native.jsonl", "line": 4, "expression": "molar mass CuSO4.5H2O", "status": "excluded"}
+{"file": "groups-native.jsonl", "line": 5, "expression": "molar mass Mg(OH)2", "status": "compared"}
+{"file": "groups-native.jsonl", "line": 6, "expression": "molar mass Xx", "status": "compared"}
+{"file": "groups-native.jsonl", "line": 7, "expression": "molar mass Og", "status": "compared"}

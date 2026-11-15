@@ -229,12 +229,17 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         && original.trim_start_matches(['+', '-']).chars().all(|ch| ch.is_ascii_digit() || ch == ',')
         && expression.contains('.');
     if crate::calculator_implicit::rejects_radix_percent(expression) { return None; }
+    let science = crate::calculator_science::claims(expression)
+        .then(|| crate::calculator_science::calculate(expression));
     let implicit = crate::calculator_implicit::normalize(expression)
         .filter(|(_, changed)| *changed);
     let factorial = crate::calculator_factorial::claims(expression)
         .then(|| crate::calculator_factorial::calculate(expression));
     let expression = implicit.as_ref().map_or(expression, |(text, _)| text.as_str());
-    let (target, title) = if let Some(result) = factorial {
+    let (target, title) = if let Some(result) = science {
+        let result = result?;
+        (result.clone(), result)
+    } else if let Some(result) = factorial {
         let result = result?;
         (result.clone(), result)
     } else if implicit.is_some() {

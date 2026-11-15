@@ -43,6 +43,7 @@ mod calculator_implicit;
 mod calculator_factorial;
 mod calculator_dimensions;
 mod calculator_rates;
+mod calculator_science;
 pub use launcher::{LauncherPreference, LauncherUsage};
 mod search;
 pub use search::{calculator_entry, SearchIndex};

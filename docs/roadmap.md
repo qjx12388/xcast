@@ -478,8 +478,15 @@ not be implied encrypted.
   duration/length/mass arithmetic. The [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md)
   adds 39 shared-route records for scalar pace, decimal/binary data sizes and
   transfer rates, retaining observed asymmetric conversions and alias casing.
-  Music and chemistry follow next; general dimensional/rate grammar remains
-  open. Finite observations do not close the unit category.
+  The [music/chemistry slice](evidence/2026-11-15-r4-music-chemistry-slice/README.md)
+  adds 118 measured element weights, bounded grouped formulas and selected
+  mass/mol conversions, natural and flat notes in both frequency directions,
+  and simple Hz/kHz and mol/mmol conversions. Its 194-record fixture has 172
+  compared, 19 unsupported and three hydrate/trailing-text exclusions. Two
+  dimensional boundaries extend the earlier 67 records to 69. Validation is
+  recorded in the linked slice. Concentrations and broader dimensional/rate
+  grammar, precision, locale, copy and platform gates remain open. Finite
+  observations do not close the unit category.
   Continue in this order, closing each matrix against native reference results:
   (1) remaining functions/constants and natural-language expression grammar;
   (2) specialized/compound units, chemistry, pace/data transfer/music;

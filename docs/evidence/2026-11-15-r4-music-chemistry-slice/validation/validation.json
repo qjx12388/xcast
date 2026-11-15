@@ -1,0 +1,40 @@
+{
+  "captured": "2026-11-15",
+  "scope": "Music/chemistry and two compound-unit results; finite native observations",
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 229,
+    "core_integration_test_functions": 8,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "b42e195ed109f784c3d7efd2f3e16f6d2e617a6747300a04e460cda407c01890",
+    "desktop_suite": "Not repeated: no desktop source changes. Prior batch recorded338 passes and1 OAuth timeout; isolated retry passed, see implicit-reference validation."
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 227,
+    "core_integration_test_functions": 8,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "7b0897bfdc0a54684c836ae06f5d05ee8c70cb49784e94cd066beb3c56ad2699"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON remains unchanged",
+  "base_commit": "fcfc5ac",
+  "source_identity": "22 root-relative frozen source and harness SHA256 records in source.sha256; runtime changes reviewed before validation",
+  "gui": {
+    "status": "passed",
+    "platform": "macOS arm64",
+    "positive_cases": 219,
+    "absence_checks": 40,
+    "application_fixture_checks": 2,
+    "screenshots": 219,
+    "exit_code": 0,
+    "retries": 0,
+    "harness_sha256": "5c0df7e995a318bc9531f80560ceef4617e1e784dd21f2aeb9295934df43bbbe",
+    "local_guard": "Malformed formula molar mass Ca(OH is an XCast rejection guard; not claimed as a native reference observation"
+  }
+}

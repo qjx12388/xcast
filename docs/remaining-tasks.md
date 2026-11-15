@@ -11,9 +11,15 @@ adds a bounded specialized/compound-unit vocabulary and two-quantity arithmetic,
 checked through shared routing against 67 native records. The subsequent
 [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md) adds 39 native
 records for scalar pace, decimal/binary data sizes and transfer rates, including
-measured rejections. Next: music and chemistry, broader dimensional/rate grammar,
-then dates and online services. Native copy, full locale behavior and platform
-gates remain open.
+measured rejections. The [music/chemistry slice](evidence/2026-11-15-r4-music-chemistry-slice/README.md)
+adds all 118 measured elemental weights, bounded grouped formulas and selected
+mass/mol conversions, natural and flat notes in both frequency directions, and
+simple Hz/kHz and mol/mmol conversions. Its 194-record fixture includes 172
+compared, 19 unsupported and three hydrate/trailing-text exclusions. Two further
+dimensional boundary closures extend that corpus to 69 native records. See the
+linked slice for validation. Next: concentrations and broader dimensional/rate
+and formula grammar, then dates and online services. Numerical precision, native
+copy, full locale behavior and platform gates remain open.
 No finite corpus or completed slice establishes 100% product fidelity.
 
 The [2026-11-15 calculator slice](evidence/2026-11-15-r4-base-unit/README.md)
