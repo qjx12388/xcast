@@ -281,3 +281,19 @@ exclusions. Two dimensional boundary closures extend the earlier 67 native
 records to 69. See the linked slice for validation and its scope. Concentrations,
 broader grammar, precision, locales, copy behavior and platform acceptance remain
 open; these bounded comparisons do not establish complete fidelity.
+
+### CALC-02 science semantics follow-up — 2026-11-15
+
+The [science semantics slice](evidence/2026-11-15-r4-science-semantics/README.md)
+supersedes the earlier five measured concentration cases and three
+hydrate/trailing-text exclusions. Concentration labels use distinct rational
+factors, with slash `mol/L` applying the measured special 0.001 factor relative
+to ordinary mol per L. Molar-mass parsing ignores the measured delimiter suffix;
+amount formulas remain strict. All 194 prior records match on both shared
+routes, including 14 handled outside the science module. Of 90 new native records,
+89 match, with a known
+ordinary-unit default difference for `1 M`: native engine `3 feet 3.3700787402
+inches`, XCast `1 m`. Installed Raycast 2.12.1 displays that result for `1M`
+and `1m`; `1m to ft` displays `3.280839895 feet` ([GUI captures](evidence/2026-11-15-r4-science-semantics/gui-reference/uppercase.json), [lowercase](evidence/2026-11-15-r4-science-semantics/gui-reference/lowercase.json) and [explicit conversion](evidence/2026-11-15-r4-science-semantics/gui-reference/explicit.json)). Unit preference dependence remains unverified.
+General concentration/formula grammar, precision, locales, copy behavior and
+platform acceptance remain open. See the linked slice for validation and scope.

@@ -219,7 +219,14 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('chemistry-moles-mass', '1 mol H2O to grams', '18.015 g'),
          ('chemistry-mass-moles', '18.015 g H2O to mol', '1 mol'),
          ('chemistry-millimoles-mass', '1 mmol H2O to g', '0.018015 g'),
-         ('chemistry-mol-millimol', '1 mol to mmol', '1,000 mmol')]
+         ('chemistry-mol-millimol', '1 mol to mmol', '1,000 mmol'),
+         ('concentration-slash', '1 mol/L to mmol/L', '1 mmol/L'),
+         ('concentration-slash-to-per', '1 mol/L to mol per L', '0.001 mol/L'),
+         ('concentration-per', '1 mol per L to mmol per L', '1,000 mmol/L'),
+         ('concentration-per-to-slash', '1 mol per L to mol/L', '1,000 ᴍ'),
+         ('concentration-reverse', '1 mmol/L to mol/L', '1 ᴍ'),
+         ('chemistry-mass-prefix', 'molar mass H2O+CO2', '18.015 g/mol'),
+         ('chemistry-mass-hydrate-prefix', 'molar mass CuSO4·5H2O', '159.602 g/mol')]
 
 INVALID_CASES = [
     ('expanded-invalid-asin', 'asin(1.1)'),
@@ -262,6 +269,9 @@ INVALID_CASES = [
     ('chemistry-invalid-element', 'molar mass Xx2'),
     ('chemistry-invalid-zero-mass', '1 g H0 to mol'),
     ('chemistry-invalid-group', 'molar mass Ca(OH'),
+    ('chemistry-invalid-amount-hydrate', '1 mol CuSO4·5H2O to g'),
+    ('chemistry-invalid-amount-trailing', '1 mol H2O garbage to g'),
+    ('chemistry-invalid-unbalanced', 'molar mass H2O)'),
 ]
 
 def run(*args, **kwargs):

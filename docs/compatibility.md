@@ -10,6 +10,22 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Science semantics follow-up (partial R4)
+
+The [science semantics slice](evidence/2026-11-15-r4-science-semantics/README.md)
+supersedes the preceding slice's five measured concentration cases and three
+hydrate/trailing-text exclusions. It distinguishes concentration labels with
+rational factors; the measured slash form `mol/L` has a special 0.001 factor
+relative to ordinary mol per L. Molar-mass parsing ignores the measured delimiter
+suffix, while amount formulas remain strict. All 194 prior records match on both shared routes, including 14 handled outside
+the science module. Of 90 new native records, 89 match;
+`1 M` remains a known ordinary-unit default difference: the native engine returns
+`3 feet 3.3700787402 inches`, while XCast returns `1 m`. Installed Raycast
+2.12.1 displays that same result for `1 M` and `1 m`; `1 m to ft` displays
+`3.280839895 feet` ([GUI captures](evidence/2026-11-15-r4-science-semantics/gui-reference/uppercase.json), [lowercase](evidence/2026-11-15-r4-science-semantics/gui-reference/lowercase.json) and [explicit conversion](evidence/2026-11-15-r4-science-semantics/gui-reference/explicit.json)). Unit preference dependence remains unverified. See the linked slice for
+validation and scope. General concentration and formula grammar, precision,
+locales, copy behavior and platform acceptance remain open.
+
 ### 2026-11-15 — Music, chemistry and dimensional boundaries (partial R4)
 
 The [music/chemistry slice](evidence/2026-11-15-r4-music-chemistry-slice/README.md)

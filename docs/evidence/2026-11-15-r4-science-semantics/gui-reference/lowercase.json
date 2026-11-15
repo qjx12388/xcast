@@ -1,0 +1,161 @@
+[
+  {
+    "actions": [
+      "AXPress",
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 10,
+    "focused": true,
+    "frame": [
+      910,
+      197,
+      580,
+      32
+    ],
+    "help": "",
+    "id": "",
+    "label": "Search for apps or commands…",
+    "role": "AXTextField",
+    "selected": false,
+    "selection": [
+      3,
+      0
+    ],
+    "subrole": "",
+    "title": "Search for apps or commands…",
+    "value": "1 m"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 13,
+    "focused": false,
+    "frame": [
+      876,
+      249,
+      54,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Calculator"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 13,
+    "focused": false,
+    "frame": [
+      1028,
+      304,
+      39,
+      30
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "1 m"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      1029,
+      364,
+      37,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Meters"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 13,
+    "focused": false,
+    "frame": [
+      1261,
+      304,
+      323,
+      30
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "3 feet 3.3700787402 inches"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      1411,
+      364,
+      23,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "Feet"
+  },
+  {
+    "actions": [
+      "AXShowMenu",
+      "AXScrollToVisible"
+    ],
+    "depth": 12,
+    "focused": false,
+    "frame": [
+      1603,
+      324,
+      5,
+      14
+    ],
+    "help": "",
+    "id": "",
+    "label": "",
+    "role": "AXStaticText",
+    "selected": false,
+    "subrole": "",
+    "title": "",
+    "value": "1"
+  }
+]

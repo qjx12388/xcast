@@ -1,0 +1,60 @@
+1 mol/L to mmol/L
+2 mol/L to mmol/L
+0.5 mol/L to mmol/L
+-3 mol/L to mmol/L
+1 mmol/L to mol/L
+2 mmol/L to mol/L
+1 mol/L to mol/L
+1 mmol/L to mmol/L
+1 mol/L to µmol/L
+1 mol/L to umol/L
+1 µmol/L to mol/L
+1 mol/L to mol/mL
+1 mol/L to g/L
+1 mol/L to mol
+1 mol/L to mM
+1 M to mmol/L
+1 mmol/L to M
+1 mol/l to mmol/l
+1 mol / L to mmol / L
+1 mol per L to mmol per L
+1 mol/L + 1 mmol/L
+molar mass H2O garbage
+molar mass H2O hello world
+molar mass H2O CO2
+molar mass H2O2 garbage
+molar mass H2O garbage to kg
+molar mass Xx H2O
+molar mass H2O+CO2
+molar mass H2O-CO2
+molar mass H2O.5
+molar mass H2O 5
+molar mass CuSO4·5H2O
+molar mass CuSO4.5H2O
+molar mass CuSO4 5H2O
+molar mass CuSO4·H2O
+molar mass CuSO4+H2O
+molar mass CuSO4(H2O)5
+molar mass (CuSO4)5H2O
+molar mass Ca(OH)2 garbage
+molar mass (NH4)2SO4·H2O
+molar mass .H2O
+1 mol CuSO4·5H2O to g
+1 mol CuSO4.5H2O to g
+1 mol CuSO4(H2O)5 to g
+C#4 to Hz
+C♯4 to Hz
+C♭4 to Hz
+Db4 to Hz
+D♭4 to Hz
+C sharp 4 to Hz
+C sharp4 to Hz
+C sharp to Hz
+C4# to Hz
+C4♯ to Hz
+C# 4 to Hz
+F#4 to Hz
+A#4 to Hz
+Bb4 to Hz
+277.1826309769 Hz to note
+466.1637615181 Hz to note

@@ -1,5 +1,18 @@
 # Remaining work for the independent XCast launcher
 
+The [science semantics follow-up](evidence/2026-11-15-r4-science-semantics/README.md)
+closes the prior five measured concentration cases and three hydrate/trailing-text
+exclusions. It preserves distinct rational factors for concentration labels,
+including a special 0.001 factor for slash `mol/L` relative to ordinary mol per L;
+molar mass ignores the measured delimiter suffix while amount formulas stay strict.
+All 194 prior records match on both shared routes, including 14 handled outside
+the science module. Of 90 new native records, 89 match. The `1 M` ordinary-unit default differs:
+the native engine returns `3 feet 3.3700787402 inches`, XCast `1 m`. Installed
+Raycast 2.12.1 displays that result for `1 M` and `1 m`; `1 m to ft` displays
+`3.280839895 feet` ([GUI captures](evidence/2026-11-15-r4-science-semantics/gui-reference/uppercase.json), [lowercase](evidence/2026-11-15-r4-science-semantics/gui-reference/lowercase.json) and [explicit conversion](evidence/2026-11-15-r4-science-semantics/gui-reference/explicit.json)). Unit preference dependence remains unverified. General concentrations and formula
+grammar, that default, precision, locale, copy and platform gates remain open.
+See the linked slice for validation.
+
 The latest [implicit/factorial slice](evidence/2026-11-15-r4-implicit-factorial/README.md)
 supersedes earlier implicit-multiplication and factorial gaps for its measured
 cases. Earlier [numeric fidelity](evidence/2026-11-15-r4-fidelity/README.md),

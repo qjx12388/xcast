@@ -209,6 +209,9 @@ fn chem_claim(input: &str) -> bool {
 fn chemistry(input: &str) -> Option<String> {
     if let Some(f) = input.strip_prefix("molar mass ") {
         let f = f.strip_prefix("of ").unwrap_or(f);
+        // Native terminates this command at these measured delimiters; amount
+        // conversions retain strict full-formula parsing.
+        let f = f.split(|c: char| c.is_whitespace() || matches!(c, '+' | '-' | '.' | '·' | '/')).next()?;
         return Some(format!("{} g/mol", crate::calculator_money::format_number(&formula(f)?)?));
     }
     let (from, to) = input.split_once(" to ")?;
@@ -225,6 +228,46 @@ fn chemistry(input: &str) -> Option<String> {
         _ => return None,
     };
     Some(format!("{} {label}", crate::calculator_money::format_number(&value)?))
+}
+// Slash-form mol/L is a named native unit with a different factor from
+// "mol per L". Preserve this observed engine behavior rather than treating
+// it as a scientific molarity conversion.
+fn concentration_unit(s: &str) -> Option<(Number, &'static str)> {
+    let s = s.trim();
+    if s == "ᴍ" { return Some((number("0.001")?, "ᴍ")); }
+    let (numerator, denominator, slash) = if let Some((a, b)) = s.split_once('/') {
+        (a.trim(), b.trim(), true)
+    } else if let Some((a, b)) = s.split_once(" per ") {
+        (a.trim(), b.trim(), false)
+    } else { return None; };
+    let (amount, label) = match numerator {
+        "mol" => ("1", "mol"), "mmol" => ("0.001", "mmol"),
+        "µmol" | "μmol" | "umol" => ("0.000001", "μmol"),
+        "nmol" => ("0.000000001", "nmol"), "kmol" => ("1000", "kmol"),
+        _ => return None,
+    };
+    let (volume, suffix) = match denominator { "L" | "l" => ("1", "L"), "mL" => ("0.001", "mL"), _ => return None };
+    if slash && numerator == "mol" && suffix == "L" { return Some((number("0.001")?, "ᴍ")); }
+    let label = match (label, suffix) {
+        ("mol", "L") => "mol/L", ("mol", "mL") => "mol/mL", ("mmol", "L") => "mmol/L", ("mmol", "mL") => "mmol/mL",
+        ("μmol", "L") => "μmol/L", ("nmol", "L") => "nmol/L", ("kmol", "L") => "kmol/L", _ => return None,
+    };
+    Some((number(amount)? / number(volume)?, label))
+}
+fn concentration(input: &str) -> Option<(Number, Number, &'static str)> {
+    let (from, to) = input.split_once(" to ").map_or((input, None), |(a,b)| (a, Some(b)));
+    let split = from.find(char::is_whitespace)?;
+    let value = number(&from[..split])?;
+    let (source, source_label) = concentration_unit(&from[split..])?;
+    let (target, label) = match to { Some(text) => concentration_unit(text)?, None => (source.clone(), source_label) };
+    Some((value, source / target, label))
+}
+// Claim measured invalid targets only when the source is a known concentration.
+fn concentration_rejection(input: &str) -> bool {
+    let Some((from, to)) = input.split_once(" to ") else { return false; };
+    let Some(split) = from.find(char::is_whitespace) else { return false; };
+    number(&from[..split]).is_some() && concentration_unit(&from[split..]).is_some()
+        && matches!(to, "g/L" | "mol" | "mM" | "M")
 }
 // shortcut: Only the captured frequency and substance units are supported here;
 // expand aliases and dimensional combinations only with native evidence.
@@ -252,10 +295,12 @@ fn rejects_simple(input: &str) -> bool {
     parts.next().and_then(number).is_some() && matches!(parts.next(), Some("mol" | "mole"))
         && parts.next().is_none() && matches!(to, "kg" | "molecules" | "atoms")
 }
-pub(crate) fn claims(input: &str) -> bool { input.len() <= 512 && (note_claim(input) || chem_claim(input) || simple_units(input).is_some() || rejects_simple(input)) }
+pub(crate) fn claims(input: &str) -> bool { input.len() <= 512 && (note_claim(input) || chem_claim(input) || simple_units(input).is_some() || rejects_simple(input) || concentration(input).is_some() || concentration_rejection(input)) }
 pub(crate) fn calculate(input: &str) -> Option<String> {
     if note_claim(input) { note(input) } else if chem_claim(input) { chemistry(input) }
-    else if let Some((value, factor, label, compatible)) = simple_units(input) {
+    else if let Some((value, factor, label)) = concentration(input) {
+        Some(format!("{} {label}", crate::calculator_money::format_number(&(value * factor))?))
+    } else if let Some((value, factor, label, compatible)) = simple_units(input) {
         if !compatible { return None; }
         Some(format!("{} {label}", crate::calculator_money::format_number(&(value * factor))?))
     } else { None }
@@ -266,27 +311,12 @@ mod tests {
     fn native_shared_route() {
         let mut count = 0;
         let mut errors = Vec::new();
-        let mut excluded = 0;
-        let mut unsupported = 0;
-        let mut unsupported_errors = 0;
+        let mut unclaimed = 0;
         for data in [include_str!("../../../docs/evidence/2026-11-15-r4-music-chemistry-slice/native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-music-chemistry-slice/extra-native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-music-chemistry-slice/additional-native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-music-chemistry-slice/zero-native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-music-chemistry-slice/elements-native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-music-chemistry-slice/groups-native.jsonl")] {
             for line in data.lines() {
                 let v: serde_json::Value = serde_json::from_str(line).unwrap();
                 let input = v["expression"].as_str().unwrap();
-                // Native accepts but truncates these trailing portions; deliberately unimplemented.
-                if matches!(input, "molar mass H2O garbage" | "molar mass CuSO4·5H2O" | "molar mass CuSO4.5H2O") { excluded += 1; continue; }
-                if !super::claims(input) {
-                    unsupported += 1;
-                    if v.get("error").is_some() {
-                        unsupported_errors += 1;
-                        for query in [input.to_string(), format!("= {input}")] {
-                            if let Some(entry) = crate::search::calculator_entry(&query) {
-                                errors.push(format!("unsupported error {query}: {:?}", entry.title));
-                            }
-                        }
-                    }
-                    continue;
-                }
+                if !super::claims(input) { unclaimed += 1; }
                 count += 1;
                 let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
                 for query in [input.to_string(), format!("= {input}")] {
@@ -295,8 +325,34 @@ mod tests {
                 }
             }
         }
-        assert_eq!((count, unsupported, excluded, unsupported_errors), (172, 19, 3, 14), "unexpected fixture status counts");
+        assert_eq!((count, unclaimed), (194, 14), "unexpected fixture status counts");
         assert!(errors.is_empty(), "{}", errors.join("\n"));
+    }
+    #[test]
+    fn semantics_native_routes() {
+        let mut failures = Vec::new();
+        let mut count = 0;
+        let mut ordinary_length_mismatch = 0;
+        for data in [include_str!("../../../docs/evidence/2026-11-15-r4-science-semantics/native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-science-semantics/followup-native.jsonl")] {
+            for line in data.lines() {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                let input = v["expression"].as_str().unwrap();
+                let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+                count += 1;
+                for query in [input.to_string(), format!("= {input}")] {
+                    let actual = crate::search::calculator_entry(&query).map(|entry| entry.title);
+                    if input == "1 M" {
+                        // Existing length formatting remains owned by the ordinary route.
+                        assert_eq!(actual.as_deref(), Some("1 m"));
+                        assert_eq!(expected, Some("3 feet 3.3700787402 inches"));
+                        ordinary_length_mismatch += 1;
+                    } else if actual.as_deref() != expected { failures.push(format!("{query}: {actual:?}, expected {expected:?}")); }
+                }
+            }
+        }
+        assert_eq!(count, 90);
+        assert_eq!(ordinary_length_mismatch, 2);
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
     #[test]
     fn formula_rejection_boundaries() {
@@ -307,7 +363,7 @@ mod tests {
     }
     #[test]
     fn ordinary_queries_not_claimed() {
-        for query in ["Calculator", "A4 paper", "1 mol/L to mmol/L", "1 kg to g", "C# settings", "Apple to Hz"] {
+        for query in ["Calculator", "A4 paper", "1 kg to g", "C# settings", "Apple to Hz", "1 M", "1 M to mmol/L", "1 mol/L to unknown"] {
             assert!(!super::claims(query), "{query}");
         }
     }

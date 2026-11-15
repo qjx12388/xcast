@@ -487,6 +487,20 @@ not be implied encrypted.
   recorded in the linked slice. Concentrations and broader dimensional/rate
   grammar, precision, locale, copy and platform gates remain open. Finite
   observations do not close the unit category.
+  The subsequent [science semantics slice](evidence/2026-11-15-r4-science-semantics/README.md)
+  closes the earlier five concentration cases and three hydrate/trailing-text
+  exclusions for their measured forms. Concentration labels have distinct
+  rational factors, including the special 0.001 factor for slash `mol/L` versus
+  ordinary mol per L. Molar-mass delimiter suffixes are ignored in the measured
+  cases while amount formulas remain strict. All 194 prior records match on both
+  shared routes, including 14 handled outside the science module. Of 90 new
+  native records, 89 match;
+  the `1 M` ordinary default remains different (native engine `3 feet 3.3700787402
+  inches`, XCast `1 m`). Installed Raycast 2.12.1 displays that result for
+  `1M` and `1m`; `1m to ft` displays `3.280839895 feet` ([GUI captures](evidence/2026-11-15-r4-science-semantics/gui-reference/uppercase.json), [lowercase](evidence/2026-11-15-r4-science-semantics/gui-reference/lowercase.json) and [explicit conversion](evidence/2026-11-15-r4-science-semantics/gui-reference/explicit.json)).
+  Unit preference dependence remains unverified. General
+  concentration/formula grammar and this default remain open. Validation is
+  recorded in the linked slice.
   Continue in this order, closing each matrix against native reference results:
   (1) remaining functions/constants and natural-language expression grammar;
   (2) specialized/compound units, chemistry, pace/data transfer/music;

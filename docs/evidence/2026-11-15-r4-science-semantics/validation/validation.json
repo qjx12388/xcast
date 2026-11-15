@@ -1,0 +1,64 @@
+{
+  "captured": "2026-11-15",
+  "scope": "Measured concentration syntax and molar-mass formula termination; finite native corpus",
+  "base_commit": "cc8ed1e",
+  "reference_comparison": {
+    "prior_music_chemistry_records": 194,
+    "prior_matches_both_routes": 194,
+    "new_records": 90,
+    "new_matches_both_routes": 89,
+    "known_difference": "1 M: XCast 1 m; offline native engine and installed Raycast GUI 3 feet 3.3700787402 inches; preference dependence unverified"
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 230,
+    "core_integration_test_functions": 8,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "1120ad8e4080818b44504191b6a397757df8a13e0ecec609171d0e80188db8fa",
+    "desktop_suite": "Not repeated for this core-only change. Earlier 338 passes plus one OAuth worker timeout, isolated retry passed; see implicit-reference validation."
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 228,
+    "core_integration_test_functions": 8,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "433faa84d83538417ecaa3f6ede1e32bcdd336a756fcd7da2578cf085d63a8da"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "source_identity": "22 root-relative frozen source/harness SHA256 records in source.sha256",
+  "gui": {
+    "status": "passed",
+    "platform": "macOS arm64",
+    "positive_cases": 226,
+    "absence_checks": 43,
+    "application_fixture_checks": 2,
+    "screenshots": 226,
+    "exit_code": 0,
+    "retries": 0,
+    "harness_sha256": "edd763d9cb494b3d6e018bfcc80fb45719d0a71db9c9e1accdefa35edd6a6b65",
+    "local_guard": "Malformed molar mass Ca(OH remains an XCast rejection guard; not a native reference observation"
+  },
+  "native_gui_reference": {
+    "version": "Raycast2.12.1.0 macOS arm64",
+    "exact_inputs": [
+      "1 M",
+      "1 m",
+      "1 m to ft"
+    ],
+    "observations": [
+      "3 feet 3.3700787402 inches",
+      "3 feet 3.3700787402 inches",
+      "3.280839895 feet"
+    ],
+    "evidence": "../gui-reference query-specific accessibility rows",
+    "screenshots": "Not retained because unrelated search results were visible",
+    "clipboard": "Not accessed",
+    "preferences": "Not changed; dependence unverified"
+  }
+}

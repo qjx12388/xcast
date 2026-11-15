@@ -444,6 +444,9 @@ mod tests {
             ("molar mass Ca(OH)2", "74.092 g/mol"),
             ("1 mol H2O to g", "18.015 g"),
             ("440 Hz to kHz", "0.44 kHz"), ("1 mol to mmol", "1,000 mmol"),
+            ("1 mol/L to mol per L", "0.001 mol/L"),
+            ("1 mol per L to mol/L", "1,000 ᴍ"),
+            ("molar mass CuSO4·5H2O", "159.602 g/mol"),
             ("0x2pi-2pi", "0"), ("50%pi^2", "2.4674011003"),
             ("1.5e-28+0", "2e-28")] {
             let arguments = json!({"expression":expression}).to_string();
