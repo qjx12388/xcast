@@ -1,0 +1,15 @@
+import subprocess
+queries = ['10%/2', '10%*2%', '10%/2%', '10%+2%', '10%-2%', '10%+10%', '200-10%/2', '200+10%%', '-10%', '=10%', '2*20% off 80', '3*10% off 60', '2*10% off $80', '2*10% off (30+30)', '(2*10%) off 60', '10% off 60*2', '2/10% off 60', '2*10% of 60+2']
+try:
+    for query in queries:
+        output = subprocess.check_output(['/tmp/xcast-percent',query],text=True).splitlines()
+        if 'set 0' not in output or not any('|AXTextField|' in line and line.endswith('|'+query) for line in output):
+            raise RuntimeError('Root Search query could not be verified; stopping')
+        values = [line.split('|',4)[-1] for line in output if '|AXStaticText|' in line]
+        try:
+            i = values.index('Calculator')
+            print(repr(query),repr(values[i:i+5]),flush=True)
+        except ValueError:
+            print(repr(query),'no calculator match observed',flush=True)
+finally:
+    subprocess.run(['/tmp/xcast-percent',''],stdout=subprocess.DEVNULL,check=True)

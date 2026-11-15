@@ -401,13 +401,17 @@ not be implied encrypted.
   records asymmetric amount/rate/split precedence and large exact values.
   Formatted strings survive XCast AI/copy/history; native copy remains open.
   Cross-currency expressions and ambiguous monetary dimensions are rejected.
-  Next resolve postfix and mixed percentage grammar, including the native
-  `2 * 10% off $60` anomaly, and unify numeric percentage precedence against the
-  corpus. Preserve explicit precision/copy policies. `200 + 10% * 2` and `(200 + 10%) * 2` have different
-  observed semantics; a global `%` substitution is insufficient. General
-  numeric/locale behavior and native Windows acceptance remain open. Ordinary
-  arithmetic still uses evalexpr's integer division and left-associated exponent
-  semantics; unifying it with verified real arithmetic is also required.
+  [Postfix and mixed percentages](evidence/2026-11-14-r4-postfix/README.md)
+  now use typed exact values and measured shared precedence, including relative
+  arithmetic, low-binding `of` and the mixed discount anomaly. The
+  [native postfix corpus](evidence/2026-11-14-r4-postfix-reference/README.md)
+  records the observed display behavior. Numeric percentage results round once
+  to 10 decimal places, half away from zero, with en-US grouping; very small
+  magnitudes retain the existing floating-point formatter. Native copied output,
+  other locales, broader precision, unobserved grammar and native Windows
+  acceptance remain open. Next align ordinary arithmetic with native real
+  division and exponent association: current evalexpr returns `0` for `1/8` and
+  `64` for `2^3^2`, versus observed `0.125` and `512`.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve

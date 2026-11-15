@@ -34,7 +34,24 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('money-exact', '$9007199254740993 split 1', '$9,007,199,254,740,993.00'),
          ('money-jpy', '100 JPY split 3', '¥33'),
          ('money-precedence', '10+5% tip on $80', '$94.00'),
-         ('money-split-precedence', '25% off $60 split 3+2', '$16.50')]
+         ('money-split-precedence', '25% off $60 split 3+2', '$16.50'),
+         ('postfix-add', '200+10%', '220'),
+         ('postfix-multiply', '200+10%*2', '200.2'),
+         ('postfix-parentheses', '(200+10%)*2', '440'),
+         ('postfix-chain', '200+10%+10%', '242'),
+         ('postfix-subtract', '100+10%-2', '108'),
+         ('postfix-money', '$200+10%', '$220.00'),
+         ('postfix-type', '(10%)', '10%'),
+         ('postfix-divide', '10%/2', '5%'),
+         ('postfix-percent-product', '10%*2%', '0.2%'),
+         ('postfix-percent-ratio', '10%/2%', '5'),
+         ('postfix-percent-sum', '10%+2%', '12%'),
+         ('postfix-of', '200+10% of 80', '17,600'),
+         ('postfix-discount', '200+10% off 80', '272'),
+         ('postfix-mixed-off', '2*10% off $80', '0.25%'),
+         ('postfix-precision', '2*10% off 60', '0.3333333333%'),
+         ('postfix-vat', '200+10% vat in 80', '207.2727272727'),
+         ('numeric-phrase-amount', '10% of 2+3', '0.5')]
 
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()

@@ -94,26 +94,6 @@ impl SearchIndex {
     }
 }
 
-fn percentage_value(expression: &str) -> Option<f64> {
-    if expression.len() > 512 { return None; }
-    let (percent, phrase) = expression.split_once('%')?;
-    let percent: f64 = percent.trim().parse().ok()?;
-    let phrase = phrase.to_ascii_lowercase();
-    let words: Vec<_> = phrase.split_whitespace().take(4).collect();
-    let amount: f64 = words.last()?.parse().ok()?;
-    if !percent.is_finite() || !amount.is_finite() { return None; }
-    let portion = amount * (percent / 100.);
-    // shortcut: numeric phrases only; extend after currency and precedence reference checks.
-    let value = match words.as_slice() {
-        ["of", _] => portion,
-        ["off", _] | ["decrease", "from", _] => amount - portion,
-        ["tip", "on", _] => amount + portion,
-        ["vat", "in", _] => amount * (percent / (100. + percent)),
-        _ => return None,
-    };
-    value.is_finite().then_some(value)
-}
-
 fn ratio_operand(expression: &str) -> Option<f64> {
     fn power(left: &evalexpr::Node, exponent: f64, depth: usize) -> Option<f64> {
         if depth > 32 || !exponent.is_finite() { return None; }
@@ -213,13 +193,9 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         // Ordinary titles and numeric application names must remain searchable.
         if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
             || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
-        let target = if let Some(value) = percentage_value(expression) {
-            crate::format_conversion(value)
-        } else {
-            let value = evalexpr::eval_number(expression).ok()?;
-            if !value.is_finite() { return None; }
-            value.to_string()
-        };
+        let value = evalexpr::eval_number(expression).ok()?;
+        if !value.is_finite() { return None; }
+        let target = value.to_string();
         (target.clone(), target)
     };
     Some(Entry { id: format!("calculator:{expression}"), kind: EntryKind::Calculator,
@@ -280,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn numeric_percentage_phrases_match_the_reference_without_rewriting_modulo() {
+    fn numeric_percentage_phrases_and_postfix_match_the_reference() {
         for (query, expected) in [
             ("52% of 900", "468"), ("20% off 80", "64"),
             ("15% tip on 80", "92"), ("20% vat in 120", "20"),
@@ -290,8 +266,35 @@ mod tests {
             ("52% OF 900", "468"), ("52 % of 900", "468"),
             ("1e2% of 80", "80"), (".5% of 200", "1"),
             ("20% of 3", "0.6"), ("10% of 3", "0.3"),
-            ("10%2", "0"), ("10 % 3", "1"), ("10 % -3", "1"),
-            ("100+10%-2", "100"), ("2+10%3*4", "6"),
+            ("10% of 2+3", "0.5"), ("10% of 2*3", "0.6"),
+            ("10+5% tip on 80", "94"), ("(10+5)% tip on 80", "92"),
+            ("10%2", "0"), ("10 % 3", "1"), ("10 % -3", "-2.9"),
+            ("100+10%-2", "108"), ("2+10%3*4", "6"),
+            ("200+10%", "220"), ("200-10%", "180"),
+            ("200*10%", "20"), ("200/10%", "2,000"),
+            ("200+10%*2", "200.2"), ("(200+10%)*2", "440"),
+            ("200+10%+10%", "242"), ("200*10%+2", "22"),
+            ("10%+2", "2.1"), ("10%-2", "-1.9"),
+            ("10%*2", "0.2"), ("10%^2", "0.01"),
+            ("-10%*2", "-0.2"), ("(10%)", "10%"),
+            ("200+(10%)", "220"), ("$200+10%", "$220.00"),
+            ("200+10% of 80", "17,600"), ("2*10% of 60", "12"),
+            ("200+10% of 2+3", "1,100"), ("(200+10)% of 80", "168"),
+            ("200+10% off 80", "272"), ("200+10% tip on 80", "288"),
+            ("200+10% decrease from 80", "272"),
+            ("10%+2%", "12%"), ("(10%)*1", "0.1"), ("(10%)+2", "2.1"),
+            ("200+10%/2", "210"), ("200+10%*2%", "200.4"),
+            ("10%%", "10%"), ("200+(10%*2)", "200.2"),
+            ("200+10% vat in 80", "207.2727272727"),
+            ("10%/2", "5%"), ("10%*2%", "0.2%"), ("10%/2%", "5"),
+            ("10%-2%", "8%"), ("10%+10%", "20%"),
+            ("200-10%/2", "190"), ("200+10%%", "220"),
+            ("2*20% off 80", "0.5%"), ("3*10% off 60", "0.5%"),
+            ("2*10% off $80", "0.25%"),
+            ("2*10% off (30+30)", "0.3333333333%"),
+            ("(2*10%) off 60", "0.3333333333%"),
+            ("10% off 60*2", "108"), ("2/10% off 60", "33.3333333333%"),
+            ("2*10% of 60+2", "12.4"),
         ] {
             for input in [query.to_owned(), format!("= {query}")] {
                 let result = calculator_entry(&input).expect(&input);
@@ -302,13 +305,13 @@ mod tests {
         }
         let small: f64 = calculator_entry("10% of 1e-10").unwrap().target.parse().unwrap();
         assert!((small - 1e-11).abs() < 1e-25);
-        for query in ["10%", "10% of", "10% of 200 extra", "10% of 2+3",
+        for query in ["10%", "10% of", "10% of 200 extra",
             "NaN% of 80", "20% of inf", "1e309% of 80", "200% of 1e308",
             "-100% vat in 120", "15% Discount", "1Password", "2026",
-            "200 + 10%", "200 - 10%", "200 * 10%"] {
+            "2*10% tip on 60", "2*10% vat in 60", "2*10% decrease from 60", "-10%"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
-        assert!(percentage_value(&format!("10% of {}1", " ".repeat(512))).is_none());
+        assert!(calculator_entry(&format!("10% of {}1", " ".repeat(512))).is_none());
     }
 
     #[test]
@@ -330,7 +333,7 @@ mod tests {
             ("25% off $60 split 3+2", "$16.50"), ("$60 split 2*3", "$10.00"),
             ("2+3 split 5", "1"), ("($60 split 2)*3", "$90.00"),
             ("20% off $40*2", "$64.00"), ("15% tip on $80 split 2+1", "$47.15"),
-            ("10% of $2 + 3", "$0.50"),
+            ("10% of $2 + 3", "$0.50"), ("2 * 10% off $60", "0.3333333333%"),
         ] {
             for input in [query.to_owned(), format!("= {query}")] {
                 let entry = calculator_entry(&input).expect(&input);
@@ -341,7 +344,7 @@ mod tests {
         }
         for query in ["$60 split 0", "$60 split", "$60 split 3 extra", "$1,20 split 2",
             "$40+€20", "$2*$3", "$2/$3", "$2 split $3", "$20% of 80",
-            "2 * 10% off $60", "$1e9999 split 1", "1Password", "2026"] {
+            "$1e9999 split 1", "1Password", "2026"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
     }

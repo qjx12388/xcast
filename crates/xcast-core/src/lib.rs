@@ -1204,6 +1204,35 @@ mod tests {
     }
 
     #[test]
+    fn postfix_percentage_search_fallback_and_explicit_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = Store::open(&path).unwrap();
+        for title in ["200+10%", "10%"] {
+            store.upsert(&Entry { id: title.into(), kind: EntryKind::Application, title: title.into(), subtitle: String::new(), target: title.into() }).unwrap();
+        }
+        for (query, expected) in [("200+10%", "220"), ("200+10%*2", "200.2"),
+            ("(200+10%)*2", "440"), ("200+10%+10%", "242"),
+            ("$200+10%", "$220.00"), ("(10%)", "10%")] {
+            let results = store.search(query, 8).unwrap();
+            assert_eq!(results[0].kind, EntryKind::Calculator, "{query}");
+            assert_eq!(results[0].target, expected, "{query}");
+            assert!(store.search(query, 0).unwrap().is_empty());
+        }
+        assert_eq!(store.search("10%", 8).unwrap()[0].kind, EntryKind::Application);
+        assert!(store.calculator_history().unwrap().is_empty());
+        let result = store.search("$200+10%", 8).unwrap().remove(0);
+        store.record_calculation(&result).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let history = store.calculator_history().unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].target, "$220.00");
+        assert_eq!(history[0].subtitle, "$200+10%");
+        assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
+    }
+
+    #[test]
     fn percentage_ratio_search_precedes_apps_and_is_ephemeral() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         for title in ["1/8 is what %", "1/0 is what %"] {

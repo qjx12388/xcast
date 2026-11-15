@@ -1,0 +1,2398 @@
+{
+  "evidence_id": "ev_774ec5c20111c14192ca2a90ceca028f45bf7ef26b98af5883d2a7ee5fa94cf2",
+  "subject": null,
+  "provider": {
+    "id": "rea-process",
+    "name": "REA process capture",
+    "version": "3"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.process-capture",
+  "operation": "capture_process_scenario",
+  "parameters": {
+    "executable_name": "python3",
+    "argument_count": 1,
+    "event_count": 0,
+    "filesystem_observation_path_count": 0,
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    }
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "manifest": {
+      "rea_version": "6.8.0",
+      "provider_version": "3",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "pty_backend": "node-pty",
+      "started_at": "2026-11-15T06:29:25.589Z",
+      "completed_at": "2026-11-15T06:29:50.122Z",
+      "scenario": {
+        "executable": "/usr/bin/python3",
+        "arguments": [
+          "/Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-postfix-reference/followup-capture.py"
+        ],
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 25,
+          "scrollback": 40
+        },
+        "events": [],
+        "timeout_ms": 40000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 60000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd"
+      },
+      "comparison_contract": {
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "ambient_environment": "unknown",
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 25,
+          "scrollback": 40
+        },
+        "events": [],
+        "timeout_ms": 40000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 60000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "terminal_observation_version": "deferred-rendered-journal-v1",
+        "pid_normalization_version": "sampled-identifiers-v2",
+        "port_normalization_version": "contextual-endpoints-v3",
+        "rendered_line_format": "trailing-spaces-trimmed-v1"
+      },
+      "full_scenario_sha256": "2f8ee30d1775e166dd195e2a5e5985fe6828ef7e1a672628cd4f0cda32a6a8f1",
+      "comparison_contract_sha256": "8bc24782445e2763c69302a71b57ae5d6570fd8c29b76e92d032d088243611ee",
+      "selected_executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_identity": {
+        "state": "path_metadata_unchanged",
+        "reason": null
+      },
+      "normalization_sha256": "5c58aa1aa890197f15f9c59ef755d01120e6e07f356fa1ef2f20787e63b6fa87"
+    },
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    },
+    "frames": [
+      {
+        "sequence": 0,
+        "at_ms": 990,
+        "data": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1940,
+        "data": "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2870,
+        "data": "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3810,
+        "data": "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4750,
+        "data": "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5690,
+        "data": "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6610,
+        "data": "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 7550,
+        "data": "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 8490,
+        "data": "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 9410,
+        "data": "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 10360,
+        "data": "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 11280,
+        "data": "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 12210,
+        "data": "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 13130,
+        "data": "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 14050,
+        "data": "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14970,
+        "data": "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 15900,
+        "data": "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 16820,
+        "data": "'2*10% vat in 60' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 18,
+        "at_ms": 17740,
+        "data": "'2*10% decrease from 60' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 19,
+        "at_ms": 18700,
+        "data": "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\r\n"
+      },
+      {
+        "sequence": 20,
+        "at_ms": 19630,
+        "data": "'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']\r\n"
+      },
+      {
+        "sequence": 21,
+        "at_ms": 20570,
+        "data": "'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']\r\n"
+      },
+      {
+        "sequence": 22,
+        "at_ms": 21510,
+        "data": "'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']\r\n"
+      },
+      {
+        "sequence": 23,
+        "at_ms": 22440,
+        "data": "'200+(10%*2)' ['Calculator', '200+(10%×2)', 'Expression', '200.2', 'Two Hundred Point Two']\r\n"
+      },
+      {
+        "sequence": 24,
+        "at_ms": 23380,
+        "data": "'200+10%+10%' ['Calculator', '200+10%+10%', 'Percentage', '242', 'Two Hundred Forty-Two']\r\n"
+      }
+    ],
+    "rendered_frames": [
+      {
+        "sequence": 0,
+        "at_ms": 990,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 1,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\u001b[1B\u001b[73D"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1940,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 2,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\u001b[1B\u001b[81D"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2870,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 3,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\u001b[1B\u001b[64D"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3810,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 4,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\u001b[1B\u001b[75D"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4750,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 5,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\u001b[1B\u001b[74D"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5690,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 6,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\u001b[1B\u001b[73D"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6610,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 7,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\u001b[1B\u001b[100D"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 7550,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 8,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\u001b[1B\u001b[99D"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 8490,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 9,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\u001b[1B\u001b[97D"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 9410,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 10,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\u001b[1B\u001b[104D"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 10360,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 11,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\u001b[1B\u001b[143D"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 11280,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 12,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\u001b[1B\u001b[117D"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 12210,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 13,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\u001b[1B\u001b[86D"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 13130,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 14,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\u001b[1B\u001b[73D"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 14050,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 15,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\u001b[1B\u001b[77D"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14970,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 16,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\u001b[1B\u001b[86D"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 15900,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 17,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\u001b[1B\u001b[84D"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 16820,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 18,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\u001b[1B\u001b[46D"
+      },
+      {
+        "sequence": 18,
+        "at_ms": 17740,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 19,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\u001b[1B\u001b[53D"
+      },
+      {
+        "sequence": 19,
+        "at_ms": 18700,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 20,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\r\n'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\u001b[1B\u001b[79D"
+      },
+      {
+        "sequence": 20,
+        "at_ms": 19630,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 21,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']",
+          "'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\r\n'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\r\n'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']\u001b[1B\u001b[74D"
+      },
+      {
+        "sequence": 21,
+        "at_ms": 20570,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 22,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']",
+          "'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']",
+          "'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\r\n'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\r\n'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']\r\n'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']\u001b[1B\u001b[90D"
+      },
+      {
+        "sequence": 22,
+        "at_ms": 21510,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 23,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']",
+          "'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']",
+          "'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']",
+          "'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']",
+          "",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\r\n'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\r\n'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']\r\n'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']\r\n'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']\u001b[1B\u001b[60D"
+      },
+      {
+        "sequence": 23,
+        "at_ms": 22440,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 24,
+        "active_buffer": "normal",
+        "lines": [
+          "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']",
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']",
+          "'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']",
+          "'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']",
+          "'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']",
+          "'200+(10%*2)' ['Calculator', '200+(10%×2)', 'Expression', '200.2', 'Two Hundred Point Two']",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\r\n'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\r\n'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']\r\n'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']\r\n'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']\r\n'200+(10%*2)' ['Calculator', '200+(10%×2)', 'Expression', '200.2', 'Two Hundred Point Two']\u001b[1B\u001b[91D"
+      },
+      {
+        "sequence": 24,
+        "at_ms": 23380,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 24,
+        "active_buffer": "normal",
+        "lines": [
+          "'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']",
+          "'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']",
+          "'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']",
+          "'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']",
+          "'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']",
+          "'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']",
+          "'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']",
+          "'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']",
+          "'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']",
+          "'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']",
+          "'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']",
+          "'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']",
+          "'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']",
+          "'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']",
+          "'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']",
+          "'2*10% vat in 60' no calculator match observed",
+          "'2*10% decrease from 60' no calculator match observed",
+          "'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']",
+          "'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']",
+          "'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']",
+          "'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']",
+          "'200+(10%*2)' ['Calculator', '200+(10%×2)', 'Expression', '200.2', 'Two Hundred Point Two']",
+          "'200+10%+10%' ['Calculator', '200+10%+10%', 'Percentage', '242', 'Two Hundred Forty-Two']",
+          ""
+        ],
+        "serialized_state": "'100+10%2' ['Calculator', '100+10%2', 'Expression', '100', 'One Hundred']\r\n'10 % -3' ['Calculator', '10 % −3', 'Percentage', '-2.9', 'Minus Two Point Nine']\r\n'10%+2%' ['Calculator', '10%+2%', 'Percentage', '12%', 'Result']\r\n'10%*2+3' ['Calculator', '10%×2+3', 'Percentage', '3.2', 'Three Point Two']\r\n'(10%)*1' ['Calculator', '(10%)×1', 'Expression', '0.1', 'Zero Point One']\r\n'(10%)+2' ['Calculator', '(10%)+2', 'Expression', '2.1', 'Two Point One']\r\n'200+10% of 2+3' ['Calculator', '200+10% of 2+3', 'Percentage', '1,100', 'One Thousand One Hundred']\r\n'(200+10)% of 80' ['Calculator', '(200+10)% of 80', 'Expression', '168', 'One Hundred Sixty-Eight']\r\n'200+10% off 80' ['Calculator', '200+10% off 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'200+10% tip on 80' ['Calculator', '200+10% tip on 80', 'Percentage', '288', 'Two Hundred Eighty-Eight']\r\n'200+10% vat in 80' ['Calculator', '200+10% vat in 80', 'Percentage', '207.2727272727', 'Two Hundred Seven Point Tw…Seven Two Seven Two Seven']\r\n'200+10% decrease from 80' ['Calculator', '200+10% decrease from 80', 'Percentage', '272', 'Two Hundred Seventy-Two']\r\n'10+5% tip on 80' ['Calculator', '10+5% tip on 80', 'Percentage', '94', 'Ninety-Four']\r\n'2*10% of 60' ['Calculator', '2×10% of 60', 'Percentage', '12', 'Twelve']\r\n'(2*10)% of 60' ['Calculator', '(2×10)% of 60', 'Expression', '12', 'Twelve']\r\n'2*10% off 60' ['Calculator', '2×10% off 60', 'Percentage', '0.3333333333%', 'Result']\r\n'(2*10)% off 60' ['Calculator', '(2×10)% off 60', 'Expression', '48', 'Forty-Eight']\r\n'2*10% vat in 60' no calculator match observed\r\n'2*10% decrease from 60' no calculator match observed\r\n'200+10%/2' ['Calculator', '200+10%÷2', 'Percentage', '210', 'Two Hundred Ten']\r\n'200/10%' ['Calculator', '200÷10%', 'Percentage', '2,000', 'Two Thousand']\r\n'200+10%*2%' ['Calculator', '200+10%×2%', 'Percentage', '200.4', 'Two Hundred Point Four']\r\n'10%%' ['Calculator', '10%%', 'Percentage', '10%', 'Result']\r\n'200+(10%*2)' ['Calculator', '200+(10%×2)', 'Expression', '200.2', 'Two Hundred Point Two']\r\n'200+10%+10%' ['Calculator', '200+10%+10%', 'Percentage', '242', 'Two Hundred Forty-Two']\r\n"
+      }
+    ],
+    "interaction_events": [],
+    "exit": {
+      "code": 0,
+      "signal": 0,
+      "reason": "exited"
+    },
+    "settlement": {
+      "state": "quiesced",
+      "elapsed_ms": 148,
+      "cleanup_outcome": "not_required"
+    },
+    "process_samples": [
+      {
+        "at_ms": 110,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-postfix-reference/followup-capture.py",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 110,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 100+10%2",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 960,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1010,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 10 % -3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1920,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1970,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 10%+2%",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2830,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2890,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 10%*2+3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3800,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3850,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (10%)*1",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4710,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4760,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (10%)+2",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5670,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5720,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10% of 2+3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6580,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6630,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (200+10)% of 80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7550,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10% off 80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8460,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8510,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10% tip on 80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 9420,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10% vat in 80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10360,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10% decrease from 80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11280,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 10+5% tip on 80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12190,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12240,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2*10% of 60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13100,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13150,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (2*10)% of 60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14010,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14060,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2*10% off 60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14980,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (2*10)% off 60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15890,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15940,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2*10% vat in 60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16800,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16850,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2*10% decrease from 60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17720,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17770,
+        "pid": 22,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10%/2",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 18680,
+        "pid": 22,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 18730,
+        "pid": 23,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200/10%",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 19640,
+        "pid": 24,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10%*2%",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 20550,
+        "pid": 24,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 20600,
+        "pid": 25,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 10%%",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 21520,
+        "pid": 26,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+(10%*2)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 22430,
+        "pid": 26,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 22480,
+        "pid": 27,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 200+10%+10%",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 23390,
+        "pid": 28,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 24300,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "(Python)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 24300,
+        "pid": 28,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      }
+    ],
+    "filesystem_checkpoints": [
+      {
+        "name": "before",
+        "at_ms": 0,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      },
+      {
+        "name": "after_settlement",
+        "at_ms": 24532,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      }
+    ],
+    "event_journal": [
+      {
+        "capture_order": 0,
+        "collection": "filesystem_checkpoints",
+        "index": 0
+      },
+      {
+        "capture_order": 1,
+        "collection": "process_samples",
+        "index": 0
+      },
+      {
+        "capture_order": 2,
+        "collection": "process_samples",
+        "index": 1
+      },
+      {
+        "capture_order": 3,
+        "collection": "frames",
+        "index": 0
+      },
+      {
+        "capture_order": 4,
+        "collection": "process_samples",
+        "index": 2
+      },
+      {
+        "capture_order": 5,
+        "collection": "process_samples",
+        "index": 3
+      },
+      {
+        "capture_order": 6,
+        "collection": "frames",
+        "index": 1
+      },
+      {
+        "capture_order": 7,
+        "collection": "process_samples",
+        "index": 4
+      },
+      {
+        "capture_order": 8,
+        "collection": "process_samples",
+        "index": 5
+      },
+      {
+        "capture_order": 9,
+        "collection": "frames",
+        "index": 2
+      },
+      {
+        "capture_order": 10,
+        "collection": "process_samples",
+        "index": 6
+      },
+      {
+        "capture_order": 11,
+        "collection": "process_samples",
+        "index": 7
+      },
+      {
+        "capture_order": 12,
+        "collection": "frames",
+        "index": 3
+      },
+      {
+        "capture_order": 13,
+        "collection": "process_samples",
+        "index": 8
+      },
+      {
+        "capture_order": 14,
+        "collection": "process_samples",
+        "index": 9
+      },
+      {
+        "capture_order": 15,
+        "collection": "frames",
+        "index": 4
+      },
+      {
+        "capture_order": 16,
+        "collection": "process_samples",
+        "index": 10
+      },
+      {
+        "capture_order": 17,
+        "collection": "process_samples",
+        "index": 11
+      },
+      {
+        "capture_order": 18,
+        "collection": "frames",
+        "index": 5
+      },
+      {
+        "capture_order": 19,
+        "collection": "process_samples",
+        "index": 12
+      },
+      {
+        "capture_order": 20,
+        "collection": "process_samples",
+        "index": 13
+      },
+      {
+        "capture_order": 21,
+        "collection": "frames",
+        "index": 6
+      },
+      {
+        "capture_order": 22,
+        "collection": "process_samples",
+        "index": 14
+      },
+      {
+        "capture_order": 23,
+        "collection": "process_samples",
+        "index": 15
+      },
+      {
+        "capture_order": 24,
+        "collection": "frames",
+        "index": 7
+      },
+      {
+        "capture_order": 25,
+        "collection": "process_samples",
+        "index": 16
+      },
+      {
+        "capture_order": 26,
+        "collection": "frames",
+        "index": 8
+      },
+      {
+        "capture_order": 27,
+        "collection": "process_samples",
+        "index": 17
+      },
+      {
+        "capture_order": 28,
+        "collection": "process_samples",
+        "index": 18
+      },
+      {
+        "capture_order": 29,
+        "collection": "frames",
+        "index": 9
+      },
+      {
+        "capture_order": 30,
+        "collection": "process_samples",
+        "index": 19
+      },
+      {
+        "capture_order": 31,
+        "collection": "frames",
+        "index": 10
+      },
+      {
+        "capture_order": 32,
+        "collection": "process_samples",
+        "index": 20
+      },
+      {
+        "capture_order": 33,
+        "collection": "frames",
+        "index": 11
+      },
+      {
+        "capture_order": 34,
+        "collection": "process_samples",
+        "index": 21
+      },
+      {
+        "capture_order": 35,
+        "collection": "frames",
+        "index": 12
+      },
+      {
+        "capture_order": 36,
+        "collection": "process_samples",
+        "index": 22
+      },
+      {
+        "capture_order": 37,
+        "collection": "process_samples",
+        "index": 23
+      },
+      {
+        "capture_order": 38,
+        "collection": "frames",
+        "index": 13
+      },
+      {
+        "capture_order": 39,
+        "collection": "process_samples",
+        "index": 24
+      },
+      {
+        "capture_order": 40,
+        "collection": "process_samples",
+        "index": 25
+      },
+      {
+        "capture_order": 41,
+        "collection": "frames",
+        "index": 14
+      },
+      {
+        "capture_order": 42,
+        "collection": "process_samples",
+        "index": 26
+      },
+      {
+        "capture_order": 43,
+        "collection": "process_samples",
+        "index": 27
+      },
+      {
+        "capture_order": 44,
+        "collection": "frames",
+        "index": 15
+      },
+      {
+        "capture_order": 45,
+        "collection": "process_samples",
+        "index": 28
+      },
+      {
+        "capture_order": 46,
+        "collection": "frames",
+        "index": 16
+      },
+      {
+        "capture_order": 47,
+        "collection": "process_samples",
+        "index": 29
+      },
+      {
+        "capture_order": 48,
+        "collection": "process_samples",
+        "index": 30
+      },
+      {
+        "capture_order": 49,
+        "collection": "frames",
+        "index": 17
+      },
+      {
+        "capture_order": 50,
+        "collection": "process_samples",
+        "index": 31
+      },
+      {
+        "capture_order": 51,
+        "collection": "process_samples",
+        "index": 32
+      },
+      {
+        "capture_order": 52,
+        "collection": "frames",
+        "index": 18
+      },
+      {
+        "capture_order": 53,
+        "collection": "process_samples",
+        "index": 33
+      },
+      {
+        "capture_order": 54,
+        "collection": "process_samples",
+        "index": 34
+      },
+      {
+        "capture_order": 55,
+        "collection": "frames",
+        "index": 19
+      },
+      {
+        "capture_order": 56,
+        "collection": "process_samples",
+        "index": 35
+      },
+      {
+        "capture_order": 57,
+        "collection": "process_samples",
+        "index": 36
+      },
+      {
+        "capture_order": 58,
+        "collection": "frames",
+        "index": 20
+      },
+      {
+        "capture_order": 59,
+        "collection": "process_samples",
+        "index": 37
+      },
+      {
+        "capture_order": 60,
+        "collection": "frames",
+        "index": 21
+      },
+      {
+        "capture_order": 61,
+        "collection": "process_samples",
+        "index": 38
+      },
+      {
+        "capture_order": 62,
+        "collection": "process_samples",
+        "index": 39
+      },
+      {
+        "capture_order": 63,
+        "collection": "frames",
+        "index": 22
+      },
+      {
+        "capture_order": 64,
+        "collection": "process_samples",
+        "index": 40
+      },
+      {
+        "capture_order": 65,
+        "collection": "frames",
+        "index": 23
+      },
+      {
+        "capture_order": 66,
+        "collection": "process_samples",
+        "index": 41
+      },
+      {
+        "capture_order": 67,
+        "collection": "process_samples",
+        "index": 42
+      },
+      {
+        "capture_order": 68,
+        "collection": "frames",
+        "index": 24
+      },
+      {
+        "capture_order": 69,
+        "collection": "process_samples",
+        "index": 43
+      },
+      {
+        "capture_order": 70,
+        "collection": "lifecycle",
+        "index": 0
+      },
+      {
+        "capture_order": 71,
+        "collection": "process_samples",
+        "index": 44
+      },
+      {
+        "capture_order": 72,
+        "collection": "process_samples",
+        "index": 45
+      },
+      {
+        "capture_order": 73,
+        "collection": "lifecycle",
+        "index": 1
+      },
+      {
+        "capture_order": 74,
+        "collection": "filesystem_checkpoints",
+        "index": 1
+      },
+      {
+        "capture_order": 75,
+        "collection": "rendered_frames",
+        "index": 0
+      },
+      {
+        "capture_order": 76,
+        "collection": "rendered_frames",
+        "index": 1
+      },
+      {
+        "capture_order": 77,
+        "collection": "rendered_frames",
+        "index": 2
+      },
+      {
+        "capture_order": 78,
+        "collection": "rendered_frames",
+        "index": 3
+      },
+      {
+        "capture_order": 79,
+        "collection": "rendered_frames",
+        "index": 4
+      },
+      {
+        "capture_order": 80,
+        "collection": "rendered_frames",
+        "index": 5
+      },
+      {
+        "capture_order": 81,
+        "collection": "rendered_frames",
+        "index": 6
+      },
+      {
+        "capture_order": 82,
+        "collection": "rendered_frames",
+        "index": 7
+      },
+      {
+        "capture_order": 83,
+        "collection": "rendered_frames",
+        "index": 8
+      },
+      {
+        "capture_order": 84,
+        "collection": "rendered_frames",
+        "index": 9
+      },
+      {
+        "capture_order": 85,
+        "collection": "rendered_frames",
+        "index": 10
+      },
+      {
+        "capture_order": 86,
+        "collection": "rendered_frames",
+        "index": 11
+      },
+      {
+        "capture_order": 87,
+        "collection": "rendered_frames",
+        "index": 12
+      },
+      {
+        "capture_order": 88,
+        "collection": "rendered_frames",
+        "index": 13
+      },
+      {
+        "capture_order": 89,
+        "collection": "rendered_frames",
+        "index": 14
+      },
+      {
+        "capture_order": 90,
+        "collection": "rendered_frames",
+        "index": 15
+      },
+      {
+        "capture_order": 91,
+        "collection": "rendered_frames",
+        "index": 16
+      },
+      {
+        "capture_order": 92,
+        "collection": "rendered_frames",
+        "index": 17
+      },
+      {
+        "capture_order": 93,
+        "collection": "rendered_frames",
+        "index": 18
+      },
+      {
+        "capture_order": 94,
+        "collection": "rendered_frames",
+        "index": 19
+      },
+      {
+        "capture_order": 95,
+        "collection": "rendered_frames",
+        "index": 20
+      },
+      {
+        "capture_order": 96,
+        "collection": "rendered_frames",
+        "index": 21
+      },
+      {
+        "capture_order": 97,
+        "collection": "rendered_frames",
+        "index": 22
+      },
+      {
+        "capture_order": 98,
+        "collection": "rendered_frames",
+        "index": 23
+      },
+      {
+        "capture_order": 99,
+        "collection": "rendered_frames",
+        "index": 24
+      }
+    ],
+    "files_before": [],
+    "files_after": [],
+    "filesystem_effects": [],
+    "truncated": true,
+    "truncation_details": {
+      "raw_terminal": {
+        "budget_bytes": 60000,
+        "observed_bytes": 2152,
+        "retained_bytes": 2152,
+        "observed_frames": 25,
+        "retained_frames": 25
+      },
+      "rendered_terminal": {
+        "budget_bytes": 60000,
+        "observed_bytes": 56177,
+        "retained_bytes": 56177,
+        "observed_frames": 25,
+        "retained_frames": 25
+      },
+      "normalized_terminal": {
+        "budget_bytes": 60000,
+        "retained_bytes": 2152,
+        "omitted_frames": 0
+      },
+      "filesystem_before": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "filesystem_after": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "process": {
+        "sample_limit": 1000,
+        "sampling_partial": true,
+        "retained_samples": 46,
+        "sample_limit_reached": false,
+        "sampling_failures": 1,
+        "first_sampling_failure": "Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown",
+        "coverage": "sampled"
+      }
+    },
+    "limitations": [
+      "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+      "Process trees are sampled and may omit short-lived descendants.",
+      "Process-tree sampling ended with an incomplete observation.",
+      "Filesystem observations are before/after snapshots, not syscall traces.",
+      "Inherited host environment variables are not recorded and may affect results.",
+      "No filesystem observation paths were selected; filesystem effects remain unknown.",
+      "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+    ],
+    "residual_unknowns": [
+      {
+        "scope": "process",
+        "reason": "Process trees are sampled and may omit short-lived descendants."
+      },
+      {
+        "scope": "process",
+        "reason": "The executable digest is a prelaunch file sample; operating-system image binding is not atomically observed."
+      },
+      {
+        "scope": "environment",
+        "reason": "Inherited host environment variables are not recorded."
+      },
+      {
+        "scope": "network",
+        "reason": "Network activity is not observed by this capture."
+      },
+      {
+        "scope": "filesystem",
+        "reason": "No filesystem observation paths were selected; filesystem effects remain unknown."
+      },
+      {
+        "scope": "process",
+        "reason": "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73806 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73807 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73808 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73809 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73810 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73811 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 73812 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74079 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74257 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74502 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74503 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74504 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74505 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 74506 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75372 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75418 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75420 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75443 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75488 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75489 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75512 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75580 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75604 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75605 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75606 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 75607 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      }
+    ],
+    "cleanup": {
+      "owned_process_group": "verified",
+      "temporary_root": "removed",
+      "unverified_processes": [
+        {
+          "pid": 73806,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 73807,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 73808,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 73809,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 73810,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 73811,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 73812,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74079,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74257,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74502,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74503,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74504,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74505,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 74506,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 75372,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75418,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75420,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 75443,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 75488,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75489,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75512,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75580,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 75604,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75605,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 75606,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 75607,
+          "reason": "restricted_process_environment_withheld"
+        }
+      ]
+    }
+  },
+  "confidence": "observed",
+  "authority": "controlled-replay",
+  "environment": {
+    "id": "darwin-arm64",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "isolation": "process"
+  },
+  "limitations": [
+    "Artifact identity is unavailable for this observation.",
+    "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+    "Process trees are sampled and may omit short-lived descendants.",
+    "Process-tree sampling ended with an incomplete observation.",
+    "Filesystem observations are before/after snapshots, not syscall traces.",
+    "Inherited host environment variables are not recorded and may affect results.",
+    "No filesystem observation paths were selected; filesystem effects remain unknown.",
+    "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+  ],
+  "relationship_coverage": null,
+  "locations": [],
+  "evidence_links": []
+}

@@ -10,6 +10,29 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Postfix and mixed percentages (partial R4)
+
+This section supersedes the earlier dated percentage and money sections where
+they describe postfix or mixed percentage support; those sections retain their
+historical evidence. Root Search and the opt-in AI calculate tool now support
+exact typed postfix percentages, relative addition and subtraction, and the
+observed sign ambiguity (`10%-2` → `-1.9`). Percentage results persist through
+XCast copy/tool targets and history. Numeric percentage phrases share the new
+precedence rules, including low-binding `of` and observed mixed ratio/discount
+behavior (`2*10% off $80` → `0.25%`). The earlier literal-only percentage helper
+has been removed.
+
+Numeric percentage output rounds the exact final result to 10 decimal places,
+half away from zero, and uses ICU en-US grouping; magnitudes below `1e-9` retain
+the existing floating-point formatter. General precision remains unverified.
+Money rounding is unchanged, and numeric split results retain their earlier
+formatter. The [native postfix reference](evidence/2026-11-14-r4-postfix-reference/README.md)
+records 71 observations, including duplicates; see the
+[implementation evidence and open gates](evidence/2026-11-14-r4-postfix/README.md).
+Native copied output, other locales, broader precision and unobserved grammar
+remain open. Native Windows validation remains open at the user's choice. This
+bounded slice does not establish complete calculator parity.
+
 ### 2026-11-14 — Money percentages and split bills (partial R4)
 
 Both Root Search clients and the opt-in AI calculate tool now accept monetary

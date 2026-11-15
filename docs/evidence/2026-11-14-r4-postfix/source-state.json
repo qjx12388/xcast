@@ -1,0 +1,12 @@
+{
+  "base_commit": "1b600e465fb4e3ed4ce824053fdec9daac4d02a7",
+  "source_sha256": {
+    "crates/xcast-core/src/calculator_money.rs": "d96548836e6d99aa13acad25786b87ad8a035add707a425696c2134283ce942b",
+    "crates/xcast-core/src/search.rs": "c69465cb912afb2465ae219685ff0eb28ae261ed260259fa74061a472332470f",
+    "crates/xcast-core/src/lib.rs": "524992fc45270e2caa03484d0e924d130e2db8e3f0cc3f7ecc94ba44b9a6f4e8",
+    "crates/xcast-core/src/ai.rs": "1f06ec5313922be137ec4cb6d559533af242d0ca9d93173aece20492a5925481",
+    "scripts/acceptance/unit-conversion-macos.py": "4f33230b32561ff8b7e31dae6906420eae99235cafefb10a935e28e2c98aac2c"
+  },
+  "macos_release_sha256": "e544b5edc3bfb2426fc09f6728ddb7a308225b39955b9f1154c0ee56a8eab0f7",
+  "source_state": "working changes after base_commit; final delivery commit contains these source bytes"
+}

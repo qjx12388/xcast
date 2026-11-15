@@ -422,6 +422,14 @@ mod tests {
         let ratio = json!({"expression":"1/8 is what %"}).to_string();
         assert_eq!(tool("calculate",&ratio,&[],true).unwrap()["result"],"12.5%");
         assert!(tool("calculate",&ratio,&[],false).unwrap_err().to_string().contains("permission"));
+        for (expression, expected) in [("200+10%", "220"), ("200+10%*2", "200.2"),
+            ("(200+10%)*2", "440"), ("200+10%+10%", "242"),
+            ("$200+10%", "$220.00"), ("(10%)", "10%")] {
+            let arguments = json!({"expression":expression}).to_string();
+            assert_eq!(tool("calculate",&arguments,&[],true).unwrap()["result"], expected);
+            assert!(tool("calculate",&arguments,&[],false).unwrap_err().to_string().contains("permission"));
+        }
+        assert!(tool("calculate", &json!({"expression":"10%"}).to_string(), &[], true).is_err());
         assert!(tool("shell",r#"{"command":"ls"}"#,&[],true).is_err());
         for (expression, expected) in [("15% tip on $80 split 3", "$30.67"),
             ("$9007199254740993 split 1", "$9,007,199,254,740,993.00")] {
