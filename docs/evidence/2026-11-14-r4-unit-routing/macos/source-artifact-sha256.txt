@@ -1,0 +1,5 @@
+70fb6df02e2b3cd19cda545e571d951658af265482ac1ead557c9e9968b85e05  target/release/xcast-desktop
+5002119ca26f206dccf5b7ed30a887b68939792ee992e7b7d075ddbb6958b319  crates/xcast-core/src/search.rs
+85e0be4f86682f1fd64809037a9d3f007f713e8b515d38dfeb1c5b76d33a21ac  crates/xcast-core/src/lib.rs
+01b7da9ebf79fbb9d40e717e8ee37243a2085ee17e429a2313da16e87ecf038e  crates/xcast-core/src/ai.rs
+b08846d1ada140cf3534df7a8525a3d7912d3804d15ccc1e969890e9baee7d48  Cargo.lock

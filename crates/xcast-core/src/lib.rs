@@ -1186,13 +1186,22 @@ mod tests {
     #[test]
     fn conversion_search_is_ephemeral_and_respects_limit() {
         let store = Store::open(Path::new(":memory:")).unwrap();
-        let results = store.search("= 1 mi to km", 8).unwrap();
-        assert_eq!(results[0].title, "1.609344 km");
-        assert_eq!(results[0].target, "1.609344");
-        assert_eq!(results[0].kind, EntryKind::Calculator);
-        assert!(store.search("= 1 mi to km", 0).unwrap().is_empty());
+        for query in ["1 mi to km", "= 1 mi to km"] {
+            let results = store.search(query, 8).unwrap();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].title, "1.609344 km");
+            assert_eq!(results[0].target, "1.609344");
+            assert_eq!(results[0].kind, EntryKind::Calculator);
+            assert!(store.search(query, 0).unwrap().is_empty());
+        }
         assert!(store.search("= 1 kg to m", 8).unwrap().is_empty());
         assert!(store.list().unwrap().is_empty());
         assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
+        for title in ["1Password", "2026", "Visual Studio Code", "1 kg to m"] {
+            let entry = Entry { id: format!("app:{title}"), title: title.into(),
+                kind: EntryKind::Application, subtitle: String::new(), target: title.into() };
+            store.upsert(&entry).unwrap();
+            assert_eq!(store.search(title, 1).unwrap(), vec![entry]);
+        }
     }
 }

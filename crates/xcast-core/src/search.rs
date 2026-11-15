@@ -98,13 +98,13 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     let query = query.trim();
     let explicit = query.starts_with('=');
     let expression = query.strip_prefix('=').unwrap_or(query).trim();
-    // Ordinary titles and numeric application names must remain searchable.
-    if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
-        || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
     let (target, title) = if let Some((value, unit)) = crate::convert_units(expression) {
         let target = crate::format_conversion(value);
         (target.clone(), format!("{target} {unit}"))
     } else {
+        // Ordinary titles and numeric application names must remain searchable.
+        if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
+            || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
         let value = evalexpr::eval_number(expression).ok()?;
         if !value.is_finite() { return None; }
         (value.to_string(), value.to_string())
@@ -139,6 +139,29 @@ mod tests {
         assert_eq!(calculator_entry("2 + 3 * 4").unwrap().target, "14");
         assert_eq!(calculator_entry("=2+3").unwrap().target, "5");
         for query in ["1Password", "Visual Studio Code", "2+", "=1/0", "2026"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+    }
+
+    #[test]
+    fn unit_conversions_do_not_require_an_arithmetic_operator_or_prefix() {
+        for (query, target, title) in [
+            ("1 mi to km", "1.609344", "1.609344 km"),
+            ("= 1 mi to km", "1.609344", "1.609344 km"),
+            (" 12 inches in ft ", "1", "1 ft"),
+            ("2 lb to kg", "0.90718474", "0.90718474 kg"),
+            ("1 us-gal to ml", "3785.411784", "3785.411784 ml"),
+            ("32 F to C", "0", "0 C"),
+            ("-40 celsius to fahrenheit", "-40", "-40 fahrenheit"),
+            (".5 KM TO M", "500", "500 M"),
+        ] {
+            let result = calculator_entry(query).expect(query);
+            assert_eq!(result.kind, EntryKind::Calculator, "{query}");
+            assert_eq!(result.target, target, "{query}");
+            assert_eq!(result.title, title, "{query}");
+        }
+        for query in ["1 kg to m", "1 gal to l", "NaN m to km", "inf m to km",
+            "1e308 km to mm", "-1 K to C", "1 m to", "1 mi to km extra"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
     }

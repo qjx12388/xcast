@@ -10,6 +10,26 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Ordinary unit conversion search (partial R4)
+
+Root Search now accepts the existing four-word unit grammar without an `=` prefix,
+for example `1 mi to km` and `32 F in C`. Both clients use the shared converter;
+its length, mass, explicit US/Imperial volume and temperature vocabulary is
+unchanged. Results keep a unit in the title and copy the numeric value. The
+opt-in AI calculate tool also accepts these expressions and returns a numeric
+result. No account or network is required for local calculation.
+
+The arithmetic gate still preserves ordinary application names and bare numbers.
+Incompatible dimensions, ambiguous `gal`, nonfinite values and temperatures below
+absolute zero remain rejected. Valid conversions take precedence over an exactly
+matching application title in core/desktop search; the portable client puts the
+calculator result first. See the [checks and remaining gates](evidence/2026-11-14-r4-unit-routing/README.md).
+Native macOS search acceptance, macOS/Linux automated checks and release builds
+passed; the Linux GUI was not exercised for this slice.
+This routing correction does not add compound units, natural-language math,
+percentages, date arithmetic or `{calculator}` template context. Exact Raycast
+formatting and native Windows validation remain open.
+
 ### 2026-11-14 — AI browser tab context (partial R3)
 
 macOS AI Command previews now resolve `{browser-tab}` using the connected XCast

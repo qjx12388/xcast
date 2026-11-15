@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Exercise Root Search on macOS with isolated data and an owned application fixture."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = Path(sys.argv[1]).resolve()
+OUT.mkdir(parents=True, exist_ok=True)
+BINARY = Path(os.environ.get('XCAST_ACCEPTANCE_BINARY', ROOT / 'target/release/xcast-desktop')).resolve(strict=True)
+CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.90718474 kg'),
+         ('volume', '1 us-gal to ml', '3785.411784 ml'), ('temperature', '32 F to C', '0 C'),
+         ('arithmetic', '2 + 3 * 4', '14')]
+
+def run(*args, **kwargs):
+    return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()
+
+def wait(test, label, timeout=30):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if gui.poll() is not None:
+            raise AssertionError('launcher exited')
+        if test(): return
+        time.sleep(.15)
+    raise AssertionError('timed out: ' + label)
+
+with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
+    base = Path(tmp)
+    data = base / 'data'; data.mkdir()
+    (data / 'language.json').write_text('"en"')
+    (data / 'launcher-settings.json').write_text('{"hotkey":"ctrl+alt+meta+F16"}')
+    (data / 'file-search.json').write_text(json.dumps([str(base)]))
+    appdir = Path.home() / 'Applications'
+    appdir.mkdir(exist_ok=True)
+    name = '1Password XCast Fixture ' + uuid.uuid4().hex
+    fixture = appdir / (name + '.app')
+    fixture.mkdir()  # fails instead of replacing an existing application
+    ax, capture = base / 'ax', base / 'capture'
+    gui = backdrop = None
+    try:
+        run('swiftc', ROOT / 'scripts/acceptance/native-ax.swift', '-o', ax)
+        run(ax, '--check')
+        run('swiftc', ROOT / 'scripts/acceptance/text-expansion-fixture.swift', '-o', capture)
+        env = dict(os.environ, XCAST_DATA_DIR=str(data), XCAST_LANGUAGE='en',
+                   XCAST_SAAS_KEYCHAIN_SERVICE='dev.xcast.acceptance.unit.' + uuid.uuid4().hex,
+                   TMPDIR=str(base) + '/')
+        for key in ('XCAST_DEV_LAUNCH', 'XCAST_SYNC_URL', 'XCAST_SYNC_TOKEN', 'XCAST_FILE_SEARCH_ROOTS'):
+            env.pop(key, None)
+        backdrop = subprocess.Popen([str(capture), 'backdrop'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(.5)
+        gui = subprocess.Popen([str(BINARY)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        def rows():
+            result = subprocess.run([str(ax), str(gui.pid)], capture_output=True, text=True)
+            return json.loads(result.stdout) if result.returncode == 0 else []
+        def search(query):
+            run(ax, gui.pid, 'set', 'input', query)
+            wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()), 'input')
+        def entries():
+            return [r for r in rows() if str(r.get('id', '')).startswith('entry:')]
+        def save(label, expected_id, title):
+            wait(lambda: any(r.get('id') == expected_id and r.get('label') == title for r in entries()), label)
+            # Persist only the owned result; never retain unrelated catalog entries.
+            matched = [r for r in entries() if r.get('id') == expected_id and r.get('label') == title]
+            (OUT / (label + '.json')).write_text(json.dumps(matched, indent=2) + '\n')
+            # A window image is safe only when every visible result belongs to this test.
+            if all(r.get('id') == expected_id for r in entries()):
+                run(capture, 'capture-owned', gui.pid, backdrop.pid, OUT / (label + '.png'))
+        wait(lambda: any(r.get('id') == 'input' for r in rows()), 'startup')
+        for label, query, title in CASES:
+            search(query)
+            save(label, 'entry:calculator:' + query, title)
+        search('1Password')
+        fixture_id = 'entry:app:' + str(fixture)
+        wait(lambda: any(r.get('id') == fixture_id for r in entries()), '1Password fixture')
+        assert not any(str(r.get('id', '')).startswith('entry:calculator:') for r in entries()), '1Password routed as calculation'
+        (OUT / '1password-exact.json').write_text(json.dumps([r for r in entries() if r.get('id') == fixture_id], indent=2) + '\n')
+        search(name)
+        save('1password-fixture', fixture_id, name)
+        (OUT / 'result.json').write_text(json.dumps({'passed': True, 'cases': CASES,
+            'onepassword_exact_query': True, 'fixture_search': True,
+            'executable_sha256': hashlib.sha256(BINARY.read_bytes()).hexdigest(),
+            'catalog': 'normal startup app metadata scan; only owned AX rows retained',
+            'screenshots': 'owned window and backdrop, only when every result is the owned expected entry'}, indent=2) + '\n')
+    finally:
+        for process in (gui, backdrop):
+            if process and process.poll() is None:
+                process.terminate()
+                try: process.wait(timeout=10)
+                except subprocess.TimeoutExpired: process.kill(); process.wait()
+        shutil.rmtree(fixture)

@@ -374,6 +374,16 @@ not be implied encrypted.
 
 **Covers:** CORE-08, CALC-01–07. **Priority:** P1 offline, P2 online.
 
+- Current bounded slice: [ordinary unit conversion routing](evidence/2026-11-14-r4-unit-routing/README.md)
+  now accepts the existing four-word unit grammar directly in Root Search,
+  retaining arithmetic/application-name guards and invalid-unit rejection.
+  Unit vocabulary and numeric copy behavior are unchanged; exact Raycast output
+  and Windows acceptance remain open. The [R3 rich-snippet probe](evidence/2026-11-14-r3-rich-snippet-native/README.md)
+  reached an unsaved draft but lost window access before formatting/save/reopen;
+  that evidence remains a preceding gate. Do not choose a rich storage schema
+  from docs alone.
+  Next offline work should establish a reference expression corpus and percentage,
+  tip and tax grammar without changing existing `%` remainder behavior blindly.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve

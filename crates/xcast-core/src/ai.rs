@@ -411,6 +411,11 @@ mod tests {
     fn tools_are_read_only_opt_in_and_attachments_are_bounded() {
         assert!(tool("calculate",r#"{"expression":"2+2"}"#,&[],false).is_err());
         assert_eq!(tool("calculate",r#"{"expression":"2+2"}"#,&[],true).unwrap()["result"],"4");
+        for expression in ["1 mi to km", "= 1 mi to km"] {
+            let arguments = json!({"expression":expression}).to_string();
+            assert_eq!(tool("calculate",&arguments,&[],true).unwrap()["result"],"1.609344");
+            assert!(tool("calculate",&arguments,&[],false).is_err());
+        }
         assert!(tool("shell",r#"{"command":"ls"}"#,&[],true).is_err());
         assert!(tool("calculate",r#"{"expression":"2+2","path":"/etc/passwd"}"#,&[],true).is_err());
         let docs = vec![Document{name:"note.md".into(),text:"first\nneedle evidence\nlast".into()}];
