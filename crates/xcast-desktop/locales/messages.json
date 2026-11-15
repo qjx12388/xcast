@@ -4108,5 +4108,135 @@
     "无法保存 AI 关键词",
     "無法儲存 AI 關鍵字",
     "AI キーワードを保存できませんでした"
+  ],
+  "AI Command…": [
+    "AI 命令…",
+    "AI 指令…",
+    "AI コマンド…"
+  ],
+  "Prepare Command": [
+    "准备命令",
+    "準備指令",
+    "コマンドを準備"
+  ],
+  "Preview Command": [
+    "预览命令",
+    "預覽指令",
+    "コマンドをプレビュー"
+  ],
+  "Send Command": [
+    "发送命令",
+    "傳送指令",
+    "コマンドを送信"
+  ],
+  "Cancel Command": [
+    "取消命令",
+    "取消指令",
+    "コマンドをキャンセル"
+  ],
+  "AI Command template": [
+    "AI 命令模板",
+    "AI 指令範本",
+    "AI コマンドテンプレート"
+  ],
+  "Command template": [
+    "命令模板",
+    "指令範本",
+    "コマンドテンプレート"
+  ],
+  "Selection Preview": [
+    "选中文本预览",
+    "所選文字預覽",
+    "選択テキストのプレビュー"
+  ],
+  "Selection Preview (provided explicitly; no system selection is read)": [
+    "选中文本预览（手动提供，不读取系统选区）",
+    "所選文字預覽（手動提供，不讀取系統選取範圍）",
+    "選択テキストのプレビュー（手動入力、システムの選択は読み取りません）"
+  ],
+  "Exact prompt to send": [
+    "将发送的完整提示词",
+    "將傳送的完整提示詞",
+    "送信する正確なプロンプト"
+  ],
+  "Inputs changed; preview the command again.": [
+    "输入已更改，请重新预览命令。",
+    "輸入已變更，請重新預覽指令。",
+    "入力が変更されました。コマンドを再度プレビューしてください。"
+  ],
+  "Conversation context sent with this prompt": [
+    "随此提示词发送的会话上下文",
+    "隨此提示詞傳送的對話內容",
+    "このプロンプトとともに送信する会話のコンテキスト"
+  ],
+  "Model": [
+    "模型",
+    "模型",
+    "モデル"
+  ],
+  "Tools": [
+    "工具",
+    "工具",
+    "ツール"
+  ],
+  "Previous messages": [
+    "此前消息数",
+    "先前訊息數",
+    "これまでのメッセージ数"
+  ],
+  "Shared attachments": [
+    "共享附件",
+    "共用附件",
+    "共有する添付ファイル"
+  ],
+  "Prepare AI Command Preview…": [
+    "准备 AI 命令预览…",
+    "準備 AI 指令預覽…",
+    "AI コマンドのプレビューを準備…"
+  ],
+  "No arguments required. Preview to review the resolved prompt.": [
+    "无需参数，预览即可查看展开后的提示词。",
+    "無需參數，預覽即可查看展開後的提示詞。",
+    "引数は不要です。プレビューで展開後のプロンプトを確認してください。"
+  ],
+  "Preview Prompt": [
+    "预览提示词",
+    "預覽提示詞",
+    "プロンプトをプレビュー"
+  ],
+  "Send Preview": [
+    "发送预览内容",
+    "傳送預覽內容",
+    "プレビューを送信"
+  ],
+  "Review the exact prompt before sending.": [
+    "发送前请核对完整提示词。",
+    "傳送前請核對完整提示詞。",
+    "送信前に正確なプロンプトを確認してください。"
+  ],
+  "AI Command Arguments": [
+    "AI 命令参数",
+    "AI 指令參數",
+    "AI コマンドの引数"
+  ],
+  "AI Command Preview": [
+    "AI 命令预览",
+    "AI 指令預覽",
+    "AI コマンドのプレビュー"
+  ],
+  "Conversation": [
+    "会话",
+    "對話",
+    "会話"
+  ],
+  "Continuing sends previous messages": [
+    "继续会话将发送此前的消息",
+    "繼續對話將傳送先前的訊息",
+    "会話を続けると以前のメッセージも送信されます"
+  ],
+  "Select an option": [
+    "请选择一项",
+    "請選擇一項",
+    "選択してください"
   ]
 }

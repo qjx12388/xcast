@@ -238,7 +238,7 @@ and Auto Quit. Local launch/search remains available offline.
   the resolved form snapshot. The documented leaf-only restriction is enforced;
   exact matching, ambiguity/errors and child-token evaluation remain native
   reference gates. Quicklink field references now have a provisional implementation
-  below; verify their native behavior and extend AI Command fields separately. Continue rich editor, tags/filters, cursor,
+  below; verify their native behavior alongside the AI Command field slice. Continue rich editor, tags/filters, cursor,
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.
@@ -311,8 +311,17 @@ and Auto Quit. Local launch/search remains available offline.
   child rendering and reference modifiers. Save-time probes avoid context reads;
   final targets retain each client's launch restrictions. Child expansion and
   encoding layering remain provisional pending native comparison.
-  Next implement AI Command reference context and quoting;
-  cursor/selection/browser/calculator context and rich content remain open.
+  The [AI Command field-reference slice](evidence/2026-11-14-r3-ai-field-references/README.md)
+  adds explicit template preparation, argument/context preview and separate submission
+  in both clients. Root values and whole references receive triple-quote delimiters
+  unless `raw`; reference children render plainly before outer transforms.
+  Ordinary chat/continuations, CLI input and retries remain literal. macOS context
+  uses the existing selection snapshot and privacy-aware clipboard adapter; the
+  portable workflow offers explicit selection text and rejects clipboard context.
+  Exact quoting/layering, embedded quotes, native context behavior and GUI comparison
+  remain gates; saved AI Command libraries stay in R6.
+  Next continue cursor/selection/browser/calculator context and rich content,
+  starting with field-specific source evidence and explicit native-context boundaries.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.

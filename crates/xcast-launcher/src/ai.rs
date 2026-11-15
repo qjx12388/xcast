@@ -36,6 +36,55 @@ pub struct AiState {
     pub status: String,
     history_path: PathBuf,
     failed_send: Option<(String, Vec<Message>)>,
+    command: Option<CommandForm>,
+}
+
+struct CommandForm {
+    template: Entity<TextInput>,
+    selection: Entity<TextInput>,
+    prepared: Option<CommandPrepared>,
+    preview: Option<CommandPreview>,
+}
+
+struct CommandPrepared {
+    source: String,
+    snapshot: xcast_core::PreparedSnippet,
+    fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
+}
+
+#[derive(PartialEq, Eq)]
+struct CommandInputs { source: String, selection: String, values: Vec<String> }
+
+struct CommandPreview { inputs: CommandInputs, prompt: String }
+
+fn render_command_preview(
+    snapshot: &xcast_core::PreparedSnippet,
+    values: &[String],
+    selection: &str,
+    clock: impl FnOnce() -> Result<xcast_core::SnippetClock>,
+) -> Result<String> {
+    snapshot.preflight_ai(values)?;
+    anyhow::ensure!(!snapshot.uses_clipboard()?, "Clipboard placeholders are not supported in this launcher");
+    let clock = if snapshot.uses_clock()? { Some(clock()?) } else { None };
+    snapshot.render_ai(values, clock.as_ref(), None, Some(selection))
+}
+
+fn checked_preview<'a>(preview: &'a CommandPreview, inputs: &CommandInputs) -> Result<&'a str> {
+    anyhow::ensure!(&preview.inputs == inputs, "Inputs changed; preview the command again");
+    Ok(&preview.prompt)
+}
+
+impl CommandForm {
+    fn inputs(&self, cx: &Context<Launcher>) -> Result<CommandInputs> {
+        let prepared = self.prepared.as_ref().ok_or_else(|| anyhow::anyhow!("Prepare the command first"))?;
+        let source = self.template.read(cx).text().to_owned();
+        anyhow::ensure!(source == prepared.source, "Template changed; prepare the command again");
+        Ok(CommandInputs {
+            source,
+            selection: self.selection.read(cx).text().to_owned(),
+            values: prepared.fields.iter().map(|(_, input)| input.read(cx).text().to_owned()).collect(),
+        })
+    }
 }
 
 fn restore_failed_send(history: &mut History, id: &str, messages: Vec<Message>) {
@@ -80,6 +129,7 @@ impl AiState {
             status,
             history_path: ai_history::path(),
             failed_send: None,
+            command: None,
         };
         if ai::validate(&state.settings).is_ok() {
             if let Err(error) = state.new_chat() {
@@ -269,12 +319,19 @@ enum AiAction {
     DeleteChat(String),
     TogglePrivate,
     ClearHistory,
+    CommandOpen,
+    CommandPrepare,
+    CommandPreview,
+    CommandSend,
+    CommandCancel,
+    CommandOption(usize, String),
 }
 
 fn button(label: &str, action: AiAction, cx: &mut Context<Launcher>) -> AnyElement {
     let colors = theme::palette(cx);
     let element_id = match &action {
         AiAction::OpenChat(id) | AiAction::DeleteChat(id) => format!("{label}:{id}"),
+        AiAction::CommandOption(index, value) => format!("option:{index}:{value}"),
         _ => label.to_owned(),
     };
     div()
@@ -299,6 +356,59 @@ fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>)
     };
     let result = (|| -> Result<()> {
         match action {
+            AiAction::CommandOpen => {
+                ensure_not_running(state.running)?;
+                state.chat()?;
+                let template = cx.new(TextInput::new);
+                template.update(cx, |input, cx| { input.set_multiline(true, cx); input.set_placeholder(&i18n::text("Command template"), cx); });
+                let selection = cx.new(TextInput::new);
+                selection.update(cx, |input, cx| { input.set_multiline(true, cx); input.set_placeholder(&i18n::text("Selection Preview"), cx); });
+                state.command = Some(CommandForm { template, selection, prepared: None, preview: None });
+                state.status.clear();
+            }
+            AiAction::CommandPrepare => {
+                let form = state.command.as_mut().ok_or_else(|| anyhow::anyhow!("No AI Command"))?;
+                form.prepared = None;
+                form.preview = None;
+                let source = form.template.read(cx).text().to_owned();
+                let snapshot = launcher.store.prepare_snippet(&source)?;
+                let arguments = snapshot.ai_arguments()?;
+                let fields = arguments.into_iter().map(|argument| {
+                    let input = cx.new(TextInput::new);
+                    input.update(cx, |input, cx| {
+                        input.set_placeholder(if argument.placeholder.is_empty() { &argument.name } else { &argument.placeholder }, cx);
+                        if !argument.options.is_empty() { input.set_editable(false, cx); }
+                    });
+                    (argument, input)
+                }).collect();
+                form.prepared = Some(CommandPrepared { source, snapshot, fields });
+                state.status.clear();
+            }
+            AiAction::CommandPreview => {
+                let form = state.command.as_mut().ok_or_else(|| anyhow::anyhow!("No AI Command"))?;
+                form.preview = None;
+                let inputs = form.inputs(cx)?;
+                let snapshot = &form.prepared.as_ref().expect("inputs requires preparation").snapshot;
+                let prompt = render_command_preview(snapshot, &inputs.values, &inputs.selection, xcast_core::SnippetClock::capture)?;
+                form.preview = Some(CommandPreview { inputs, prompt });
+                state.status.clear();
+            }
+            AiAction::CommandSend => {
+                let form = state.command.as_ref().ok_or_else(|| anyhow::anyhow!("No AI Command"))?;
+                let inputs = form.inputs(cx)?;
+                let preview = form.preview.as_ref().ok_or_else(|| anyhow::anyhow!("Preview the command first"))?;
+                let prompt = checked_preview(preview, &inputs)?.to_owned();
+                state.start_prompt(prompt, cx)?;
+                state.command = None;
+            }
+            AiAction::CommandCancel => { state.command = None; state.status.clear(); }
+            AiAction::CommandOption(index, value) => {
+                let form = state.command.as_mut().ok_or_else(|| anyhow::anyhow!("No AI Command"))?;
+                let (argument, input) = form.prepared.as_ref().and_then(|prepared| prepared.fields.get(index)).ok_or_else(|| anyhow::anyhow!("Unknown command argument"))?;
+                anyhow::ensure!(argument.options.contains(&value), "Unknown argument option");
+                input.update(cx, |input, cx| input.set_text(&value, cx));
+                form.preview = None;
+            }
             AiAction::OpenConfiguration => {
                 xcast_launcher::open_ai_configuration()?;
             }
@@ -332,6 +442,7 @@ fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>)
                 state.mode = AiMode::History;
             }
             AiAction::Back => {
+                if state.command.take().is_some() { return Ok(()); }
                 if state.running {
                     state.stop()?;
                 }
@@ -451,7 +562,7 @@ pub fn key(launcher: &mut Launcher, event: &KeyDownEvent, cx: &mut Context<Launc
     if key.key == "escape" {
         action(launcher, AiAction::Back, cx);
         cx.stop_propagation();
-    } else if (key.modifiers.control || key.modifiers.platform) && key.key == "enter" {
+    } else if state.command.is_none() && (key.modifiers.control || key.modifiers.platform) && key.key == "enter" {
         action(launcher, AiAction::Send, cx);
         cx.stop_propagation();
     }
@@ -472,6 +583,43 @@ fn attachment_preview(documents: &[ai::Document]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+fn render_command(form: &CommandForm, chat: Option<&xcast_core::ai_history::Conversation>, cx: &mut Context<Launcher>) -> AnyElement {
+    let mut view = div().id("ai-command").flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3()
+        .child(i18n::text("Conversation context sent with this prompt"))
+        .child(format!("{}: {}", i18n::text("Model"), chat.map(|chat| chat.model.as_str()).unwrap_or("")))
+        .child(format!("{}: {}", i18n::text("Tools"), i18n::text(if chat.is_some_and(|chat| chat.tools) { "Enabled" } else { "Disabled" })))
+        .child(format!("{}: {}", i18n::text("Previous messages"), chat.map_or(0, |chat| chat.messages.len())))
+        .child(i18n::text("Shared attachments"))
+        .child(chat.map(|chat| attachment_preview(&chat.documents)).unwrap_or_default())
+        .child(i18n::text("AI Command template"))
+        .child(form.template.clone())
+        .child(button("Prepare Command", AiAction::CommandPrepare, cx));
+    if let Some(prepared) = &form.prepared {
+        for (index, (argument, input)) in prepared.fields.iter().enumerate() {
+            view = view.child(argument.name.clone()).child(input.clone());
+            if !argument.options.is_empty() {
+                let mut choices = div().flex().flex_wrap().gap_2();
+                for option in &argument.options {
+                    choices = choices.child(button(option, AiAction::CommandOption(index, option.clone()), cx));
+                }
+                view = view.child(choices);
+            }
+        }
+        view = view.child(i18n::text("Selection Preview (provided explicitly; no system selection is read)"))
+            .child(form.selection.clone())
+            .child(button("Preview Command", AiAction::CommandPreview, cx));
+    }
+    if let Some(preview) = &form.preview {
+        if form.inputs(cx).is_ok_and(|inputs| inputs == preview.inputs) {
+            view = view.child(i18n::text("Exact prompt to send")).child(div().id("ai-command-preview").child(preview.prompt.clone()))
+                .child(button("Send Command", AiAction::CommandSend, cx));
+        } else {
+            view = view.child(i18n::text("Inputs changed; preview the command again."));
+        }
+    }
+    view.child(button("Cancel Command", AiAction::CommandCancel, cx)).into_any()
 }
 
 pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div {
@@ -548,6 +696,9 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                 .into_any()
         }
         AiMode::Chat { id } => {
+            if let Some(command) = &state.command {
+                render_command(command, state.history.get(id).ok(), cx)
+            } else {
             let chat = state.history.get(id).cloned();
             let transcript = chat
                 .as_ref()
@@ -585,6 +736,7 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap_2()
                         .px_4()
                         .py_2()
@@ -607,6 +759,7 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                 .child(
                     div()
                         .flex()
+                        .flex_wrap()
                         .gap_2()
                         .px_4()
                         .py_2()
@@ -616,10 +769,12 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                             button("Send to AI", AiAction::Send, cx)
                         })
                         .child(button("Retry Last Reply", AiAction::Retry, cx))
+                        .child(button("AI Command…", AiAction::CommandOpen, cx))
                         .child(button("Conversations", AiAction::History, cx))
                         .child(button("New Conversation…", AiAction::NewChat, cx)),
                 )
                 .into_any()
+            }
         }
     };
     div()
@@ -654,6 +809,36 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn command_preview_uses_snapshot_explicit_selection_and_literal_inputs() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "child".into(), kind: xcast_core::EntryKind::Snippet, title: "Child".into(), subtitle: String::new(), target: r#"{argument name="x"} {selection}"#.into() };
+        store.upsert(&child).unwrap();
+        let snapshot = store.prepare_snippet(r#"Use {snippet name="Child"}"#).unwrap();
+        assert_eq!(snapshot.ai_arguments().unwrap().len(), 1);
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        let preview = render_command_preview(&snapshot, &["{date}".into()], "selection & text", || panic!("no clock needed")).unwrap();
+        assert!(preview.contains("{date}"));
+        assert!(preview.contains("selection & text"));
+        assert!(!preview.contains("changed"));
+    }
+
+    #[test]
+    fn command_preflight_and_preview_identity_prevent_unreviewed_send() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for template in [r#"{date} {argument}"#, "{date} {clipboard}"] {
+            let snapshot = store.prepare_snippet(template).unwrap();
+            let values = if template.contains("argument") { vec![String::new()] } else { vec![] };
+            assert!(render_command_preview(&snapshot, &values, "", || panic!("must fail before clock")).is_err());
+        }
+        let inputs = CommandInputs { source: "template".into(), selection: "selection".into(), values: vec!["value".into()] };
+        let preview = CommandPreview { inputs, prompt: "exact prompt".into() };
+        assert_eq!(checked_preview(&preview, &preview.inputs).unwrap(), "exact prompt");
+        for changed in [CommandInputs { source: "other".into(), selection: "selection".into(), values: vec!["value".into()] }, CommandInputs { source: "template".into(), selection: "other".into(), values: vec!["value".into()] }, CommandInputs { source: "template".into(), selection: "selection".into(), values: vec!["other".into()] }] {
+            assert!(checked_preview(&preview, &changed).is_err());
+        }
+    }
     #[test]
     fn generation_rejects_late_stream_after_stop() {
         let generation = Arc::new(AtomicU64::new(1));

@@ -174,8 +174,24 @@ then the whole value is URL-component encoded once unless the reference uses
 reparsed. These layering decisions remain provisional until native comparison.
 macOS reads clipboard text through its existing privacy-aware adapter; portable
 Quicklinks reject original clipboard tokens before capturing the clock or opening
-a URL. AI Command reference quoting remains open. See the
+a URL. AI Command field formatting is described separately below. See the
 [field-reference evidence](evidence/2026-11-14-r3-field-references/README.md).
+
+Explicit AI Command templates in both clients use the same prepared leaf snapshots
+and maximum of three shared arguments. Root argument/context values receive
+literal triple-quote delimiters after modifiers unless that occurrence uses `raw`.
+Child references render plainly, apply outer modifiers and receive one delimiter
+pair unless the outer reference uses `raw`. A child `raw` does not remove the
+outer delimiter; embedded triple quotes remain literal. Values are not reparsed.
+This formatting is provisional and does not establish a prompt-injection boundary.
+AI templates additionally accept `{selection}` with modifiers. macOS uses its
+existing selection snapshot and privacy-aware clipboard adapter; the portable
+client offers explicit Selection Preview text and rejects original clipboard
+tokens. These flows display a rendered prompt before a separate send; editing
+requires a new preview. Ordinary chat, continuations, CLI input and retry keep
+literal semantics. The 40,000-byte rendered-template limit applies after quoting.
+See [AI field-reference evidence and open native gates](evidence/2026-11-14-r3-ai-field-references/README.md).
+
 The portable client validates an inert probe using an available argument choice
 when saving a template. The probe substitutes reference/context markers without
 looking up snippets or reading context; execution resolves names and validates
@@ -344,8 +360,8 @@ UTF-8 text, followed by the existing keyword limits. Placeholder tokens formed
 across insertion boundaries fail rather than acquiring new behavior. These
 matching/error/boundary policies are XCast choices; the [public reference](evidence/2026-11-14-r3-nested-snippets/reference.md)
 establishes the leaf restriction but does not establish those native details or
-child-placeholder evaluation. Quicklinks and AI Commands still do not resolve
-snippet references. See [checks and remaining gates](evidence/2026-11-14-r3-nested-snippets/README.md).
+child-placeholder evaluation. Quicklinks and explicit AI Command templates now use
+their own prepared field renderers, described above. See [checks and remaining gates](evidence/2026-11-14-r3-nested-snippets/README.md).
 
 Missing clipboard text or an oversized rendered keyword body fails before insertion; runtime target changes
 and secure input follow the cancellation rules above. Exact Raycast validation

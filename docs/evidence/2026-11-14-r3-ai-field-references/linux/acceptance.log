@@ -1,0 +1,4 @@
+Captured initial chat
+PASS: preparation and preview made no request or history
+PASS: displayed prompt sent exactly; retry retained it and ordinary chat kept braces literal
+PASS: unsupported clipboard preview sends no request and leaves history unchanged

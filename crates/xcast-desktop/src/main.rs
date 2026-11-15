@@ -3350,6 +3350,7 @@ struct EmojiSnippetReturn {
 
 struct Launcher {
     pending_layout: Option<theme::Layout>,
+    ai_command_draft: Option<ai_views::CommandDraft>,
     ai_history: ai_history::History,
     ai_generation: Arc<std::sync::atomic::AtomicU64>,
     host_form: Option<HostForm>,
@@ -5689,9 +5690,46 @@ impl Launcher {
 
     fn provider_action(&mut self, mut view: serde_json::Value, action: &str, cx: &mut Context<Self>) -> Result<()> {
         match action {
-            "local-send" => {
+            "local-prepare" => {
                 let settings = ai_views::settings(&view)?;
-                let prompt = core_ai::prompt(ai_views::field(&view,"command").as_str().unwrap_or("ask"), ai_views::field(&view,"prompt").as_str().unwrap_or(""), ai_views::field(&view,"input").as_str().unwrap_or(""))?;
+                if let Some(id) = view["conversationId"].as_str() {
+                    core_ai::check_conversation(&settings, self.ai_history.get(id)?)?;
+                }
+                let draft = ai_views::CommandDraft::prepare(&self.store, view, self.selected_text.clone(), settings)?;
+                let arguments = draft.argument_view()?;
+                self.ai_command_draft = Some(draft);
+                self.set_mode(Mode::ExtensionView {title:i18n::text("AI Command Arguments"),view:arguments}, "", "", cx);
+                self.show_selected_form_field(cx);
+                return Ok(());
+            },
+            "local-preview" => {
+                let draft = self.ai_command_draft.as_mut().context("AI command draft unavailable")?;
+                let values = view["fields"].as_array().context("AI arguments unavailable")?.iter()
+                    .filter(|field| field["id"].as_str().is_some_and(|id| id.starts_with("argument-")))
+                    .map(|field| field["value"].as_str().unwrap_or("").to_owned()).collect::<Vec<_>>();
+                draft.preview(&values, xcast_core::SnippetClock::capture, || {
+                    Ok(clipboard::request(&serde_json::json!({"method":"read_text","respect_privacy":true}))?["text"]
+                        .as_str().context("Clipboard has no available text")?.to_owned())
+                })?;
+                let preview = draft.preview_view()?;
+                self.set_mode(Mode::ExtensionView {title:i18n::text("AI Command Preview"),view:preview}, "", "", cx);
+                return Ok(());
+            },
+            "local-back" => {
+                let draft = self.ai_command_draft.take().context("AI command draft unavailable")?;
+                self.set_mode(Mode::ExtensionView {title:i18n::text("AI Commands"),view:draft.form}, "", "", cx);
+                self.show_selected_form_field(cx);
+                return Ok(());
+            },
+            "local-send" | "local-send-preview" => {
+                let (preview_prompt, settings) = if action == "local-send-preview" {
+                    let draft = self.ai_command_draft.as_ref().context("AI command draft unavailable")?;
+                    let current = ai_views::settings(&draft.form)?;
+                    anyhow::ensure!(current.protocol == draft.settings.protocol && current.base_url == draft.settings.base_url && current.model == draft.settings.model && current.api_key == draft.settings.api_key, "AI configuration changed; prepare a new preview");
+                    view = draft.form.clone();
+                    (Some(draft.prompt.clone().context("AI preview unavailable")?), draft.settings.clone())
+                } else { (None, ai_views::settings(&view)?) };
+                let prompt = match preview_prompt { Some(prompt) => prompt, None => core_ai::prompt(ai_views::field(&view,"command").as_str().unwrap_or("ask"), ai_views::field(&view,"prompt").as_str().unwrap_or(""), ai_views::field(&view,"input").as_str().unwrap_or(""))? };
                 let documents: Vec<core_ai::Document> = serde_json::from_value(view["documents"].clone())?;
                 let tools = ai_views::field(&view,"tools").as_bool().unwrap_or(false);
                 core_ai::validate_documents(&documents)?;
@@ -5705,7 +5743,8 @@ impl Launcher {
                     self.ai_history.get_mut(&id)?.team_name = i18n::text("AI Commands");
                     id
                 };
-                return self.send_ai(id,prompt,cx);
+                self.ai_command_draft = None;
+                return self.send_ai_with_settings(id,prompt,Some(settings),cx);
             },
             "local-selected" | "local-clipboard" => {
                 let input = if action == "local-selected" {self.selected_text.clone().context("No selected text captured")?} else {
@@ -5755,9 +5794,13 @@ impl Launcher {
     }
 
     fn send_ai(&mut self, id: String, prompt: String, cx: &mut Context<Self>) -> Result<()> {
+        self.send_ai_with_settings(id, prompt, None, cx)
+    }
+
+    fn send_ai_with_settings(&mut self, id: String, prompt: String, provided: Option<core_ai::Settings>, cx: &mut Context<Self>) -> Result<()> {
         let chat = self.ai_history.get(&id)?;
         let provider = if chat.protocol.is_empty() {None} else {
-            let settings = ai_views::settings(&serde_json::Value::Null)?;
+            let settings = match provided { Some(settings) => settings, None => ai_views::settings(&serde_json::Value::Null)? };
             core_ai::check_conversation(&settings,chat)?;
             Some(settings)
         };
@@ -7768,7 +7811,10 @@ impl Launcher {
                 }
                 if self.extension_control.is_none() && view["xcastLocalAI"] == true {
                     let action = extension_actions(view,self.selected).get(action_selection).and_then(|a|a["id"].as_str()).unwrap_or("").to_owned();
-                    let model = view.clone();
+                    let mut model = view.clone();
+                    if model["kind"] == "form" && host_text_editable_form_row(&model["fields"][self.selected]) {
+                        model["fields"][self.selected]["value"] = raw_value.clone().into();
+                    }
                     return self.provider_action(model,&action,cx);
                 }
                 if self.extension_control.is_none() && (view["xcastAi"].is_string() || view["xcastAiHistory"] == true) {
@@ -13205,6 +13251,7 @@ fn main() -> Result<()> {
                             cx.refresh_windows();
                         }).detach();
                         let mut launcher = Launcher {
+                            ai_command_draft: None,
                             host_form: None,
                             query: String::new(),
                             selected: 0,

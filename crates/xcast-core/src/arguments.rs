@@ -1047,6 +1047,120 @@ impl PreparedSnippet {
             true,
         )
     }
+    /// Return distinct AI template inputs in first-occurrence order.
+    pub fn ai_arguments(&self) -> Result<Vec<Argument>> {
+        let arguments = self.arguments()?;
+        if arguments.len() > 3 {
+            bail!("AI templates support at most three distinct arguments");
+        }
+        Ok(arguments)
+    }
+    pub fn uses_selection(&self) -> Result<bool> {
+        let (_, tokens) = parse(&self.text, true)?;
+        validate_ai_seams(&self.text, &tokens, &self.references)?;
+        let mut used = false;
+        for range in ai_gaps(&self.text, &tokens) {
+            scan_ai_gap(&self.text[range], |name, _, _| {
+                if name == "selection" {
+                    used = true;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(used)
+    }
+    /// Validate inputs and context-free output without reading context or creating a UUID.
+    pub fn preflight_ai(&self, values: &[String]) -> Result<()> {
+        self.preflight_ai_len(values).map(|_| ())
+    }
+    /// Return the context-free preview size in bytes for combined input checks.
+    pub fn preflight_ai_len(&self, values: &[String]) -> Result<usize> {
+        self.render_ai_inner(values, None, None, None, true)
+            .map(|preview| preview.len())
+    }
+    pub fn render_ai(
+        &self,
+        values: &[String],
+        clock: Option<&crate::SnippetClock>,
+        clipboard: Option<&str>,
+        selection: Option<&str>,
+    ) -> Result<String> {
+        self.render_ai_inner(values, clock, clipboard, selection, false)
+    }
+    fn render_ai_inner(
+        &self,
+        values: &[String],
+        clock: Option<&crate::SnippetClock>,
+        clipboard: Option<&str>,
+        selection: Option<&str>,
+        preflight: bool,
+    ) -> Result<String> {
+        let (arguments, tokens) = parse(&self.text, true)?;
+        if arguments.len() > 3 {
+            bail!("AI templates support at most three distinct arguments");
+        }
+        if arguments.len() != values.len() {
+            bail!(
+                "Expected {} arguments, got {}",
+                arguments.len(),
+                values.len()
+            );
+        }
+        for (argument, value) in arguments.iter().zip(values) {
+            argument.resolved_value(value)?;
+        }
+        validate_ai_seams(&self.text, &tokens, &self.references)?;
+        let context = AiContext {
+            clock,
+            clipboard,
+            selection,
+            preflight,
+        };
+        let mut result = String::new();
+        let mut cursor = 0;
+        for reference in &self.references {
+            ai_range(
+                &mut result,
+                &self.text,
+                cursor..reference.range.start,
+                &arguments,
+                &tokens,
+                values,
+                context,
+                true,
+            )?;
+            let mut child = String::new();
+            ai_range(
+                &mut child,
+                &self.text,
+                reference.range.clone(),
+                &arguments,
+                &tokens,
+                values,
+                context,
+                false,
+            )?;
+            ai_append(
+                &mut result,
+                &ai_transform(&child, &reference.modifiers, true)?,
+            )?;
+            cursor = reference.range.end;
+        }
+        ai_range(
+            &mut result,
+            &self.text,
+            cursor..self.text.len(),
+            &arguments,
+            &tokens,
+            values,
+            context,
+            true,
+        )?;
+        if result.len() > AI_LIMIT {
+            bail!("AI template exceeds 40000 bytes");
+        }
+        Ok(result)
+    }
     pub fn render_quicklink(
         &self,
         values: &[String],
@@ -1217,6 +1331,177 @@ impl PreparedSnippet {
         }
         Ok(result)
     }
+}
+
+const AI_LIMIT: usize = 40_000;
+
+fn selection_token(gap: &str) -> Result<Option<(usize, Vec<Modifier>)>> {
+    let Some(rest) = gap.strip_prefix("{selection") else {
+        return Ok(None);
+    };
+    if !rest.starts_with('}') && !rest.starts_with('|') && !rest.starts_with(char::is_whitespace) {
+        return Ok(None);
+    }
+    let mut cursor = "{selection".len();
+    let trimmed = rest.trim_start();
+    cursor += rest.len() - trimmed.len();
+    if !trimmed.starts_with('}') && !trimmed.starts_with('|') {
+        return Ok(None);
+    }
+    let chain = modifiers(gap, &mut cursor)?;
+    Ok(Some((cursor, chain)))
+}
+
+fn ai_gaps<'a>(text: &'a str, tokens: &'a [Token]) -> impl Iterator<Item = Range<usize>> + 'a {
+    let mut cursor = 0;
+    tokens
+        .iter()
+        .map(|token| token.range.clone())
+        .chain(std::iter::once(text.len()..text.len()))
+        .map(move |range| {
+            let gap = cursor..range.start;
+            cursor = range.end;
+            gap
+        })
+}
+
+fn scan_ai_gap(
+    mut gap: &str,
+    mut visit: impl FnMut(&str, usize, &[Modifier]) -> Result<()>,
+) -> Result<()> {
+    while let Some(start) = gap.find('{') {
+        gap = &gap[start..];
+        if let Some((len, chain)) = selection_token(gap)? {
+            visit("selection", len, &chain)?;
+            gap = &gap[len..];
+        } else if let Some((len, name, chain, _)) = context_token(gap)? {
+            visit(name, len, &chain)?;
+            gap = &gap[len..];
+        } else {
+            gap = &gap[1..];
+        }
+    }
+    Ok(())
+}
+
+fn validate_ai_seams(text: &str, tokens: &[Token], references: &[PreparedReference]) -> Result<()> {
+    for gap in ai_gaps(text, tokens) {
+        let mut at = gap.start;
+        while let Some(offset) = text[at..gap.end].find('{') {
+            at += offset;
+            if let Some((len, _)) = selection_token(&text[at..gap.end])? {
+                let end = at + len;
+                if references.iter().any(|r| {
+                    (at < r.range.start && r.range.start < end)
+                        || (at < r.range.end && r.range.end < end)
+                }) {
+                    bail!("Snippet substitution formed a template token across a boundary");
+                }
+                at = end;
+            } else if let Some((len, _, _, _)) = context_token(&text[at..gap.end])? {
+                at += len;
+            } else {
+                at += 1;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct AiContext<'a> {
+    clock: Option<&'a crate::SnippetClock>,
+    clipboard: Option<&'a str>,
+    selection: Option<&'a str>,
+    preflight: bool,
+}
+fn ai_append(output: &mut String, value: &str) -> Result<()> {
+    if value.len() > (1024 * 1024usize).saturating_sub(output.len()) {
+        bail!("AI template intermediate exceeds 1 MiB");
+    }
+    output.push_str(value);
+    Ok(())
+}
+fn ai_transform(value: &str, chain: &[Modifier], quoted: bool) -> Result<String> {
+    let value = transform(value, chain, false)?;
+    if quoted && !chain.contains(&Modifier::Raw) {
+        Ok(format!("\"\"\"{value}\"\"\""))
+    } else {
+        Ok(value)
+    }
+}
+fn ai_gap(output: &mut String, mut gap: &str, context: AiContext<'_>, quoted: bool) -> Result<()> {
+    while let Some(start) = gap.find('{') {
+        ai_append(output, &gap[..start])?;
+        gap = &gap[start..];
+        let selection = selection_token(gap)?;
+        let token = if let Some((len, chain)) = selection {
+            Some((len, "selection", chain, DateSpec::default()))
+        } else {
+            context_token(gap)?
+        };
+        if let Some((len, name, chain, spec)) = token {
+            if !context.preflight {
+                let value = match name {
+                    "selection" => context
+                        .selection
+                        .context("selected text is unavailable")?
+                        .to_owned(),
+                    "clipboard" => context
+                        .clipboard
+                        .context("clipboard text is unavailable")?
+                        .to_owned(),
+                    "uuid" => uuid::Uuid::new_v4().to_string().to_uppercase(),
+                    _ => {
+                        use crate::date_formats::DateKind;
+                        let kind = match name {
+                            "date" => DateKind::Date,
+                            "time" => DateKind::Time,
+                            "day" => DateKind::Day,
+                            _ => DateKind::DateTime,
+                        };
+                        SnippetContext::captured(context.clock.context("clock is unavailable")?)
+                            .render_date(&spec, kind)?
+                    }
+                };
+                ai_append(output, &ai_transform(&value, &chain, quoted)?)?;
+            }
+            gap = &gap[len..];
+        } else {
+            ai_append(output, "{")?;
+            gap = &gap[1..];
+        }
+    }
+    ai_append(output, gap)
+}
+#[allow(clippy::too_many_arguments)]
+fn ai_range(
+    output: &mut String,
+    text: &str,
+    range: Range<usize>,
+    arguments: &[Argument],
+    tokens: &[Token],
+    values: &[String],
+    context: AiContext<'_>,
+    quoted: bool,
+) -> Result<()> {
+    let mut cursor = range.start;
+    for token in tokens
+        .iter()
+        .filter(|token| token.range.start >= range.start && token.range.end <= range.end)
+    {
+        ai_gap(output, &text[cursor..token.range.start], context, quoted)?;
+        ai_append(
+            output,
+            &ai_transform(
+                arguments[token.index].resolved_value(&values[token.index])?,
+                &token.modifiers,
+                quoted,
+            )?,
+        )?;
+        cursor = token.range.end;
+    }
+    ai_gap(output, &text[cursor..range.end], context, quoted)
 }
 
 // Context placeholders are omitted here; they are validated and rendered after native reads.
@@ -1874,6 +2159,112 @@ mod tests {
         assert!(store
             .prepare_snippet(r#"{snippet name="child" | bogus}"#)
             .is_err());
+    }
+
+    #[test]
+    fn ai_fields_quote_once_and_keep_selection_exclusive_to_ai() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"hello {argument name="x"} {selection} {date}"#,
+        );
+        let p = store.prepare_snippet(r#"{argument name="x"} / {selection | uppercase} / {clipboard | raw} / {snippet name="child" | uppercase} / {snippet name="child" | raw}"#).unwrap();
+        assert_eq!(p.ai_arguments().unwrap().len(), 1);
+        assert!(p.uses_selection().unwrap());
+        assert!(p.uses_clipboard().unwrap());
+        assert!(p.uses_clock().unwrap());
+        let clock =
+            crate::SnippetClock::from_rfc3339("2024-01-02T12:00:00Z", "UTC", "en-US").unwrap();
+        let rendered = p
+            .render_ai(
+                &["{selection}".into()],
+                Some(&clock),
+                Some("clip"),
+                Some("écho"),
+            )
+            .unwrap();
+        assert_eq!(
+            rendered,
+            r#""""{selection}""" / """ÉCHO""" / clip / """HELLO {SELECTION} ÉCHO JAN 2, 2024""" / hello {selection} écho Jan 2, 2024"#
+        );
+        assert!(p
+            .render_ai(&["x".into()], Some(&clock), None, Some("s"))
+            .is_err());
+        assert!(p
+            .render_ai(&["x".into()], Some(&clock), Some("c"), None)
+            .is_err());
+        assert!(p
+            .render_ai(&["x".into()], None, Some("c"), Some("s"))
+            .is_err());
+        assert!(p.preflight_ai(&["x".into()]).is_ok());
+        assert!(p
+            .render_copy(&["x".into()], "date", "time", Some("c"))
+            .unwrap()
+            .contains("{selection}"));
+        assert!(p
+            .render_quicklink(&["x".into()], "date", "time", Some("c"))
+            .unwrap()
+            .contains("{selection | uppercase}"));
+    }
+    #[test]
+    fn ai_reference_snapshot_and_raw_transform_boundaries() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"{argument name="x" | raw | percent-encode}"#,
+        );
+        let template = r#"{argument name="x" | raw | json-stringify} {snippet name="child"} {snippet name="child" | raw}"#;
+        let prepared = store.prepare_snippet(template).unwrap();
+        add_snippet(&store, "1", "child", "new content");
+        let rendered = prepared
+            .render_ai(&["a b".into()], None, None, None)
+            .unwrap();
+        assert_eq!(rendered, "\"a b\" \"\"\"a%20b\"\"\" a%20b");
+        assert!(store
+            .prepare_snippet(template)
+            .unwrap()
+            .render_ai(&["a b".into()], None, None, None)
+            .unwrap()
+            .contains("new content"));
+    }
+
+    #[test]
+    fn ai_preflight_checks_arguments_seams_and_limits() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let p = store
+            .prepare_snippet(r#"{argument options="yes,no"} {selection} {uuid}"#)
+            .unwrap();
+        assert!(p.preflight_ai(&[]).is_err());
+        assert!(p.preflight_ai(&["wrong".into()]).is_err());
+        assert!(p.preflight_ai(&["yes".into()]).is_ok());
+        assert!(p
+            .render_ai(&["yes".into()], None, None, Some(&"a".repeat(40_000)))
+            .is_err());
+        assert!(store
+            .prepare_snippet("{argument}{argument}{argument}{argument}")
+            .unwrap()
+            .ai_arguments()
+            .is_err());
+        assert!(store
+            .prepare_snippet("{selection | bogus}")
+            .unwrap()
+            .preflight_ai(&[])
+            .is_err());
+        let p = store.prepare_snippet(r#"{argument}"#).unwrap();
+        assert!(p.preflight_ai(&["x".repeat(40_000)]).is_err());
+        assert_eq!(
+            p.render_ai(&["a\"\"\"b".into()], None, None, None).unwrap(),
+            "\"\"\"a\"\"\"b\"\"\""
+        );
+        add_snippet(&store, "1", "seam", "ection}");
+        let p = store
+            .prepare_snippet(r#"{sel{snippet name="seam"}"#)
+            .unwrap();
+        assert!(p.preflight_ai(&[]).is_err());
     }
 
     #[test]

@@ -10,6 +10,29 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — AI Command field references (partial R3)
+
+Both clients now expose explicit AI template preparation, argument/context preview
+and separate submission using prepared leaf snippet snapshots. Up to three shared
+arguments retain existing required/default/choice validation. Root values and whole
+references receive triple-quote delimiters unless `raw`; child content renders
+plainly before outer modifiers. Inserted values stay inert, including embedded
+triple quotes. Delimiters are formatting, not a prompt-injection boundary.
+
+Templates support existing snippet context tokens plus AI-only `{selection}`.
+macOS uses its existing captured selection and privacy-aware clipboard adapter;
+portable selection is supplied explicitly and clipboard placeholders fail. Input
+and context-free output checks precede native context acquisition. Templates are
+limited to 40,000 rendered UTF-8 bytes; macOS also retains the combined instruction
+and literal-input limit before its built-in prompt framing. Send uses the preview
+snapshot. Ordinary chat/sends/continuations, CLI and retry remain literal.
+
+The [reference, validation and open gates](evidence/2026-11-14-r3-ai-field-references/README.md)
+separate documented behavior from provisional reference/quote ordering. Native
+Raycast comparison, macOS GUI/context and Windows acceptance remain open. Saved AI
+Command libraries remain in R6. Local preparation/preview requires no XCast account;
+submission uses the configured provider. No release or tag changed.
+
 ### 2026-11-14 — Date locales and regional defaults (partial R3)
 
 Both snippet-copy clients and the shared macOS keyword renderer now recognize

@@ -1,0 +1,3 @@
+77884ac8c6731269fec5662b5e7f7f401e436fc623a1915d8c85895507dac21a  target/release/libxcast_core.rlib
+9066090cb8d2702daef9b081e2d419400a8595d57c152b39c5464b143af769e0  target/release/xcast-desktop
+8ef0bf8681c25ef47fc123af642beaea55d93ce81133cca956a5882d664a9f06  target/release/xcast-launcher
