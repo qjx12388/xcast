@@ -1,0 +1,40 @@
+AXIsProcessTrusted=true screenLocked=false
+secureInput=false
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-g1nejqgl/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-g1nejqgl/Cursor Fixture.app: 1 (Operation not permitted)
+Input source: com.apple.keylayout.ABC
+Expansion settings: {
+  "settings": {
+    "enabled": true,
+    "excluded_apps": [
+      "com.apple.Terminal",
+      "com.googlecode.iterm2",
+      "com.1password.1password",
+      "com.agilebits.onepassword7",
+      "com.apple.systempreferences"
+    ]
+  },
+  "keywordCount": 5,
+  "permissions": {
+    "accessibility": true,
+    "inputMonitoring": true
+  }
+}
+2026-11-14 19:43:44.424 cursor-editor[25798:2233993] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+PASS: cursor beginning with Unicode
+PASS: cursor middle with Unicode
+PASS: cursor end before delimiter
+PASS: cursor in referenced child
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-g1nejqgl/Cursor Fixture.app: 1 (Operation not permitted)
+Acceptance artifacts: /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-g1nejqgl
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 138, in <module>
+    check(';ca', 'A{cursor}尾 ', 'A{cursor}Z尾 ', 'argument containing literal cursor', argument=True)
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 91, in check
+    subprocess.run([str(AX), str(gui.pid), 'set', 'input', '{cursor}'], check=True, capture_output=True)
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.15/3.15.2/Frameworks/Python.framework/Versions/3.15/lib/python3.15/subprocess.py", line 692, in run
+    raise CalledProcessError(retcode, process.args,
+                             output=stdout, stderr=stderr)
+subprocess.CalledProcessError: Command ['/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-g1nejqgl/native-ax', '25838', 'set', 'input', '{cursor}'] returned non-zero exit status 1.

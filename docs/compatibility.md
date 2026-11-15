@@ -10,6 +10,26 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Snippet cursor placement (partial R3)
+
+macOS keyword expansion now carries an original `{cursor}` as a separate UTF-16
+position, including an unmodified leaf reference. Arguments, defaults and
+clipboard values never become cursor instructions. Both snippet-copy clients
+remove the template marker. Duplicate markers and markers under reference
+modifiers fail before native context reads; Quicklink and AI templates leave
+the token literal. Cursor modifiers remain unsupported.
+
+The native helper preserves the trigger delimiter and checks the target field,
+text and caret. Failed positioning after insertion produces a visible warning
+without a destructive rollback. The [reference and validation evidence](evidence/2026-11-14-r3-cursor-context/README.md)
+separate this XCast policy from measured reference behavior. Native Raycast
+comparison, launcher Paste to Active App and Windows verification remain open.
+Isolated macOS acceptance passes five Unicode/reference/argument caret cases;
+Linux acceptance verifies exact copy bytes and error preservation. Native
+warning and focus-race failure paths remain unverified.
+The user elected to leave Windows open after Actions billing limits. Local use
+requires no account; extension permission boundaries are unchanged.
+
 ### 2026-11-14 — AI Command field references (partial R3)
 
 Both clients now expose explicit AI template preparation, argument/context preview

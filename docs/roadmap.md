@@ -320,7 +320,17 @@ and Auto Quit. Local launch/search remains available offline.
   portable workflow offers explicit selection text and rejects clipboard context.
   Exact quoting/layering, embedded quotes, native context behavior and GUI comparison
   remain gates; saved AI Command libraries stay in R6.
-  Next continue cursor/selection/browser/calculator context and rich content,
+  The [cursor slice](evidence/2026-11-14-r3-cursor-context/README.md) carries one
+  original marker as a structured UTF-16 insertion offset through unmodified
+  references and macOS keyword injection. Both copy clients remove that marker;
+  inserted values remain literal. Duplicate markers and transformed references
+  containing a marker fail before native context reads. Copy semantics, delimiter
+  behavior and reference edge cases need native Raycast comparison. Launcher
+  Paste to Active App, cursor modifiers, selection/browser/calculator context and
+  rich content remain open.
+  Five isolated macOS caret cases and Linux copy acceptance pass; native
+  warning/focus-race failure paths and Windows acceptance remain gates.
+  Next continue selection/browser/calculator context and rich content,
   starting with field-specific source evidence and explicit native-context boundaries.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab

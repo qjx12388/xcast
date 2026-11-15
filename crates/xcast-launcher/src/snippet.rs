@@ -38,6 +38,7 @@ pub fn render_with_clock(
     values: &[String],
     clock: impl FnOnce() -> Result<(String, String)>,
 ) -> Result<String> {
+    template.preflight_snippet(values)?;
     // shortcut: Support clipboard placeholders only after privacy markers and change checks are available.
     if template.uses_clipboard()? {
         bail!("Clipboard placeholders are not supported in this launcher");
@@ -55,6 +56,7 @@ pub fn render_with_context(
     values: &[String],
     clock: impl FnOnce() -> Result<xcast_core::SnippetClock>,
 ) -> Result<String> {
+    template.preflight_snippet(values)?;
     if template.uses_clipboard()? {
         bail!("Clipboard placeholders are not supported in this launcher");
     }
@@ -72,6 +74,22 @@ pub fn render(template: &xcast_core::PreparedSnippet, values: &[String]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cursor_copy_uses_snapshot_and_keeps_inserted_markers_literal() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "cursor-child".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Cursor child".into(), subtitle: String::new(), target: "😀{cursor}e\u{301}{argument}".into() };
+        store.upsert(&child).unwrap();
+        let (snapshot, _) = prepare(&store, r#"a{snippet name="Cursor child"}z"#).unwrap();
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        assert_eq!(render_with_context(&snapshot, &["{cursor}".into()], || panic!("no clock needed")).unwrap(), "a😀e\u{301}{cursor}z");
+        for template in ["{date}{cursor}{cursor}", "{date}{argument}"] {
+            let (snapshot, _) = prepare(&store, template).unwrap();
+            assert!(render_with_context(&snapshot, &[], || panic!("invalid input before clock capture")).is_err());
+        }
+    }
+
     #[test]
     fn quicklink_references_capture_snapshot_and_encode_child_once() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();

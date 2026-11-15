@@ -71,12 +71,31 @@ struct Interactive {
 }
 var interactive: Interactive?
 
-enum InteractiveReply: Equatable { case ignore, cancel, text(String) }
+enum InteractiveReply: Equatable { case ignore, cancel, text(String, Int?) }
+
+func validCursor(_ offset: Int, in text: String) -> Bool {
+    let units = Array(text.utf16)
+    guard offset >= 0 && offset <= units.count else { return false }
+    return offset == 0 || offset == units.count || !(0xD800...0xDBFF).contains(units[offset - 1]) || !(0xDC00...0xDFFF).contains(units[offset])
+}
+
+func replacement(_ value: String, start: Int, count: Int, text: String, delimiter: String) -> String? {
+    let units = Array(value.utf16)
+    guard start >= 0, count >= 0, start <= units.count, count <= units.count - start else { return nil }
+    let result = Array(units[..<start]) + Array((text + delimiter).utf16) + Array(units[(start + count)...])
+    return String(utf16CodeUnits: result, count: result.count)
+}
 func parseReply(_ object: [String: Any], id: String) -> InteractiveReply {
     guard object["request_id"] as? String == id else { return .ignore }
     if object["cancel"] as? Bool == true { return .cancel }
     guard let text = object["text"] as? String, text.utf16.count <= 16_384 else { return .cancel }
-    return .text(text)
+    guard let raw = object["cursor_utf16"], !(raw is NSNull) else { return .text(text, nil) }
+    guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+          !CFNumberIsFloatType(number), number.int64Value >= 0,
+          number.uint64Value <= UInt64(Int.max) else { return .cancel }
+    let offset = number.intValue
+    guard validCursor(offset, in: text) else { return .cancel }
+    return .text(text, offset)
 }
 
 func cancelInteractive() {
@@ -166,10 +185,11 @@ func receiveInteractive(_ object: [String: Any]) {
     guard let pending = interactive else { return }
     let id = pending.id
     let text: String
+    let cursor: Int?
     switch parseReply(object, id: id) {
     case .ignore: return
     case .cancel: cancelInteractive(); return
-    case .text(let value): text = value
+    case .text(let value, let offset): text = value; cursor = offset
     }
     guard pending.value != nil, pending.range != nil, interactiveSafe(pending, requireFocus: false),
           let front = NSWorkspace.shared.frontmostApplication,
@@ -179,17 +199,35 @@ func receiveInteractive(_ object: [String: Any]) {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
         guard let current = interactive, current.id == id else { return }
         guard interactiveSafe(current, requireFocus: true),
-              let (value, range) = axValue(current.field), value == current.value,
-              let original = current.range, range.location == original.location, range.length == original.length else { cancelInteractive(); return }
+              let (value, range) = axValue(current.field), let saved = current.value,
+              value.utf16.elementsEqual(saved.utf16),
+              let original = current.range, range.location == original.location, range.length == original.length,
+              interactiveDelimiter(current.delimiter, keyword: current.keyword, value: value, range: range) == current.delimiter else { cancelInteractive(); return }
         var settable = DarwinBoolean(false)
         guard AXUIElementIsAttributeSettable(current.field, kAXSelectedTextAttribute as CFString, &settable) == .success,
               settable.boolValue else { cancelInteractive(); return }
+        if cursor != nil {
+            var rangeSettable = DarwinBoolean(false)
+            guard AXUIElementIsAttributeSettable(current.field, kAXSelectedTextRangeAttribute as CFString, &rangeSettable) == .success,
+                  rangeSettable.boolValue else { cancelInteractive(); return }
+        }
         let count = (current.keyword + current.delimiter).utf16.count
-        guard setRange(current.field, CFRange(location: original.location - count, length: count)) else { cancelInteractive(); return }
+        let start = original.location - count
+        guard let expected = replacement(value, start: start, count: count, text: text, delimiter: current.delimiter),
+              setRange(current.field, CFRange(location: start, length: count)) else { cancelInteractive(); return }
         guard AXUIElementSetAttributeValue(current.field, kAXSelectedTextAttribute as CFString, (text + current.delimiter) as CFString) == .success else {
             _ = setRange(current.field, original); cancelInteractive(); return
         }
         interactive = nil
+        if let cursor = cursor {
+            guard interactiveSafe(current, requireFocus: true), let (after, _) = axValue(current.field), after.utf16.elementsEqual(expected.utf16),
+                  setRange(current.field, CFRange(location: start + cursor, length: 0)),
+                  interactiveSafe(current, requireFocus: true), let (verified, selection) = axValue(current.field),
+                  verified.utf16.elementsEqual(expected.utf16), selection.location == start + cursor, selection.length == 0 else {
+                emit(["request_id": id, "completed": true, "status": "Text Expansion inserted, but cursor positioning could not be verified"])
+                return
+            }
+        }
         emit(["request_id": id, "completed": true])
     }
 }
@@ -368,8 +406,17 @@ if args.contains("--self-test") {
     assert(interactiveDelimiter("\r", keyword: ";hi", value: ";hi\n", range: CFRange(location: 4, length: 1)) == nil)
     assert(parseReply(["request_id": "other", "text": "x"], id: "id") == .ignore)
     assert(parseReply(["request_id": "id", "cancel": true], id: "id") == .cancel)
-    assert(parseReply(["request_id": "id", "text": "😀"], id: "id") == .text("😀"))
+    assert(parseReply(["request_id": "id", "text": "😀"], id: "id") == .text("😀", nil))
     assert(parseReply(["request_id": "id", "text": String(repeating: "😀", count: 8193)], id: "id") == .cancel)
+    assert(parseReply(["request_id":"id", "text":"a😀b", "cursor_utf16":0], id:"id") == .text("a😀b", 0))
+    assert(parseReply(["request_id":"id", "text":"a😀b", "cursor_utf16":3], id:"id") == .text("a😀b", 3))
+    assert(parseReply(["request_id":"id", "text":"a😀b", "cursor_utf16":4], id:"id") == .text("a😀b", 4))
+    assert(parseReply(["request_id":"id", "text":"a😀b", "cursor_utf16":NSNull()], id:"id") == .text("a😀b", nil))
+    for bad: Any in [true, 1.5, -1, 2, 5, "1"] {
+        assert(parseReply(["request_id":"id", "text":"a😀b", "cursor_utf16":bad], id:"id") == .cancel)
+    }
+    assert(replacement("😀;hi suffix", start: 2, count: 4, text: "x😀", delimiter: " ") == "😀x😀 suffix")
+    assert(replacement("x", start: -1, count: 1, text: "a", delimiter: " ") == nil)
     var m = Matcher(snippets: [";hi": "你好 👋", ";long": String(repeating: "😀", count: 30)])
     for c in ";hi" { _ = m.accept(String(c)) }
     assert(m.accept(" ")?.1 == "你好 👋")
@@ -393,6 +440,12 @@ if args.contains("--self-test") {
     assert(!requiresExactRange(";hi"))
     assert(interactiveDelimiter(" ", keyword: "e\u{301}x", value: "e\u{301}x ", range: CFRange(location:4,length:0)) == " ")
     assert(interactiveDelimiter(" ", keyword: "e\u{301}x", value: "éx ", range: CFRange(location:3,length:0)) == nil)
+    // Canonically equivalent strings can share an AX selection offset but have different UTF-16.
+    let saved = ";hi éx"
+    let changed = ";hi e\u{301}x"
+    assert(saved == changed && !saved.utf16.elementsEqual(changed.utf16))
+    assert(interactiveDelimiter(" ", keyword: ";hi", value: saved, range: CFRange(location: 4, length: 0)) == " ")
+    assert(interactiveDelimiter(" ", keyword: ";hi", value: changed, range: CFRange(location: 4, length: 0)) == " ")
     let upper = Expansion(keyword: ";upper", text: "same", revision: "upper-plan", requires_render: true)
     let lower = Expansion(keyword: ";lower", text: "same", revision: "lower-plan", requires_render: true)
     let plain = Expansion(keyword: ";plain", text: "plain", revision: "plain-plan", requires_render: false)

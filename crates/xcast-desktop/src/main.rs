@@ -7017,6 +7017,12 @@ impl Launcher {
             if event["completed"] == true || event["cancelled"] == true {
                 if self.expansion_result.as_deref() == Some(id) {
                     self.expansion_result = None;
+                    if event["completed"] == true {
+                        if let Some(status) = event["status"].as_str() {
+                            self.status = Some(crate::i18n::text(status));
+                            self.show_notification(serde_json::json!({"type":"hud", "title":crate::i18n::text(status)}), cx);
+                        }
+                    }
                     if event["cancelled"] == true {
                         self.status = Some(crate::i18n::text("Text Expansion cancelled; original text kept").into());
                         self.show_notification(serde_json::json!({"type":"hud", "title":crate::i18n::text("Text Expansion cancelled; original text kept")}), cx);
@@ -7045,7 +7051,7 @@ impl Launcher {
                 let prepared = expansion_snapshot(self.store.snippet_expansions()?, keyword, revision, template)?;
                 let fields = prepared.arguments()?;
                 if fields.is_empty() {
-                    let text = text_expansion::render_prepared(&prepared, &[], false)?;
+                    let text = text_expansion::render_positioned(&prepared, &[])?;
                     self.text_expander.respond(id, Some(&text))?;
                     self.expansion_result = Some(id.to_owned());
                     return Ok(());
@@ -7118,7 +7124,7 @@ impl Launcher {
             return Err(error);
         }
         if let Some(id) = self.expansion_request.clone() {
-            let text = text_expansion::render_prepared(snippet.as_ref().context("snippet snapshot unavailable")?, &values, false)?;
+            let text = text_expansion::render_positioned(snippet.as_ref().context("snippet snapshot unavailable")?, &values)?;
             self.text_expander.respond(&id, Some(&text))?;
             self.expansion_request = None;
             self.set_mode(Mode::Search, "", "Search apps and commands", cx);

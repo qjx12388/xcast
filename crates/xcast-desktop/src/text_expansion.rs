@@ -111,9 +111,9 @@ impl Expander {
 
     pub fn running(&self) -> bool { self.child.is_some() }
 
-    pub fn respond(&mut self, id: &str, text: Option<&str>) -> Result<()> {
-        let response = match text {
-            Some(text) => json!({"request_id":id,"text":text}),
+    pub fn respond(&mut self, id: &str, expansion: Option<&xcast_core::RenderedExpansion>) -> Result<()> {
+        let response = match expansion {
+            Some(expansion) => json!({"request_id":id,"text":expansion.text,"cursor_utf16":expansion.cursor_utf16}),
             None => json!({"request_id":id,"cancel":true}),
         };
         let mut bytes = serde_json::to_vec(&response)?;
@@ -243,6 +243,23 @@ pub fn render_prepared(template: &xcast_core::PreparedSnippet, values: &[String]
     render_prepared_with_context(template, values, copy, xcast_core::SnippetClock::capture, read_clipboard)
 }
 
+pub fn render_positioned(template: &xcast_core::PreparedSnippet, values: &[String]) -> Result<xcast_core::RenderedExpansion> {
+    render_positioned_with_context(template, values, xcast_core::SnippetClock::capture, read_clipboard)
+}
+
+fn render_positioned_with_context(
+    template: &xcast_core::PreparedSnippet, values: &[String],
+    clock: impl FnOnce() -> Result<xcast_core::SnippetClock>, clipboard: impl FnOnce() -> Result<String>,
+) -> Result<xcast_core::RenderedExpansion> {
+    template.preflight_snippet(values)?;
+    let clock = if template.uses_clock()? { Some(clock()?) } else { None };
+    let clipboard = if template.uses_clipboard()? { Some(clipboard()?) } else { None };
+    match clock.as_ref() {
+        Some(clock) => template.render_expansion_positioned_with_clock(values, clock, clipboard.as_deref()),
+        None => template.render_expansion_positioned(values, "", "", clipboard.as_deref()),
+    }
+}
+
 pub fn render_quicklink(template: &xcast_core::PreparedSnippet, values: &[String]) -> Result<String> {
     render_quicklink_with_context(template, values, xcast_core::SnippetClock::capture, read_clipboard)
 }
@@ -269,6 +286,7 @@ fn render_prepared_with_context(
     template: &xcast_core::PreparedSnippet, values: &[String], copy: bool,
     clock: impl FnOnce() -> Result<xcast_core::SnippetClock>, clipboard: impl FnOnce() -> Result<String>,
 ) -> Result<String> {
+    template.preflight_snippet(values)?;
     let clock = if template.uses_clock()? { Some(clock()?) } else { None };
     let clipboard = if template.uses_clipboard()? {
         Some(clipboard()?)
@@ -290,6 +308,27 @@ impl Drop for Expander {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn rendered(text: &str, cursor_utf16: Option<usize>) -> xcast_core::RenderedExpansion {
+        xcast_core::RenderedExpansion { text: text.to_owned(), cursor_utf16 }
+    }
+    #[test]
+    fn positioned_expansion_preserves_utf16_cursor_and_lazy_context() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let prepared = store.prepare_snippet("A🌍{cursor}B").unwrap();
+        let result = render_positioned_with_context(&prepared, &[], || panic!("clock is lazy"), || panic!("clipboard is lazy")).unwrap();
+        assert_eq!(result.text, "A🌍B");
+        assert_eq!(result.cursor_utf16, Some(3));
+    }
+
+    #[test]
+    fn snippet_preflight_rejects_invalid_values_before_context_reads() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let prepared = store.prepare_snippet(r#"{date} {clipboard} {argument options="tea,coffee"}"#).unwrap();
+        for values in [vec![], vec![String::new()], vec!["invalid".into()], vec!["x".repeat(1_048_577)]] {
+            assert!(render_positioned_with_context(&prepared, &values, || panic!("invalid value must not read clock"), || panic!("invalid value must not read clipboard")).is_err());
+            assert!(render_prepared_with_context(&prepared, &values, true, || panic!("invalid value must not read clock"), || panic!("invalid value must not read clipboard")).is_err());
+        }
+    }
     #[test]
     fn quicklink_snapshot_uses_shared_context_and_encodes_reference_once() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
@@ -421,11 +460,11 @@ mod tests {
         let mut child = Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let mut output = BufReader::new(child.stdout.take().unwrap());
         expander.child = Some(child);
-        expander.respond("first", Some("hello\n世界")).unwrap();
+        expander.respond("first", Some(&rendered("hello\n🌍世界", Some(8)))).unwrap();
         expander.respond("second", None).unwrap();
         let mut line = String::new();
         output.read_line(&mut line).unwrap();
-        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"request_id":"first","text":"hello\n世界"}));
+        assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"request_id":"first","text":"hello\n🌍世界","cursor_utf16":8}));
         line.clear();
         output.read_line(&mut line).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), json!({"request_id":"second","cancel":true}));
@@ -439,7 +478,7 @@ mod tests {
         let thread = std::thread::spawn(move || {
             let mut expander = Expander::default();
             expander.child = Some(child);
-            let result = expander.respond("blocked", Some(&"x".repeat(1_048_576)));
+            let result = expander.respond("blocked", Some(&rendered(&"x".repeat(1_048_576), None)));
             sender.send(result.is_ok()).unwrap();
         });
         let result = receiver.recv_timeout(Duration::from_millis(500));
@@ -455,7 +494,7 @@ mod tests {
         expander.config = Some(json!({"enabled": true}));
         let start = Instant::now();
         let payload = "x".repeat(1_048_576);
-        assert!((0..12).any(|_| expander.respond("queued", Some(&payload)).is_err()));
+        assert!((0..12).any(|_| expander.respond("queued", Some(&rendered(&payload, None))).is_err()));
         assert!(!expander.running() && expander.config.is_none());
         assert!(start.elapsed() < Duration::from_secs(2));
     }
@@ -467,14 +506,14 @@ mod tests {
         let mut expander = Expander::default();
         expander.child = Some(child);
         let payload = "x".repeat(1_048_576);
-        expander.respond("large", Some(&payload)).unwrap();
+        expander.respond("large", Some(&rendered(&payload, None))).unwrap();
         let mut line = String::new();
         output.read_line(&mut line).unwrap();
         assert_eq!(serde_json::from_str::<Value>(&line).unwrap()["text"], payload);
         drop(output);
         expander.child.as_mut().unwrap().kill().unwrap();
         expander.child.as_mut().unwrap().wait().unwrap();
-        expander.respond("closed", Some("write")).unwrap();
+        expander.respond("closed", Some(&rendered("write", None))).unwrap();
         let deadline = Instant::now() + Duration::from_secs(2);
         while !expander.writer.as_ref().unwrap().is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));

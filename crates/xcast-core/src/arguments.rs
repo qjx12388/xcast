@@ -682,51 +682,9 @@ fn render_snippet(
     clipboard: Option<&str>,
     bounded: bool,
 ) -> Result<String> {
-    let (arguments, tokens) = parse(template, true)?;
-    if arguments.len() != values.len() {
-        bail!(
-            "Expected {} arguments, got {}",
-            arguments.len(),
-            values.len()
-        );
-    }
-    let mut result = String::new();
-    let mut cursor = 0;
-    for token in &tokens {
-        render_gap(
-            &mut result,
-            &template[cursor..token.range.start],
-            context,
-            clipboard,
-            bounded,
-            false,
-            false,
-        )?;
-        append_snippet(
-            &mut result,
-            &transform(
-                arguments[token.index].resolved_value(&values[token.index])?,
-                &token.modifiers,
-                false,
-            )?,
-            bounded,
-            false,
-        )?;
-        cursor = token.range.end;
-    }
-    render_gap(
-        &mut result,
-        &template[cursor..],
-        context,
-        clipboard,
-        bounded,
-        false,
-        false,
-    )?;
-    if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
-        bail!("rendered expansion must contain 1–16384 UTF-16 units");
-    }
-    Ok(result)
+    PreparedSnippet { text: template.to_owned(), references: Vec::new() }
+        .render_positioned(values, context, clipboard, bounded, false)
+        .map(|rendered| rendered.text)
 }
 
 fn render_gap(
@@ -969,7 +927,66 @@ pub struct PreparedSnippet {
     references: Vec<PreparedReference>,
 }
 
+/// Rendered insertion and caret position measured in UTF-16 units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderedExpansion {
+    pub text: String,
+    pub cursor_utf16: Option<usize>,
+}
+
 impl PreparedSnippet {
+    /// Validate snippet inputs and structural cursor placement before reading context.
+    pub fn preflight_snippet(&self, values: &[String]) -> Result<()> {
+        let (arguments, tokens) = parse(&self.text, true)?;
+        if arguments.len() != values.len() {
+            bail!("Expected {} arguments, got {}", arguments.len(), values.len());
+        }
+        for (argument, value) in arguments.iter().zip(values) {
+            argument.resolved_value(value)?;
+        }
+        self.cursor_range(&tokens)?;
+        Ok(())
+    }
+
+    fn cursor_range(&self, tokens: &[Token]) -> Result<Option<Range<usize>>> {
+        let mut found = None;
+        for gap in ai_gaps(&self.text, tokens) {
+            let mut at = gap.start;
+            while let Some(offset) = self.text[at..gap.end].find('{') {
+                at += offset;
+                if let Some((len, _, _, _)) = context_token(&self.text[at..gap.end])? {
+                    at += len;
+                } else if self.text[at..gap.end].starts_with("{cursor}") {
+                    let range = at..at + "{cursor}".len();
+                    for reference in &self.references {
+                        if (range.start < reference.range.start && reference.range.start < range.end)
+                            || (range.start < reference.range.end && reference.range.end < range.end) {
+                            bail!("Snippet substitution formed a cursor across a boundary");
+                        }
+                        if reference.range.start <= range.start && range.end <= reference.range.end
+                            && !reference.modifiers.is_empty() {
+                            bail!("Cursor inside a modified snippet reference is unsupported");
+                        }
+                    }
+                    if found.replace(range.clone()).is_some() {
+                        bail!("A snippet can contain only one cursor");
+                    }
+                    at = range.end;
+                } else {
+                    at += 1;
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    pub fn render_expansion_positioned(&self, values: &[String], date: &str, time: &str, clipboard: Option<&str>) -> Result<RenderedExpansion> {
+        self.render_positioned(values, SnippetContext::legacy(date, time), clipboard, true, false)
+    }
+
+    pub fn render_expansion_positioned_with_clock(&self, values: &[String], clock: &crate::SnippetClock, clipboard: Option<&str>) -> Result<RenderedExpansion> {
+        self.render_positioned(values, SnippetContext::captured(clock), clipboard, true, false)
+    }
     pub fn revision(&self) -> String {
         let bytes = serde_json::to_vec(self).expect("prepared snippet serialization cannot fail");
         format!("{:x}", Sha256::digest(bytes))
@@ -1264,6 +1281,16 @@ impl PreparedSnippet {
         bounded: bool,
         quicklink: bool,
     ) -> Result<String> {
+        Ok(self.render_positioned(values, context, clipboard, bounded, quicklink)?.text)
+    }
+    fn render_positioned(
+        &self,
+        values: &[String],
+        context: SnippetContext<'_>,
+        clipboard: Option<&str>,
+        bounded: bool,
+        quicklink: bool,
+    ) -> Result<RenderedExpansion> {
         let (arguments, tokens) = parse(&self.text, true)?;
         if quicklink && arguments.len() > 3 {
             bail!("Quicklinks support at most three distinct arguments");
@@ -1275,10 +1302,12 @@ impl PreparedSnippet {
                 values.len()
             );
         }
+        let marker = if quicklink { None } else { self.cursor_range(&tokens)? };
+        let mut cursor_utf16 = None;
         let mut result = String::new();
         let mut cursor = 0;
         for reference in &self.references {
-            render_prepared_range(
+            render_cursor_range(
                 &mut result,
                 &self.text,
                 cursor..reference.range.start,
@@ -1290,9 +1319,12 @@ impl PreparedSnippet {
                 bounded,
                 quicklink,
                 quicklink,
+                marker.as_ref(),
+                &mut cursor_utf16,
             )?;
             let mut child = String::new();
-            render_prepared_range(
+            let mut child_cursor = None;
+            render_cursor_range(
                 &mut child,
                 &self.text,
                 reference.range.clone(),
@@ -1304,7 +1336,12 @@ impl PreparedSnippet {
                 bounded,
                 quicklink || !reference.modifiers.is_empty(),
                 false,
+                marker.as_ref(),
+                &mut child_cursor,
             )?;
+            if let Some(offset) = child_cursor {
+                cursor_utf16 = Some(result.encode_utf16().count() + offset);
+            }
             append_snippet(
                 &mut result,
                 &transform(&child, &reference.modifiers, quicklink)?,
@@ -1313,7 +1350,7 @@ impl PreparedSnippet {
             )?;
             cursor = reference.range.end;
         }
-        render_prepared_range(
+        render_cursor_range(
             &mut result,
             &self.text,
             cursor..self.text.len(),
@@ -1325,11 +1362,13 @@ impl PreparedSnippet {
             bounded,
             quicklink,
             quicklink,
+            marker.as_ref(),
+            &mut cursor_utf16,
         )?;
         if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
             bail!("rendered expansion must contain 1–16384 UTF-16 units");
         }
-        Ok(result)
+        Ok(RenderedExpansion { text: result, cursor_utf16 })
     }
 }
 
@@ -1547,6 +1586,22 @@ fn preflight_range(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn render_cursor_range(
+    result: &mut String, text: &str, range: Range<usize>, arguments: &[Argument],
+    tokens: &[Token], values: &[String], context: SnippetContext<'_>, clipboard: Option<&str>,
+    bounded: bool, intermediate: bool, quicklink: bool, marker: Option<&Range<usize>>,
+    cursor_utf16: &mut Option<usize>,
+) -> Result<()> {
+    if let Some(marker) = marker.filter(|m| range.start <= m.start && m.end <= range.end) {
+        render_prepared_range(result, text, range.start..marker.start, arguments, tokens, values, context, clipboard, bounded, intermediate, quicklink)?;
+        *cursor_utf16 = Some(result.encode_utf16().count());
+        render_prepared_range(result, text, marker.end..range.end, arguments, tokens, values, context, clipboard, bounded, intermediate, quicklink)
+    } else {
+        render_prepared_range(result, text, range, arguments, tokens, values, context, clipboard, bounded, intermediate, quicklink)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn render_prepared_range(
     result: &mut String,
     text: &str,
@@ -1726,6 +1781,58 @@ impl crate::Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snippet_cursor_is_structural_and_counts_utf16() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "child", "child", "🍵{cursor}終");
+        let prepared = store.prepare_snippet(r#"A{argument default="{cursor}"}{snippet name="child"}Z"#).unwrap();
+        let rendered = prepared.render_expansion_positioned(&["".into()], "", "", None).unwrap();
+        assert_eq!(rendered.text, "A{cursor}🍵終Z");
+        assert_eq!(rendered.cursor_utf16, Some(11));
+        assert_eq!(prepared.render_copy(&["".into()], "", "", None).unwrap(), rendered.text);
+        assert_eq!(render_snippet_copy("a{cursor}b", &[], "", "", None).unwrap(), "ab");
+        let literal = store.prepare_snippet("{argument}").unwrap();
+        assert_eq!(literal.render_expansion_positioned(&["{cursor}".into()], "", "", None).unwrap().cursor_utf16, None);
+    }
+
+    #[test]
+    fn snippet_cursor_rejects_duplicates_and_reference_transforms_before_context() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "child", "child", "{clipboard}{cursor}");
+        let duplicate = store.prepare_snippet(r#"{cursor}{snippet name="child"}"#).unwrap();
+        assert!(duplicate.preflight_snippet(&[]).is_err());
+        let modified = store.prepare_snippet(r#"{snippet name="child" | uppercase}"#).unwrap();
+        assert!(modified.preflight_snippet(&[]).is_err());
+        let plain = store.prepare_snippet("{cursor}{argument}").unwrap();
+        assert!(plain.preflight_snippet(&[String::new()]).is_err());
+        assert_eq!(plain.render_quicklink(&["x".into()], "", "", None).unwrap(), "{cursor}x");
+        assert_eq!(plain.render_ai(&["x".into()], None, None, None).unwrap(), "{cursor}\"\"\"x\"\"\"");
+    }
+
+    #[test]
+    fn snippet_cursor_boundaries_and_opaque_clipboard() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for (template, text, offset) in [
+            ("{cursor}end", "end", Some(0)),
+            ("e\u{301}{cursor}", "e\u{301}", Some(2)),
+            ("plain", "plain", None),
+            ("{cursor | uppercase}", "{cursor | uppercase}", None),
+        ] {
+            let value = store.prepare_snippet(template).unwrap().render_expansion_positioned(&[], "", "", None).unwrap();
+            assert_eq!((value.text.as_str(), value.cursor_utf16), (text, offset));
+        }
+        let value = store.prepare_snippet("{clipboard}{cursor}x").unwrap()
+            .render_expansion_positioned(&[], "", "", Some("{cursor}🍵")).unwrap();
+        assert_eq!((value.text.as_str(), value.cursor_utf16), ("{cursor}🍵x", Some(10)));
+        let full = format!("{}{cursor}", "x".repeat(16_384), cursor="{cursor}");
+        assert_eq!(store.prepare_snippet(&full).unwrap().render_expansion_positioned(&[], "", "", None).unwrap().cursor_utf16, Some(16_384));
+        assert!(store.prepare_snippet(&format!("x{full}")).unwrap().render_expansion_positioned(&[], "", "", None).is_err());
+        add_snippet(&store, "cursor", "cursor", "{cursor}");
+        assert!(store.prepare_snippet(r#"{snippet name="cursor"}{snippet name="cursor"}"#).unwrap().preflight_snippet(&[]).is_err());
+        add_snippet(&store, "part", "part", "cursor}");
+        assert!(store.prepare_snippet(r#"{{snippet name="part"}"#).unwrap().preflight_snippet(&[]).is_err());
+    }
 
     fn add_snippet(store: &crate::Store, id: &str, name: &str, body: &str) {
         store

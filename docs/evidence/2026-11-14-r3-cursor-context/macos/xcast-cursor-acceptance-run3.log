@@ -1,0 +1,35 @@
+AXIsProcessTrusted=true screenLocked=false
+secureInput=false
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-j9zxcsxw/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-j9zxcsxw/Cursor Fixture.app: 1 (Operation not permitted)
+Input source: com.apple.keylayout.ABC
+Expansion settings: {
+  "settings": {
+    "enabled": true,
+    "excluded_apps": [
+      "com.apple.Terminal",
+      "com.googlecode.iterm2",
+      "com.1password.1password",
+      "com.agilebits.onepassword7",
+      "com.apple.systempreferences"
+    ]
+  },
+  "keywordCount": 5,
+  "permissions": {
+    "accessibility": true,
+    "inputMonitoring": true
+  }
+}
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-j9zxcsxw/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-j9zxcsxw/Cursor Fixture.app: 1 (Operation not permitted)
+Acceptance artifacts: /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-j9zxcsxw
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 128, in <module>
+    check(';cb', '😀e\u0301尾 ', 'Z😀e\u0301尾 ', 'cursor beginning with Unicode')
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 91, in check
+    wait(lambda: RESULT.exists() and RESULT.read_text() == expanded, label + ': expansion')
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 44, in wait
+    raise AssertionError(label)
+AssertionError: cursor beginning with Unicode: expansion

@@ -1,0 +1,17 @@
+AXIsProcessTrusted=true screenLocked=false
+secureInput=false
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-qpnoc4sv/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-qpnoc4sv/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-qpnoc4sv/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-qpnoc4sv/Cursor Fixture.app: 1 (Operation not permitted)
+Acceptance artifacts: /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-qpnoc4sv
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 126, in <module>
+    check(';cb', '😀e\u0301尾 ', 'Z😀e\u0301尾 ', 'cursor beginning with Unicode')
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 91, in check
+    wait(lambda: RESULT.exists() and RESULT.read_text() == expanded, label + ': expansion')
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 44, in wait
+    raise AssertionError(label)
+AssertionError: cursor beginning with Unicode: expansion

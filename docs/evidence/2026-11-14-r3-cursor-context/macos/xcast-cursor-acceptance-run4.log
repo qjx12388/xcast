@@ -1,0 +1,42 @@
+AXIsProcessTrusted=true screenLocked=false
+secureInput=false
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k/Cursor Fixture.app: 1 (Operation not permitted)
+Input source: com.apple.keylayout.ABC
+Expansion settings: {
+  "settings": {
+    "enabled": true,
+    "excluded_apps": [
+      "com.apple.Terminal",
+      "com.googlecode.iterm2",
+      "com.1password.1password",
+      "com.agilebits.onepassword7",
+      "com.apple.systempreferences"
+    ]
+  },
+  "keywordCount": 5,
+  "permissions": {
+    "accessibility": true,
+    "inputMonitoring": true
+  }
+}
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k/Cursor Fixture.app: 1 (Operation not permitted)
+PASS: cursor beginning with Unicode
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k/Cursor Fixture.app: 1 (Operation not permitted)
+PASS: cursor middle with Unicode
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k/Cursor Fixture.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k/Cursor Fixture.app: 1 (Operation not permitted)
+Acceptance artifacts: /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-cursor-acceptance-sxjhdn8k
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 132, in <module>
+    check(';ce', '😀e\u0301尾 ', '😀e\u0301尾Z ', 'cursor end before delimiter')
+    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 83, in check
+    start_editor()
+    ~~~~~~~~~~~~^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 78, in start_editor
+    wait(lambda: foreground(editor.pid) and any(r.get('focused') and r.get('role') == 'AXTextArea' for r in rows(editor.pid)), 'owned editor focus or accessibility unavailable')
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/cursor-snippets.py", line 44, in wait
+    raise AssertionError(label)
+AssertionError: owned editor focus or accessibility unavailable

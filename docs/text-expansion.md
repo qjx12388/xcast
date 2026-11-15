@@ -147,8 +147,33 @@ therefore open.
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
 | `{snippet name="Name"}` | Resolves a uniquely named leaf before validation | Resolves a uniquely named leaf before prompting/copy | Resolves a uniquely named leaf before prompting/copy |
 | Modifiers on snippet references | Child rendered before chain; native insertion unverified | Child rendered before chain; native GUI unverified | Child rendered before chain; Linux isolated GUI checked, Windows unverified |
-| Cursor, selection, calculator/browser context | Unsupported | Unsupported | Unsupported |
+| `{cursor}` | Structured UTF-16 placement; five isolated native cases passed | Removes template marker; copy cannot position another app's caret | Removes template marker; Linux isolated GUI passed, Windows unverified |
+| Selection, calculator/browser context in snippets | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
+
+The [cursor slice](evidence/2026-11-14-r3-cursor-context/README.md) supports one
+original `{cursor}` across the root and unmodified leaf references. Arguments,
+defaults and clipboard values remain literal even when they contain `{cursor}`.
+Duplicate markers and markers inside modified references fail before native
+context reads; modifiers on the cursor itself remain unsupported literal syntax.
+Copy removes the template marker without positioning a caret. This copy policy,
+reference handling, UTF-16 offsets and duplicate-error behavior are XCast decisions
+pending native Raycast comparison. Quicklink and AI templates leave the token
+literal. Existing expansion size limits apply to the emitted text.
+
+macOS keyword insertion preserves the trigger delimiter after the rendered body
+and moves the caret to the marked position before that delimiter. The helper
+checks that selection is writable, then verifies the target field, complete text
+and resulting caret. If insertion succeeds but positioning cannot be verified,
+the launcher displays a warning and leaves the inserted text in place. It does
+not attempt a destructive rollback. Launcher Paste to Active App and portable
+system-wide expansion remain open.
+
+Isolated native acceptance verifies beginning/middle/end placement with emoji
+and combining text, an unmodified child reference and a literal-marker argument.
+Exact insertion of a following `Z` proves caret placement. The launcher must be
+inactive in search mode. Warning delivery and focus/value/selection race failure
+paths still need dedicated native acceptance.
 
 Both Quicklink clients prompt for up to three distinct arguments, resolve required
 values/defaults and share repeated named inputs. Each inserted value is encoded

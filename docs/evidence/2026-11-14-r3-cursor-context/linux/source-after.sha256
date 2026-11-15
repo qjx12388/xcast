@@ -1,0 +1,4 @@
+f7f3948d64bc6eba6d8bd266be648d12fbb5ac76b406c089685aaf9dfd395627  crates/xcast-core/src/arguments.rs
+d4d9596c790e5e247c133fd740cafc2ae4f4ad3bccef318654a778712eef95b5  crates/xcast-launcher/src/snippet.rs
+e61f3c359cf0bc3bd0608db34f727efdb55af654e532b314215b74b797d9fb3e  crates/xcast-launcher/src/main.rs
+54aeea8d212cd7830e696e76375f4156eb37cfe7948e3b8fb9feee9a0abee8f0  scripts/acceptance/cursor-snippets-linux.py

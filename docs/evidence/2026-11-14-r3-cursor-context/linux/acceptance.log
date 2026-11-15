@@ -1,0 +1,5 @@
+PASS: Fixture Cursor Duplicate leaves exact clipboard bytes and usage unchanged
+PASS: Fixture Cursor Modified leaves exact clipboard bytes and usage unchanged
+PASS: root cursor omitted; literal argument and default preserved exactly
+PASS: referenced cursor omitted; prepared child snapshot survives database edit
+PASS: next preparation reads edited child and removes its cursor
