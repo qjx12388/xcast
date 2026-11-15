@@ -1,0 +1,5 @@
+# Reciprocal composition controls
+
+Captured 2026-11-15 using the offline `../2026-11-15-r4-engine-reference/probe.cjs` with installed Raycast 2.12.1.0 macOS ARM64 and locale `en-US`, without fetch callbacks. The native module SHA-256 is `a29e94e2a3ff793b0ce06882cf58b11b5a8b2285b45831ddb5ed5d3228458d11`; the probe SHA-256 is `ef6120f2da6ed67f61bb827aa5f120d4c855926c0c9df99b83bb4b43eac62dd6`. The ordered input and raw response corpus contains 26 expressions including zero divisors, malformed trailing text, grouped scalar coefficients, implicit multiplication and conversion. Both XCast routes are compared to each native description or error absence. GUI and Windows behavior is not covered.
+
+All 26 follow-up and 57 original reciprocal records match both routes. Integrated macOS and Linux tests and builds passed; macOS GUI acceptance passed 348 positive, 59 absence and two app-routing checks with exit 0 and no retries, producing 348 PNG and 410 JSON artifacts ([validation](../2026-11-15-r4-typed-power-arithmetic/validation/validation.json)); clipboard was not accessed and native Windows remains open.

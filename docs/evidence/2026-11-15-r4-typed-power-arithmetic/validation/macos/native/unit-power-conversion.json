@@ -1,0 +1,28 @@
+[
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      534,
+      412,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:calculator:2 m ^ 2 to ft\u00b2",
+    "label": "43.0556416668 ft\u00b2",
+    "role": "AXButton",
+    "selected": true,
+    "selection": [
+      0,
+      0
+    ],
+    "subrole": "",
+    "title": "",
+    "value": "Copy result \u00b7 2 m ^ 2 to ft\u00b2"
+  }
+]

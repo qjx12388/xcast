@@ -243,7 +243,8 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         let result = result?;
         (result.clone(), result)
     } else if implicit.is_some() {
-        let result = crate::calculator_functions::calculate(expression)
+        let result = (crate::calculator_dimensions::claims(expression).then(|| crate::calculator_dimensions::calculate(expression)).flatten())
+            .or_else(|| crate::calculator_functions::calculate(expression))
             .or_else(|| crate::calculator_bases::calculate(expression))
             .or_else(|| crate::calculator_money::calculate(expression))
             .or_else(|| crate::calculator_functions::arithmetic(expression))?;

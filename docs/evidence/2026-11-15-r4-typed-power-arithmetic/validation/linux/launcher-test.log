@@ -1,0 +1,120 @@
+   Compiling xcast-core v0.0.1 (/src/crates/xcast-core)
+   Compiling xcast-launcher v0.0.1 (/src/crates/xcast-launcher)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 30.62s
+warning: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 3`
+     Running unittests src/lib.rs (target/debug/deps/xcast_launcher-2d40a2f0ce37a300)
+
+running 36 tests
+test catalog::tests::windows_app_ids_are_structured_not_shell_code ... ok
+test catalog::tests::linux_entry_preserves_icon_source ... ok
+test catalog::tests::scan_does_not_follow_directory_symlink_loops ... ok
+test icons::tests::new_catalog_keeps_hits_and_retries_failures_only_for_current_ids ... ok
+test icons::tests::rejects_fake_uwp_prefix_and_package_escape ... ok
+test catalog::tests::linux_localization_visibility_and_precedence ... ok
+test icons::tests::prefers_svg_over_upscaled_bitmap_and_rejects_traversal ... ok
+test icons::tests::schedules_current_sources_again_without_pending_duplicates ... ok
+test icons::tests::rejects_svg_lookalikes_and_cache_directory_symlinks ... ok
+test icons::tests::stale_generation_does_not_apply_results ... ok
+test icons::tests::windows_icon_location_and_uwp_variant_selection ... ok
+test instance::linux::tests::both_failures_report_both_routes ... ok
+test instance::linux::tests::dbus_failure_uses_unix_fallback ... ok
+test icons::tests::resolves_absolute_pixmaps_and_nearest_hicolor_icons ... ok
+test instance::linux::tests::dbus_name_is_profile_specific ... ok
+test instance::linux::tests::dbus_setup_success_keeps_connection ... ok
+test icons::tests::validates_supported_signatures_and_rejects_bad_sources ... ok
+test instance::linux::tests::dbus_success_skips_unix_fallback ... ok
+test icons::tests::cache_path_changes_when_source_changes ... ok
+test instance::profile_path_tests::nonexistent_nested_profile_forwards_to_first_primary ... ok
+test instance::tests::profile_id_is_stable_for_one_profile ... ok
+test instance::profile_path_tests::relative_and_absolute_paths_share_a_profile ... ok
+test instance::tests::primary_forwards_and_releases ... ok
+test instance::unix::tests::activation_refused_when_reply_is_not_ok ... ok
+test instance::tests::profiles_are_independent ... ok
+test instance::tests::stale_socket_file_does_not_block_primary ... ok
+test instance::unix::tests::concurrent_claim_has_one_primary ... ok
+test instance::unix::tests::activation_times_out_within_deadline ... ok
+test instance::unix::tests::rejects_oversized_request ... ok
+test instance::unix::tests::full_queue_still_acknowledges ... ok
+test instance::unix::tests::rejects_unknown_request_without_activation ... ok
+test tests::local_forms_reject_executable_urls_and_invalid_content ... ok
+test tests::quicklink_templates_and_final_targets_have_separate_validation ... ok
+test instance::unix::tests::connect_times_out_within_deadline ... ok
+test instance::unix::tests::secondary_claim_forwards_activation ... ok
+test instance::linux::tests::dbus_setup_timeout_keeps_local_primary ... ok
+
+test result: ok. 36 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+
+     Running unittests src/main.rs (target/debug/deps/xcast_launcher-be4eb78fe6ab5238)
+
+running 62 tests
+test ai::tests::attachment_preview_is_bounded_and_plain_text ... ok
+test ai::tests::failed_send_restores_the_pre_request_messages ... ok
+test ai::tests::generation_rejects_late_stream_after_stop ... ok
+test ai::tests::picker_result_only_applies_to_its_originating_conversation ... ok
+test ai::tests::running_state_rejects_duplicate_send ... ok
+test ai::tests::browser_context_fails_closed_after_argument_validation ... ok
+test ai::tests::command_preflight_and_preview_identity_prevent_unreviewed_send ... ok
+test ai_cli_tests::argument_option_navigation_starts_unselected_and_wraps ... ok
+test ai_cli_tests::catalog_refresh_keeps_selected_id_or_clamps_when_removed ... ok
+test ai_cli_tests::emoji_ai_display_is_opt_in_and_stable_after_saved_keyword_matches ... ok
+test ai::tests::command_preview_uses_snapshot_explicit_selection_and_literal_inputs ... ok
+test ai_cli_tests::emoji_grid_navigation_respects_section_boundaries ... ok
+test ai_cli_tests::emoji_horizontal_navigation_wraps_rows_and_sections_but_not_ends ... ok
+test ai_cli_tests::emoji_loading_virtual_tile_navigates_without_a_catalog_entry ... ok
+test ai_cli_tests::emoji_ai_entries_preserve_catalog_identity_and_order ... ok
+test ai_cli_tests::ai_variant_keyword_uses_original_query_only_for_family_members ... ok
+test ai_cli_tests::alias_updates_keep_shortcuts_and_reject_duplicates ... ok
+test ai_cli_tests::emoji_section_copy_preserves_order_and_section_identity ... ok
+test ai_cli_tests::grid_navigation_respects_rows_and_partial_last_row ... ok
+test ai_cli_tests::learned_local_duplicate_keeps_ai_selection ... ok
+test ai_cli_tests::parses_provider_commands_and_literal_attachment_paths ... ok
+test ai_cli_tests::quicklink_open_with_is_never_silently_ignored ... ok
+test ai_cli_tests::variant_source_returns_to_its_original_section ... ok
+test ai_cli_tests::emoji_results_preserve_complete_unicode_sequences ... ok
+test hotkeys::tests::deletion_rolls_back_registration_on_storage_failure ... ok
+test hotkeys::tests::failed_rollback_tracks_actual_registrations ... ok
+test i18n::tests::catalog_complete_and_placeholders_preserved ... ok
+test i18n::tests::locale_resolution_and_interpolation ... ok
+test input::tests::composition_is_one_edit_and_passwords_are_not_retained ... ok
+test input::tests::inline_completion_requires_an_editable_focused_plain_collapsed_input ... ok
+test input::tests::inline_query_rejects_cursor_inside_a_grapheme ... ok
+test input::tests::marked_selection_is_relative_to_replacement_text ... ok
+test input::tests::multiline_ranges_preserve_empty_lines_and_utf8_offsets ... ok
+test input::tests::password_positions_follow_grapheme_boundaries ... ok
+test input::tests::stale_ime_range_is_clamped_to_current_text ... ok
+test input::tests::undo_history_has_count_and_memory_limits ... ok
+test input::tests::undo_restores_selection_and_redo_is_invalidated_by_new_edits ... ok
+test input::tests::word_and_line_navigation_use_unicode_byte_boundaries ... ok
+test ai_cli_tests::emoji_results_apply_saved_pin_and_default_tone ... ok
+test snippet::tests::cursor_copy_uses_snapshot_and_keeps_inserted_markers_literal ... ok
+test snippet::tests::formatted_context_is_lazy_and_rejects_invalid_and_clipboard_first ... ok
+test snippet::tests::context_errors_and_malformed_input_do_not_render ... ok
+test snippet::tests::formatted_tokens_share_one_context_and_reference_snapshot ... ok
+test snippet::tests::inserted_values_and_defaults_are_literal_and_clock_is_lazy ... ok
+test snippet::tests::localized_dates_use_one_clock_and_preserve_reference_snapshot ... ok
+test snippet::tests::localized_dates_validate_before_context_and_leave_arguments_literal ... ok
+test snippet::tests::modifiers_preserve_lazy_context_and_clipboard_boundary ... ok
+test snippet::tests::offset_tokens_in_arguments_are_literal_and_errors_produce_no_output ... ok
+test snippet::tests::offsets_share_one_clock_and_apply_sequential_calendar_math ... ok
+test snippet::tests::quicklink_references_capture_snapshot_and_encode_child_once ... ok
+test snippet::tests::quicklink_rejects_clipboard_and_invalid_context_before_clock ... ok
+test snippet::tests::quicklink_selection_is_explicit_literal_and_validated_before_clock ... ok
+test snippet::tests::reference_modifiers_render_children_before_transform_and_keep_snapshot ... ok
+test snippet::tests::referenced_offsets_use_the_prepared_snapshot_and_outer_modifier ... ok
+test snippet::tests::referenced_snippets_use_a_resolved_snapshot_and_literal_arguments ... ok
+test theme::tests::all_window_presets_fit_supported_forms_and_round_trip ... ok
+test theme::tests::appearance_persists_and_invalid_settings_fall_back_to_system ... ok
+test snippet::tests::quicklink_invalid_arguments_fail_before_clock_capture ... ok
+test theme::tests::both_palettes_keep_text_readable ... ok
+test theme::tests::builtin_icons_load_only_named_svg_assets ... ok
+test hotkeys::tests::conflicts_and_storage_failure_keep_old_registration_and_alias ... ok
+test ai_cli_tests::emoji_results_use_localized_query_and_title_without_changing_identity ... ok
+
+test result: ok. 62 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+
+   Doc-tests xcast_launcher
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

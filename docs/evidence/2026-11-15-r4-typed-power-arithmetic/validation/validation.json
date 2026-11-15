@@ -1,0 +1,96 @@
+{
+  "captured": "2026-11-15",
+  "base_commit": "17dcf87",
+  "scope": "Measured typed dimensional power arithmetic, grouped reciprocal composition, repeated division, time superscripts and selected speed squares",
+  "reference_comparison": {
+    "original_unit_power": {
+      "records": 47,
+      "matches_both_routes": 47
+    },
+    "previous_reciprocal": {
+      "records": 57,
+      "matches_both_routes": 57
+    },
+    "reciprocal_followup": {
+      "records": 26,
+      "matches_both_routes": 26
+    },
+    "typed_power_arithmetic": {
+      "records": 29,
+      "matches_both_routes": 29
+    },
+    "previous_composition": {
+      "records": 91,
+      "matches_both_routes": 91
+    },
+    "previous_combined_length": {
+      "records": 19,
+      "matches_both_routes": 19
+    },
+    "division_review": {
+      "records": 20,
+      "matches_both_routes": 19,
+      "excluded": 1
+    },
+    "division_extra": {
+      "records": 10,
+      "matches_both_routes": 5,
+      "unsupported_absence_checks_both_routes": 5
+    },
+    "speed_power": {
+      "records": 23,
+      "selected_matches_both_routes": 13,
+      "research_only_records": 10
+    },
+    "previous_power_composition": {
+      "records": 21,
+      "matches_both_routes": 21
+    }
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 262,
+    "core_integration_test_functions": 9,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "c717d1edaf4348caffd1ec98e879d4537eae825af5e58e05fef61eef91980170"
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 260,
+    "core_integration_test_functions": 9,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "ee615990e558aced6b23a0655730a12c83762a91126306866f7d95df8dd255bb"
+  },
+  "gui": {
+    "status": "passed",
+    "positive_cases": 348,
+    "absence_checks": 59,
+    "app_routing_fixture_checks": 2,
+    "binary_sha256": "c717d1edaf4348caffd1ec98e879d4537eae825af5e58e05fef61eef91980170",
+    "harness_sha256": "650a0c51a15bf0f1d82377c4a01825d16d99812547130b9d4809dd07db03e61e",
+    "artifacts": "macos/native",
+    "exit_code": 0,
+    "retries": 0,
+    "screenshots": 348,
+    "json_artifacts": 410
+  },
+  "boundary_regressions": [
+    "i8 minimum exponent in area-by-length normalization",
+    "i8 minimum exponent in grouped length cancellation",
+    "oversized trailing-caret input"
+  ],
+  "windows": "Native verification remains open by user choice after GitHub Actions billing block",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "source_identity": "23 root-relative source/harness SHA256 records in source.sha256",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "limitations": [
+    "Finite native corpora do not establish complete grammar or product fidelity",
+    "Six native division controls remain unsupported",
+    "Ten speed-power observations are research only; broader exponents, chaining and conversion targets remain open",
+    "Locale/preferences, copied values, native Windows, dates and online services remain open"
+  ]
+}

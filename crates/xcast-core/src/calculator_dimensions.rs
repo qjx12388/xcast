@@ -71,6 +71,23 @@ fn unit(text: &str) -> Option<Unit> {
 
 fn quantity(text: &str) -> Option<Quantity> {
     let s = text.trim();
+    if s.starts_with('(') {
+        let mut depth = 0usize;
+        for (i, c) in s.char_indices() {
+            match c {
+                '(' => { depth += 1; if depth > 32 { return None; } },
+                ')' => {
+                    depth = depth.checked_sub(1)?;
+                    if depth == 0 {
+                        let value = crate::calculator_functions::value(&s[..=i])?;
+                        return Some(Quantity { value: crate::calculator_money::decimal_value(value)?, unit: unit(&s[i+1..])? });
+                    }
+                },
+                _ => {}
+            }
+        }
+        return None;
+    }
     let mut end = 0;
     for (i, c) in s.char_indices() {
         if c.is_ascii_digit() || c == '.' || (i == 0 && matches!(c, '+' | '-')) || ((c == '+' || c == '-') && s[..i].ends_with(['e', 'E'])) || matches!(c, 'e' | 'E') { end = i + c.len_utf8(); }
@@ -158,13 +175,57 @@ fn chain_parse(text: &str, depth: usize) -> Option<Option<Chain>> {
     if depth > 32 { return None; }
     let text = text.trim();
     if let Some(q) = chain_leaf(text) { return Some(Some(q)); }
+    if let Some((value, label, exponent, unit_exp, negative)) = power_parts(text) {
+        let u = unit(&label)?;
+        let power = i8::try_from(unit_exp).ok()?;
+        let mut base = crate::calculator_functions::power(value, Number::from_integer(exponent.into()))?;
+        if negative { base = -base; }
+        base = crate::calculator_money::decimal_value(base * u.factor.pow(unit_exp))?;
+        return Some(Some(Chain { base, factors: vec![ChainFactor { label, dims: u.dims, factor: u.factor, power }], operations: 1, leaves: 1 }));
+    }
+    if text.contains('^') && text.chars().all(|c| c.is_ascii_digit() || c.is_ascii_whitespace() || matches!(c, '.' | '+' | '-' | '*' | '/' | '^' | '(' | ')')) {
+        if let Some(n) = crate::calculator_functions::value(text) { return Some(Some(Chain { base:n, factors:Vec::new(), operations:1, leaves:0 })); }
+    }
     if let Some((value, q, false)) = scalar_division(text) {
         if q.value.is_zero() { return Some(None); }
         let value = crate::calculator_money::decimal_value(value / &q.value)?;
         let factor = ChainFactor { label: q.unit.label, dims: q.unit.dims, factor: q.unit.factor.clone(), power: 1 };
         return Some(Some(Chain { base: value * q.unit.factor, factors: vec![factor], operations: 1, leaves: 1 }));
     }
-    if let Some(n) = factor(text) { return Some(Some(Chain { base:n, factors:Vec::new(), operations:0, leaves:0 })); }
+    if let Some(n) = factor(text).or_else(|| (text.starts_with('(') && text.ends_with(')')).then(|| crate::calculator_functions::value(text)).flatten()) { return Some(Some(Chain { base:n, factors:Vec::new(), operations:0, leaves:0 })); }
+    let mut level = 0usize;
+    let mut additive = None;
+    for (i,c) in text.char_indices() {
+        match c {
+            '(' => level += 1,
+            ')' => level = level.checked_sub(1)?,
+            '+' | '-' if level == 0 && i > 0 && !text[..i].ends_with(['e', 'E'])
+                && text[..i].chars().rev().find(|c| !c.is_whitespace()).is_some_and(|c| !matches!(c, '+' | '-' | '*' | '/' | '^' | '(')) => additive = Some((i, c)),
+            _ => {}
+        }
+    }
+    if level != 0 { return None; }
+    if let Some((i, op)) = additive {
+        let Some(mut left) = chain_parse(&text[..i], depth + 1)? else { return Some(None) };
+        let Some(right) = chain_parse(&text[i + 1..], depth + 1)? else { return Some(None) };
+        if left.operations == 0 && right.operations == 0 { return None; }
+        let dimensions = |chain: &Chain| -> Option<[i8; 3]> {
+            let mut dims = [0i8; 3];
+            for f in &chain.factors {
+                for (dim, component) in dims.iter_mut().zip(f.dims) { *dim = dim.checked_add(component.checked_mul(f.power)?)?; }
+            }
+            Some(dims)
+        };
+        if dimensions(&left)? != [2, 0, 0] { return None; }
+        let right_base = if dimensions(&left)? == dimensions(&right)? { right.base }
+        else if right.leaves == 0 && left.factors.len() == 1 {
+            right.base * left.factors[0].factor.pow(i32::from(left.factors[0].power))
+        } else { return Some(None); };
+        left.base = crate::calculator_money::decimal_value(if op == '+' { left.base + right_base } else { left.base - right_base })?;
+        left.operations += right.operations + 1;
+        left.leaves += right.leaves;
+        return Some(Some(left));
+    }
     let mut level = 0usize;
     let mut split = None;
     for (i,c) in text.char_indices() {
@@ -183,24 +244,41 @@ fn chain_parse(text: &str, depth: usize) -> Option<Option<Chain>> {
         if op == '/' && text[i+1..].trim_start().starts_with('(')
             && left.factors.len() == 1 && left.factors[0].dims == [1,0,0]
             && right.factors.len() == 2 && right.factors.iter().all(|f| f.dims == [1,0,0])
-            && right.factors[0].power == -right.factors[1].power {
+            && Some(right.factors[0].power) == right.factors[1].power.checked_neg() {
             right.factors.clear();
         }
         if op == '/' && right.base.is_zero() { return Some(None); }
+        // A completed dimensionless ratio divided by an ungrouped quantity retains that quantity's unit.
+        let ratio_left = op == '/' && left.operations > 0 && left.leaves > 1 && {
+                let mut dims = [0i8; 3];
+                for f in &left.factors {
+                    for (dim, component) in dims.iter_mut().zip(f.dims) {
+                        *dim = dim.checked_add(component.checked_mul(f.power)?)?;
+                    }
+                }
+                dims == [0,0,0]
+            };
+        let scalar_by_quantity = ratio_left && !text[i+1..].trim_start().starts_with('(')
+            && right.operations == 0 && right.factors.len() == 1 && right.factors[0].power == 1
+            && right.factors[0].label != "hour";
+        if scalar_by_quantity { left.factors.clear(); }
         left.base = crate::calculator_money::decimal_value(if op == '*' { left.base * right.base } else { left.base / right.base })?;
+        if scalar_by_quantity {
+            left.base = crate::calculator_money::decimal_value(left.base * &right.factors[0].factor * &right.factors[0].factor)?;
+        }
         if op == '/' && left.operations > 0 && left.leaves > 1 && right.leaves > 0 && !text[..i].trim_start().starts_with('(') && text[..i].char_indices().any(|(j,c)| c == '/' && !unit_slash(&text[..i],j))
-            && !(left.factors.len() == 1 && right.factors.len() == 1 && left.factors[0].dims == [1,0,0] && matches!(right.factors[0].dims, [1,0,0] | [0,0,1]) && left.factors[0].power == 1 && right.factors[0].power == 1) { return Some(None); }
+            && !scalar_by_quantity && !(left.factors.len() == 1 && right.factors.len() == 1 && left.factors[0].dims == [1,0,0] && matches!(right.factors[0].dims, [1,0,0] | [0,0,1]) && left.factors[0].power == 1 && right.factors[0].power == 1) { return Some(None); }
         left.operations += right.operations + 1;
         left.leaves += right.leaves;
         for mut f in right.factors {
-            if op == '/' { f.power = f.power.checked_neg()?; }
+            if op == '/' && !scalar_by_quantity { f.power = f.power.checked_neg()?; }
             left.factors.push(f);
         }
         if left.factors.len() == 2 {
             let a = &left.factors[0];
             let b = &left.factors[1];
             let length_product = a.dims == [1,0,0] && b.dims == [1,0,0] && a.power == 1 && b.power == 1;
-            let area_by_length = a.dims == [2,0,0] && a.power == 1 && b.dims == [1,0,0] && b.power.abs() == 1;
+            let area_by_length = a.dims == [2,0,0] && a.power == 1 && b.dims == [1,0,0] && b.power.unsigned_abs() == 1;
             if length_product || area_by_length {
                 let name = if length_product { "m²" } else if b.power == 1 { "m³" } else { "m" };
                 let u = unit(name)?;
@@ -216,7 +294,7 @@ fn chain_parse(text: &str, depth: usize) -> Option<Option<Chain>> {
 // Expose only completed dimensionless chains to the quantity expression parser.
 pub(crate) fn dimensionless(text: &str) -> Option<Number> {
     let q = chain_parse(text, 0)??;
-    if q.operations == 0 || q.leaves < 2 { return None; }
+    if q.operations == 0 || (q.leaves < 2 && q.operations < 2) { return None; }
     let mut dims = [0i8; 3];
     for f in &q.factors {
         for (dim, component) in dims.iter_mut().zip(f.dims) {
@@ -228,13 +306,14 @@ pub(crate) fn dimensionless(text: &str) -> Option<Number> {
 
 fn chain_calculate(text: &str) -> Option<Option<String>> {
     let Some(mut q) = chain_parse(text,0)? else { return Some(None) };
-    if q.operations == 0 || q.leaves < 2 { return None; }
+    if q.operations == 0 || (q.leaves < 2 && q.operations < 2) { return None; }
     let mut dims = [0i8; 3];
     for f in &q.factors {
         for (dim, component) in dims.iter_mut().zip(f.dims) {
             *dim = dim.checked_add(component.checked_mul(f.power)?)?;
         }
     }
+    if dims == [0, 0, 0] { return Some(crate::calculator_money::format_number(&q.base)); }
     // Native area-by-length results use base meters.
     if q.factors.len() == 2 {
         let a = &q.factors[0];
@@ -289,6 +368,13 @@ fn chain_calculate(text: &str) -> Option<Option<String>> {
         if !label.is_empty() { label.push_str(if f.power < 0 { "/" } else { "·" }); }
         else if f.power < 0 { label.push_str("1/"); }
         let power = f.power.unsigned_abs();
+        if f.label == "s" && power > 3 {
+            label.push('s');
+            for digit in power.to_string().bytes() {
+                label.push(['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'][(digit - b'0') as usize]);
+            }
+            continue;
+        }
         let length_power = match f.label.as_str() {
             "m²" | "cm²" | "mm²" | "ft²" | "in²" | "km²" => Some(2u8),
             "m³" => Some(3u8),
@@ -444,15 +530,47 @@ fn unit_power(input: &str, target: Option<&str>) -> Option<String> {
     Some(format!("{number} {}{label}{suffix}", if unit_exp < 0 { "1/" } else { "" }))
 }
 
+// Measured speed-power cases; slash rates bind differently from grouped quantities.
+fn speed_power(input: &str, target: Option<&str>) -> Option<String> {
+    let (base, exponent) = input.split_once('^')?;
+    if exponent.trim() != "2" { return None; }
+    let base = base.trim();
+    let grouped = base.starts_with('(') && base.ends_with(')');
+    let raw = if grouped { &base[1..base.len()-1] } else { base };
+    let q = quantity(raw)?;
+    let (value, label) = match (grouped, q.unit.label.as_str()) {
+        (true, "m/s" | "km/h") => (q.value.clone().pow(2) * q.unit.factor.pow(2), "Gy"),
+        (false, "mph") => (q.value.clone().pow(2) * q.unit.factor.pow(2), "Gy"),
+        (false, "m/s") => (q.value, "m/s²"),
+        (false, "km/h") if input[..input.find('^')?].ends_with(char::is_whitespace) =>
+            (q.value * q.unit.factor.pow(2) / factor("1000")?, "m/s²"),
+        _ => return None,
+    };
+    if let Some(target) = target {
+        if !matches!((label, target.trim()), ("Gy", "Gy") | ("m/s²", "m/s^2" | "m/s²")) { return None; }
+    }
+    let value = crate::calculator_money::decimal_value(value)?;
+    Some(format!("{} {label}", crate::calculator_money::format_specialized_unit(&value)?))
+}
+
+fn trailing_meter_power(input: &str) -> Option<String> {
+    let base = input.trim_end().strip_suffix('^')?.trim_end();
+    let q = quantity(base)?;
+    if q.unit.label != "m" { return None; }
+    Some(format!("{} m", crate::calculator_money::format_specialized_unit(&q.value)?))
+}
+
 /// Returns a displayed result for the supported dimensional subset.
 /// Call before ordinary unit/function fallbacks only when a compound-unit claim is established.
 pub(crate) fn calculate(input: &str) -> Option<String> {
-    calculate_complete(input).or_else(|| calculate_complete(input.trim_end().strip_suffix('+')?))
+    if input.len() > 512 { return None; }
+    calculate_complete(input).or_else(|| trailing_meter_power(input)).or_else(|| calculate_complete(input.trim_end().strip_suffix('+')?))
 }
 
 fn calculate_complete(input: &str) -> Option<String> {
     if input.len() > 512 { return None; }
     let (expression, target) = input.rsplit_once(" to ").or_else(|| input.rsplit_once(" in ")).map_or((input, None), |(a,b)| (a, Some(b)));
+    if let Some(result) = speed_power(expression, target) { return Some(result); }
     if let Some((value, q, grouped)) = scalar_division(expression) {
         if q.value.is_zero() { return None; }
         let value = crate::calculator_money::decimal_value(value / q.value)?;
@@ -540,28 +658,47 @@ fn calculate_complete(input: &str) -> Option<String> {
         while scaled.abs() >= factor("10")? { scaled /= factor("10")?; exponent += 1; }
         format!("{}e{exponent}", crate::calculator_money::format_number(&scaled)?)
     } else { crate::calculator_money::format_number(&value)? };
-    let value = formatted;
-    Some(format!("{value} {}", result.unit.label))
+    let label = if expression.trim_start().starts_with('(') && result.unit.label == "ft" {
+        if value.abs() == factor("1")? { "foot" } else { "feet" }
+    } else { &result.unit.label };
+    Some(format!("{formatted} {label}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::calculate;
     #[test]
+    fn powered_arithmetic_native_shared_routes() {
+        let mut checked = 0;
+        for corpus in [
+            include_str!("../../../docs/evidence/2026-11-15-r4-typed-power-arithmetic/xcast-typed-power-native.jsonl"),
+            include_str!("../../../docs/evidence/2026-11-15-r4-typed-power-arithmetic/xcast-typed-power-controls-native.jsonl"),
+        ] {
+            for line in corpus.lines() {
+                let record: serde_json::Value = serde_json::from_str(line).unwrap();
+                let input = record["expression"].as_str().unwrap();
+                let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+                for query in [input.to_owned(), format!("= {input}")] {
+                    assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 29);
+    }
+    #[test]
     fn power_conversion_and_trailing_operator_native_shared_routes() {
         let mut checked = 0;
         for line in include_str!("../../../docs/evidence/2026-11-15-r4-power-composition/native.jsonl").lines() {
             let record: serde_json::Value = serde_json::from_str(line).unwrap();
             let input = record["expression"].as_str().unwrap();
-            // Outer addition still requires a shared expression tree for powers and products.
-            if matches!(input, "2 m ^ 2 + 3 m² +" | "2 m * 3 m + 2 m² +") { continue; }
             let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
             for query in [input.to_owned(), format!("= {input}")] {
                 assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
             }
             checked += 1;
         }
-        assert_eq!(checked, 19);
+        assert_eq!(checked, 21);
     }
     #[test]
     fn native_unit_power_dimension_boundaries() {
@@ -594,21 +731,42 @@ mod tests {
     }
     #[test]
     fn native_unit_power_fixture() {
-        // These require dimensional chaining, compound units, or incomplete expressions.
-        let excluded = ["2 m * 3 ^ 2", "2 * 3 m ^ 2", "2 m ^ 2 * 3", "2 m/s ^ 2",
-            "2 m ^", "(2 m/s) ^ 2", "2 km/h ^ 2", "2 m ^ 2 + 3 m²"];
         let mut count = 0;
         for line in include_str!("../../../docs/evidence/2026-11-15-r4-unit-power-reference/native.jsonl").lines() {
             let record: serde_json::Value = serde_json::from_str(line).unwrap();
             let input = record["expression"].as_str().unwrap();
             count += 1;
-            if excluded.contains(&input) { continue; }
             let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
             for query in [input.to_owned(), format!("= {input}")] {
                 assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), expected, "{query}");
             }
         }
         assert_eq!(count, 47);
+    }
+    #[test]
+    fn chain_minimum_power_does_not_panic() {
+        for input in ["2 m² * 1 m ^ -128", "1 m / (1 m * 1 m ^ -128)"] {
+            assert!(std::panic::catch_unwind(|| super::calculate(input)).is_ok(), "{input}");
+        }
+    }
+    #[test]
+    fn native_speed_power_controls() {
+        let mut checked = 0;
+        let supported = ["2 m/s ^ 2", "(2 m/s)^2", "2 km/h ^ 2", "2 m ^", "2 m/s^2", "(2 m/s) ^ 2", "3 m/s ^ 2", "-2 m/s ^ 2", "(-2 m/s)^2", "(2 km/h)^2", "2 mph ^ 2", "2 m/s ^ 2 to m/s^2", "(2 m/s)^2 to Gy"];
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-speed-power-reference/native.jsonl").lines() {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = record["expression"].as_str().unwrap();
+            if !supported.contains(&input) { continue; }
+            checked += 1;
+            let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+            }
+        }
+        assert_eq!(checked, 13);
+        let oversized = format!("{}2 m ^", " ".repeat(512));
+        assert_eq!(super::calculate(&oversized), None);
+        assert!(!super::claims(&oversized));
     }
     #[test]
     fn native_grouped_scalar_exponents() {
@@ -758,22 +916,47 @@ mod tests {
     #[test]
     fn combined_length_power_native_controls() {
         let mut matched = 0;
-        let mut excluded = 0;
         for line in include_str!("../../../docs/evidence/2026-11-15-r4-combined-length-powers/native.jsonl").lines() {
             let v: serde_json::Value = serde_json::from_str(line).unwrap();
             let input = v["expression"].as_str().unwrap();
             let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
-            if ["2 m² / 3 m² / 4 m²", "1 m³ / (1 s * 1 s * 1 s * 1 s)"].contains(&input) {
-                assert!(expected.is_some());
-                excluded += 1;
-                continue;
-            }
             for query in [input.to_owned(), format!("= {input}")] {
                 assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), expected, "{query}");
             }
             matched += 1;
         }
-        assert_eq!((matched, excluded), (17, 2));
+        assert_eq!(matched, 19);
+    }
+    #[test]
+    fn division_followup_native_controls() {
+        let mut count = 0;
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-division-followup/xcast-division-review-native.jsonl").lines() {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = v["expression"].as_str().unwrap();
+            let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            if input == "2 m² / 3 m² / (4 m²)" { continue; }
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+            }
+            count += 1;
+        }
+        assert_eq!(count, 19);
+    }
+    #[test]
+    fn division_followup_extra_native_controls() {
+        let excluded = ["2 m² / 3 m² * 4 m / 5 m", "2 m² / 3 m² / 4 h", "2 m² / 3 m² / 4 m/s", "2 m² / 3 m² / (4 ft)", "2 m² / 3 m² / (4 m²) * 5 m"];
+        let mut counts = (0, 0);
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-division-followup/extra-native.jsonl").lines() {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = v["expression"].as_str().unwrap();
+            let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            let excluded = excluded.contains(&input);
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), if excluded { None } else { expected }, "{query}");
+            }
+            if excluded { counts.1 += 1; } else { counts.0 += 1; }
+        }
+        assert_eq!(counts, (5, 5));
     }
     #[test]
     fn chain_resource_boundaries_do_not_panic() {
@@ -952,11 +1135,29 @@ mod tests {
         for line in include_str!("../../../docs/evidence/2026-11-15-r4-reciprocal-reference/native.jsonl").lines() {
             let record: serde_json::Value = serde_json::from_str(line).unwrap();
             let input = record["expression"].as_str().unwrap();
-            if matches!(input, "(2 / 3) m" | "2 / (3 m) * 2" | "2 / (3 m)(1)") { continue; }
             let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
             for query in [input.to_owned(), format!("= {input}")] {
                 assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
             }
+        }
+    }
+    #[test]
+    fn reciprocal_followup_native_shared_routes() {
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-reciprocal-followup/native.jsonl").lines() {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = record["expression"].as_str().unwrap();
+            let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+            }
+        }
+    }
+    #[test]
+    fn reciprocal_followup_resource_boundaries() {
+        for input in [format!("{}2 / 3{} m", "(".repeat(40), ")".repeat(40)),
+                      format!("2 / (3 m){}", "(1)".repeat(180)),
+                      "2 / (3 m)(1".to_owned(), "(2 / 0) m".to_owned()] {
+            assert!(crate::search::calculator_entry(&input).is_none(), "{input}");
         }
     }
     #[test]
@@ -976,7 +1177,8 @@ mod tests {
 /// Indicates that the dimensional parser owns an expression, including rejected ones.
 /// Plain scalar conversions stay with the existing calculator paths.
 pub(crate) fn claims(input: &str) -> bool {
-    claims_complete(input) || input.trim_end().strip_suffix('+').is_some_and(claims_complete)
+    if input.len() > 512 { return false; }
+    claims_complete(input) || trailing_meter_power(input).is_some() || input.trim_end().strip_suffix('+').is_some_and(claims_complete)
 }
 
 fn claims_complete(input: &str) -> bool {
@@ -989,8 +1191,8 @@ fn claims_complete(input: &str) -> bool {
             .filter(|(_, c)| c.is_whitespace())
             .any(|(i, _)| unit(&text[..i]).is_some_and(|u| specialized(&u)))
     });
-    if scalar_division(expression).is_some() { return true; }
-    if target_claimed || quantity(expression).is_some_and(|q| specialized(&q.unit)) || (quantity(expression).is_none() && power_parts(expression).is_some()) || chain_calculate(expression).is_some() { return true; }
+    if speed_power(expression, target).is_some() || scalar_division(expression).is_some() { return true; }
+    if target_claimed || (expression.trim_start().starts_with('(') && quantity(expression).is_some()) || quantity(expression).is_some_and(|q| specialized(&q.unit)) || (quantity(expression).is_none() && power_parts(expression).is_some()) || chain_calculate(expression).is_some() { return true; }
     binary(expression).is_some_and(|(a, b, operation)| {
         specialized(&a.unit) || specialized(&b.unit) || matches!(operation, b'*' | b'/')
     })
