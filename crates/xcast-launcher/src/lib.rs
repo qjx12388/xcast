@@ -17,7 +17,8 @@ pub fn validate_local_entry(entry: &Entry) -> Result<()> {
     match entry.kind {
         EntryKind::Quicklink => {
             let fields = xcast_core::parse_quicklink_arguments(&entry.target)?;
-            let probe = xcast_core::render_quicklink_arguments(&entry.target, &vec!["probe".to_string(); fields.len()])?;
+            let values: Vec<_> = fields.iter().map(|field| field.options.first().cloned().unwrap_or_else(|| "probe".to_string())).collect();
+            let probe = xcast_core::render_quicklink_arguments(&entry.target, &values)?;
             validate_quicklink_url(&probe)?;
         }
         EntryKind::Note | EntryKind::Snippet => {}
@@ -172,6 +173,11 @@ mod tests {
     fn quicklink_templates_and_final_targets_have_separate_validation() {
         let mut entry = Entry { id: "q".into(), kind: EntryKind::Quicklink, title: "Search".into(), subtitle: String::new(), target: r#"https://example.test/?q={argument name="Query" default="tea & 🍵"}"#.into() };
         assert!(validate_local_entry(&entry).is_ok());
+        let mut choices = entry.clone();
+        choices.target = r#"https://example.test/?q={argument options="雪 &%, tea"}"#.into();
+        assert!(validate_local_entry(&choices).is_ok());
+        choices.target = r#"https://example.test/?q={argument options="tea,,coffee"}"#.into();
+        assert!(validate_local_entry(&choices).is_err());
         assert!(validate_quicklink_url(&entry.target).is_err());
         let rendered = xcast_core::render_quicklink_arguments(&entry.target, &[String::new()]).unwrap();
         assert_eq!(rendered, "https://example.test/?q=tea%20%26%20%F0%9F%8D%B5");

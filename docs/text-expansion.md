@@ -133,6 +133,7 @@ therefore open.
 | --- | --- | --- | --- |
 | Plain Unicode/multiline text | Supported within the limits above | Copies plain text | Copies stored plain text |
 | Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Prompts and substitutes once |
+| Argument `options` choices | Choice form; native insertion unverified | Choice form; native GUI unverified | Choice form; Linux isolated GUI checked, Windows unverified |
 | `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
@@ -144,8 +145,17 @@ Both Quicklink clients prompt for up to three distinct arguments, resolve requir
 values/defaults and share repeated named inputs. Each inserted value is encoded
 once as an RFC 3986 component (UTF-8 bytes, unreserved `A-Z a-z 0-9 -._~`
 retained); literal URL text is preserved. Input/default text containing tokens
-stays literal. Other dynamic placeholders, choice options and modifiers are not
-evaluated in Quicklinks. The portable client validates a rendered probe when
+stays literal. Both clients expose argument choices using
+`{argument name="tone" options="happy, sad, professional"}`. Choices are split
+on commas and trimmed, retain order and duplicates, and cannot contain empty
+items. There is no comma-escape syntax; quoted attribute escapes remain limited
+to quotes and backslashes. Explicit values must match a choice exactly; no first
+choice is selected automatically. Empty values use the existing default when
+present, even outside the choice list. These selection and validation policies
+are XCast behavior pending native comparison. Repeated named definitions must
+have matching attributes, including choices. See [argument-choice evidence](evidence/2026-11-14-r3-argument-options/README.md).
+Other dynamic placeholders and modifiers are not evaluated in Quicklinks.
+The portable client validates a rendered probe using an available choice when
 saving a template, then strictly validates the final HTTP(S) URL before opening;
 its preferred-application restriction remains. See [Quicklink argument checks](evidence/2026-11-14-r3-quicklink-arguments/README.md).
 Placeholder support is restricted to the listed body/target paths; snippet names

@@ -1,0 +1,55 @@
+   Compiling xcast-core v0.0.1 (/work/crates/xcast-core)
+   Compiling xcast-launcher v0.0.1 (/work/crates/xcast-launcher)
+error[E0277]: the trait bound `ElementId: From<std::string::String>` is not satisfied
+    --> crates/xcast-launcher/src/main.rs:1546:58
+     |
+1546 |                         choices = choices.child(div().id(format!("argument-{field_index}-option-{option_index}"))
+     |                                                       -- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `From<std::string::String>` is not implemented for `ElementId`
+     |                                                       |
+     |                                                       required by a bound introduced by this call
+     |
+     = help: `ElementId` implements trait `From<T>`:
+               From<&Location<'_>>
+               From<&gpui::FocusHandle>
+               From<&str>
+               From<(&str, EntityId)>
+               From<(&str, u32)>
+               From<(&str, u64)>
+               From<(&str, usize)>
+               From<(ElementId, T)>
+             and 6 others
+     = note: required for `std::string::String` to implement `Into<ElementId>`
+note: required by a bound in `gpui::InteractiveElement::id`
+    --> /usr/local/cargo/registry/src/rsproxy.cn-e3de039b2554c837/gpui-0.2.2/src/elements/div.rs:607:30
+     |
+ 607 |     fn id(mut self, id: impl Into<ElementId>) -> Stateful<Self> {
+     |                              ^^^^^^^^^^^^^^^ required by this bound in `InteractiveElement::id`
+
+error[E0277]: the trait bound `ElementId: From<std::string::String>` is not satisfied
+    --> crates/xcast-launcher/src/main.rs:1558:54
+     |
+1558 |                     choices = choices.child(div().id(format!("argument-{field_index}-clear"))
+     |                                                   -- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `From<std::string::String>` is not implemented for `ElementId`
+     |                                                   |
+     |                                                   required by a bound introduced by this call
+     |
+     = help: `ElementId` implements trait `From<T>`:
+               From<&Location<'_>>
+               From<&gpui::FocusHandle>
+               From<&str>
+               From<(&str, EntityId)>
+               From<(&str, u32)>
+               From<(&str, u64)>
+               From<(&str, usize)>
+               From<(ElementId, T)>
+             and 6 others
+     = note: required for `std::string::String` to implement `Into<ElementId>`
+note: required by a bound in `gpui::InteractiveElement::id`
+    --> /usr/local/cargo/registry/src/rsproxy.cn-e3de039b2554c837/gpui-0.2.2/src/elements/div.rs:607:30
+     |
+ 607 |     fn id(mut self, id: impl Into<ElementId>) -> Stateful<Self> {
+     |                              ^^^^^^^^^^^^^^^ required by this bound in `InteractiveElement::id`
+
+For more information about this error, try `rustc --explain E0277`.
+error: could not compile `xcast-launcher` (bin "xcast-launcher" test) due to 2 previous errors
+warning: build failed, waiting for other jobs to finish...

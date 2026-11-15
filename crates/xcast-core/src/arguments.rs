@@ -6,6 +6,7 @@ pub struct Argument {
     pub name: String,
     pub placeholder: String,
     pub default: Option<String>,
+    pub options: Vec<String>,
 }
 
 impl Argument {
@@ -15,6 +16,9 @@ impl Argument {
                 .as_deref()
                 .with_context(|| format!("{} is required", self.name))
         } else {
+            if !self.options.is_empty() && !self.options.iter().any(|option| option == value) {
+                bail!("{} must match an available option", self.name);
+            }
             Ok(value)
         }
     }
@@ -45,6 +49,7 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
         let mut name = None;
         let mut placeholder = None;
         let mut default = None;
+        let mut options = None;
         loop {
             let rest = &template[cursor..];
             let trimmed = rest.trim_start();
@@ -102,6 +107,7 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
                 "name" => &mut name,
                 "placeholder" => &mut placeholder,
                 "default" => &mut default,
+                "options" => &mut options,
                 _ => bail!("Unsupported argument attribute: {key}"),
             };
             if attribute.replace(value).is_some() {
@@ -111,12 +117,26 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
         if name.as_ref().is_some_and(|name| name.trim().is_empty()) {
             bail!("Argument name must not be empty");
         }
+        let options = match options {
+            Some(value) => {
+                let items: Vec<String> = value
+                    .split(',')
+                    .map(|item| item.trim().to_owned())
+                    .collect();
+                if items.iter().any(String::is_empty) {
+                    bail!("Argument options must not contain empty items");
+                }
+                items
+            }
+            None => Vec::new(),
+        };
         let argument = Argument {
             name: name
                 .clone()
                 .unwrap_or_else(|| format!("Argument {}", arguments.len() + 1)),
             placeholder: placeholder.unwrap_or_default(),
             default,
+            options,
         };
         let index = if let Some(&index) = name.as_ref().and_then(|name| named.get(name)) {
             if arguments[index] != argument {
@@ -662,6 +682,54 @@ mod tests {
         ] {
             assert!(store.resolve_snippet_references(input).is_err(), "{input}");
         }
+    }
+
+    #[test]
+    fn argument_options_parse_and_validate_across_renderers() {
+        let template = r#"{argument name="tone" options=" happy, 你好 & %, {date}, happy " default="outside"}|{argument name="tone" options=" happy, 你好 & %, {date}, happy " default="outside"}"#;
+        let fields = parse_arguments(template).unwrap();
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].options, ["happy", "你好 & %", "{date}", "happy"]);
+        assert_eq!(
+            substitute_arguments(template, &["".into()]).unwrap(),
+            "outside|outside"
+        );
+        assert_eq!(
+            render_snippet_copy(template, &["{date}".into()], "TODAY", "", None).unwrap(),
+            "{date}|{date}"
+        );
+        assert_eq!(
+            render_snippet_template(template, &["你好 & %".into()], "", "", None).unwrap(),
+            "你好 & %|你好 & %"
+        );
+        assert_eq!(
+            render_quicklink_arguments(template, &["你好 & %".into()]).unwrap(),
+            "%E4%BD%A0%E5%A5%BD%20%26%20%25|%E4%BD%A0%E5%A5%BD%20%26%20%25"
+        );
+        assert!(substitute_arguments(template, &["invalid".into()]).is_err());
+        assert!(render_snippet_copy(template, &["invalid".into()], "", "", None).is_err());
+        assert!(render_snippet_template(template, &["invalid".into()], "", "", None).is_err());
+        assert!(render_quicklink_arguments(template, &["invalid".into()]).is_err());
+        let required = r#"{argument options="one, two"}"#;
+        assert!(render_snippet_copy(required, &["".into()], "", "", None).is_err());
+    }
+
+    #[test]
+    fn malformed_and_conflicting_argument_options_are_rejected() {
+        for template in [
+            r#"{argument options=""}"#,
+            r#"{argument options="one, ,two"}"#,
+            r#"{argument options="one,"}"#,
+            r#"{argument options="one" options="two"}"#,
+            r#"{argument name="x" options="one"}{argument name="x" options="two"}"#,
+        ] {
+            assert!(parse_arguments(template).is_err(), "{template}");
+        }
+        let escaped = r#"{argument options="say \"hi\", a\\b"}"#;
+        assert_eq!(
+            parse_arguments(escaped).unwrap()[0].options,
+            ["say \"hi\"", "a\\b"]
+        );
     }
 
     #[test]

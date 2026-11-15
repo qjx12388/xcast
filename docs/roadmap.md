@@ -270,8 +270,13 @@ and Auto Quit. Local launch/search remains available offline.
   shares value encoding across both clients, with up to three distinct inputs,
   defaults and repeated names. Portable launch now prompts instead of forwarding
   literal argument tokens, preserves entered values after failure, and validates
-  the final HTTP(S) URL. Choice options, modifiers and other dynamic tokens remain
-  open. Exact native parsing/encoding and platform comparison are still gates.
+  the final HTTP(S) URL. The subsequent
+  [argument-choice slice](evidence/2026-11-14-r3-argument-options/README.md)
+  adds visible selectable `options` to snippet and Quicklink forms, with shared
+  choice validation and literal/encoded output appropriate to each workflow.
+  Native selection/default/delimiter behavior remains unverified. Modifiers and
+  other dynamic tokens remain open. Exact native parsing/encoding and platform
+  comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled

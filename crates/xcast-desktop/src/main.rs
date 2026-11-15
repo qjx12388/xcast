@@ -714,6 +714,20 @@ fn should_apply_selection_revision(latest_local: u64, snapshot: u64) -> bool {
     snapshot >= latest_local
 }
 
+fn next_argument_choice(options: &[String], current: &str, forward: bool) -> Option<String> {
+    let mut unique = Vec::new();
+    for option in options {
+        if !unique.contains(&option) { unique.push(option); }
+    }
+    if unique.is_empty() { return None; }
+    let index = unique.iter().position(|option| option.as_str() == current);
+    let Some(index) = index else {
+        return Some(unique[if forward { 0 } else { unique.len() - 1 }].clone());
+    };
+    let next = if forward { (index + 1) % unique.len() } else { (index + unique.len() - 1) % unique.len() };
+    Some(unique[next].clone())
+}
+
 fn mode_name(mode: &Mode) -> &'static str {
     match mode {
         Mode::Search => "Search",
@@ -782,6 +796,7 @@ fn extension_arguments(target: &extension::ExtensionTarget) -> Result<Vec<Argume
                 name: name.to_owned(),
                 placeholder: placeholder.to_owned(),
                 default: if required { None } else { Some(String::new()) },
+                options: Vec::new(),
             })
         })
         .collect()
@@ -2374,6 +2389,21 @@ mod action_tests {
     }
     use serde_json::json;
     use std::collections::HashMap;
+
+    #[test]
+    fn argument_choices_cycle_without_selecting_an_initial_value() {
+        let options = vec!["One".to_owned(), "Two".to_owned()];
+        assert_eq!(super::next_argument_choice(&options, "", true).as_deref(), Some("One"));
+        assert_eq!(super::next_argument_choice(&options, "", false).as_deref(), Some("Two"));
+        assert_eq!(super::next_argument_choice(&options, "Two", true).as_deref(), Some("One"));
+        assert_eq!(super::next_argument_choice(&[], "", true), None);
+        let duplicates = vec!["one".into(), "one".into(), "two".into()];
+        assert_eq!(super::next_argument_choice(&duplicates, "one", true).as_deref(), Some("two"));
+        assert_eq!(super::next_argument_choice(&duplicates, "one", false).as_deref(), Some("two"));
+        assert_eq!(super::next_argument_choice(&duplicates[..2], "one", true).as_deref(), Some("one"));
+        let separated = vec!["a".into(), "b".into(), "a".into(), "c".into()];
+        assert_eq!(super::next_argument_choice(&separated, "b", true).as_deref(), Some("c"));
+    }
 
     #[test]
     fn quicklink_arguments_encode_values_and_defaults_as_url_components() {
@@ -4714,6 +4744,15 @@ impl Launcher {
                 };
                 self.switch_note_field(next, cx);
             }
+            "up" | "down" | "backspace" if matches!(&self.mode, Mode::Arguments { fields, selected, .. } if !fields[*selected].options.is_empty()) => {
+                let current = self.input.read(cx).text().to_owned();
+                let value = if event.keystroke.key == "backspace" {
+                    String::new()
+                } else if let Mode::Arguments { fields, selected, .. } = &self.mode {
+                    next_argument_choice(&fields[*selected].options, &current, event.keystroke.key == "down").unwrap_or_default()
+                } else { String::new() };
+                self.set_argument_choice(value, cx);
+            }
             "tab" if matches!(self.mode, Mode::Arguments { .. }) => {
                 if let Mode::Arguments {
                     fields, selected, ..
@@ -6805,6 +6844,7 @@ impl Launcher {
                 || view["fields"][self.selected]["kind"] == "dropdown"
                 || view["fields"][self.selected]["kind"] == "tagpicker"
                 || view["fields"][self.selected]["kind"] == "filepicker"));
+        let argument_choice = matches!(&self.mode, Mode::Arguments { fields, selected, .. } if !fields[*selected].options.is_empty());
         let multiline = matches!(
             &self.mode,
             Mode::Note {
@@ -6819,7 +6859,7 @@ impl Launcher {
             input.set_compact(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form"));
             input.set_masked(masked, cx);
             input.set_multiline(multiline, cx);
-            input.set_editable(!choice, cx);
+            input.set_editable(!choice && !argument_choice, cx);
             input.set_placeholder(
                 &crate::i18n::text(if matches!(&self.mode, Mode::ExtensionView { view, .. }
                     if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "checkbox") {
@@ -6830,6 +6870,8 @@ impl Launcher {
                 } else if matches!(&self.mode, Mode::ExtensionView { view, .. }
                     if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "filepicker") {
                     "Space to choose files"
+                } else if argument_choice {
+                    "↑/↓ choose · Backspace clear"
                 } else if choice {
                     "Space for next option"
                 } else {
@@ -6872,16 +6914,28 @@ impl Launcher {
         *selected = next.min(fields.len() - 1);
         let text = values[*selected].clone();
         let field = &fields[*selected];
+        let choice = !field.options.is_empty();
         let placeholder = if field.placeholder.is_empty() {
             field.name.clone()
         } else {
             field.placeholder.clone()
         };
         self.input.update(cx, |input, cx| {
-            input.set_placeholder(&placeholder, cx);
+            input.set_editable(!choice, cx);
+            input.set_placeholder(if choice { "↑/↓ choose · Backspace clear" } else { &placeholder }, cx);
             input.set_text(&text, cx);
         });
         cx.notify();
+    }
+
+    fn set_argument_choice(&mut self, value: String, cx: &mut Context<Self>) {
+        if let Mode::Arguments { fields, values, selected, .. } = &mut self.mode {
+            if value.is_empty() || fields[*selected].options.contains(&value) {
+                values[*selected] = value.clone();
+                self.input.update(cx, |input, cx| input.set_text(&value, cx));
+                cx.notify();
+            }
+        }
     }
 
     fn expansion_events(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -11008,6 +11062,19 @@ impl Render for Launcher {
         } else {
             Vec::new()
         };
+        let argument_choices = if let Mode::Arguments { fields, selected, .. } = &self.mode {
+            let value = self.input.read(cx).text();
+            fields[*selected].options.iter().enumerate().map(|(index, option)| {
+                let selected = value == option;
+                let choice = option.clone();
+                div().relative().child(accessibility::frame(format!("argument-option:{index}")))
+                    .px_4().py_2().bg(if selected { colors.selected } else { colors.background })
+                    .child(option.clone())
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                        this.set_argument_choice(choice.clone(), cx);
+                    }))
+            }).collect::<Vec<_>>()
+        } else { Vec::new() };
         let list_detail = match &self.mode {
             Mode::ExtensionView { view, .. }
                 if view["kind"] == "list" && view["isShowingDetail"] == true =>
@@ -12346,6 +12413,7 @@ impl Render for Launcher {
                             .children(clipboard_rows)
                             .children(note_rows)
                             .children(argument_rows)
+                            .children(argument_choices)
                             .children(extension_rows),
                     )
                     .children(list_detail),

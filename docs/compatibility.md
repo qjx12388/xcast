@@ -10,6 +10,23 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Argument choices (partial R3)
+
+Both snippet and Quicklink argument forms now expose the documented
+`options="happy, sad, professional"` choices. The shared parser trims each
+comma-separated item, preserves order and duplicate choices, and rejects empty
+items. Explicit values must match a choice exactly; an empty value uses the
+existing default, including a default outside the choices. Nothing is selected
+automatically. Repeated names share one input and require matching attributes.
+Snippet output stays plain text; Quicklink choices are encoded once as values.
+Portable template validation uses a valid choice when probing a URL.
+
+See [reference, checks and platform gates](evidence/2026-11-14-r3-argument-options/README.md).
+Selection defaults, arbitrary text, delimiter/escaping rules and conflicting
+definitions are explicit XCast policies pending native Raycast comparison.
+Native macOS/Windows acceptance remains open. Modifiers and other placeholder
+contexts remain open; no account, storage schema or permission change is needed.
+
 ### 2026-11-14 — Ordinary Quicklink arguments (partial R3)
 
 Both clients share argument parsing and one-pass RFC 3986 component encoding
@@ -23,8 +40,9 @@ in the portable client. No account or extension permission change is required.
 
 See [reference, checks and platform gates](evidence/2026-11-14-r3-quicklink-arguments/README.md).
 The default encoding character set and exact native parsing remain unverified.
-Choice options, modifiers, selected-text hotkeys and non-argument dynamic tokens
-remain open, as do native macOS/Windows acceptance for this slice.
+The subsequent argument-choice slice above adds options. Modifiers,
+selected-text hotkeys and non-argument dynamic tokens remain open, as do native
+macOS/Windows acceptance for this slice.
 
 ### 2026-11-14 — Leaf snippet references (partial R3)
 

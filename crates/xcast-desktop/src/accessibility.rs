@@ -314,6 +314,9 @@ impl Launcher {
             Mode::ClipboardHistory => {
                 serde_json::to_string(&self.clipboard_items).unwrap_or_default()
             }
+            Mode::Arguments { entry, fields, selected, .. } => {
+                format!("arguments:{}:{selected}:{:?}", entry.id, fields[*selected].options)
+            }
             _ => format!("{:?}", std::mem::discriminant(&self.mode)),
         };
         // Index-based actions must expire when content or filtered option positions change.
@@ -623,17 +626,24 @@ impl Launcher {
                         let mut item = node(
                             &id,
                             "AXTextField",
-                            &field.name,
+                            &if field.options.is_empty() { field.name.clone() } else { format!("{}: use up or down to choose, backspace to clear", field.name) },
                             if index == *selected {
                                 self.input.read(cx).text()
                             } else {
                                 &values[index]
                             },
                         );
-                        item["editable"] = json!(true);
+                        item["editable"] = json!(field.options.is_empty());
                         if index == *selected {
                             focus = id;
                         }
+                        nodes.push(item);
+                    }
+                    let current = self.input.read(cx).text();
+                    for (index, option) in fields[*selected].options.iter().enumerate() {
+                        let mut item = node(&format!("argument-option:{index}"), "AXButton", option, option);
+                        item["press"] = json!(true);
+                        item["selected"] = json!(option == current);
                         nodes.push(item);
                     }
                 }
@@ -934,6 +944,13 @@ impl Launcher {
                 } else if let Some(index) = id.strip_prefix("action:").and_then(|i| i.parse().ok())
                 {
                     self.submit_with_action(index, cx)
+                } else if let Some(index) = id.strip_prefix("argument-option:").and_then(|i| i.parse::<usize>().ok()) {
+                    let value = match &self.mode {
+                        Mode::Arguments { fields, selected, .. } => fields[*selected].options.get(index).cloned(),
+                        _ => None,
+                    };
+                    if let Some(value) = value { self.set_argument_choice(value, cx); }
+                    Ok(())
                 } else if let Some(index) = id.strip_prefix("option:").and_then(|i| i.parse().ok())
                 {
                     self.dropdown_popup = self.dropdown_popup.map(|popup| match popup {

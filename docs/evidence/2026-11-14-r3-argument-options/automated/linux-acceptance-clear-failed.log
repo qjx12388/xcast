@@ -1,0 +1,9 @@
+10c3d42a820584152301fa34691439ca0809db1893047759836c98d47620a283  /target/release/xcast-launcher
+xcast: D-Bus activation unavailable (Failed to connect to address `unix:path=/run/user/0/bus`: No such file or directory (os error 2): No such file or directory (os error 2)); continuing with the local lock and socket only
+xcast: D-Bus activation unavailable (Failed to connect to address `unix:path=/run/user/0/bus`: No such file or directory (os error 2): No such file or directory (os error 2)); continuing with the local lock and socket only
+
+Traceback (most recent call last):
+  File "/work/scripts/acceptance/argument-options-linux.py", line 118, in <module>
+    assert clipboard() == sentinel and usage() == [], 'Delete clears required selection'
+                                       ^^^^^^^^^^^^^
+AssertionError: Delete clears required selection

@@ -643,7 +643,10 @@ impl Launcher {
                 Ok((resolved_target, arguments)) => {
                     let fields: Vec<_> = arguments.into_iter().map(|argument| {
                         let input = cx.new(TextInput::new);
-                        input.update(cx, |input, cx| input.set_placeholder(if argument.placeholder.is_empty() { &argument.name } else { &argument.placeholder }, cx));
+                        input.update(cx, |input, cx| {
+                            input.set_placeholder(if argument.placeholder.is_empty() { &argument.name } else { &argument.placeholder }, cx);
+                            if !argument.options.is_empty() { input.set_editable(false, cx); }
+                        });
                         (argument, input)
                     }).collect();
                     if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
@@ -1187,6 +1190,19 @@ impl Launcher {
         }
     }
 
+    fn clear_argument_option(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = &self.snippet_arguments else { return; };
+        if form.fields.iter().any(|(_, input)| input.read(cx).is_composing()) { return; }
+        if self.launching { cx.stop_propagation(); return; }
+        if let Some((argument, input)) = form.fields.iter().find(|(_, input)| input.focus_handle(cx).is_focused(window)) {
+            if !argument.options.is_empty() {
+                input.update(cx, |input, cx| input.set_text("", cx));
+                cx.stop_propagation();
+                cx.notify();
+            }
+        }
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if (key.modifiers.control || key.modifiers.platform) && key.key == "q" {
@@ -1205,6 +1221,16 @@ impl Launcher {
         }
         if let Some(form) = &self.snippet_arguments {
             if form.fields.iter().any(|(_, input)| input.read(cx).is_composing()) { return; }
+            if self.launching { cx.stop_propagation(); return; }
+            if matches!(key.key.as_str(), "up" | "down") && !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt && !key.modifiers.shift {
+                if let Some((argument, input)) = form.fields.iter().find(|(_, input)| input.focus_handle(cx).is_focused(window)) {
+                    if !argument.options.is_empty() {
+                        let next = next_argument_option(&argument.options, input.read(cx).text(), key.key == "down");
+                        input.update(cx, |input, cx| input.set_text(next, cx));
+                        cx.stop_propagation(); cx.notify(); return;
+                    }
+                }
+            }
             if key.key == "escape" || (key.key == "enter" && !key.modifiers.alt && !key.modifiers.shift) {
                 self.action(if key.key == "escape" { Action::Cancel } else { Action::Save }, window, cx);
                 cx.stop_propagation();
@@ -1463,6 +1489,8 @@ impl Render for Launcher {
             .flex_col()
             .bg(colors.background)
             .text_color(colors.text)
+            .capture_action(cx.listener(|this, _: &input::Backspace, window, cx| this.clear_argument_option(window, cx)))
+            .capture_action(cx.listener(|this, _: &input::Delete, window, cx| this.clear_argument_option(window, cx)))
             .on_key_down(cx.listener(Self::key))
             .child(
                 div()
@@ -1511,12 +1539,42 @@ impl Render for Launcher {
         } else if let Some(form) = &self.snippet_arguments {
             let mut view = div().id("snippet-arguments").flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3()
                 .child(form.entry.title.clone());
-            for (argument, input) in &form.fields {
+            for (field_index, (argument, input)) in form.fields.iter().enumerate() {
                 let label = match &argument.default {
-                    Some(default) => format!("{} ({default})", argument.name),
+                    Some(default) => format!("{} (default: {default})", argument.name),
                     None => argument.name.clone(),
                 };
                 view = view.child(label).child(input.clone());
+                if !argument.options.is_empty() {
+                    let mut choices = div().flex().flex_wrap().gap_2();
+                    for (option_index, option) in argument.options.iter().enumerate() {
+                        let selected = input.read(cx).text() == option;
+                        let value = option.clone();
+                        choices = choices.child(div().id(gpui::SharedString::from(format!("argument-{field_index}-option-{option_index}")))
+                            .px_3().py_2().rounded_md().cursor_pointer()
+                            .bg(if selected { colors.selected } else { colors.surface })
+                            .child(option.clone()).on_click(cx.listener(move |this, _, window, cx| {
+                                if this.launching { return; }
+                                if let Some((_, input)) = this.snippet_arguments.as_ref().and_then(|form| form.fields.get(field_index)) {
+                                    let input = input.clone();
+                                    input.update(cx, |input, cx| input.set_text(&value, cx));
+                                    window.focus(&input.focus_handle(cx)); cx.notify();
+                                }
+                            })));
+                    }
+                    choices = choices.child(div().id(gpui::SharedString::from(format!("argument-{field_index}-clear")))
+                        .px_3().py_2().rounded_md().cursor_pointer().bg(colors.surface)
+                        .child(if argument.default.is_some() { "Use default" } else { "Clear selection" })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if this.launching { return; }
+                            if let Some((_, input)) = this.snippet_arguments.as_ref().and_then(|form| form.fields.get(field_index)) {
+                                let input = input.clone();
+                                input.update(cx, |input, cx| input.set_text("", cx));
+                                window.focus(&input.focus_handle(cx)); cx.notify();
+                            }
+                        })));
+                    view = view.child(div().text_sm().text_color(colors.muted).child(if argument.default.is_some() { "Choose an option or use ↑/↓; Backspace/Delete uses the default." } else { "Choose an option or use ↑/↓; Backspace/Delete clears the selection." })).child(choices);
+                }
             }
             content = content.child(view.child(div().flex().gap_2().child(self.button(if form.entry.kind == EntryKind::Quicklink { "Open" } else { "Copy" }, Action::Save, cx)).child(self.button("Cancel", Action::Cancel, cx))));
         } else if let Some(editor) = &self.emoji_keyword_editor {
@@ -1897,6 +1955,20 @@ impl Render for Launcher {
                 )),
         )
     }
+}
+
+fn next_argument_option<'a>(options: &'a [String], current: &str, forward: bool) -> &'a str {
+    let unique: Vec<_> = options.iter().enumerate()
+        .filter(|(index, option)| !options[..*index].contains(option))
+        .map(|(_, option)| option.as_str()).collect();
+    let index = unique.iter().position(|option| *option == current);
+    let next = match (index, forward) {
+        (Some(index), true) => (index + 1) % unique.len(),
+        (Some(index), false) => (index + unique.len() - 1) % unique.len(),
+        (None, true) => 0,
+        (None, false) => unique.len() - 1,
+    };
+    unique[next]
 }
 
 fn emoji_entry(symbol: &xcast_core::emoji_symbols::EmojiSymbol, locale: xcast_core::emoji_symbols::EmojiLocale) -> Entry {
@@ -2302,6 +2374,24 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod ai_cli_tests {
+    #[test]
+    fn argument_option_navigation_starts_unselected_and_wraps() {
+        let options = vec!["one".to_string(), "two".to_string()];
+        assert_eq!(super::next_argument_option(&options, "", true), "one");
+        assert_eq!(super::next_argument_option(&options, "", false), "two");
+        assert_eq!(super::next_argument_option(&options, "two", true), "one");
+        assert_eq!(super::next_argument_option(&options, "one", false), "two");
+        let duplicates = vec!["one".to_string(), "one".to_string(), "two".to_string()];
+        assert_eq!(super::next_argument_option(&duplicates, "one", true), "two");
+        assert_eq!(super::next_argument_option(&duplicates, "two", false), "one");
+        let same = vec!["one".to_string(), "one".to_string()];
+        assert_eq!(super::next_argument_option(&same, "one", true), "one");
+        assert_eq!(super::next_argument_option(&same, "one", false), "one");
+        let interspersed = vec!["a".to_string(), "b".to_string(), "a".to_string(), "c".to_string()];
+        assert_eq!(super::next_argument_option(&interspersed, "b", true), "c");
+        assert_eq!(super::next_argument_option(&interspersed, "c", false), "b");
+    }
+
     #[test]
     fn quicklink_open_with_is_never_silently_ignored() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();

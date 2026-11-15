@@ -1,0 +1,5 @@
+b4117975df67c2b28def1077805c44636e515a89c46d26dc446346d837d00b0f  /target/release/xcast-launcher
+PASS: mixed-field Tab, required selection, keyboard selection and read-only choice; exact snippet copy
+PASS: Backspace clears selection and restores outside-list default
+PASS: mouse choice, encoded repeated Unicode/reserved value, failure retention and retry, one usage, unchanged templates
+PASS: cancel and malformed options do not open or record usage

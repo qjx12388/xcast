@@ -236,6 +236,7 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
                 name: format!("Argument {index}"),
                 placeholder: placeholder.into(),
                 default: (value["optional"] == true).then(String::new),
+                options: Vec::new(),
             });
             encoded.push(value["percentEncoded"] == true);
             argument_kinds.push(kind);

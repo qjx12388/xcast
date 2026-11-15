@@ -1,0 +1,15 @@
+# Argument options acceptance
+
+The final Linux ARM64 release launcher passed isolated Xvfb/Openbox GUI acceptance. Its SHA-256 is `b4117975df67c2b28def1077805c44636e515a89c46d26dc446346d837d00b0f`; the acceptance script SHA-256 is `9d265c1cfa39ef7df10147220f49106ecfef43ba6775c145749a98227490798d`. Final Linux tests passed (135 core, 36 launcher library, 46 launcher binary) and release build passed. Final macOS serial tests passed (134 core, 320 desktop, 30 launcher library, 46 launcher binary) and the development build passed. Results are in `automated/linux-test.log`, `linux-build.log`, `macos-desktop-test-serial.log`, `macos-core-launcher-test.log` and `macos-build.log`.
+
+Two parallel macOS runs timed out on an OAuth test; its focused retry and the serial desktop suite passed. A parallel core/launcher run also encountered a BrokenPipe in an instance test; the serial rerun passed. Those runs and the initial compile failures are retained in the automated logs. An initial GUI run exposed Backspace/Delete failing to clear choices; the final run verifies the subsequent fix. `linux-acceptance-clear-failed.log` records the earlier failure.
+
+The GUI test uses a disposable profile and X11 clipboard, plus a stub `xdg-open` recording exact arguments with controlled exit status. It checks required selection, keyboard selection and read-only behavior, Tab across mixed fields, ordinary text editing, Delete clearing, Backspace restoring an outside-list default, exact snippet clipboard output, and mouse selection of a Unicode/reserved/token-like value. It verifies component encoding on both repeated Quicklink occurrences, failure retention, successful retry, usage count and unchanged templates, plus cancellation and malformed options without opening or recording use. Screenshots show the choice form and errors. Duplicate options remain displayed; keyboard cycling moves through distinct values in first-occurrence order. Desktop accessibility nodes identify choice fields as read-only and options as selectable buttons; native screen reader behavior remains unverified.
+
+```sh
+docker run --rm -v "$PWD:/work:ro" -v xcast-linux-target:/target:ro -v "$PWD/docs/evidence/2026-11-14-r3-argument-options/automated:/evidence" -w /work -e EVIDENCE=/evidence --entrypoint sh xcast-localized-acceptance-wm:local -c 'sha256sum /target/release/xcast-launcher; xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" sh -c "openbox >/tmp/openbox.log 2>&1 & python3 -u scripts/acceptance/argument-options-linux.py /target/release/xcast-launcher"' > docs/evidence/2026-11-14-r3-argument-options/automated/linux-acceptance.log 2>&1
+```
+
+This run uses software graphics and does not verify Wayland, physical GPUs, native IME, native Windows or a real browser. The Windows validation gate remains open. These tests establish XCast behavior, while [reference.md](reference.md) records Raycast documentation and its gaps.
+
+Native macOS GUI and keyword insertion were not exercised for this slice. The isolated acceptance run used no host GUI, clipboard or Keychain.
