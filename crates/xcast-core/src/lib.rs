@@ -1148,6 +1148,31 @@ mod tests {
     }
 
     #[test]
+    fn arithmetic_search_and_explicit_history_preserve_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = Store::open(&path).unwrap();
+        let cases = [("1/8", "0.125"), ("2^3^2", "512"), ("(2^3)^2", "64")];
+        for (expression, expected) in cases {
+            let result = store.search(expression, 8).unwrap().remove(0);
+            assert_eq!(result.kind, EntryKind::Calculator, "{expression}");
+            assert_eq!(result.title, expected, "{expression}");
+            assert_eq!(result.target, expected, "{expression}");
+            assert!(store.calculator_history().unwrap().iter().all(|entry| entry.subtitle != expression));
+            store.record_calculation(&result).unwrap();
+        }
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let history = store.calculator_history().unwrap();
+        assert_eq!(history.len(), cases.len());
+        for ((expression, expected), entry) in cases.into_iter().rev().zip(&history) {
+            assert_eq!(entry.title, expected);
+            assert_eq!(entry.target, expected);
+            assert_eq!(entry.subtitle, expression);
+        }
+    }
+
+    #[test]
     fn quicklink_metadata_and_snippet_keyword_persist_with_entries() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         store

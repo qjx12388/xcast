@@ -10,6 +10,26 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Ordinary arithmetic (partial R4)
+
+The shared calculator now evaluates ordinary numeric arithmetic with bounded exact
+rational values, grouped expressions and unary operators. Division is real and
+exponent chains associate to the right: `1/8` → `0.125` and `2^3^2` → `512`.
+The [earlier native observations](evidence/2026-11-14-r4-postfix-reference/README.md)
+measured those two displays; the [new capture attempts](evidence/2026-11-14-r4-arithmetic-reference/README.md)
+did not establish the broader corpus. This section supersedes earlier dated
+statements that ordinary arithmetic remains unchanged.
+
+Ordinary numeric results use final 10-decimal-place half-away rounding and
+ICU en-US grouping. Fractional and large powers use a bounded floating-point
+expression tree. Existing built-in syntax remains available, with corrected
+nested numeric arguments; Raycast's function grammar remains unverified.
+Percentage, currency and unit routing and application-name search are retained.
+Local calculation remains account-free. See the [implementation evidence and
+open gates](evidence/2026-11-15-r4-arithmetic/README.md). Native copied output,
+other locales, tiny-value underflow, floating-point precision and native Windows
+validation remain open; this slice does not close calculator parity.
+
 ### 2026-11-14 — Postfix and mixed percentages (partial R4)
 
 This section supersedes the earlier dated percentage and money sections where

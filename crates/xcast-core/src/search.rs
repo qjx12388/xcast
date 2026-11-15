@@ -94,29 +94,60 @@ impl SearchIndex {
     }
 }
 
-fn ratio_operand(expression: &str) -> Option<f64> {
-    fn power(left: &evalexpr::Node, exponent: f64, depth: usize) -> Option<f64> {
+fn arithmetic_operand(expression: &str, functions: bool) -> Option<f64> {
+    if expression.len() > 512 { return None; }
+    fn power(left: &evalexpr::Node, exponent: f64, depth: usize, functions: bool) -> Option<f64> {
         if depth > 32 || !exponent.is_finite() { return None; }
         // Raycast associates exponent chains rightward; parenthesized roots stay intact.
         if let (evalexpr::Operator::Exp, [base, next]) = (left.operator(), left.children()) {
-            power(base, evaluate(next, depth + 1)?.powf(exponent), depth + 1)
+            power(base, evaluate(next, depth + 1, functions)?.powf(exponent), depth + 1, functions)
         } else {
-            Some(evaluate(left, depth + 1)?.powf(exponent))
+            Some(evaluate(left, depth + 1, functions)?.powf(exponent))
         }
     }
-    fn evaluate(node: &evalexpr::Node, depth: usize) -> Option<f64> {
+    fn argument(node: &evalexpr::Node, depth: usize) -> Option<evalexpr::Value> {
+        use evalexpr::{Operator, Value};
+        if depth > 32 { return None; }
+        match (node.operator(), node.children()) {
+            (Operator::Const { value: Value::Float(value) }, []) if !value.is_finite() => None,
+            (Operator::Const { value }, []) => Some(value.clone()),
+            (Operator::RootNode, [child]) => argument(child, depth + 1),
+            (Operator::Tuple, children) => Some(Value::Tuple(children.iter()
+                .map(|child| argument(child, depth + 1)).collect::<Option<Vec<_>>>()?)),
+            _ => {
+                if !matches!(node.operator(), Operator::FunctionIdentifier { .. }) {
+                    if let Some(value) = evaluate(node, depth + 1, true) {
+                        return Some(if value.fract() == 0. && value >= i64::MIN as f64 && value < -(i64::MIN as f64) {
+                            Value::Int(value as i64)
+                        } else { Value::Float(value) });
+                    }
+                }
+                let mut call = node.clone();
+                for child in call.children_mut() {
+                    let value = argument(child, depth + 1)?;
+                    child.children_mut().clear();
+                    *child.operator_mut() = Operator::Const { value };
+                }
+                let value = call.eval().ok()?;
+                if matches!(&value, Value::Float(number) if !number.is_finite()) { return None; }
+                Some(value)
+            }
+        }
+    }
+    fn evaluate(node: &evalexpr::Node, depth: usize, functions: bool) -> Option<f64> {
         use evalexpr::{Operator, Value};
         if depth > 32 { return None; }
         let children = node.children();
         let value = match (node.operator(), children) {
             (Operator::Const { value: Value::Int(value) }, []) => *value as f64,
             (Operator::Const { value: Value::Float(value) }, []) => *value,
-            (Operator::RootNode, [child]) => evaluate(child, depth + 1)?,
-            (Operator::Neg, [child]) => -evaluate(child, depth + 1)?,
-            (Operator::Exp, [left, right]) => power(left, evaluate(right, depth + 1)?, depth + 1)?,
+            (Operator::RootNode, [child]) => evaluate(child, depth + 1, functions)?,
+            (Operator::Neg, [child]) => -evaluate(child, depth + 1, functions)?,
+            (Operator::Exp, [left, right]) => power(left, evaluate(right, depth + 1, functions)?, depth + 1, functions)?,
+            (Operator::FunctionIdentifier { .. }, _) if functions => argument(node, depth + 1)?.as_number().ok()?,
             (operator, [left, right]) => {
-                let left = evaluate(left, depth + 1)?;
-                let right = evaluate(right, depth + 1)?;
+                let left = evaluate(left, depth + 1, functions)?;
+                let right = evaluate(right, depth + 1, functions)?;
                 match operator {
                     Operator::Add => left + right,
                     Operator::Sub => left - right,
@@ -130,17 +161,25 @@ fn ratio_operand(expression: &str) -> Option<f64> {
         };
         value.is_finite().then_some(value)
     }
-    // Ratios need real division even when both literals are integers.
+    // Real division also applies when both literals are integers.
     let mut nesting = 0_usize;
+    let (mut quoted, mut escaped) = (false, false);
     for byte in expression.bytes() {
+        if quoted {
+            if escaped { escaped = false; }
+            else if byte == b'\\' { escaped = true; }
+            else if byte == b'"' { quoted = false; }
+            continue;
+        }
         match byte {
+            b'"' => quoted = true,
             b'(' => { nesting += 1; if nesting > 32 { return None; } }
             b')' => nesting = nesting.checked_sub(1)?,
             _ => {}
         }
     }
     if nesting != 0 { return None; }
-    evaluate(&evalexpr::build_operator_tree(expression).ok()?, 0)
+    evaluate(&evalexpr::build_operator_tree(expression).ok()?, 0, functions)
 }
 
 fn ratio_percentage(expression: &str) -> Option<String> {
@@ -151,13 +190,13 @@ fn ratio_percentage(expression: &str) -> Option<String> {
         .or_else(|| expression.strip_suffix(" is what percent"))
         .or_else(|| expression.strip_suffix(" as %"))
         .or_else(|| expression.strip_suffix(" as percent")) {
-        ratio_operand(operand)?
+        arithmetic_operand(operand, false)?
     } else {
         let (left, right) = expression.split_once(" is what % of ")
             .or_else(|| expression.split_once(" as % of "))?;
         let (left, right) = if let Some(symbol) = ["$", "€"].into_iter().find(|symbol| left.starts_with(symbol) && right.starts_with(symbol)) {
-            (ratio_operand(left.strip_prefix(symbol)?)?, ratio_operand(right.strip_prefix(symbol)?)?)
-        } else if let (Some(left), Some(right)) = (ratio_operand(left), ratio_operand(right)) {
+            (arithmetic_operand(left.strip_prefix(symbol)?, false)?, arithmetic_operand(right.strip_prefix(symbol)?, false)?)
+        } else if let (Some(left), Some(right)) = (arithmetic_operand(left, false), arithmetic_operand(right, false)) {
             (left, right)
         } else {
             let left: Vec<_> = left.split_whitespace().collect();
@@ -193,9 +232,11 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         // Ordinary titles and numeric application names must remain searchable.
         if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
             || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
-        let value = evalexpr::eval_number(expression).ok()?;
-        if !value.is_finite() { return None; }
-        let target = value.to_string();
+        let target = crate::calculator_money::arithmetic(expression).or_else(|| {
+            // Fractional and larger powers use bounded floating-point evaluation.
+            let value = num_rational::BigRational::from_float(arithmetic_operand(expression, true)?)?;
+            crate::calculator_money::format_number(&value)
+        })?;
         (target.clone(), target)
     };
     Some(Entry { id: format!("calculator:{expression}"), kind: EntryKind::Calculator,
@@ -230,6 +271,45 @@ mod tests {
         for query in ["1Password", "Visual Studio Code", "2+", "=1/0", "2026"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
+    }
+
+    #[test]
+    fn ordinary_arithmetic_uses_real_division_and_right_associated_powers() {
+        for (query, expected) in [
+            ("1/8", "0.125"), ("5/2", "2.5"), ("1+1/8", "1.125"),
+            ("2^3^2", "512"), ("(2^3)^2", "64"), ("2^(3^2)", "512"),
+            ("-2^2", "-4"), ("(-2)^2", "4"), ("2^-2", "0.25"),
+            ("2^(-2)", "0.25"), ("2^3^2/8", "64"),
+            ("9^0.5", "3"), ("2^0.5", "1.4142135624"),
+            ("0.1+0.2", "0.3"), ("1/3", "0.3333333333"),
+            ("1e3/8", "125"), ("9007199254740993+1", "9,007,199,254,740,994"),
+            ("5%2", "1"), ("2^0.5^2", "1.189207115"),
+        ] {
+            for input in [query.to_owned(), format!("= {query}")] {
+                let result = calculator_entry(&input).expect(&input);
+                assert_eq!(result.title, expected, "{input}");
+                assert_eq!(result.target, expected, "{input}");
+            }
+        }
+        for query in ["1/0", "0/0", "0^-1", "(-2)^0.5", "2^1024",
+            "1e308*1e308", "2+", "1Password", "2026", "1+true", "=NaN"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+        assert!(calculator_entry(&format!("1+{}2", " ".repeat(512))).is_none());
+        assert!(calculator_entry(&format!("{}1+2{}", "(".repeat(40), ")".repeat(40))).is_none());
+        assert_eq!(calculator_entry("=math::sqrt(4)").unwrap().target, "2");
+        assert_eq!(calculator_entry("=math::sqrt(1/4)").unwrap().target, "0.5");
+        assert_eq!(calculator_entry("=math::sqrt(2^3^2)").unwrap().target, "22.627416998");
+        assert_eq!(calculator_entry("=math::sqrt(math::sqrt(4)^3^2)").unwrap().target, "22.627416998");
+        assert_eq!(calculator_entry("=math::pow(2, 1/2)").unwrap().target, "1.4142135624");
+        assert_eq!(calculator_entry("=bitand(1+1, 3)").unwrap().target, "2");
+        assert_eq!(calculator_entry("=if(1<2, 1, 2)").unwrap().target, "1");
+        assert_eq!(calculator_entry("=len(\"a\"+\"b\")").unwrap().target, "2");
+        assert_eq!(calculator_entry("=len(\"(\")").unwrap().target, "1");
+        assert_eq!(calculator_entry("=len(\")\")").unwrap().target, "1");
+        assert_eq!(calculator_entry("=len(\"\\\"(\")").unwrap().target, "2");
+        assert!(calculator_entry("=if(1e308*1e308>1,1,0)").is_none());
+        assert_eq!(calculator_entry("2+math::sqrt(4)/8").unwrap().target, "2.25");
     }
 
     #[test]

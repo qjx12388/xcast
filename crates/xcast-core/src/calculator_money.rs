@@ -134,26 +134,39 @@ impl Parser {
 }
 
 pub(crate) fn calculate(expression: &str) -> Option<String> {
+    calculate_inner(expression, false)
+}
+
+pub(crate) fn arithmetic(expression: &str) -> Option<String> {
+    calculate_inner(expression, true)
+}
+
+fn calculate_inner(expression: &str, ordinary: bool) -> Option<String> {
     if expression.len() > 512 { return None; }
     let tokens = lex(expression)?;
     let unsigned = tokens.iter().position(|token| !matches!(token, Token::Op('+' | '-')))?;
     if matches!(&tokens[unsigned..], [Token::Number(_), Token::Op('%')]) { return None; }
     let mut parser = Parser { tokens, pos: 0, currency: None, split: false, phrase: false, postfix: false };
     let (value, money, percent) = parser.expr(0, 0)?;
-    if parser.pos != parser.tokens.len() || (parser.currency.is_none() && !parser.split && !parser.phrase && !parser.postfix) { return None; }
+    if parser.pos != parser.tokens.len() || (!ordinary && parser.currency.is_none() && !parser.split && !parser.phrase && !parser.postfix) { return None; }
     if let Some(symbol) = parser.currency.filter(|_| money) {
         format_currency(&value, symbol)
     } else {
         let value = if percent { value * BigRational::from_integer(100.into()) } else { value };
         let number = value.to_f64().filter(|n| n.is_finite())?;
-        if parser.phrase || parser.postfix {
-            // shortcut: tiny-value display retains the existing formatter until native precision is measured.
-            let text = if number != 0. && number.abs() < 1e-9 { crate::format_conversion(number) }
-                else { decimal(&value, 10).trim_end_matches('0').trim_end_matches('.').to_owned() };
-            let grouped = grouped(&text)?;
+        if ordinary || parser.phrase || parser.postfix {
+            let grouped = format_number(&value)?;
             Some(if percent { format!("{grouped}%") } else { grouped })
         } else { Some(crate::format_conversion(number)) }
     }
+}
+
+pub(crate) fn format_number(value: &BigRational) -> Option<String> {
+    let number = value.to_f64().filter(|n| n.is_finite())?;
+    // shortcut: tiny-value display retains the existing formatter until native precision is measured.
+    let text = if number != 0. && number.abs() < 1e-9 { crate::format_conversion(number) }
+        else { decimal(value, 10).trim_end_matches('0').trim_end_matches('.').to_owned() };
+    grouped(&text)
 }
 
 fn decimal(value: &BigRational, places: u32) -> String {

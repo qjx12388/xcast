@@ -411,6 +411,11 @@ mod tests {
     fn tools_are_read_only_opt_in_and_attachments_are_bounded() {
         assert!(tool("calculate",r#"{"expression":"2+2"}"#,&[],false).is_err());
         assert_eq!(tool("calculate",r#"{"expression":"2+2"}"#,&[],true).unwrap()["result"],"4");
+        for (expression, expected) in [("1/8", "0.125"), ("2^3^2", "512"), ("(2^3)^2", "64")] {
+            let arguments = json!({"expression":expression}).to_string();
+            assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);
+            assert!(tool("calculate", &arguments, &[], false).unwrap_err().to_string().contains("permission"));
+        }
         for expression in ["1 mi to km", "= 1 mi to km"] {
             let arguments = json!({"expression":expression}).to_string();
             assert_eq!(tool("calculate",&arguments,&[],true).unwrap()["result"],"1.609344");

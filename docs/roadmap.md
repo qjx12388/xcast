@@ -409,9 +409,16 @@ not be implied encrypted.
   to 10 decimal places, half away from zero, with en-US grouping; very small
   magnitudes retain the existing floating-point formatter. Native copied output,
   other locales, broader precision, unobserved grammar and native Windows
-  acceptance remain open. Next align ordinary arithmetic with native real
-  division and exponent association: current evalexpr returns `0` for `1/8` and
-  `64` for `2^3^2`, versus observed `0.125` and `512`.
+  acceptance remain open. [Ordinary arithmetic](evidence/2026-11-15-r4-arithmetic/README.md)
+  now uses bounded exact rational arithmetic for real division, grouping, unary
+  operators and right-associated exponents; fractional and large powers use a
+  bounded floating-point expression tree. The prior native corpus measured
+  `1/8` → `0.125` and `2^3^2` → `512`; [new capture attempts](evidence/2026-11-14-r4-arithmetic-reference/README.md)
+  did not establish broader native behavior. Existing built-in syntax remains,
+  including corrected nested numeric arguments, but native function grammar is
+  open. Next capture and align native grammar, functions, lists and bases, then
+  continue the remaining R4 categories. Native copy, locale, tiny-value
+  underflow, floating-point precision and Windows validation remain open.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve
