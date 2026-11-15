@@ -10,6 +10,29 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Comma numbers and function lists (partial R4)
+
+The [comma grammar slice](evidence/2026-11-15-r4-commas/README.md) distinguishes
+numeric grouping and decimal commas from function-list separators. Unary
+functions accept numeric commas, list functions retain separators, and nested
+parentheses restore numeric context. Normalization runs before shared calculator
+routing, including saved history and the permission-gated AI tool; expression
+identity and subtitles preserve the input. Known native function calls accept
+measured case variants; quoted and unknown/namespaced legacy calls retain their
+existing grammar.
+
+The 79-case native-engine corpus adds 62 displayed results and 17 rejections to
+the earlier 454 comparisons. It uses XCast's explicit `=` entry for bare numeric
+literals. Separate native GUI observations establish sampled bare decimal-comma
+results and absence of Calculator rows for grouped integer searches. XCast keeps
+its explicit calculator entry for grouped literals; this is local behavior,
+not a Raycast GUI claim. Linked evidence records builds, tests and GUI acceptance.
+
+Implicit multiplication, factorial, specialized units, native copy semantics,
+complete locales and platform gates remain open. Local calculations require no
+account; extension permission boundaries are unchanged. These bounded checks do
+not establish 100% calculator or product fidelity.
+
 ### 2026-11-15 — Expanded functions and constants (partial R4)
 
 The [expanded function slice](evidence/2026-11-15-r4-functions-expanded/README.md)

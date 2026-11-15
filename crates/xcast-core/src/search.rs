@@ -222,6 +222,12 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     let query = query.trim();
     let explicit = query.starts_with('=');
     let expression = query.strip_prefix('=').unwrap_or(query).trim();
+    let original = expression;
+    let normalized = crate::calculator_grammar::normalize_commas(expression)?;
+    let expression = normalized.as_str();
+    let decimal_comma = original.contains(',') && !original.contains('.')
+        && original.trim_start_matches(['+', '-']).chars().all(|ch| ch.is_ascii_digit() || ch == ',')
+        && expression.contains('.');
     let (target, title) = if let Some(result) = ratio_percentage(expression) {
         (result.clone(), result)
     } else if let Some(result) = crate::calculator_money::calculate(expression) {
@@ -243,7 +249,7 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         (result.clone(), result)
     } else {
         // Ordinary titles and numeric application names must remain searchable.
-        if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
+        if !explicit && !decimal_comma && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
             || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
         let target = crate::calculator_money::arithmetic(expression).or_else(|| {
             crate::calculator_functions::arithmetic(expression)
@@ -254,8 +260,8 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         })?;
         (target.clone(), target)
     };
-    Some(Entry { id: format!("calculator:{expression}"), kind: EntryKind::Calculator,
-        title, subtitle: format!("Copy result · {expression}"), target })
+    Some(Entry { id: format!("calculator:{original}"), kind: EntryKind::Calculator,
+        title, subtitle: format!("Copy result · {original}"), target })
 }
 
 #[cfg(test)]
@@ -308,6 +314,24 @@ mod tests {
         assert_eq!(calculator_entry("=max(len(\"abc\"),2)").unwrap().target, "3");
         assert_eq!(calculator_entry("=max(math::sqrt(4),2)").unwrap().target, "2");
         assert_eq!(calculator_entry("2+max(len(\"abc\"),2)").unwrap().target, "5");
+    }
+
+    #[test]
+    fn commas_preserve_source_and_do_not_claim_application_names_or_legacy_arities() {
+        let row = calculator_entry("= SIN (1,2)").unwrap();
+        assert_eq!(row.title, "0.932039086");
+        assert_eq!(row.id, "calculator:SIN (1,2)");
+        assert_eq!(row.subtitle, "Copy result · SIN (1,2)");
+        for query in ["1,234", "123,456", "1,234.5", "1Password", "Sum App", "s in(1,2)",
+            "=math::sqrt(1,2)", "=max(math::sqrt(1,2),3)"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+        for (query, expected) in [("1,2", "1.2"), ("1,2345", "1.2345"), ("0,5", "0.5"),
+            ("-1,2", "-1.2"), ("1234,567", "1,234.567")] {
+            assert_eq!(calculator_entry(query).unwrap().title, expected, "{query}");
+        }
+        assert_eq!(calculator_entry("=len(\"1,234\")").unwrap().target, "5");
+        assert_eq!(calculator_entry("=max(math::sqrt(4),2)").unwrap().target, "2");
     }
 
     #[test]
@@ -489,7 +513,7 @@ mod tests {
                 assert_eq!(entry.target, expected, "{input}");
             }
         }
-        for query in ["$60 split 0", "$60 split", "$60 split 3 extra", "$1,20 split 2",
+        for query in ["$60 split 0", "$60 split", "$60 split 3 extra",
             "$40+€20", "$2*$3", "$2/$3", "$2 split $3", "$20% of 80",
             "$1e9999 split 1", "1Password", "2026"] {
             assert!(calculator_entry(query).is_none(), "{query}");
@@ -533,7 +557,7 @@ mod tests {
             "1/8 is what % please", "1/8 is what", "1/8 as", "is what %",
             "(79228162514264337593543950335+1-1)/8 is what %",
             "a=2; a/8 is what %", "1;2 is what %", "true is what %",
-            "\"1\" is what %", "math::sqrt(4)/8 is what %", "1,2 is what %",
+            "\"1\" is what %", "math::sqrt(4)/8 is what %",
             "1 kg as % of 8 m", "750 m as % of 0 km", "2 kg as % of inf kg",
             "$2/$8 is what %", "$2 is what % of €8"] {
             assert!(calculator_entry(query).is_none(), "{query}");

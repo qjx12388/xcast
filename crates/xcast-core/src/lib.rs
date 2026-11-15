@@ -38,6 +38,7 @@ mod calculator_history;
 mod calculator_money;
 mod calculator_functions;
 mod calculator_bases;
+mod calculator_grammar;
 pub use launcher::{LauncherPreference, LauncherUsage};
 mod search;
 pub use search::{calculator_entry, SearchIndex};
@@ -1168,6 +1169,8 @@ mod tests {
             ("$0.004 split 1", "$0.004"), ("1 C as % of 1 F", "-5.8064516129%"),
             ("asin(1)", "1.5707963268 rad"), ("log2(8)", "3"),
             ("cbrt(-8)", "-2"), ("phi+0", "1.6180339887"),
+            ("sin(1,2)", "0.932039086"), ("sum((1,234),2)", "1,236"),
+            ("$1,20 split 2", "$0.60"), ("1,2 is what %", "120%"),
             ("1.5e-28+0", "2e-28")];
         for expression in ["79228162514264337593543950335+1", "abs(1e29)", "0^-1"] {
             assert!(store.search(expression, 8).unwrap().iter().all(|entry| entry.kind != EntryKind::Calculator), "{expression}");

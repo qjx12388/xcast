@@ -462,8 +462,13 @@ not be implied encrypted.
   [Native GUI examples](evidence/2026-11-15-r4-function-matrix-reference/gui-README.md)
   confirm displayed angle units and constants. The next [grammar matrix](evidence/2026-11-15-r4-grammar-reference/README.md)
   records comma-number versus list parsing, implicit-multiplication precedence,
-  factorial precision/infinity and bare-constant ambiguity. These remain open
-  before moving to specialized units; final validation is recorded in the slice.
+  factorial precision/infinity and bare-constant ambiguity. The implemented
+  [comma grammar slice](evidence/2026-11-15-r4-commas/README.md) closes its measured
+  number/list cases across shared calculator routing, with 79 native-engine
+  comparisons and separate search-claiming checks. Its explicit `=` escape hatch
+  remains an XCast behavior. Implicit multiplication, factorial and bare-constant
+  ambiguity remain open before specialized units; final validation is recorded
+  per slice.
   Continue in this order, closing each matrix against native reference results:
   (1) remaining functions/constants and natural-language expression grammar;
   (2) specialized/compound units, chemistry, pace/data transfer/music;

@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 301, in <module>
+    wait(lambda: not any(str(r.get('id', '')).startswith('entry:calculator:') for r in entries()), label)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 231, in wait
+    raise AssertionError('timed out: ' + label)
+AssertionError: timed out: comma-search-prefixed

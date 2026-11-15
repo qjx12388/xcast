@@ -159,7 +159,24 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('unit-gcd-duration', 'gcd(60min,30min)', '30 min'),
          ('unit-sum-minutes', 'sum(30min,1h)', '90 min'),
          ('unit-abs-duration', 'abs(-2h)', '2 hours'),
-         ('unit-sum-mass', 'sum(1kg,500g)', '1.5 kg')]
+         ('unit-sum-mass', 'sum(1kg,500g)', '1.5 kg'),
+         ('comma-bare', '1,2', '1.2'),
+         ('comma-bare-long', '1,2345', '1.2345'),
+         ('comma-bare-zero', '0,5', '0.5'),
+         ('comma-bare-negative', '-1,2', '-1.2'),
+         ('comma-bare-large', '1234,567', '1,234.567'),
+         ('comma-add', '1,2+1', '2.2'),
+         ('comma-grouped-add', '1,234+1', '1,235'),
+         ('local-comma-explicit-group', '=1,234', '1,234'),
+         ('local-comma-explicit-decimal', '=1,234.5', '1,234.5'),
+         ('comma-sin', 'sin(1,2)', '0.932039086'),
+         ('comma-nested-group', 'sum((1,234),2)', '1,236'),
+         ('comma-nested-decimal', 'sum((1,2),3)', '4.2'),
+         ('comma-money', '$1,20 split 2', '$0.60'),
+         ('comma-discount', '25% off $1,20', '$0.90'),
+         ('comma-ratio', '1,2 as % of 8', '15%'),
+         ('comma-percentage', '1,2 is what %', '120%'),
+         ('comma-unit', '1,2 m to cm', '120 cm')]
 
 INVALID_CASES = [
     ('expanded-invalid-asin', 'asin(1.1)'),
@@ -179,6 +196,13 @@ INVALID_CASES = [
     ('divide-zero', '1/0'),
     ('shift-decimal-overflow', '0x1<<96 to decimal'),
     ('shift-overflow', '0x1<<127'),
+    ('comma-invalid-mixed', '1,23.5+1'),
+    ('comma-invalid-groups', '1,234,56+1'),
+    ('comma-invalid-hex', '0x1,234+1'),
+    ('comma-invalid-scientific', '1e1,2+1'),
+    ('comma-search-grouped', '1,234'),
+    ('comma-search-grouped-large', '123,456'),
+    ('comma-search-grouped-decimal', '1,234.5'),
 ]
 
 def run(*args, **kwargs):
@@ -253,8 +277,16 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
             result = subprocess.run([str(ax), str(gui.pid)], capture_output=True, text=True)
             return json.loads(result.stdout) if result.returncode == 0 else []
         def search(query):
-            run(ax, gui.pid, 'set', 'input', query)
-            wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()), 'input for ' + repr(query))
+            for attempt in range(3):
+                run(ax, gui.pid, 'set', 'input', query)
+                try:
+                    wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()),
+                         'input for ' + repr(query), timeout=5)
+                    return
+                except AssertionError:
+                    if gui.poll() is not None or attempt == 2:
+                        raise
+                    print(f'AX input retry {attempt + 1} for {query!r}', file=sys.stderr, flush=True)
         def entries():
             return [r for r in rows() if str(r.get('id', '')).startswith('entry:')]
         def save(label, expected_id, title):
@@ -268,7 +300,10 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
         wait(lambda: any(r.get('id') == 'input' for r in rows()), 'startup')
         for label, query, title in CASES:
             search(query)
-            save(label, 'entry:calculator:' + query, title)
+            save(label, 'entry:calculator:' + query.removeprefix('=').strip(), title)
+            if label.startswith('comma-'):
+                saved = json.loads((OUT / (label + '.json')).read_text())
+                assert all(r.get('value') == 'Copy result · ' + query for r in saved), label + ': original expression missing from subtitle'
         for label, query in INVALID_CASES:
             search(query)
             wait(lambda: not any(str(r.get('id', '')).startswith('entry:calculator:') for r in entries()), label)

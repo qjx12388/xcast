@@ -430,6 +430,8 @@ mod tests {
             ("$0.004 split 1", "$0.004"), ("1 C as % of 1 F", "-5.8064516129%"),
             ("asin(1)", "1.5707963268 rad"), ("log2(8)", "3"),
             ("cbrt(-8)", "-2"), ("phi+0", "1.6180339887"),
+            ("sin(1,2)", "0.932039086"), ("sum((1,234),2)", "1,236"),
+            ("$1,20 split 2", "$0.60"), ("1,2 is what %", "120%"),
             ("1.5e-28+0", "2e-28")] {
             let arguments = json!({"expression":expression}).to_string();
             assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);
