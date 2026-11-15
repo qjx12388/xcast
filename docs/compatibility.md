@@ -3537,3 +3537,24 @@ shared attachments. Acceptance uses owned loopback stubs only. See
 [configuration](local-ai.md) and [cross-platform AI evidence](evidence/2026-11-13-cross-platform-ai/README.md).
 Real provider behavior, native Windows picker/window behavior, Wayland, physical
 IME and assistive technology remain outside that acceptance.
+
+
+### 2026-11-14 — Quicklink snippet references and field encoding
+
+Both Quicklink clients now prepare named leaf snippets before prompting, retain
+that snapshot across edits, and include child arguments in the shared three-input
+limit. Supported snippet context tokens also work in targets. Child content
+renders with plain snippet semantics before reference modifiers and one automatic
+URL-component encoding; reference `raw` bypasses that final encoding. Root
+arguments/context are encoded individually. Explicit `percent-encode` remains an
+additional transform, and inserted data stays literal. This is the chosen XCast
+layering policy pending native Raycast comparison.
+
+Portable template validation uses inert markers without resolving names, reading
+a clock/clipboard, or generating UUIDs; execution validates references and the
+final HTTP(S) URL. macOS retains its broader OS-open target behavior and existing
+privacy-aware clipboard reads; portable clipboard placeholders fail explicitly.
+Account-free local use and extension permission boundaries are unchanged. AI
+Command reference quoting remains open. See the
+[field-reference evidence](evidence/2026-11-14-r3-field-references/README.md) for
+checks and platform gates.

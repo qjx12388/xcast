@@ -100,7 +100,6 @@ struct AliasEditor {
 }
 struct SnippetArguments {
     entry: Entry,
-    resolved_target: String,
     prepared_snippet: Option<xcast_core::PreparedSnippet>,
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
 }
@@ -624,24 +623,24 @@ impl Launcher {
             self.status.clear();
             let prepared = if entry.kind == EntryKind::Quicklink {
                 check_quicklink_application(&self.store, &entry).and_then(|_| {
-                    xcast_core::parse_quicklink_arguments(&entry.target).map(|fields| (entry.target.clone(), None, fields))
+                    snippet::prepare_quicklink(&self.store, &entry.target)
                 })
-            } else { snippet::prepare(&self.store, &entry.target).map(|(prepared, fields)| (String::new(), Some(prepared), fields)) };
+            } else { snippet::prepare(&self.store, &entry.target) };
             match prepared {
-                Ok((resolved_target, prepared_snippet, arguments)) if arguments.is_empty() => {
+                Ok((prepared_snippet, arguments)) if arguments.is_empty() => {
                     if entry.kind == EntryKind::Quicklink {
-                        match xcast_core::render_quicklink_arguments(&resolved_target, &[]) {
+                        match snippet::render_quicklink(&prepared_snippet, &[]) {
                             Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, false, window, cx); }
                             Err(error) => self.status = error.to_string(),
                         }
                     } else {
-                        match prepared_snippet.as_ref().context("Missing snippet snapshot").and_then(|snapshot| snippet::render(snapshot, &[])) {
+                        match snippet::render(&prepared_snippet, &[]) {
                             Ok(value) => self.copy_snippet(&entry, value, cx),
                             Err(error) => self.status = error.to_string(),
                         }
                     }
                 }
-                Ok((resolved_target, prepared_snippet, arguments)) => {
+                Ok((prepared_snippet, arguments)) => {
                     let fields: Vec<_> = arguments.into_iter().map(|argument| {
                         let input = cx.new(TextInput::new);
                         input.update(cx, |input, cx| {
@@ -651,7 +650,7 @@ impl Launcher {
                         (argument, input)
                     }).collect();
                     if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
-                    self.snippet_arguments = Some(SnippetArguments { entry, resolved_target, prepared_snippet, fields });
+                    self.snippet_arguments = Some(SnippetArguments { entry, prepared_snippet: Some(prepared_snippet), fields });
                 }
                 Err(error) => self.status = error.to_string(),
             }
@@ -1042,7 +1041,7 @@ impl Launcher {
                         let values: Vec<_> = form.fields.iter().map(|(_, input)| input.read(cx).text().to_owned()).collect();
                         let mut entry = form.entry.clone();
                         if entry.kind == EntryKind::Quicklink {
-                            entry.target = xcast_core::render_quicklink_arguments(&form.resolved_target, &values)?;
+                            entry.target = snippet::render_quicklink(form.prepared_snippet.as_ref().context("Missing Quicklink snapshot")?, &values)?;
                             self.launch_entry(entry, true, window, cx);
                         } else {
                             let value = snippet::render(form.prepared_snippet.as_ref().context("Missing snippet snapshot")?, &values)?;
@@ -1523,7 +1522,7 @@ impl Render for Launcher {
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or("")))); }
                         }
                         TransferItems::Quicklinks(items) => {
-                            view = view.child(format!("Review {} quicklinks", items.len())).child("Only HTTP(S) URLs can be opened here. Argument placeholders are supported; other dynamic placeholders and Open With are not supported by this launcher. Icon and application metadata are retained.");
+                            view = view.child(format!("Review {} quicklinks", items.len())).child("Only HTTP(S) URLs can be opened here. Clipboard placeholders and Open With are not supported by this launcher. Icon and application metadata are retained.");
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Link: {}", item.link)).child(format!("Icon: {}", item.icon_name.as_deref().unwrap_or(""))).child(format!("Open With: {}", item.open_with.as_deref().unwrap_or("")))); }
                         }
                     }

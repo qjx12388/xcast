@@ -111,6 +111,9 @@ fn transform(value: &str, chain: &[Modifier], quicklink: bool) -> Result<String>
     }
     if quicklink && !raw {
         value = percent_encode(&value);
+        if value.len() > MAX_MODIFIED_BYTES {
+            bail!("Modified placeholder exceeds 1 MiB");
+        }
     }
     Ok(value)
 }
@@ -503,6 +506,54 @@ pub fn parse_quicklink_arguments(template: &str) -> Result<Vec<Argument>> {
     Ok(arguments)
 }
 
+/// Build a URL-validation probe without resolving references or reading context.
+pub fn quicklink_template_probe(template: &str) -> Result<String> {
+    let references = snippet_references(template)?;
+    let mut without_references = String::new();
+    let mut cursor = 0;
+    for (range, _, _) in references {
+        without_references.push_str(&template[cursor..range.start]);
+        without_references.push_str("probe");
+        cursor = range.end;
+    }
+    without_references.push_str(&template[cursor..]);
+    let (arguments, tokens) = parse(&without_references, true)?;
+    if arguments.len() > 3 {
+        bail!("Quicklinks support at most three distinct arguments");
+    }
+    let mut probe = String::new();
+    let mut cursor = 0;
+    for range in tokens
+        .iter()
+        .map(|t| t.range.clone())
+        .chain(std::iter::once(
+            without_references.len()..without_references.len(),
+        ))
+    {
+        let gap = &without_references[cursor..range.start];
+        let mut at = 0;
+        while let Some(offset) = gap[at..].find('{') {
+            let start = at + offset;
+            probe.push_str(&gap[at..start]);
+            if let Some((len, _, _, _)) = context_token(&gap[start..])? {
+                probe.push_str("probe");
+                at = start + len;
+            } else {
+                probe.push('{');
+                at = start + 1;
+            }
+        }
+        probe.push_str(&gap[at..]);
+        probe.push_str(&without_references[range.clone()]);
+        cursor = range.end;
+    }
+    let values: Vec<String> = arguments
+        .iter()
+        .map(|a| a.options.first().cloned().unwrap_or_else(|| "probe".into()))
+        .collect();
+    render_quicklink_arguments(&probe, &values)
+}
+
 /// Substitute original argument tokens, percent-encoding each resolved value as UTF-8.
 pub fn render_quicklink_arguments(template: &str, values: &[String]) -> Result<String> {
     let (arguments, tokens) = parse(template, false)?;
@@ -649,6 +700,7 @@ fn render_snippet(
             clipboard,
             bounded,
             false,
+            false,
         )?;
         append_snippet(
             &mut result,
@@ -669,6 +721,7 @@ fn render_snippet(
         clipboard,
         bounded,
         false,
+        false,
     )?;
     if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
         bail!("rendered expansion must contain 1–16384 UTF-16 units");
@@ -683,6 +736,7 @@ fn render_gap(
     clipboard: Option<&str>,
     bounded: bool,
     intermediate: bool,
+    quicklink: bool,
 ) -> Result<()> {
     while let Some(start) = gap.find('{') {
         append_snippet(result, &gap[..start], bounded, intermediate)?;
@@ -711,7 +765,7 @@ fn render_gap(
             };
             append_snippet(
                 result,
-                &transform(value, &chain, false)?,
+                &transform(value, &chain, quicklink)?,
                 bounded,
                 intermediate,
             )?;
@@ -929,6 +983,99 @@ impl PreparedSnippet {
     pub fn arguments(&self) -> Result<Vec<Argument>> {
         parse_arguments(&self.text)
     }
+    /// Return distinct Quicklink inputs, including referenced snippet inputs.
+    pub fn quicklink_arguments(&self) -> Result<Vec<Argument>> {
+        let arguments = self.arguments()?;
+        if arguments.len() > 3 {
+            bail!("Quicklinks support at most three distinct arguments");
+        }
+        Ok(arguments)
+    }
+    /// Validate inputs and all context-free output before accessing native context.
+    pub fn preflight_quicklink(&self, values: &[String]) -> Result<()> {
+        let (arguments, tokens) = parse(&self.text, true)?;
+        if arguments.len() > 3 {
+            bail!("Quicklinks support at most three distinct arguments");
+        }
+        if arguments.len() != values.len() {
+            bail!(
+                "Expected {} arguments, got {}",
+                arguments.len(),
+                values.len()
+            );
+        }
+        for (argument, value) in arguments.iter().zip(values) {
+            argument.resolved_value(value)?;
+        }
+        let mut output = String::new();
+        let mut cursor = 0;
+        for reference in &self.references {
+            preflight_range(
+                &mut output,
+                &self.text,
+                cursor..reference.range.start,
+                &arguments,
+                &tokens,
+                values,
+                true,
+            )?;
+            let mut child = String::new();
+            preflight_range(
+                &mut child,
+                &self.text,
+                reference.range.clone(),
+                &arguments,
+                &tokens,
+                values,
+                false,
+            )?;
+            append_snippet(
+                &mut output,
+                &transform(&child, &reference.modifiers, true)?,
+                false,
+                true,
+            )?;
+            cursor = reference.range.end;
+        }
+        preflight_range(
+            &mut output,
+            &self.text,
+            cursor..self.text.len(),
+            &arguments,
+            &tokens,
+            values,
+            true,
+        )
+    }
+    pub fn render_quicklink(
+        &self,
+        values: &[String],
+        date: &str,
+        time: &str,
+        clipboard: Option<&str>,
+    ) -> Result<String> {
+        self.render(
+            values,
+            SnippetContext::legacy(date, time),
+            clipboard,
+            false,
+            true,
+        )
+    }
+    pub fn render_quicklink_with_clock(
+        &self,
+        values: &[String],
+        clock: &crate::SnippetClock,
+        clipboard: Option<&str>,
+    ) -> Result<String> {
+        self.render(
+            values,
+            SnippetContext::captured(clock),
+            clipboard,
+            false,
+            true,
+        )
+    }
     pub fn uses_clipboard(&self) -> Result<bool> {
         snippet_template_uses_clipboard(&self.text)
     }
@@ -942,7 +1089,13 @@ impl PreparedSnippet {
         time: &str,
         clipboard: Option<&str>,
     ) -> Result<String> {
-        self.render(values, SnippetContext::legacy(date, time), clipboard, false)
+        self.render(
+            values,
+            SnippetContext::legacy(date, time),
+            clipboard,
+            false,
+            false,
+        )
     }
     pub fn render_expansion(
         &self,
@@ -951,7 +1104,13 @@ impl PreparedSnippet {
         time: &str,
         clipboard: Option<&str>,
     ) -> Result<String> {
-        self.render(values, SnippetContext::legacy(date, time), clipboard, true)
+        self.render(
+            values,
+            SnippetContext::legacy(date, time),
+            clipboard,
+            true,
+            false,
+        )
     }
     /// Render with one captured instant, locale, and time zone.
     pub fn render_copy_with_clock(
@@ -960,7 +1119,13 @@ impl PreparedSnippet {
         clock: &crate::SnippetClock,
         clipboard: Option<&str>,
     ) -> Result<String> {
-        self.render(values, SnippetContext::captured(clock), clipboard, false)
+        self.render(
+            values,
+            SnippetContext::captured(clock),
+            clipboard,
+            false,
+            false,
+        )
     }
     /// Render automatic expansion with one captured clock and its normal size limit.
     pub fn render_expansion_with_clock(
@@ -969,7 +1134,13 @@ impl PreparedSnippet {
         clock: &crate::SnippetClock,
         clipboard: Option<&str>,
     ) -> Result<String> {
-        self.render(values, SnippetContext::captured(clock), clipboard, true)
+        self.render(
+            values,
+            SnippetContext::captured(clock),
+            clipboard,
+            true,
+            false,
+        )
     }
     fn render(
         &self,
@@ -977,8 +1148,12 @@ impl PreparedSnippet {
         context: SnippetContext<'_>,
         clipboard: Option<&str>,
         bounded: bool,
+        quicklink: bool,
     ) -> Result<String> {
         let (arguments, tokens) = parse(&self.text, true)?;
+        if quicklink && arguments.len() > 3 {
+            bail!("Quicklinks support at most three distinct arguments");
+        }
         if arguments.len() != values.len() {
             bail!(
                 "Expected {} arguments, got {}",
@@ -999,7 +1174,8 @@ impl PreparedSnippet {
                 context,
                 clipboard,
                 bounded,
-                false,
+                quicklink,
+                quicklink,
             )?;
             let mut child = String::new();
             render_prepared_range(
@@ -1012,13 +1188,14 @@ impl PreparedSnippet {
                 context,
                 clipboard,
                 bounded,
-                !reference.modifiers.is_empty(),
+                quicklink || !reference.modifiers.is_empty(),
+                false,
             )?;
             append_snippet(
                 &mut result,
-                &transform(&child, &reference.modifiers, false)?,
+                &transform(&child, &reference.modifiers, quicklink)?,
                 bounded,
-                false,
+                quicklink,
             )?;
             cursor = reference.range.end;
         }
@@ -1032,13 +1209,56 @@ impl PreparedSnippet {
             context,
             clipboard,
             bounded,
-            false,
+            quicklink,
+            quicklink,
         )?;
         if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
             bail!("rendered expansion must contain 1–16384 UTF-16 units");
         }
         Ok(result)
     }
+}
+
+// Context placeholders are omitted here; they are validated and rendered after native reads.
+fn preflight_gap(output: &mut String, mut gap: &str) -> Result<()> {
+    while let Some(start) = gap.find('{') {
+        append_snippet(output, &gap[..start], false, true)?;
+        gap = &gap[start..];
+        if let Some((len, _, _, _)) = context_token(gap)? {
+            gap = &gap[len..];
+        } else {
+            append_snippet(output, "{", false, true)?;
+            gap = &gap[1..];
+        }
+    }
+    append_snippet(output, gap, false, true)
+}
+
+fn preflight_range(
+    output: &mut String,
+    text: &str,
+    range: Range<usize>,
+    arguments: &[Argument],
+    tokens: &[Token],
+    values: &[String],
+    quicklink: bool,
+) -> Result<()> {
+    let mut cursor = range.start;
+    for token in tokens
+        .iter()
+        .filter(|token| token.range.start >= range.start && token.range.end <= range.end)
+    {
+        preflight_gap(output, &text[cursor..token.range.start])?;
+        let value = arguments[token.index].resolved_value(&values[token.index])?;
+        append_snippet(
+            output,
+            &transform(value, &token.modifiers, quicklink)?,
+            false,
+            true,
+        )?;
+        cursor = token.range.end;
+    }
+    preflight_gap(output, &text[cursor..range.end])
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1053,6 +1273,7 @@ fn render_prepared_range(
     clipboard: Option<&str>,
     bounded: bool,
     intermediate: bool,
+    quicklink: bool,
 ) -> Result<()> {
     let mut cursor = range.start;
     for token in tokens
@@ -1066,11 +1287,12 @@ fn render_prepared_range(
             clipboard,
             bounded,
             intermediate,
+            quicklink,
         )?;
         let value = arguments[token.index].resolved_value(&values[token.index])?;
         append_snippet(
             result,
-            &transform(value, &token.modifiers, false)?,
+            &transform(value, &token.modifiers, quicklink)?,
             bounded,
             intermediate,
         )?;
@@ -1083,6 +1305,7 @@ fn render_prepared_range(
         clipboard,
         bounded,
         intermediate,
+        quicklink,
     )
 }
 
@@ -1650,6 +1873,111 @@ mod tests {
         assert!(store.resolve_snippet_references(template).is_err());
         assert!(store
             .prepare_snippet(r#"{snippet name="child" | bogus}"#)
+            .is_err());
+    }
+
+    #[test]
+    fn quicklink_preflight_rejects_values_before_context() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"{argument name="value"} {clipboard} {uuid}"#,
+        );
+        let p = store
+            .prepare_snippet(r#"https://example.test/{date}/{snippet name="child" | uppercase}"#)
+            .unwrap();
+        assert!(p.preflight_quicklink(&[]).is_err());
+        assert!(p.preflight_quicklink(&[String::new()]).is_err());
+        assert!(p.preflight_quicklink(&["x".repeat(1024 * 1024)]).is_err());
+        assert!(p.preflight_quicklink(&["hello".into()]).is_ok());
+        let p = store
+            .prepare_snippet(r#"https://example.test/{argument | percent-encode}/{clipboard}"#)
+            .unwrap();
+        assert!(p.preflight_quicklink(&[" ".repeat(400_000)]).is_err());
+    }
+
+    #[test]
+    fn quicklink_probe_is_static_and_validates_syntax() {
+        let template = r#"https://example.test/{snippet name="{clipboard}"}/{date locale="fr-FR"}/{clipboard}/{argument name="x" options="one,two"}"#;
+        let probe = quicklink_template_probe(template).unwrap();
+        assert!(probe.starts_with("https://example.test/probe/probe/probe/"));
+        assert!(quicklink_template_probe(r#"https://example.test/{date offset="bad"}"#).is_err());
+        assert!(quicklink_template_probe(r#"https://example.test/{snippet name=bad}"#).is_err());
+        assert!(quicklink_template_probe(
+            "https://example.test/{argument}{argument}{argument}{argument}"
+        )
+        .is_err());
+        assert_eq!(
+            quicklink_template_probe(" https://example.test/{uuid} ").unwrap(),
+            " https://example.test/probe "
+        );
+    }
+
+    #[test]
+    fn prepared_quicklink_encodes_references_once_and_keeps_snapshot() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", "child", r#"京都 {argument name="who"} {date}"#);
+        let prepared = store.prepare_snippet(r#"https://x/?root={argument name="who"}&child={snippet name="child"}&raw={snippet name="child" | raw}&escaped={snippet name="child" | percent-encode}"#).unwrap();
+        assert_eq!(prepared.quicklink_arguments().unwrap().len(), 1);
+        assert!(prepared.uses_clock().unwrap());
+        let result = prepared
+            .render_quicklink(&["a & {date}".into()], "2024-01-02", "03:04:05", None)
+            .unwrap();
+        assert_eq!(result, "https://x/?root=a%20%26%20%7Bdate%7D&child=%E4%BA%AC%E9%83%BD%20a%20%26%20%7Bdate%7D%202024-01-02&raw=京都 a & {date} 2024-01-02&escaped=%25E4%25BA%25AC%25E9%2583%25BD%2520a%2520%2526%2520%257Bdate%257D%25202024-01-02");
+        assert_eq!(
+            prepared
+                .render_copy(&["a".into()], "today", "", None)
+                .unwrap()
+                .split("&child=")
+                .nth(1)
+                .unwrap()
+                .split('&')
+                .next()
+                .unwrap(),
+            "京都 a today"
+        );
+        assert_eq!(prepared.revision(), prepared.clone().revision());
+    }
+
+    #[test]
+    fn prepared_quicklink_validates_context_arguments_and_boundaries() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"{argument name="a"} {argument name="b"} {clipboard}"#,
+        );
+        let p = store
+            .prepare_snippet(r#"{argument name="c"} {snippet name="child"}"#)
+            .unwrap();
+        assert_eq!(p.quicklink_arguments().unwrap().len(), 3);
+        assert!(p.uses_clipboard().unwrap());
+        assert!(p
+            .render_quicklink(&["1".into(), "2".into(), "3".into()], "", "", None)
+            .is_err());
+        assert!(p
+            .render_quicklink(&["1".into()], "", "", Some("x"))
+            .is_err());
+        let four = store
+            .prepare_snippet(r#"{argument name="c"} {argument name="d"} {snippet name="child"}"#)
+            .unwrap();
+        assert!(four.quicklink_arguments().is_err());
+        assert!(four.render_quicklink(&[], "", "", None).is_err());
+        assert!(store
+            .prepare_snippet(r#"{snippet name="missing"}"#)
+            .is_err());
+        add_snippet(&store, "2", "nested", r#"{snippet name="child"}"#);
+        assert!(store.prepare_snippet(r#"{snippet name="nested"}"#).is_err());
+        add_snippet(&store, "3", "seam", "te}");
+        assert!(store
+            .prepare_snippet(r#"{da{snippet name="seam"}"#)
+            .is_err());
+        let p = store.prepare_snippet(r#"{snippet name="child"}"#).unwrap();
+        assert!(p
+            .render_quicklink(&["x".repeat(1024 * 1024), "b".into()], "", "", Some("c"))
             .is_err());
     }
 

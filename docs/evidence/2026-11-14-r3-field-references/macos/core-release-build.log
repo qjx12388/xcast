@@ -1,0 +1,36 @@
+    Blocking waiting for file lock on build directory
+   Compiling mio v1.2.4
+   Compiling socket2 v0.6.5
+   Compiling futures-sink v0.3.34
+   Compiling getrandom v0.2.17
+   Compiling slab v0.4.12
+   Compiling futures-io v0.3.34
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling ahash v0.8.12
+   Compiling serde_urlencoded v0.7.1
+   Compiling serde_json v1.0.154
+   Compiling curve25519-dalek v5.0.0
+   Compiling futures-channel v0.3.34
+   Compiling futures-util v0.3.34
+   Compiling ring v0.17.14
+   Compiling log v0.4.35
+   Compiling hashbrown v0.14.5
+   Compiling tokio v1.54.1
+   Compiling ed25519-dalek v3.0.0
+   Compiling hashlink v0.9.1
+   Compiling rusqlite v0.32.1
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling rustls-webpki v0.103.16
+   Compiling url v2.5.8
+   Compiling rustls v0.23.46
+   Compiling hyper v1.12.0
+   Compiling tower v0.5.3
+   Compiling tower-http v0.6.11
+   Compiling hyper-util v0.1.21
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.12.28
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `release` profile [optimized] target(s) in 11.49s

@@ -16,9 +16,7 @@ pub fn validate_local_entry(entry: &Entry) -> Result<()> {
     ensure!(entry.target.len() <= 1024 * 1024, "Content exceeds 1 MiB");
     match entry.kind {
         EntryKind::Quicklink => {
-            let fields = xcast_core::parse_quicklink_arguments(&entry.target)?;
-            let values: Vec<_> = fields.iter().map(|field| field.options.first().cloned().unwrap_or_else(|| "probe".to_string())).collect();
-            let probe = xcast_core::render_quicklink_arguments(&entry.target, &values)?;
+            let probe = xcast_core::quicklink_template_probe(&entry.target)?;
             validate_quicklink_url(&probe)?;
         }
         EntryKind::Note | EntryKind::Snippet => {}
@@ -177,6 +175,10 @@ mod tests {
         choices.target = r#"https://example.test/?q={argument options="雪 &%, tea"}"#.into();
         assert!(validate_local_entry(&choices).is_ok());
         choices.target = r#"https://example.test/?q={argument options="tea,,coffee"}"#.into();
+        assert!(validate_local_entry(&choices).is_err());
+        choices.target = r#"https://example.test/?q={snippet name="Saved Search"}&date={date format="yyyy MM"}"#.into();
+        assert!(validate_local_entry(&choices).is_ok());
+        choices.target = r#"{snippet name="Saved URL" | raw}"#.into();
         assert!(validate_local_entry(&choices).is_err());
         assert!(validate_quicklink_url(&entry.target).is_err());
         let rendered = xcast_core::render_quicklink_arguments(&entry.target, &[String::new()]).unwrap();

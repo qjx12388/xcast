@@ -1,0 +1,9 @@
+0047202757ef43f4b589118e9c399ce7682f0464319c992eb659234b5810ae8b  /target/release/xcast-launcher
+PASS: shared argument, uppercase reference, single URL encoding, UTC date and prepared snapshot
+PASS: raw modifier bypasses reference URL encoding
+PASS: Fixture Missing does not open or record usage
+PASS: Fixture Nested does not open or record usage
+PASS: Fixture Clipboard does not open or record usage
+PASS: Fixture Four does not open or record usage
+PASS: cancel preserves open calls and usage
+PASS: save accepts spaced reference/date attributes without lookup; missing reference fails on open; non-HTTP scheme rejected

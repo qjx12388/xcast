@@ -163,10 +163,23 @@ choice is selected automatically. Empty values use the existing default when
 present, even outside the choice list. These selection and validation policies
 are XCast behavior pending native comparison. Repeated named definitions must
 have matching attributes, including choices. See [argument-choice evidence](evidence/2026-11-14-r3-argument-options/README.md).
-Quicklink argument tokens also accept the pipe modifiers described below;
-other dynamic placeholders are not evaluated in Quicklinks.
-The portable client validates a rendered probe using an available choice when
-saving a template, then strictly validates the final HTTP(S) URL before opening;
+Quicklink targets also evaluate the supported date/time/day/datetime, UUID and
+clipboard tokens and `{snippet name="Name"}` through prepared snapshots. Referenced
+child arguments share the root form and count toward the three-input limit. The
+child renders as plain snippet content, then the reference's modifier chain runs,
+then the whole value is URL-component encoded once unless the reference uses
+`raw`. Root context/argument values receive the same field encoding. A child
+`raw` does not disable the enclosing reference's encoding; explicit
+`percent-encode` remains an additional transform. Inserted values are never
+reparsed. These layering decisions remain provisional until native comparison.
+macOS reads clipboard text through its existing privacy-aware adapter; portable
+Quicklinks reject original clipboard tokens before capturing the clock or opening
+a URL. AI Command reference quoting remains open. See the
+[field-reference evidence](evidence/2026-11-14-r3-field-references/README.md).
+The portable client validates an inert probe using an available argument choice
+when saving a template. The probe substitutes reference/context markers without
+looking up snippets or reading context; execution resolves names and validates
+child arguments. It then strictly validates the final HTTP(S) URL before opening;
 its preferred-application restriction remains. See [Quicklink argument checks](evidence/2026-11-14-r3-quicklink-arguments/README.md).
 Placeholder support is restricted to the listed body/target paths; snippet names
 and keywords are not templates.

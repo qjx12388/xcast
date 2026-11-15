@@ -237,8 +237,8 @@ and Auto Quit. Local launch/search remains available offline.
   keyword expansion, resolving before argument/context checks and retaining
   the resolved form snapshot. The documented leaf-only restriction is enforced;
   exact matching, ambiguity/errors and child-token evaluation remain native
-  reference gates. Extend and verify field-specific references in Quicklinks
-  and AI Commands separately. Continue rich editor, tags/filters, cursor,
+  reference gates. Quicklink field references now have a provisional implementation
+  below; verify their native behavior and extend AI Command fields separately. Continue rich editor, tags/filters, cursor,
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.
@@ -305,7 +305,13 @@ and Auto Quit. Local launch/search remains available offline.
   regional overrides, other unsupported fields and native output/error equivalence
   remain gates. macOS/Linux automated tests and release builds plus isolated Linux
   GUI checks passed; native macOS interaction and Windows acceptance remain open.
-  Next implement field-specific Quicklink/AI reference context and encoding;
+  The [Quicklink field-reference slice](evidence/2026-11-14-r3-field-references/README.md)
+  adds prepared leaf references in both clients, child arguments in the shared
+  three-input form, supported context tokens and URL-component encoding after
+  child rendering and reference modifiers. Save-time probes avoid context reads;
+  final targets retain each client's launch restrictions. Child expansion and
+  encoding layering remain provisional pending native comparison.
+  Next implement AI Command reference context and quoting;
   cursor/selection/browser/calculator context and rich content remain open.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab

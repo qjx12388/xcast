@@ -176,8 +176,14 @@ the preview lacks native privacy-marker/change checks. A `{clipboard}` string
 inserted as an argument/default remains literal. See the
 [per-workflow matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14)
 and [portable-copy evidence](evidence/2026-11-14-r3-portable-snippet-copy/README.md)
-for verification and remaining platform gates. Quicklinks accept HTTP(S) URLs
-only. Application/browser launches run off the GUI thread and show errors.
+for verification and remaining platform gates. Quicklinks now use prepared leaf
+snippet references and collect child arguments in the same three-input form.
+Child content renders before reference modifiers and whole-value URL encoding;
+root supported date/time/UUID context is encoded as well. Clipboard placeholders
+retain the unsupported-context boundary above. Save-time probes read no context
+and do not require referenced names to exist; execution validates the snapshot
+and final target. See [field-reference evidence](evidence/2026-11-14-r3-field-references/README.md).
+Quicklinks accept HTTP(S) URLs only. Application/browser launches run off the GUI thread and show errors.
 Select a non-calculator result and choose **Alias** to set its search alias.
 Save with Ctrl+Enter; save an empty field to remove the alias. Duplicate aliases
 are rejected without losing the draft or changing an existing command hotkey.

@@ -7115,7 +7115,11 @@ impl Launcher {
             return Ok(());
         }
         entry.target = if let Some(snippet) = &snippet {
-            text_expansion::render_prepared(snippet, &values, true)?
+            if entry.kind == EntryKind::Quicklink {
+                text_expansion::render_quicklink(snippet, &values)?
+            } else {
+                text_expansion::render_prepared(snippet, &values, true)?
+            }
         } else { argument_target(&entry, &values)? };
         // Execute the resolved copy, leaving the saved template intact.
         self.execute_entry(entry, launch, cx)?;
@@ -9506,7 +9510,7 @@ impl Launcher {
         let Some(mut entry) = self.entries.get(self.selected).cloned() else {
             return Ok(());
         };
-        let snippet = if entry.kind == EntryKind::Snippet {
+        let snippet = if matches!(entry.kind, EntryKind::Snippet | EntryKind::Quicklink) {
             Some(self.store.prepare_snippet(&entry.target)?)
         } else { None };
         if matches!(self.mode, Mode::FileSearch) && entry.kind == EntryKind::File {
@@ -9540,7 +9544,7 @@ impl Launcher {
             let fields = if entry.kind == EntryKind::ScriptCommand {
                 script_commands::load(&self.store, &entry)?.fields
             } else if entry.kind == EntryKind::Quicklink {
-                xcast_core::parse_quicklink_arguments(&entry.target)?
+                snippet.as_ref().context("quicklink snapshot unavailable")?.quicklink_arguments()?
             } else {
                 snippet.as_ref().context("snippet snapshot unavailable")?.arguments()?
             };
@@ -9598,6 +9602,9 @@ impl Launcher {
         #[cfg(target_os = "macos")]
         if entry.kind == EntryKind::Snippet {
             entry.target = text_expansion::render_prepared(snippet.as_ref().context("snippet snapshot unavailable")?, &[], true)?;
+        }
+        if entry.kind == EntryKind::Quicklink {
+            entry.target = text_expansion::render_quicklink(snippet.as_ref().context("quicklink snapshot unavailable")?, &[])?;
         }
         self.execute_entry(entry, launch, cx)
     }
