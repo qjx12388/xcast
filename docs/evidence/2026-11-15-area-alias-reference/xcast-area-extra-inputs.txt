@@ -1,0 +1,15 @@
+2 m² / 2 m
+2 cm² / 2 cm
+2 m² * 3 m
+2 m² * 3 m²
+2 cm² * 3 cm²
+2 ft² * 3 ft²
+2 cm * 3 cm²
+2 m * 3 cm²
+2 m / 2 m²
+2 m² / 2 ft²
+2 m² * 2 m² * 2 m
+sum(2 cm², 3 mm²)
+avg(2 hectares, 4 hectares)
+2 mm² * 3
+3 * 2 cm²

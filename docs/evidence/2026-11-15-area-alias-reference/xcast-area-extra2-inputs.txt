@@ -1,0 +1,9 @@
+2 m² * 3 cm²
+2 cm² * 3 m²
+2 ft² * 3 m²
+2 m² / 3 cm²
+2 cm² * 3
+2 km² * 3
+2 acres * 3
+sum(2 cm², 3 mm²)
+min(2 hectares, 3 acres)

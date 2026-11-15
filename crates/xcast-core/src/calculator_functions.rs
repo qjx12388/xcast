@@ -517,7 +517,14 @@ pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
     let (body, destination) = if let Some((body, dest)) = expression.rsplit_once(" to ") {
         (body, Some(dest.trim()))
     } else { (expression, None) };
-    let mut result = quantity_expression(body, 0)?;
+    let (mut result, trailing_plus) = if let Some(result) = quantity_expression(body, 0) {
+        (result, false)
+    } else {
+        let prefix = destination.is_none().then(|| body.trim_end().strip_suffix('+')).flatten()?;
+        let result = quantity_expression(prefix, 0)?;
+        if result.unit.is_none() { return None; }
+        (result, true)
+    };
     if !result.has_quantity { return None; }
     if result.unit.is_none() && destination.is_none() {
         if result.percent {
@@ -532,7 +539,7 @@ pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
         result.parts = vec![dest.to_owned()];
         result.unit = Some(dest.to_owned());
     }
-    format_quantity(&result, destination.is_some() || quantity_literal(body).is_none())
+    format_quantity(&result, trailing_plus || destination.is_some() || quantity_literal(body).is_none())
 }
 
 fn format_quantity(result: &Quantity, evaluated: bool) -> Option<String> {
@@ -598,6 +605,24 @@ pub(crate) fn calculate(expression: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{allows_legacy, calculate, claims};
+
+    #[test]
+    fn trailing_plus_on_top_level_unit_expression_matches_native() {
+        let fixture = include_str!("../../../docs/evidence/2026-11-15-r4-trailing-plus-reference/native.jsonl");
+        for line in fixture.lines() {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = record["expression"].as_str().unwrap();
+            if !matches!(input, "1 m/s + 2 m/s +" | "1 m/s + 2 m/s+ " | "1 m/s +" |
+                "1 m/s + 2 m/s ++" | "1 m/s + 2 m/s + -" | "1 m/s + 2 m/s + +" |
+                "1 m/s + 2 m/s + garbage" | "1 m/s + 2 m/s + to km/h" |
+                "(1 m/s + 2 m/s +)" | "(1 m/s + 2 m/s) +" | "1 m/s + (2 m/s +)" |
+                "1 m + 2 m +" | "1 m +" | "1 m/s + 2 s +" | "1 m/s + 2 m/s + 3 m/s +") { continue; }
+            let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+            }
+        }
+    }
 
     #[test]
     fn normalized_percentages_keep_their_type_through_arithmetic() {

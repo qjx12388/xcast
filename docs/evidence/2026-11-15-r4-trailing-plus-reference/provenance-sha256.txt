@@ -1,0 +1,4 @@
+9637e06e884533733365bb30ec29c314eb9f6fb1ef9ba7ad3e1eabcac0777dc9  crates/xcast-core/src/calculator_functions.rs
+3d3a835586ea134d129afcd75d8c944156ee49c389f356d4d5a00f4b605f3980  crates/xcast-core/src/calculator_dimensions.rs
+ef6120f2da6ed67f61bb827aa5f120d4c855926c0c9df99b83bb4b43eac62dd6  docs/evidence/2026-11-15-r4-engine-reference/probe.cjs
+a29e94e2a3ff793b0ce06882cf58b11b5a8b2285b45831ddb5ed5d3228458d11  /Applications/Raycast.app/Contents/Resources/macos-app_RaycastDesktopApp.bundle/Contents/Resources/backend/calculator-rs.darwin-arm64.node

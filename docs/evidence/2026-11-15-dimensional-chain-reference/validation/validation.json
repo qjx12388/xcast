@@ -1,0 +1,109 @@
+{
+  "captured": "2026-11-15",
+  "base_commit": "6d70c74",
+  "scope": "Measured scalar reciprocals, bounded integer unit powers, grouped exponents, terminal plus, dimensional chains, area aliases and mixed-length cancellation",
+  "reference_comparison": {
+    "original_grammar": {
+      "records": 92,
+      "matches_both_routes": 92
+    },
+    "addition": {
+      "records": 64,
+      "matches_both_routes": 64
+    },
+    "reciprocal": {
+      "records": 57,
+      "matches_both_routes": 54,
+      "excluded": 3
+    },
+    "power_and_precedence": {
+      "records": 68,
+      "matches_both_routes": 52,
+      "excluded": 16
+    },
+    "power_boundaries": {
+      "records": 23,
+      "matches_both_routes": 23
+    },
+    "grouped_exponents": {
+      "records": 16,
+      "matches_both_routes": 16
+    },
+    "power_composition": {
+      "records": 21,
+      "matches_both_routes": 19,
+      "excluded": 2
+    },
+    "chain": {
+      "records": 25,
+      "matches_both_routes": 25
+    },
+    "chain_precision": {
+      "records": 6,
+      "matches_both_routes": 5,
+      "excluded": 1
+    },
+    "area_and_feet": {
+      "records": 62,
+      "matches_both_routes": 61,
+      "excluded": 1
+    },
+    "cancellation": {
+      "records": 20,
+      "matches_both_routes": 19,
+      "excluded": 1
+    }
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 251,
+    "core_integration_test_functions": 9,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "5c6ebc1dcb40c3a036a073c61fd02100800f22231f2c2cc1eedbb21915ccb563",
+    "desktop_suite": "Not repeated for this core-only change; see earlier implicit-reference validation for desktop suite history."
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 249,
+    "core_integration_test_functions": 9,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "9382a2e9c39625c09bbfa4b69c514db108a2f9049ee0f5e9d5c80f1e4db6a142"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "source_identity": "23 root-relative frozen source/harness SHA256 records in source.sha256",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "gui": {
+    "status": "passed",
+    "positive_cases": 310,
+    "absence_checks": 59,
+    "app_routing_fixture_checks": 2,
+    "exit_code": 0,
+    "retries": 0,
+    "screenshots": 310,
+    "json_artifacts": 372,
+    "binary_sha256": "5c6ebc1dcb40c3a036a073c61fd02100800f22231f2c2cc1eedbb21915ccb563",
+    "harness_sha256": "4d5495d4387788d5c666b04fcead7d02902a64bc6d5ae5b2c6e038c5711d134f",
+    "artifacts": "macos/native"
+  },
+  "interrupted_pre_review_gui": {
+    "status": "incomplete",
+    "exit_code": 130,
+    "json_artifacts": 235,
+    "screenshots": 234,
+    "artifacts": "macos/pre-review-native",
+    "note": "Earlier binary; interrupted during screenshot after a source review found differences. Not an acceptance pass."
+  },
+  "limitations": [
+    "Finite native-engine corpora do not establish complete grammar or product fidelity",
+    "Three nested reciprocal forms and sixteen power/precedence records remain excluded",
+    "Two outer-addition power-composition records and one combined m9 rendering record remain excluded",
+    "Unit ratio followed by addition and repeated division remain excluded in the area/cancellation corpora",
+    "Only measured terminal-plus behavior covered; other trailing operators remain open",
+    "Locale/preferences, copied values, native Windows, dates and online services remain separate open gates"
+  ]
+}
