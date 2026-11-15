@@ -19,12 +19,13 @@ fn unit(text: &str) -> Option<Unit> {
     let normalized = normalized.split_once('/').map_or_else(|| normalized.clone(), |(a, b)| format!("{}/{}", a.trim(), b.trim()));
     let (dims, ratio, label) = match normalized.as_str() {
         "m/s" | "m/second" | "meter/second" | "meters/second" => ([1,0,-1], "1", "m/s"),
-        "km/h" => ([1,0,-1], "5/18", "km/h"),
-        "km/hour" | "kilometer/hour" | "kilometers/hour" => ([1,0,-1], "5/18", "km/hour"),
+        "km/h" | "km/hour" | "kilometer/hour" | "kilometers/hour" => ([1,0,-1], "5/18", if text.to_lowercase().contains(" per ") { "km/hour" } else { "km/h" }),
         "mph" | "mile/hour" | "miles/hour" => ([1,0,-1], "0.44704", "mph"),
         "ft/s" | "feet/second" | "foot/second" => ([1,0,-1], "0.3048", "ft/s"),
         "knot" | "knots" => ([1,0,-1], "463/900", "kn"),
-        "m2" | "square meter" | "square meters" | "sq m" => ([2,0,0], "1", "m²"),
+        "m2" | "square meter" | "square meters" | "square metre" | "square metres" | "sq m" => ([2,0,0], "1", "m²"),
+        "cm2" | "square centimeter" | "square centimeters" | "square centimetre" | "square centimetres" => ([2,0,0], "0.0001", "cm²"),
+        "mm2" => ([2,0,0], "0.000001", "mm²"),
         "ft2" | "square foot" | "square feet" | "sq ft" => ([2,0,0], "0.09290304", "ft²"),
         "km2" | "square kilometer" | "square kilometers" => ([2,0,0], "1000000", "km²"),
         "acre" | "acres" => ([2,0,0], "4046.8564224", "ac"),
@@ -52,7 +53,7 @@ fn unit(text: &str) -> Option<Unit> {
             let (kind, value, offset) = crate::conversion::exact_unit(&normalized)?;
             if !offset.is_zero() || kind == 3 { return None; }
             let (dims, label) = match kind {
-                0 => ([1,0,0], match normalized.as_str() { "m" | "meter" | "meters" => "m", "km" | "kilometer" | "kilometers" => "km", "ft" | "foot" | "feet" => "ft", "mi" | "mile" | "miles" => "mi", _ => return None }),
+                0 => ([1,0,0], match normalized.as_str() { "m" | "meter" | "meters" => "m", "km" | "kilometer" | "kilometers" => "km", "cm" | "centimeter" | "centimeters" => "cm", "ft" | "foot" | "feet" => "ft", "mi" | "mile" | "miles" => "mi", _ => return None }),
                 1 => ([0,1,0], match normalized.as_str() { "kg" | "kilogram" | "kilograms" => "kg", "g" | "gram" | "grams" => "g", _ => return None }),
                 4 => ([0,0,1], match normalized.as_str() { "s" | "sec" | "second" | "seconds" => "s", "h" | "hour" | "hours" => "hour", _ => return None }),
                 _ => return None,
@@ -81,7 +82,7 @@ fn specialized(u: &Unit) -> bool {
 
 pub(crate) fn specialized_quantity(input: &str) -> Option<(Number, String)> {
     let q = quantity(input)?;
-    matches!(q.unit.label.as_str(), "m/s" | "km/h" | "mph" | "m²" | "N" | "W")
+    matches!(q.unit.label.as_str(), "m/s" | "km/h" | "ft/s" | "mph" | "m²" | "ft²" | "N" | "W")
         .then_some((q.value, q.unit.label))
 }
 
@@ -145,7 +146,7 @@ pub(crate) fn calculate(input: &str) -> Option<String> {
                     match (dims, a.unit.label.as_str(), b.unit.label.as_str()) {
                         ([2,0,0], "m", "m" | "ft") => unit("m2")?,
                         ([1,0,-1], "m", "s") => unit("m/s")?,
-                        ([1,0,-1], "km", "hour") => unit("km/hour")?,
+                        ([1,0,-1], "km", "hour") => Unit { label: "km/hour".into(), ..unit("km/h")? },
                         ([1,0,-1], "km", "s") if operation == b'/' => Unit { dims, factor: factor("1000")?, label: "km/s".into() },
                         ([1,1,0], "kg", "m") if operation == b'*' => Unit { dims, factor: factor("1")?, label: "kg·m".into() },
                         _ => return None,
@@ -188,9 +189,9 @@ mod tests {
             "2 / 3 m", "2 / (3 m)", "2 m * 3 m * 4 m", "2 m * 3 m / 2 m",
             "2 m / (3 s * 2 s)", "(2 m / 3 s) * 2 s", "2 m * 3 s / 2 s",
             "2 m ^ 2", "(2 m) ^ 2", "2 m^4", "2 m^-1", "2 m^0",
-            "2 m² to cm²", "2 m^2 to cm^2", "2 m/s * 3 s",
+            "2 m/s * 3 s",
             "2 m/s * 3 s * 4", "2 kg * 3 m / 2 s",
-            "2 kg * 3 m / 2 s^2", "1 N * 2 m", "1 W * 2 s", "1 m * 2 m to cm²",
+            "2 kg * 3 m / 2 s^2", "1 N * 2 m", "1 W * 2 s",
             "2 / 3 m/s", "2 / (3 m/s)", "3 m/s * 2 m", "3 m/s * 2 s", "3 m/s / 2 s",
         ];
         let mut count = 0;
@@ -208,16 +209,14 @@ mod tests {
                 count += 1;
             }
         }
-        assert_eq!((count, matches, unsupported.len()), (92, 66, 26));
+        assert_eq!((count, matches, unsupported.len()), (92, 69, 23));
         for input in ["3 kg/m³ * 2", "3 m/s / 0", "3 m/s * 2 to kg", "3 m/s * 2 to unknown", "3 m/s * 2 s", "3 MB/s * 2"] {
             assert!(crate::search::calculator_entry(input).is_none(), "{input}");
         }
     }
     #[test]
     fn native_compound_addition_shared_routes() {
-        let unsupported = ["1 m² + 2 ft² + 3 m²", "1 m/s + 1 ft/s + 1 km/h", "2 ft² * 2", "2 ft/s * 2",
-            "1 ft² + 2 m² + 3 ft²", "1 ft/s + 2 m/s + 3 ft/s", "1 km/hour + 2 m/s + 3 km/hour",
-            "1 m² + 2 ft² + 3 m² to ft²", "1 m/s + 2 m/s +"];
+        let unsupported = ["1 m/s + 2 m/s +"];
         let mut count = 0;
         let mut matched = 0;
         for data in [include_str!("../../../docs/evidence/2026-11-15-r4-compound-addition-reference/native.jsonl"),
@@ -233,13 +232,10 @@ mod tests {
                 count += 1;
             }
         }
-        assert_eq!((count, matched, unsupported.len()), (64, 55, 9));
+        assert_eq!((count, matched, unsupported.len()), (64, 63, 1));
     }
     #[test]
     fn specialized_formatting_native_shared_routes() {
-        let unsupported = ["0.0000001 ft² * 2", "0.000000001 ft² * 2", "1000000000000 ft² * 2",
-            "2 ft² * 2", "2 ft/s * 2", "2 km/hour * 2", "2 km/hour / 2", "2 * 3 km/hour",
-            "1 km/hour + 2 m/s + 3 km/hour", "(1 km/hour + 2 m/s) * 2", "1 km/hour * 2 to km/h"];
         let mut count = 0;
         let mut matched = 0;
         for data in [include_str!("../../../docs/evidence/2026-11-15-r4-compound-format-reference/native.jsonl"),
@@ -248,16 +244,26 @@ mod tests {
                 let v: serde_json::Value = serde_json::from_str(line).unwrap();
                 let input = v["expression"].as_str().unwrap();
                 let native = v.pointer("/response/evaluation/description").and_then(|v| v.as_str()).unwrap();
-                let expected = if unsupported.contains(&input) { None } else if input == "1 km/hour + 2 m/s" {
-                    Some("8.2 km/hour")
-                } else if input == "0.0000001 m * 1" { Some("0.0000001 m") } else { matched += 1; Some(native) };
+                let expected = Some(native);
+                matched += 1;
                 for query in [input.to_owned(), format!("= {input}")] {
                     assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), expected, "{query}");
                 }
                 count += 1;
             }
         }
-        assert_eq!((count, matched, unsupported.len()), (62, 49, 11));
+        assert_eq!((count, matched), (62, 62));
+    }
+    #[test]
+    fn native_compound_aliases_shared_routes() {
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-compound-aliases/native.jsonl").lines() {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = v["expression"].as_str().unwrap();
+            let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str()).unwrap();
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), Some(expected), "{query}");
+            }
+        }
     }
     #[test]
     fn specialized_large_format_boundaries_match_native() {
@@ -333,6 +339,17 @@ mod tests {
             assert_eq!(calculate(input), None, "{input}");
         }
         assert_eq!(calculate("1 m / s to km / h").as_deref(), Some("3.6 km/h"));
+    }
+    #[test]
+    fn square_centimeter_native_shared_routes() {
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-square-centimeter-reference/results.jsonl").lines() {
+            let record: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = record["expression"].as_str().unwrap();
+            let expected = record.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|e| e.title).as_deref(), expected, "{query}");
+            }
+        }
     }
     #[test]
     fn measured_dimensions() {

@@ -251,6 +251,8 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     } else if crate::calculator_rates::claims(expression) {
         let result = crate::calculator_rates::calculate(expression)?;
         (result.clone(), result)
+    } else if let Some(result) = crate::calculator_functions::standalone_meters(expression) {
+        (result.clone(), result)
     } else if crate::calculator_dimensions::claims(expression) {
         let result = crate::calculator_dimensions::calculate(expression)
             .or_else(|| crate::calculator_functions::quantity_calculate(expression))?;

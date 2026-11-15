@@ -499,6 +499,20 @@ fn display_unit(unit: &str, singular: bool) -> &str {
     }
 }
 
+pub(crate) fn standalone_meters(expression: &str) -> Option<String> {
+    let mut quantity = quantity_literal(expression)?;
+    let first = quantity.parts.first()?.to_ascii_lowercase();
+    if !matches!(first.as_str(), "m" | "meter" | "meters")
+        || quantity.parts.len() > 2
+        || quantity.parts.get(1).is_some_and(|unit| !unit.eq_ignore_ascii_case("cm")) {
+        return None;
+    }
+    quantity.value = in_unit(&quantity.value, &first, "ft")?;
+    quantity.unit = Some("ft".to_owned());
+    quantity.parts = vec!["ft".to_owned(), "in".to_owned()];
+    format_quantity(&quantity, false)
+}
+
 pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
     let (body, destination) = if let Some((body, dest)) = expression.rsplit_once(" to ") {
         (body, Some(dest.trim()))
@@ -518,11 +532,17 @@ pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
         result.parts = vec![dest.to_owned()];
         result.unit = Some(dest.to_owned());
     }
+    format_quantity(&result, destination.is_some() || quantity_literal(body).is_none())
+}
+
+fn format_quantity(result: &Quantity, evaluated: bool) -> Option<String> {
     let first = result.unit.as_deref()?;
     if result.parts.len() == 1 {
         if let Some(label) = crate::calculator_dimensions::specialized_unit(first) { return Some(format!("{} {label}", crate::calculator_money::format_specialized_unit(&result.value)?)); }
-        if first == "deg" { return Some(format!("{}°", crate::calculator_money::format_number(&result.value)?)); }
-        return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first, result.value.abs() == Number::from_integer(1.into()))));
+        let number = if evaluated { crate::calculator_money::format_specialized_unit(&result.value)? }
+            else { crate::calculator_money::format_number(&result.value)? };
+        if first == "deg" { return Some(format!("{number}°")); }
+        return Some(format!("{number} {}", display_unit(first, result.value.abs() == Number::from_integer(1.into()))));
     }
     let sign = if result.value.is_negative() { "-" } else { "" };
     let mut remaining = result.value.abs();

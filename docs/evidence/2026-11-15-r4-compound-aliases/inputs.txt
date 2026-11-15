@@ -1,0 +1,16 @@
+2 ft² * 2
+2 ft2 * 2
+2 square feet * 2
+2 ft/s * 2
+2 feet/second * 2
+2 km/hour * 2
+2 kilometers/hour * 2
+1 km/hour + 2 m/s
+1 km/hour + 2 m/s + 3 km/hour
+(1 km/hour + 2 m/s) * 2
+1 km/hour * 2 to km/h
+1 ft² + 2 m² + 3 ft²
+1 ft/s + 2 m/s + 3 ft/s
+1 m² + 2 ft² + 3 m²
+1 m/s + 1 ft/s + 1 km/h
+10 km / 2 h

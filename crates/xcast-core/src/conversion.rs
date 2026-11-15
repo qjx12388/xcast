@@ -88,7 +88,7 @@ pub(crate) fn exact_conversion(expression: &str) -> Option<(String, String)> {
         "d" | "day" | "days" => if singular { "day" } else { "days" },
         _ => words[3],
     };
-    Some((crate::calculator_money::format_number(&value)?, label.to_owned()))
+    Some((crate::calculator_money::format_specialized_unit(&value)?, label.to_owned()))
 }
 
 /// Convert `10 km to mi` or `32 F in C`. Bare gallon/ounce volume
@@ -132,6 +132,27 @@ pub fn format_conversion(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evaluated_single_unit_formatting_matches_native() {
+        let inputs = ["0.0000001 m * 1", "0.000001 m * 1", "0.00000001 m * 1",
+            "0.0000001 m + 0 m", "0.0000001 kg * 1", "0.0000001 s * 1", "0.0000001 °C * 1",
+            "1000000000000 m * 1", "100000000000000000 m * 1", "100000000000000001 m * 1",
+            "-0.0000001 m * 1", "0.0000001 m to cm", "0.0000001 m to m", "0.000000001 m to m",
+            "0.0000001 m * 1 to m", "0.0000001 m + 0", "0.0000001 m / 1",
+            "0.0000001 h + 0 h", "0.0000001 m * 1 to cm", "100000000000000001 m to m",
+            "0.000000001 m to cm", "-100000000000000001 m * 1", "100000000000000000 m to m",
+            "0.0000001 s", "0.0000001 USD * 1"];
+        let fixture = include_str!("../../../docs/evidence/2026-11-15-r4-ordinary-format-reference/native.jsonl");
+        for input in inputs {
+            let row = fixture.lines().map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+                .find(|v| v["expression"] == input).unwrap();
+            let expected = row.pointer("/response/evaluation/description").and_then(|v| v.as_str()).unwrap();
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), Some(expected), "{query}");
+            }
+        }
+    }
 
     #[test]
     fn length_mass_volume_and_affine_temperature() {
@@ -179,7 +200,7 @@ mod tests {
     #[test]
     fn calculator_conversion_preserves_large_values_and_affine_precision() {
         for (expression, expected, unit) in [
-            ("9007199254740993 m to cm", "900.7199254741P", "cm"),
+            ("9007199254740993 m to cm", "9.0071992547e17", "cm"),
             ("212.000000018 F to C", "100.00000001", "°C"),
             ("-459.67 F to K", "0", "K"),
         ] {

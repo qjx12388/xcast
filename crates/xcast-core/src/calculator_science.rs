@@ -332,7 +332,6 @@ mod tests {
     fn semantics_native_routes() {
         let mut failures = Vec::new();
         let mut count = 0;
-        let mut ordinary_length_mismatch = 0;
         for data in [include_str!("../../../docs/evidence/2026-11-15-r4-science-semantics/native.jsonl"), include_str!("../../../docs/evidence/2026-11-15-r4-science-semantics/followup-native.jsonl")] {
             for line in data.lines() {
                 let v: serde_json::Value = serde_json::from_str(line).unwrap();
@@ -341,17 +340,11 @@ mod tests {
                 count += 1;
                 for query in [input.to_string(), format!("= {input}")] {
                     let actual = crate::search::calculator_entry(&query).map(|entry| entry.title);
-                    if input == "1 M" {
-                        // Existing length formatting remains owned by the ordinary route.
-                        assert_eq!(actual.as_deref(), Some("1 m"));
-                        assert_eq!(expected, Some("3 feet 3.3700787402 inches"));
-                        ordinary_length_mismatch += 1;
-                    } else if actual.as_deref() != expected { failures.push(format!("{query}: {actual:?}, expected {expected:?}")); }
+                    if actual.as_deref() != expected { failures.push(format!("{query}: {actual:?}, expected {expected:?}")); }
                 }
             }
         }
         assert_eq!(count, 90);
-        assert_eq!(ordinary_length_mismatch, 2);
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
     #[test]

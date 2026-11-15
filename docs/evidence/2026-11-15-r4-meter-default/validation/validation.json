@@ -1,0 +1,86 @@
+{
+  "captured": "2026-11-15",
+  "base_commit": "617edeb",
+  "scope": "Measured compound aliases, single-unit evaluated formatting, standalone meter defaults, and centimeter/millimeter area conversions",
+  "reference_comparison": {
+    "original_grammar": {
+      "records": 92,
+      "matches_both_routes": 69,
+      "unsupported_native_successes": 23
+    },
+    "addition": {
+      "records": 64,
+      "matches_both_routes": 63,
+      "unsupported_native_successes": 1
+    },
+    "format": {
+      "records": 62,
+      "matches_both_routes": 62
+    },
+    "aliases": {
+      "records": 16,
+      "matches_both_routes": 16
+    },
+    "meter_default": {
+      "native_records_per_locale": 35,
+      "native_locales": 5,
+      "implemented_locale": "en-US",
+      "implemented_records_both_routes": 35
+    },
+    "ordinary_format": {
+      "selected_records": 25,
+      "matches_both_routes": 25
+    },
+    "area": {
+      "records": 25,
+      "matches_both_routes": 25
+    },
+    "science_semantics": {
+      "records": 90,
+      "matches_both_routes": 90
+    }
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 238,
+    "core_integration_test_functions": 9,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "4b1ad87539f36ac2970bc2d752729356cdab2f356f5a392328c99f41ca12dbfa",
+    "desktop_suite": "Not repeated for this core-only change. Earlier 338 passes plus one OAuth worker timeout, isolated retry passed; see implicit-reference validation."
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 236,
+    "core_integration_test_functions": 9,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "14695d824b00d1a4796d438f6feceac26aae1e3af98452e4f4949f88e604d8bd"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "source_identity": "23 root-relative frozen source/harness SHA256 records in source.sha256",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "gui": {
+    "status": "passed",
+    "positive_cases": 271,
+    "absence_checks": 50,
+    "app_routing_fixture_checks": 2,
+    "exit_code": 0,
+    "retries": 0,
+    "screenshots": 271,
+    "json_artifacts": 324,
+    "binary_sha256": "4b1ad87539f36ac2970bc2d752729356cdab2f356f5a392328c99f41ca12dbfa",
+    "harness_sha256": "f9edb87bb7dd3afc0dc285c7e294dbd51c36e3d39d29ce19491aada186b935fa",
+    "artifacts": "macos/native"
+  },
+  "limitations": [
+    "Finite engine corpora do not establish full fidelity",
+    "Standalone defaults limited to m/M/meter/meters with optional cm compound; preference and locale behavior unverified",
+    "General cm² scalar arithmetic remains unsupported; only measured area conversions claimed",
+    "One malformed trailing-plus addition is accepted natively but absent in XCast",
+    "Reciprocal, power, and remaining general dimensional grammar remain unsupported"
+  ]
+}

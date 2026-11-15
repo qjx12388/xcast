@@ -253,7 +253,25 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('compound-cutoff-exact', '100000000000000000 m/s', '100P m/s'),
          ('compound-cutoff-above', '100000000000000000.1 m/s', '1e17 m/s'),
          ('compound-cutoff-negative', '-100000000000000001 m/s', '-1e17 m/s'),
-         ('compound-horsepower-regression', '100000000000000000000 watt to horsepower', '1.3410220896e17 hp')]
+         ('compound-horsepower-regression', '100000000000000000000 watt to horsepower', '1.3410220896e17 hp'),
+         ('alias-square-feet', '2 square feet * 2', '4 ft²'),
+         ('alias-speed-chain', '1 ft/s + 2 m/s + 3 ft/s', '10.56167979 ft/s'),
+         ('alias-hour-chain', '1 km/hour + 2 m/s + 3 km/hour', '11.2 km/h'),
+         ('alias-derived-rate', '10 km / 2 h', '5 km/hour'),
+         ('meter-default-lower', '1 m', '3 feet 3.3700787402 inches'),
+         ('meter-default-upper', '1 M', '3 feet 3.3700787402 inches'),
+         ('meter-default-compound', '1 m 1 cm', '3 feet 3.7637795276 inches'),
+         ('meter-parenthesized', '(1 m)', '1 m'),
+         ('meter-arithmetic', '1 m * 1', '1 m'),
+         ('ordinary-small-evaluated', '0.0000001 m * 1', '1e-7 m'),
+         ('ordinary-small-conversion', '0.000000001 m to cm', '1e-7 cm'),
+         ('ordinary-large-conversion', '9007199254740993 m to cm', '9.0071992547e17 cm'),
+         ('ordinary-large-boundary', '100000000000000001 m * 1', '1e17 m'),
+         ('area-centimeter-conversion', '2 m² to cm²', '20,000 cm²'),
+         ('area-centimeter-reverse', '1 cm² to m²', '0.0001 m²'),
+         ('area-centimeter-product', '2 cm * 3 cm to cm²', '6 cm²'),
+         ('area-centimeter-small', '1 cm² to km²', '1e-10 km²'),
+         ('area-centimeter-alias', '1 square centimetre to m²', '0.0001 m²')]
 
 INVALID_CASES = [
     ('expanded-invalid-asin', 'asin(1.1)'),
@@ -304,6 +322,8 @@ INVALID_CASES = [
     ('compound-add-incompatible', '1 m/s + 2 m'),
     ('compound-add-divide-zero', '1 m/s + 2 m/s / 0'),
     ('compound-add-density-rejected', '1 kg/m³ + 2 kg/m³ + 3 kg/m³'),
+    ('area-centimeter-incompatible', '1 cm² to m'),
+    ('area-meter-incompatible', '1 m² to cm'),
 ]
 
 def run(*args, **kwargs):
