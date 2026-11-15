@@ -25,8 +25,11 @@ Navigation, mouse clicks, focus changes, modified shortcuts and keyboard input
 source changes also reset matching. Commands using ⌘/Control/Option and held-key
 repeat do not expand.
 
-`{date}` and `{time}` in a body expand at trigger time in the local time zone
-as `yyyy-MM-dd` and `HH:mm:ss`. `{uuid}` generates an uppercase UUID v4 for
+`{date}`, `{time}`, `{day}` and `{datetime}` expand at trigger time in the local
+time zone. Defaults use medium date, short time and full weekday styles. On macOS,
+they honor current system regional preferences; portable clients use ICU locale
+defaults. Explicit `locale` overrides and custom `format` patterns are described
+below. `{uuid}` generates an uppercase UUID v4 for
 each occurrence at trigger time, including a fresh value on subsequent expansions.
 This follows the UUID token documented in the
 [Raycast manual](https://manual.raycast.com/dynamic-placeholders); its uppercase
@@ -136,7 +139,8 @@ therefore open.
 | Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Prompts and substitutes once |
 | Argument `options` choices | Choice form; native insertion unverified | Choice form; native GUI unverified | Choice form; Linux isolated GUI checked, Windows unverified |
 | Pipe modifiers on arguments and simple date/time/clipboard/UUID tokens | Shared transforms; native insertion unverified | Shared transforms; native GUI unverified | Shared transforms; clipboard still unsupported |
-| `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
+| `{date}`, `{time}`, `{day}`, `{datetime}` | System regional defaults; native insertion unverified | System regional defaults; native GUI unverified | ICU locale defaults; Linux isolated GUI checked, Windows unverified |
+| Quoted date/time `locale` attribute | Shared ICU renderer; native insertion unverified | Shared ICU renderer; native GUI unverified | Shared ICU renderer; Linux isolated GUI checked, Windows unverified |
 | Date/time `offset` attribute | Shared checked calendar arithmetic; native insertion unverified | Shared arithmetic; native GUI unverified | Shared arithmetic; Windows unverified |
 | Date/time `format` attribute | Shared renderer tested; native GUI open | Isolated GUI passed | Shared ICU4X formatting; Windows unverified |
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
@@ -179,16 +183,46 @@ production renders re-resolve shifted civil times in that zone; DST gaps and fol
 fail explicitly. Without a resolvable named zone, plain date/time and civil offsets
 use the local clock snapshot. These
 arithmetic and error policies are provisional pending native comparison. All
-tokens in a rendering use one captured instant, locale and optional zone. Pipe transforms
+tokens in a rendering use one captured instant, locale identifier and optional zone.
+macOS default formatters read regional preferences at rendering time. Pipe transforms
 run after formatting or offset, and reference transforms run after child rendering.
 
-Recognized offset or format tokens with malformed values, duplicate attributes or
-overflow fail without a copy. Unknown attributes without nested braces, including
-`locale` and `offset =`, keep the unsupported token literal; unsupported
+Recognized date/time attributes with malformed values, duplicate attributes or
+overflow fail without a copy. Unknown attributes without nested braces, such as
+`other="x"` and `offset =`, keep the unsupported token literal; unsupported
 attributes containing braces fail before clock or clipboard reads. XCast does not
-apply an offset while ignoring another attribute. `{datetime}`, `{day}`, locale
-selection and system-preference default formats remain open. Plain `{date}` and
-`{time}` keep their existing fixed formats. See the [offset reference](evidence/2026-11-14-r3-date-offsets/README.md).
+apply an offset while ignoring another attribute. See the
+[offset reference](evidence/2026-11-14-r3-date-offsets/README.md).
+
+### Locale and regional defaults
+
+All four tokens accept a double-quoted locale, for example
+`{date locale="fr-FR"}` → `15 juin 2022` for June 15, 2022, or
+`{time locale="en-US-u-hc-h23"}` → `13:44` for 13:44. `{day}` uses a full weekday;
+`{datetime}` combines medium date and short time. Locale and offset may appear in
+either order; `format` and `locale` together are rejected. Arguments, defaults and
+clipboard text remain literal, and reference modifiers run after child formatting.
+
+Locale identifiers must use hyphens. Malformed identifiers, unknown languages and
+unsupported calendar/hour-cycle preferences fail before context acquisition;
+expansion/copy is cancelled without changing the clipboard or usage. Supported
+languages are approximated by bundled CLDR quarter data and locale fallback, not
+an exact inventory of operating-system locales. ICU4X accepts `h11`, `h12` and
+`h23` hour cycles but rejects `u-hc-h24`; unrecognized non-formatting extensions
+may be ignored. Locale-selected calendars convert the captured ISO date; offset
+arithmetic remains Gregorian wall-calendar arithmetic. These support and error
+policies need native Raycast comparison.
+
+Captured production clocks use macOS CoreFoundation for defaults without `locale`
+or `format`, honoring regional overrides including the 12/24-hour preference.
+Explicit locales use ICU4X on every platform; Linux/Windows defaults also use
+ICU4X with the captured UI/message locale, so platform regional overrides remain
+open there. Named zones use the captured instant; unresolved POSIX/TZif zones
+preserve captured wall time, including offsets. The legacy core string API keeps
+plain date/time strings unchanged; new day/datetime behavior uses UTC and `en-US`.
+Deterministic RFC3339 clocks use ICU defaults for reproducible tests. Exact native
+styles, parsing, locale support and interaction are not established by accepting
+the documented syntax. See the [locale evidence](evidence/2026-11-14-r3-date-locale/README.md).
 
 ### Custom date/time formats
 
@@ -214,7 +248,7 @@ CLDR 49 Gregorian names for 657 locales, matching ICU4X's data version. `Q` uses
 format names and `q` uses stand-alone names. Exact canonical locale names take
 precedence over ICU4X fallback; Unicode extensions do not change the quarter-name
 lookup. These remain Gregorian quarters. See the [source and generator](../crates/xcast-core/data/README.md). Locale selection uses
-`sys-locale` UI/message language (Windows preferred UI languages; Unix
+`sys-locale` UI/message language for custom formats and portable defaults (Windows preferred UI languages; Unix
 `LANGUAGE`/`LC_MESSAGES`), not a verified regional or `LC_TIME` preference.
 Absent, `C` or `POSIX` locale falls back to `en-US`. On Unix, a valid IANA
 `TZ` override is used, including a leading `:`. A valid local `TZ` that cannot
@@ -222,8 +256,9 @@ be resolved to an IANA zone supports plain date/time and civil offsets through
 the local clock snapshot, but custom formatting returns an error. Unsupported letters or widths and invalid quotes fail before context
 acquisition. Patterns are limited
 to 1,024 UTF-8 bytes and formatted output to 1 MiB. The legacy core string API
-uses UTC and `en-US`; production clients capture the local environment. Library locale fallback, regional system preference behavior and native Raycast
-equivalence are unverified. Every letter/width in the manual's documented table
+uses UTC and `en-US`; production clients capture the local environment. Library locale fallback and native Raycast equivalence remain unverified. Custom
+formats use the captured locale identifier rather than macOS regional overrides;
+`format` cannot be combined with `locale` on any of the four date/time tokens. Every letter/width in the manual's documented table
 is now accepted, including `QQQ` and `QQQQ`; accepting the table does not establish
 identical output. Other unsupported pattern fields remain open. See the
 [textual-quarter evidence](evidence/2026-11-14-r3-date-quarters/README.md).

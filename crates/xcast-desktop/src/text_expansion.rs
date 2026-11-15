@@ -548,4 +548,117 @@ mod tests {
         assert_eq!(expander.status, "Text Expansion paused");
         assert_eq!(unsafe { libc::kill(pid as i32, 0) }, -1);
     }
+    #[test]
+    fn localized_dates_share_context_in_copy_and_keyword_snapshots() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "localized-clock".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Localized clock".into(), subtitle: String::new(),
+            target: r#"{date locale="fr-FR" offset="+1d"}|{time locale="en-US-u-hc-h23"}|{day locale="en-US" offset="+1d"}|{datetime format="yyyy-MM-dd HH:mm" offset="+1d"}|{argument default="{clipboard}"}"#.into() };
+        store.upsert(&child).unwrap();
+        let parent = xcast_core::Entry {
+            id: "localized-parent".into(),
+            kind: xcast_core::EntryKind::Snippet,
+            title: "Localized parent".into(),
+            subtitle: String::new(),
+            target: r#"{snippet name="Localized clock" | uppercase}"#.into(),
+        };
+        store.upsert(&parent).unwrap();
+        store
+            .set_snippet_keyword("localized-parent", ";localized")
+            .unwrap();
+        let records = store.snippet_expansions().unwrap();
+        let prepared = records
+            .iter()
+            .find(|record| record.keyword == ";localized")
+            .unwrap()
+            .prepared
+            .as_ref()
+            .unwrap();
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        for copy in [true, false] {
+            let mut calls = 0;
+            let result = render_prepared_with_context(
+                prepared,
+                &[String::new()],
+                copy,
+                || {
+                    calls += 1;
+                    xcast_core::SnippetClock::from_rfc3339("2022-06-14T13:44:00Z", "UTC", "en-US")
+                },
+                || panic!("literal clipboard must not be read"),
+            )
+            .unwrap();
+            assert_eq!(
+                result,
+                "15 JUIN 2022|13:44|WEDNESDAY|2022-06-15 13:44|{CLIPBOARD}"
+            );
+            assert_eq!(calls, 1);
+        }
+    }
+
+    #[test]
+    fn localized_dates_validate_before_clock_or_clipboard_access() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for name in ["date", "time", "day", "datetime"] {
+            let template = format!("{{{name}}}");
+            let prepared = store.prepare_snippet(&template).unwrap();
+            assert!(prepared.uses_clock().unwrap(), "{template}");
+            let result = render_prepared_with_context(
+                &prepared,
+                &[],
+                false,
+                || bail!("clock requested"),
+                || panic!("no clipboard token"),
+            );
+            assert!(
+                result.unwrap_err().to_string().contains("clock requested"),
+                "{template}"
+            );
+        }
+        for template in [
+            r#"{date locale="en_US"} {clipboard}"#,
+            r#"{day locale="not_a_locale"} {clipboard}"#,
+            r#"{datetime locale="fr-FR" format="yyyy"} {clipboard}"#,
+            r#"{date} {day locale="not_a_locale"} {clipboard}"#,
+        ] {
+            let result = store.prepare_snippet(template).and_then(|prepared| {
+                render_prepared_with_context(
+                    &prepared,
+                    &[],
+                    false,
+                    || panic!("invalid locale must fail before clock"),
+                    || panic!("invalid locale must fail before clipboard"),
+                )
+            });
+            assert!(result.is_err(), "{template}");
+        }
+        let literal = r#"{datetime locale="fr-FR"} {clipboard}"#;
+        let prepared = store
+            .prepare_snippet(r#"{argument default="{datetime locale=\"fr-FR\"} {clipboard}"}"#)
+            .unwrap();
+        assert_eq!(
+            render_prepared_with_context(
+                &prepared,
+                &[String::new()],
+                false,
+                || panic!("literal clock"),
+                || panic!("literal clipboard")
+            )
+            .unwrap(),
+            literal
+        );
+        let prepared = store.prepare_snippet("{argument}").unwrap();
+        assert_eq!(
+            render_prepared_with_context(
+                &prepared,
+                &[literal.into()],
+                true,
+                || panic!("literal clock"),
+                || panic!("literal clipboard")
+            )
+            .unwrap(),
+            literal
+        );
+    }
 }

@@ -1,0 +1,7 @@
+3cb1502862039e94496e0cad793a75f41b5832c83b8da84f6a96fa421372002e  /target/release/xcast-launcher
+TZ=UTC LC_ALL=C.UTF-8 LANGUAGE=fr-FR
+PASS: child modifier, inert argument default/input, saved templates
+PASS: explicit French date/day/datetime and en-US h23 time
+PASS: locale and relative offsets in both attribute orders
+PASS: custom datetime and captured-locale default date/day
+PASS: cancellation and invalid/conflicting locales preserve clipboard and usage

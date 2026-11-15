@@ -296,12 +296,16 @@ and Auto Quit. Local launch/search remains available offline.
   the subsequent [textual-quarter slice](evidence/2026-11-14-r3-date-quarters/README.md)
   adds the remaining documented widths `QQQ`/`QQQQ`, plus stand-alone `qqq`/`qqqq`,
   from bundled CLDR 49 data with canonical locale lookup and fallback. All
-  documented widths are accepted; other unsupported fields, locale attributes,
-  regional system preferences and native output equivalence remain open. macOS/Linux automated tests and release builds, plus isolated Linux
-  GUI checks, passed. Native macOS interaction and Windows acceptance remain open. Next
-  implement documented locale attributes and `{day}`/`{datetime}` with explicit
-  calendar/hour-cycle behavior and invalid-locale policy, then field-specific
-  Quicklink/AI reference context and encoding;
+  documented widths are accepted. The subsequent
+  [locale/defaults slice](evidence/2026-11-14-r3-date-locale/README.md) implements
+  quoted locale attributes, `{day}`/`{datetime}`, locale-selected calendars and
+  hour cycles, offset combinations and format/locale rejection. macOS defaults
+  honor system regional preferences through CoreFoundation; explicit locales and
+  portable defaults use ICU4X. Locale inventory approximation, `h24`, portable
+  regional overrides, other unsupported fields and native output/error equivalence
+  remain gates. macOS/Linux automated tests and release builds plus isolated Linux
+  GUI checks passed; native macOS interaction and Windows acceptance remain open.
+  Next implement field-specific Quicklink/AI reference context and encoding;
   cursor/selection/browser/calculator context and rich content remain open.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab

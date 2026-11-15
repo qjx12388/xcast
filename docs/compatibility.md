@@ -10,6 +10,26 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Date locales and regional defaults (partial R3)
+
+Both snippet-copy clients and the shared macOS keyword renderer now recognize
+`{date}`, `{time}`, `{day}` and `{datetime}` with quoted `locale` and optional
+offset attributes in either order. Locale cannot combine with a custom format.
+The shared ICU4X renderer supports the documented French date and `h23` examples,
+calendar conversion, references, modifier chains and inert inserted values.
+Malformed/unsupported locale input fails before context reads or copy side effects.
+
+macOS default formatting uses CoreFoundation current regional preferences;
+explicit locales and portable defaults use ICU4X medium date/short time/full
+weekday styles. Isolated CoreFoundation outputs match Foundation probes, including
+the host's 24-hour override, but do not establish Raycast runtime equivalence.
+Locale support is approximated by CLDR quarter inventory and fallback; `h24` is
+rejected, some unrelated Unicode extensions may be ignored, and portable regional
+overrides remain open. macOS/Linux tests and release builds plus isolated Linux
+GUI checks passed. Native macOS insertion and Windows verification remain open;
+the user elected to leave Windows open after Actions billing limits. See the
+[locale evidence and limitations](evidence/2026-11-14-r3-date-locale/README.md).
+
 ### 2026-11-14 — Textual quarter formats (partial R3)
 
 Both snippet-copy clients and the shared macOS keyword renderer now accept

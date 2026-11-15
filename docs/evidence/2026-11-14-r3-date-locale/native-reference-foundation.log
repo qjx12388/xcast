@@ -1,0 +1,51 @@
+Foundation.current.identifier=en_US
+Foundation.current.calendar=gregorian
+Foundation.current.timeZone=America/Los_Angeles
+Foundation.current.hourCycle=zeroToTwentyThree
+locale=en-US resolvedIdentifier=en-US calendar=gregorian hourCycle=oneToTwelve
+  short date="6/15/22" time="1:44 PM" datetime="6/15/22, 1:44 PM"
+  medium date="Jun 15, 2022" time="1:44:00 PM" datetime="Jun 15, 2022 at 1:44:00 PM"
+  long date="June 15, 2022" time="1:44:00 PM GMT" datetime="June 15, 2022 at 1:44:00 PM GMT"
+  full date="Wednesday, June 15, 2022" time="1:44:00 PM Greenwich Mean Time" datetime="Wednesday, June 15, 2022 at 1:44:00 PM Greenwich Mean Time"
+  weekday="Wednesday"
+locale=fr-FR resolvedIdentifier=fr-FR calendar=gregorian hourCycle=zeroToTwentyThree
+  short date="15/06/2022" time="13:44" datetime="15/06/2022 13:44"
+  medium date="15 juin 2022" time="13:44:00" datetime="15 juin 2022 à 13:44:00"
+  long date="15 juin 2022" time="13:44:00 UTC+0" datetime="15 juin 2022 à 13:44:00 UTC+0"
+  full date="mercredi 15 juin 2022" time="13:44:00 heure moyenne de Greenwich" datetime="mercredi 15 juin 2022 à 13:44:00 heure moyenne de Greenwich"
+  weekday="mercredi"
+locale=en-US-u-hc-h23 resolvedIdentifier=en-US-u-hc-h23 calendar=gregorian hourCycle=zeroToTwentyThree
+  short date="6/15/22" time="13:44" datetime="6/15/22, 13:44"
+  medium date="Jun 15, 2022" time="13:44:00" datetime="Jun 15, 2022 at 13:44:00"
+  long date="June 15, 2022" time="13:44:00 GMT" datetime="June 15, 2022 at 13:44:00 GMT"
+  full date="Wednesday, June 15, 2022" time="13:44:00 Greenwich Mean Time" datetime="Wednesday, June 15, 2022 at 13:44:00 Greenwich Mean Time"
+  weekday="Wednesday"
+locale=en-US-u-ca-buddhist resolvedIdentifier=en-US-u-ca-buddhist calendar=buddhist hourCycle=oneToTwelve
+  short date="6/15/2565 BE" time="1:44 PM" datetime="6/15/2565 BE, 1:44 PM"
+  medium date="Jun 15, 2565 BE" time="1:44:00 PM" datetime="Jun 15, 2565 BE at 1:44:00 PM"
+  long date="June 15, 2565 BE" time="1:44:00 PM GMT" datetime="June 15, 2565 BE at 1:44:00 PM GMT"
+  full date="Wednesday, June 15, 2565 BE" time="1:44:00 PM Greenwich Mean Time" datetime="Wednesday, June 15, 2565 BE at 1:44:00 PM Greenwich Mean Time"
+  weekday="Wednesday"
+locale=zz-ZZ resolvedIdentifier=zz-ZZ calendar=gregorian hourCycle=zeroToTwentyThree
+  short date="6/15/22" time="13:44" datetime="6/15/22, 13:44"
+  medium date="Jun 15, 2022" time="13:44:00" datetime="Jun 15, 2022 at 13:44:00"
+  long date="June 15, 2022" time="13:44:00 GMT" datetime="June 15, 2022 at 13:44:00 GMT"
+  full date="Wednesday, June 15, 2022" time="13:44:00 Greenwich Mean Time" datetime="Wednesday, June 15, 2022 at 13:44:00 Greenwich Mean Time"
+  weekday="Wednesday"
+locale=en_US resolvedIdentifier=en_US calendar=gregorian hourCycle=oneToTwelve
+  short date="6/15/22" time="1:44 PM" datetime="6/15/22, 1:44 PM"
+  medium date="Jun 15, 2022" time="1:44:00 PM" datetime="Jun 15, 2022 at 1:44:00 PM"
+  long date="June 15, 2022" time="1:44:00 PM GMT" datetime="June 15, 2022 at 1:44:00 PM GMT"
+  full date="Wednesday, June 15, 2022" time="1:44:00 PM Greenwich Mean Time" datetime="Wednesday, June 15, 2022 at 1:44:00 PM Greenwich Mean Time"
+  weekday="Wednesday"
+Foundation.availableIdentifiers.count=1072
+availableIdentifiers exact en-US=false
+availableIdentifiers exact fr-FR=false
+availableIdentifiers exact en-US-u-hc-h23=false
+availableIdentifiers exact en-US-u-ca-buddhist=false
+availableIdentifiers exact zz-ZZ=false
+availableIdentifiers exact en_US=true
+current short date="6/15/22" time="13:44"
+current medium date="Jun 15, 2022" time="13:44:00"
+current long date="June 15, 2022" time="13:44:00 GMT"
+current full date="Wednesday, June 15, 2022" time="13:44:00 Greenwich Mean Time"

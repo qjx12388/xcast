@@ -1,17 +1,22 @@
 use crate::date_offsets::Offset;
 use anyhow::{bail, Context, Result};
-use chrono::{DateTime, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
 use chrono_tz::Tz;
-use icu_calendar::Gregorian;
+use icu_calendar::{Date, Gregorian};
 use icu_datetime::{
-    fieldsets::enums::CompositeFieldSet,
+    fieldsets::{enums::CompositeFieldSet, E, T, YMD},
     input::ZonedDateTime,
     pattern::{DateTimePattern, FixedCalendarDateTimeNames},
+    DateTimeFormatter, DateTimeFormatterPreferences, NoCalendarFormatter,
 };
 use icu_decimal::{input::Decimal, options::GroupingStrategy, DecimalFormatter};
 use icu_locale::Locale;
-use icu_time::zone::IanaParser;
+use icu_time::{zone::IanaParser, Time};
 use writeable::{TryWriteable, Writeable};
+
+#[cfg(target_os = "macos")]
+#[path = "date_defaults_macos.rs"]
+mod date_defaults_macos;
 
 fn normalize_locale(locale: Option<&str>) -> String {
     match locale {
@@ -31,6 +36,8 @@ pub struct SnippetClock {
     instant: DateTime<Utc>,
     zone: Option<Tz>,
     locale: Locale,
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    system_preferences: bool,
     date: String,
     time: String,
 }
@@ -71,6 +78,7 @@ impl SnippetClock {
             instant,
             zone,
             locale,
+            system_preferences: true,
             date: local.format("%Y-%m-%d").to_string(),
             time: local.format("%H:%M:%S").to_string(),
         })
@@ -91,6 +99,7 @@ impl SnippetClock {
             instant,
             zone: Some(zone),
             locale,
+            system_preferences: false,
             date: local.format("%Y-%m-%d").to_string(),
             time: local.format("%H:%M:%S").to_string(),
         })
@@ -107,6 +116,106 @@ impl SnippetClock {
     pub fn time(&self) -> &str {
         &self.time
     }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum DateKind {
+    Date,
+    Time,
+    Day,
+    DateTime,
+}
+
+pub(crate) fn parse_date_locale(value: &str) -> Result<Locale> {
+    if value.contains('_') || value.len() > 1024 {
+        bail!("Invalid date locale");
+    }
+    let locale: Locale = value
+        .parse()
+        .map_err(|_| anyhow::anyhow!("Invalid date locale"))?;
+    if !crate::quarter_names::has_locale(&locale) {
+        bail!("Unsupported date locale");
+    }
+    DateTimeFormatterPreferences::from_locale_strict(&locale)
+        .map_err(|e| anyhow::anyhow!("Unsupported date locale preferences: {e:?}"))?;
+    Ok(locale)
+}
+
+pub(crate) fn render_localized(
+    clock: &SnippetClock,
+    kind: DateKind,
+    offset: Option<&Offset>,
+    locale: Option<&Locale>,
+) -> Result<String> {
+    let local = if let Some(zone) = clock.zone {
+        clock.instant.with_timezone(&zone).naive_local()
+    } else {
+        let date = NaiveDate::parse_from_str(&clock.date, "%Y-%m-%d")?;
+        let time = NaiveTime::parse_from_str(&clock.time, "%H:%M:%S")?;
+        date.and_time(time)
+    };
+    let local = match offset {
+        Some(offset) => offset.apply_datetime(local)?,
+        None => local,
+    };
+    if let (Some(zone), Some(_)) = (clock.zone, offset) {
+        zone.from_local_datetime(&local)
+            .single()
+            .context("Date offset lands in an ambiguous or nonexistent local time")?;
+    }
+    #[cfg(target_os = "macos")]
+    if locale.is_none() && clock.system_preferences {
+        let (instant, zone) = match clock.zone {
+            Some(zone) if offset.is_some() => (
+                zone.from_local_datetime(&local)
+                    .single()
+                    .context("Date offset lands in an ambiguous or nonexistent local time")?
+                    .with_timezone(&Utc),
+                zone,
+            ),
+            Some(zone) => (clock.instant, zone),
+            // Preserve captured POSIX/TZif wall time even when Foundation cannot resolve its zone.
+            None => (local.and_utc(), chrono_tz::UTC),
+        };
+        return date_defaults_macos::render(kind, instant, Some(zone));
+    }
+    let date = Date::try_new_iso(local.year(), local.month() as u8, local.day() as u8)
+        .map_err(|e| anyhow::anyhow!("Invalid date: {e:?}"))?;
+    let time = Time::try_new(
+        local.hour() as u8,
+        local.minute() as u8,
+        local.second() as u8,
+        local.nanosecond(),
+    )
+    .map_err(|e| anyhow::anyhow!("Invalid time: {e:?}"))?;
+    let prefs = DateTimeFormatterPreferences::from_locale_strict(locale.unwrap_or(&clock.locale))
+        .map_err(|e| anyhow::anyhow!("Unsupported date locale preferences: {e:?}"))?;
+    let output = match kind {
+        DateKind::Date => DateTimeFormatter::try_new(prefs, YMD::medium())
+            .map_err(|e| anyhow::anyhow!("Unsupported date locale: {e:?}"))?
+            .format(&date)
+            .write_to_string()
+            .into_owned(),
+        DateKind::Day => DateTimeFormatter::try_new(prefs, E::long())
+            .map_err(|e| anyhow::anyhow!("Unsupported date locale: {e:?}"))?
+            .format(&date)
+            .write_to_string()
+            .into_owned(),
+        DateKind::Time => NoCalendarFormatter::try_new(prefs, T::hm())
+            .map_err(|e| anyhow::anyhow!("Unsupported date locale: {e:?}"))?
+            .format(&time)
+            .write_to_string()
+            .into_owned(),
+        DateKind::DateTime => DateTimeFormatter::try_new(prefs, YMD::medium().with_time_hm())
+            .map_err(|e| anyhow::anyhow!("Unsupported date locale: {e:?}"))?
+            .format(&icu_datetime::input::DateTime { date, time })
+            .write_to_string()
+            .into_owned(),
+    };
+    if output.len() > 1024 * 1024 {
+        bail!("Date output exceeds limit");
+    }
+    Ok(output)
 }
 
 #[derive(Clone, Debug)]
@@ -267,6 +376,82 @@ mod tests {
             .render(clock, None)
             .unwrap()
     }
+    #[test]
+    fn localized_defaults_and_locale_validation() {
+        let c = clock("2024-03-05T17:06:07-08:00");
+        let render = |kind, locale: &str| {
+            render_localized(&c, kind, None, Some(&parse_date_locale(locale).unwrap())).unwrap()
+        };
+        assert_eq!(render(DateKind::Date, "fr-FR"), "5 mars 2024");
+        assert_eq!(render(DateKind::Day, "en-US"), "Tuesday");
+        assert_eq!(render(DateKind::Time, "en-US-u-hc-h23"), "17:06");
+        assert!(render(DateKind::Time, "en-US-u-hc-h12").contains("5:06"));
+        assert!(render(DateKind::DateTime, "en-US").contains("Mar 5, 2024"));
+        assert!(render(DateKind::Date, "th-TH-u-ca-buddhist").contains("2567"));
+        for bad in [
+            "",
+            "en_US",
+            "zz",
+            "zz-US",
+            "en-u-ca-nonsense",
+            "en-u-hc-h24",
+        ] {
+            assert!(parse_date_locale(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn localized_offsets_validate_zone_and_work_without_one() {
+        let offset = Offset::parse("+1h").unwrap();
+        for instant in ["2024-03-10T01:30:00-08:00", "2024-11-03T00:30:00-07:00"] {
+            assert!(
+                render_localized(&clock(instant), DateKind::Time, Some(&offset), None).is_err()
+            );
+        }
+        let instant = DateTime::parse_from_rfc3339("2024-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let local = NaiveDate::from_ymd_opt(2023, 12, 31)
+            .unwrap()
+            .and_hms_opt(23, 30, 0)
+            .unwrap();
+        let c = SnippetClock::from_capture(instant, local, None, "en-US").unwrap();
+        assert_eq!(
+            render_localized(&c, DateKind::Date, Some(&offset), Some(&c.locale)).unwrap(),
+            "Jan 1, 2024"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn native_defaults_preserve_unresolved_wall_time() {
+        let instant = DateTime::parse_from_rfc3339("2024-01-01T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let local = NaiveDate::from_ymd_opt(2023, 12, 31)
+            .unwrap()
+            .and_hms_opt(23, 30, 0)
+            .unwrap();
+        let c = SnippetClock::from_capture(instant, local, None, "en-US").unwrap();
+        let offset = Offset::parse("+1h").unwrap();
+        for kind in [
+            DateKind::Date,
+            DateKind::Time,
+            DateKind::Day,
+            DateKind::DateTime,
+        ] {
+            assert_eq!(
+                render_localized(&c, kind, Some(&offset), None).unwrap(),
+                date_defaults_macos::render(
+                    kind,
+                    local.and_utc() + chrono::Duration::hours(1),
+                    Some(chrono_tz::UTC)
+                )
+                .unwrap()
+            );
+        }
+    }
+
     #[test]
     fn system_locale_and_zone_normalization() {
         assert_eq!(normalize_locale(None), "en-US");

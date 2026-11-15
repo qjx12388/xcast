@@ -119,11 +119,12 @@ fn transform(value: &str, chain: &[Modifier], quicklink: bool) -> Result<String>
 struct DateSpec {
     offset: Option<crate::date_offsets::Offset>,
     format: Option<crate::date_formats::DateFormat>,
+    locale: Option<icu_locale::Locale>,
 }
 
 // Recognized context tokens only; unsupported attributes remain literal as a unit.
 fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSpec)>> {
-    for name in ["date", "time", "clipboard", "uuid"] {
+    for name in ["date", "time", "day", "datetime", "clipboard", "uuid"] {
         let prefix = format!("{{{name}");
         let Some(rest) = gap.strip_prefix(&prefix) else {
             continue;
@@ -137,12 +138,16 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
         let mut cursor = prefix.len();
         let mut offset = None;
         let mut format = None;
+        let mut locale = None;
         loop {
             let rest = &gap[cursor..];
             let trimmed = rest.trim_start();
             let separated = rest.len() != trimmed.len();
             cursor += rest.len() - trimmed.len();
             if trimmed.starts_with('}') || trimmed.starts_with('|') {
+                if format.is_some() && locale.is_some() {
+                    bail!("Date/time format and locale cannot be used together");
+                }
                 let spec = DateSpec {
                     offset: offset
                         .as_deref()
@@ -152,6 +157,10 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
                         .as_deref()
                         .map(crate::date_formats::DateFormat::parse)
                         .transpose()?,
+                    locale: locale
+                        .as_deref()
+                        .map(crate::date_formats::parse_date_locale)
+                        .transpose()?,
                 };
                 let chain = modifiers(gap, &mut cursor)?;
                 return Ok(Some((cursor, name, chain, spec)));
@@ -159,13 +168,15 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
             if trimmed.is_empty() {
                 bail!("Unclosed date/time placeholder");
             }
-            if !matches!(name, "date" | "time") {
+            if !matches!(name, "date" | "time" | "day" | "datetime") {
                 break;
             }
             let key = if trimmed.starts_with("offset=") {
                 "offset"
             } else if trimmed.starts_with("format=") {
                 "format"
+            } else if trimmed.starts_with("locale=") {
+                "locale"
             } else {
                 break;
             };
@@ -185,7 +196,7 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
                     cursor += ch.len_utf8();
                     match ch {
                         '"' => break,
-                        '}' if key == "offset" || !literal => bail!("Unclosed date/time attribute"),
+                        '}' if key != "format" || !literal => bail!("Unclosed date/time attribute"),
                         '\\' => {
                             let escaped = gap[cursor..]
                                 .chars()
@@ -198,7 +209,7 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
                             value.push(escaped);
                         }
                         c => {
-                            if c == '\'' {
+                            if key == "format" && c == '\'' {
                                 literal = !literal;
                             }
                             value.push(c);
@@ -207,8 +218,8 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
                 }
                 value
             } else {
-                if key == "format" {
-                    bail!("Date/time formats must use double quotes");
+                if key != "offset" {
+                    bail!("Date/time {key} must use double quotes");
                 }
                 let end = gap[cursor..]
                     .find(|c: char| c.is_whitespace() || c == '|' || c == '}')
@@ -218,10 +229,10 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
                 cursor = end;
                 value
             };
-            let field = if key == "offset" {
-                &mut offset
-            } else {
-                &mut format
+            let field = match key {
+                "offset" => &mut offset,
+                "format" => &mut format,
+                _ => &mut locale,
             };
             if field.replace(value).is_some() {
                 bail!("Duplicate date/time {key}");
@@ -253,8 +264,13 @@ impl<'a> SnippetContext<'a> {
             clock: Some(clock),
         }
     }
-    fn render_date(self, spec: &DateSpec, date_output: bool) -> Result<String> {
-        if let Some(format) = &spec.format {
+    fn render_date(self, spec: &DateSpec, kind: crate::date_formats::DateKind) -> Result<String> {
+        use crate::date_formats::DateKind;
+        if spec.format.is_some()
+            || spec.locale.is_some()
+            || self.clock.is_some()
+            || matches!(kind, DateKind::Day | DateKind::DateTime)
+        {
             let fallback;
             let clock = if let Some(clock) = self.clock {
                 clock
@@ -262,11 +278,25 @@ impl<'a> SnippetContext<'a> {
                 fallback = crate::SnippetClock::from_local_strings(self.date, self.time)?;
                 &fallback
             };
-            format.render(clock, spec.offset.as_ref())
+            if let Some(format) = &spec.format {
+                format.render(clock, spec.offset.as_ref())
+            } else {
+                crate::date_formats::render_localized(
+                    clock,
+                    kind,
+                    spec.offset.as_ref(),
+                    spec.locale.as_ref(),
+                )
+            }
         } else if let Some(offset) = &spec.offset {
-            offset.apply(self.date, self.time, date_output)
+            offset.apply(self.date, self.time, matches!(kind, DateKind::Date))
         } else {
-            Ok(if date_output { self.date } else { self.time }.to_owned())
+            Ok(if matches!(kind, DateKind::Date) {
+                self.date
+            } else {
+                self.time
+            }
+            .to_owned())
         }
     }
 }
@@ -439,10 +469,12 @@ fn reject_nested_unsupported_dates(template: &str, tokens: &[Token]) -> Result<(
             cursor += len;
             continue;
         }
-        let candidate = ["{date", "{time"].iter().any(|prefix| {
-            rest.strip_prefix(prefix)
-                .is_some_and(|tail| tail.starts_with(char::is_whitespace))
-        });
+        let candidate = ["{date", "{time", "{day", "{datetime"]
+            .iter()
+            .any(|prefix| {
+                rest.strip_prefix(prefix)
+                    .is_some_and(|tail| tail.starts_with(char::is_whitespace))
+            });
         if candidate && context_token(rest)?.is_none() {
             if rest[1..]
                 .find(['{', '}'])
@@ -524,9 +556,9 @@ pub fn snippet_template_uses_clipboard(template: &str) -> Result<bool> {
     snippet_template_uses_any(template, &["{clipboard}"])
 }
 
-/// Whether the template contains a date or time token outside argument attributes.
+/// Whether the template contains a date, time, day, or datetime token outside argument attributes.
 pub fn snippet_template_uses_clock(template: &str) -> Result<bool> {
-    snippet_template_uses_any(template, &["{date}", "{time}"])
+    snippet_template_uses_any(template, &["{date}", "{time}", "{day}", "{datetime}"])
 }
 
 fn snippet_template_uses_any(template: &str, needles: &[&str]) -> Result<bool> {
@@ -659,8 +691,15 @@ fn render_gap(
             let uuid;
             let formatted;
             let value = match name {
-                "date" | "time" => {
-                    formatted = context.render_date(&spec, name == "date")?;
+                "date" | "time" | "day" | "datetime" => {
+                    use crate::date_formats::DateKind;
+                    let kind = match name {
+                        "date" => DateKind::Date,
+                        "time" => DateKind::Time,
+                        "day" => DateKind::Day,
+                        _ => DateKind::DateTime,
+                    };
+                    formatted = context.render_date(&spec, kind)?;
                     &formatted
                 }
                 "clipboard" => clipboard.context("clipboard text is unavailable")?,
@@ -1224,6 +1263,103 @@ mod tests {
     }
 
     #[test]
+    fn locale_attributes_validate_before_context_and_preserve_other_syntax() {
+        for name in ["date", "time", "day", "datetime"] {
+            for attributes in [
+                r#"locale="en_US""#,
+                r#"locale="zz-ZZ""#,
+                r#"locale="""#,
+                r#"locale=en-US"#,
+                r#"locale="fr-FR" locale="en-US""#,
+                r#"locale="en-US" format="yyyy""#,
+                r#"format="yyyy" locale="en-US""#,
+                r#"locale="en-US"offset=+1d"#,
+                r#"locale="{clipboard}""#,
+                r#"locale="en-US} {clipboard}"#,
+            ] {
+                let template = format!("{{{name} {attributes}}}");
+                assert!(
+                    snippet_template_uses_clock(&template).is_err(),
+                    "{template}"
+                );
+                assert!(
+                    snippet_template_uses_clipboard(&template).is_err(),
+                    "{template}"
+                );
+            }
+            for attributes in [
+                "",
+                r#" locale="fr-FR""#,
+                r#" offset=-3d"#,
+                r#" locale="en-US-u-hc-h23" offset="+1h""#,
+                r#" offset="+1h" locale="fr-FR""#,
+                r#" format="yyyy-MM-dd""#,
+            ] {
+                let template = format!("{{{name}{attributes}}}");
+                assert!(
+                    snippet_template_uses_clock(&template).unwrap(),
+                    "{template}"
+                );
+                assert!(
+                    !snippet_template_uses_clipboard(&template).unwrap(),
+                    "{template}"
+                );
+            }
+            let unknown = format!(r#"{{{name} locale="fr-FR" other="x"}}"#);
+            assert!(!snippet_template_uses_clock(&unknown).unwrap());
+            assert_eq!(
+                render_snippet_copy(&unknown, &[], "D", "T", None).unwrap(),
+                unknown
+            );
+            let nested = format!(r#"{{{name} other="{{clipboard}}"}}"#);
+            assert!(snippet_template_uses_clock(&nested).is_err());
+        }
+    }
+
+    #[test]
+    fn locale_day_and_datetime_render_references_without_reinterpreting_values() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "locale-child",
+            "Locale child",
+            r#"{day locale="fr-FR" offset=+1d} {date locale="fr-FR"}"#,
+        );
+        let template = r#"{snippet name="Locale child" | uppercase}; {datetime format="yyyy-MM-dd HH:mm" offset="+1d +1h"}; {argument default="{day locale=invalid}"}"#;
+        let prepared = store.prepare_snippet(template).unwrap();
+        add_snippet(&store, "locale-child", "Locale child", "changed");
+        let clock =
+            crate::SnippetClock::from_rfc3339("2024-01-31T23:45:00Z", "UTC", "en-US").unwrap();
+        let expected = "JEUDI 31 JANV. 2024; 2024-02-02 00:45; {day locale=invalid}";
+        assert_eq!(
+            prepared
+                .render_copy_with_clock(&[String::new()], &clock, None)
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            prepared
+                .render_expansion_with_clock(&[String::new()], &clock, None)
+                .unwrap(),
+            expected
+        );
+        let inert = store
+            .prepare_snippet(r#"{argument name="{day}" default="{datetime locale=bad}"}"#)
+            .unwrap();
+        assert!(!inert.uses_clock().unwrap());
+        assert_eq!(
+            inert.render_copy(&[String::new()], "", "", None).unwrap(),
+            "{datetime locale=bad}"
+        );
+        assert_eq!(
+            inert
+                .render_copy(&["{day locale=bad}".into()], "", "", None)
+                .unwrap(),
+            "{day locale=bad}"
+        );
+    }
+
+    #[test]
     fn custom_formats_use_one_context_and_literal_values() {
         let clock = crate::SnippetClock::from_rfc3339(
             "2024-01-31T23:45:06.123-08:00",
@@ -1234,7 +1370,8 @@ mod tests {
         let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
         let template = r#"{date format="yyyy-MM-dd'T'HH:mm:ss.SSS Z" offset="+1M +2h"} {time offset="+1M +2h" format="MMMM d h:mm a" | uppercase} {date format="QQQQ" offset="+3M" | uppercase} {argument default="{date format=bad}"}"#;
         let prepared = store.prepare_snippet(template).unwrap();
-        let expected = "2024-03-01T01:45:06.123 -0800 MARCH 1 1:45 AM 2ND QUARTER {date format=bad}";
+        let expected =
+            "2024-03-01T01:45:06.123 -0800 MARCH 1 1:45 AM 2ND QUARTER {date format=bad}";
         assert!(prepared.uses_clock().unwrap());
         assert!(!prepared.uses_clipboard().unwrap());
         assert_eq!(
@@ -1303,7 +1440,7 @@ mod tests {
                 "{template}"
             );
         }
-        let unsupported = r#"{date format="yyyy" locale="en-US"} {time other="x" format="HH"}"#;
+        let unsupported = r#"{date format="yyyy" other="en-US"} {time other="x" format="HH"}"#;
         assert!(!snippet_template_uses_clock(unsupported).unwrap());
         assert_eq!(
             render_snippet_copy(unsupported, &[], "D", "T", None).unwrap(),
@@ -1415,7 +1552,7 @@ mod tests {
             None
         )
         .is_err());
-        let unsupported = r#"{date offset="+1d" locale="en"} {time locale="en"}"#;
+        let unsupported = r#"{date offset="+1d" other="en"} {time other="en"}"#;
         assert_eq!(
             render_snippet_copy(unsupported, &[], "bad", "bad", None).unwrap(),
             unsupported

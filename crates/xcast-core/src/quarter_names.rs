@@ -4,6 +4,33 @@ use std::{collections::HashMap, sync::OnceLock};
 
 type Names = [[[String; 4]; 2]; 2];
 
+fn names() -> &'static HashMap<String, Names> {
+    static DATA: OnceLock<HashMap<String, Names>> = OnceLock::new();
+    DATA.get_or_init(|| {
+        serde_json::from_str(include_str!("../data/quarter-names.json"))
+            .expect("bundled CLDR quarter data is valid")
+    })
+}
+
+// shortcut: quarter-name data approximates supported locales, replace with an ICU locale inventory when available.
+pub(crate) fn has_locale(locale: &Locale) -> bool {
+    let mut locale = locale.clone();
+    LocaleCanonicalizer::new_extended().canonicalize(&mut locale);
+    if !locale.id.is_unknown() && names().contains_key(&locale.id.to_string()) {
+        return true;
+    }
+    let fallbacker = LocaleFallbacker::new();
+    let config = fallbacker.for_config(Default::default());
+    let mut fallback = config.fallback_for(locale.into());
+    while !fallback.get().is_unknown() {
+        if names().contains_key(&fallback.get().to_string()) {
+            return true;
+        }
+        fallback.step();
+    }
+    false
+}
+
 pub(crate) fn quarter_name(
     locale: &Locale,
     quarter: u32,
@@ -13,11 +40,7 @@ pub(crate) fn quarter_name(
     if !(1..=4).contains(&quarter) {
         bail!("Invalid quarter");
     }
-    static DATA: OnceLock<HashMap<String, Names>> = OnceLock::new();
-    let names = DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("../data/quarter-names.json"))
-            .expect("bundled CLDR quarter data is valid")
-    });
+    let names = names();
     let mut locale = locale.clone();
     LocaleCanonicalizer::new_extended().canonicalize(&mut locale);
     if let Some(values) = names.get(&locale.id.to_string()) {

@@ -31,6 +31,13 @@ requests. Startup, opening **AI Commands** and opening its configuration do not.
 Existing Docker services remain available separately; their existence does not
 imply that the new desktop entry can use them yet. See [local AI setup](local-ai.md).
 
+Snippet date/time placeholders now support quoted locales, day/datetime and
+relative offsets. Explicit locales use shared ICU4X formatting; portable defaults
+use the UI/message locale, while macOS defaults honor system regional preferences.
+Linux tests and isolated GUI checks are recorded in the
+[locale evidence](evidence/2026-11-14-r3-date-locale/README.md). Native Windows
+validation remains open by user choice after GitHub Actions billing limits.
+
 ## Build and run
 
 Use Rust **1.99.1** and build on the target OS. Do not use `cargo build --workspace`

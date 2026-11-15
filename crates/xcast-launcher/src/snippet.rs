@@ -180,4 +180,75 @@ mod tests {
         let (snapshot, _) = prepare(&store, r#"{date format="yyyy"} {clipboard}"#).unwrap();
         assert!(render_with_context(&snapshot, &[], || panic!("clipboard must fail before capture")).unwrap_err().to_string().contains("not supported"));
     }
+    #[test]
+    fn localized_dates_use_one_clock_and_preserve_reference_snapshot() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "localized-child".into(), kind: xcast_core::EntryKind::Snippet, title: "Localized child".into(), subtitle: String::new(), target: r#"{date locale="fr-FR" offset="+1d"}|{time locale="en-US-u-hc-h23"}|{day locale="en-US" offset="+1d"}|{datetime format="yyyy-MM-dd HH:mm" offset="+1d"}|{argument default="{clipboard}"}"#.into() };
+        store.upsert(&child).unwrap();
+        let (snapshot, _) =
+            prepare(&store, r#"{snippet name="Localized child" | uppercase}"#).unwrap();
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        let mut calls = 0;
+        let actual = render_with_context(&snapshot, &[String::new()], || {
+            calls += 1;
+            xcast_core::SnippetClock::from_rfc3339("2022-06-14T13:44:00Z", "UTC", "en-US")
+        })
+        .unwrap();
+        assert_eq!(
+            actual,
+            "15 JUIN 2022|13:44|WEDNESDAY|2022-06-15 13:44|{CLIPBOARD}"
+        );
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn localized_dates_validate_before_context_and_leave_arguments_literal() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for name in ["date", "time", "day", "datetime"] {
+            let template = format!("{{{name}}}");
+            let (snapshot, _) = prepare(&store, &template).unwrap();
+            assert!(snapshot.uses_clock().unwrap(), "{template}");
+            let result = render_with_context(&snapshot, &[], || bail!("clock requested"));
+            assert!(
+                result.unwrap_err().to_string().contains("clock requested"),
+                "{template}"
+            );
+        }
+        for template in [
+            r#"{date locale="en_US"}"#,
+            r#"{day locale="not_a_locale"}"#,
+            r#"{datetime locale="fr-FR" format="yyyy"}"#,
+            r#"{date} {day locale="not_a_locale"}"#,
+        ] {
+            let result = prepare(&store, template).and_then(|(snapshot, _)| {
+                render_with_context(&snapshot, &[], || {
+                    panic!("invalid locale must fail before clock")
+                })
+            });
+            assert!(result.is_err(), "{template}");
+        }
+        let literal = r#"{datetime locale="fr-FR"}"#;
+        let (snapshot, _) = prepare(
+            &store,
+            r#"{argument default="{datetime locale=\"fr-FR\"}"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            render_with_context(&snapshot, &[String::new()], || panic!("literal clock")).unwrap(),
+            literal
+        );
+        let (snapshot, _) = prepare(&store, "{argument}").unwrap();
+        assert_eq!(
+            render_with_context(&snapshot, &[literal.into()], || panic!("literal clock")).unwrap(),
+            literal
+        );
+        let (snapshot, _) = prepare(&store, r#"{datetime locale="fr-FR"} {clipboard}"#).unwrap();
+        assert!(render_with_context(&snapshot, &[], || panic!(
+            "clipboard must fail before clock"
+        ))
+        .unwrap_err()
+        .to_string()
+        .contains("not supported"));
+    }
 }

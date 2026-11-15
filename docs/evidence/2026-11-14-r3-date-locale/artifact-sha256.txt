@@ -1,0 +1,2 @@
+620f20aea09088254009c86ff2590c91f309023a6b2e9a7a139722ebebf41be9  target/release/xcast-launcher
+78d131344d85fc5cd8f001547232ca9bd0915a18eedd8c402f203ef18115e830  target/release/xcast-desktop
