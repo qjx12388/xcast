@@ -3,8 +3,8 @@ use anyhow::{Context as _, Result};
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{
     div, img, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
-    Entity, Focusable, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
-    Window, WindowBounds, WindowOptions,
+    Entity, Focusable, FocusHandle, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
+    Window, WindowBounds, WindowOptions, PathPromptOptions,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -49,6 +49,8 @@ enum Action {
     Save,
     Cancel,
     ConfirmDelete,
+    ConfirmSnippetImport,
+    ChooseSnippetExport,
     EmojiPin,
     EmojiCopyUnicode,
     EmojiVariants,
@@ -100,6 +102,15 @@ struct SnippetArguments {
     entry: Entry,
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
 }
+enum SnippetTransfer {
+    ChoosingImport(u64),
+    Loading(u64),
+    Review(Vec<xcast_core::snippet_json::SnippetJson>),
+    Importing(u64),
+    ExportDisclosure,
+    ChoosingExport(u64),
+    Exporting(u64),
+}
 struct Launcher {
     store: Store,
     input: Entity<TextInput>,
@@ -116,6 +127,9 @@ struct Launcher {
     editor: Option<Editor>,
     alias_editor: Option<AliasEditor>,
     snippet_arguments: Option<SnippetArguments>,
+    snippet_transfer: Option<SnippetTransfer>,
+    snippet_transfer_focus: FocusHandle,
+    snippet_transfer_generation: u64,
     emoji_keyword_editor: Option<EmojiKeywordEditor>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
@@ -229,6 +243,9 @@ impl Launcher {
             editor: None,
             alias_editor: None,
             snippet_arguments: None,
+            snippet_transfer: None,
+            snippet_transfer_focus: cx.focus_handle(),
+            snippet_transfer_generation: 0,
             emoji_keyword_editor: None,
             ai: None,
             emoji_picker: false,
@@ -306,6 +323,12 @@ impl Launcher {
         }
         let result = (|| -> Result<()> {
             let mut entries = self.applications.clone();
+            for (id, title, subtitle) in [
+                ("xcast:import-snippets", "Import Snippets", "Review snippets from a JSON file"),
+                ("xcast:export-snippets", "Export Snippets", "Export snippets as plaintext JSON"),
+            ] {
+                entries.push(Entry { id: id.into(), kind: EntryKind::Command, title: title.into(), subtitle: subtitle.into(), target: String::new() });
+            }
             entries.push(Entry {
                 id: "xcast:emoji-symbols".into(),
                 kind: EntryKind::Command,
@@ -499,6 +522,18 @@ impl Launcher {
     }
 
     fn run_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        if entry.id == "xcast:import-snippets" {
+            window.focus(&self.snippet_transfer_focus);
+            self.choose_snippet_import(window, cx);
+            return;
+        }
+        if entry.id == "xcast:export-snippets" {
+            window.focus(&self.snippet_transfer_focus);
+            self.status.clear();
+            self.snippet_transfer = Some(SnippetTransfer::ExportDisclosure);
+            cx.notify();
+            return;
+        }
         if self.emoji_picker && entry.id.starts_with("emoji:") {
             cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
             self.status = format!("{} {}", i18n::text("Copied"), entry.title);
@@ -634,6 +669,116 @@ impl Launcher {
         self.refresh(cx);
     }
 
+    fn choose_snippet_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.snippet_transfer_generation += 1;
+        let generation = self.snippet_transfer_generation;
+        self.snippet_transfer = Some(SnippetTransfer::ChoosingImport(generation));
+        self.status.clear();
+        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose Snippets JSON".into()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) => None,
+                result => {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if matches!(this.snippet_transfer, Some(SnippetTransfer::ChoosingImport(g)) if g == generation) {
+                            this.snippet_transfer = None;
+                            window.focus(&this.input.focus_handle(cx));
+                            this.status = format!("File picker failed: {result:?}");
+                            cx.notify();
+                        }
+                    });
+                    return;
+                }
+            };
+            let Some(path) = path else {
+                let _ = this.update_in(cx, |this, window, cx| { if matches!(this.snippet_transfer, Some(SnippetTransfer::ChoosingImport(g)) if g == generation) { this.snippet_transfer = None; window.focus(&this.input.focus_handle(cx)); cx.notify(); } });
+                return;
+            };
+            let valid = this.update_in(cx, |this, _, cx| {
+                if matches!(this.snippet_transfer, Some(SnippetTransfer::ChoosingImport(g)) if g == generation) {
+                    this.snippet_transfer = Some(SnippetTransfer::Loading(generation));
+                    cx.notify(); true
+                } else { false }
+            }).unwrap_or(false);
+            if !valid { return; }
+            let task = cx.background_executor().spawn(async move { xcast_core::snippet_json::read(&path) });
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if matches!(this.snippet_transfer, Some(SnippetTransfer::Loading(g)) if g == generation) {
+                    match result {
+                        Ok(items) => this.snippet_transfer = Some(SnippetTransfer::Review(items)),
+                        Err(error) => { this.snippet_transfer = None; this.status = format!("Import failed: {error:#}"); window.focus(&this.input.focus_handle(cx)); }
+                    }
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn choose_snippet_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.snippet_transfer_generation += 1;
+        let generation = self.snippet_transfer_generation;
+        self.snippet_transfer = Some(SnippetTransfer::ChoosingExport(generation));
+        let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let receiver = cx.prompt_for_new_path(&directory, Some("snippets.json"));
+        cx.spawn_in(window, async move |this, cx| {
+            let result = receiver.await;
+            let path = this.update_in(cx, |this, _, cx| {
+                if !matches!(this.snippet_transfer, Some(SnippetTransfer::ChoosingExport(g)) if g == generation) { return None; }
+                let path = match result {
+                    Ok(Ok(Some(path))) => { this.snippet_transfer = Some(SnippetTransfer::Exporting(generation)); Some(path) }
+                    Ok(Ok(None)) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure); None }
+                    error => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure); this.status = format!("File picker failed: {error:?}"); None }
+                };
+                cx.notify(); path
+            }).ok().flatten();
+            let Some(path) = path else { return; };
+            let task = cx.background_executor().spawn(async move {
+                let store = Store::open(&default_db_path())?;
+                let items = store.export_snippets()?;
+                xcast_core::snippet_json::write(&path, &items)?;
+                Ok::<_, anyhow::Error>(items.len())
+            });
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !matches!(this.snippet_transfer, Some(SnippetTransfer::Exporting(g)) if g == generation) { return; }
+                match result {
+                    Ok(count) => { this.snippet_transfer = None; this.status = format!("Exported {count} snippets"); window.focus(&this.input.focus_handle(cx)); }
+                    Err(error) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure); this.status = format!("Export failed: {error:#}"); }
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn confirm_snippet_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(SnippetTransfer::Review(items)) = &self.snippet_transfer else { return; };
+        let items = items.clone();
+        self.snippet_transfer_generation += 1;
+        let generation = self.snippet_transfer_generation;
+        self.snippet_transfer = Some(SnippetTransfer::Importing(generation));
+        self.status.clear();
+        let task = cx.background_executor().spawn(async move {
+            let result = Store::open(&default_db_path()).and_then(|store| store.import_snippets(&items));
+            (items, result)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let (items, result) = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !matches!(this.snippet_transfer, Some(SnippetTransfer::Importing(g)) if g == generation) { return; }
+                match result {
+                    Ok(result) => { this.snippet_transfer = None; this.status = format!("Imported {} snippets · {} keywords inactive because they are already in use", result.imported, result.inactive_keywords); this.refresh(cx); window.focus(&this.input.focus_handle(cx)); }
+                    Err(error) => { this.snippet_transfer = Some(SnippetTransfer::Review(items)); this.status = format!("Import failed: {error:#}"); }
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
     fn copy_snippet(&mut self, entry: &Entry, value: String, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(value));
         self.status = i18n::text("Copied");
@@ -680,6 +825,12 @@ impl Launcher {
         self.status.clear();
         let result = (|| -> Result<()> {
             match action {
+                Action::ConfirmSnippetImport => {
+                    self.confirm_snippet_import(window, cx);
+                }
+                Action::ChooseSnippetExport => {
+                    if matches!(self.snippet_transfer, Some(SnippetTransfer::ExportDisclosure)) { self.choose_snippet_export(window, cx); }
+                }
                 Action::EmojiSaveSnippet => {
                     if let Some(entry) = self.results.get(self.selected).cloned() {
                         let is_ai = self.emoji_ai_showing && self.emoji_variant_source.is_none() && self.selected >= self.emoji_local_count;
@@ -912,6 +1063,8 @@ impl Launcher {
                     }
                 }
                 Action::Cancel => {
+                    self.snippet_transfer_generation += 1;
+                    self.snippet_transfer = None;
                     self.snippet_arguments = None;
                     self.editor = None;
                     self.alias_editor = None;
@@ -1008,6 +1161,16 @@ impl Launcher {
         let key = &event.keystroke;
         if (key.modifiers.control || key.modifiers.platform) && key.key == "q" {
             cx.quit();
+            return;
+        }
+        if self.snippet_transfer.is_some() {
+            if matches!(self.snippet_transfer, Some(SnippetTransfer::Importing(_) | SnippetTransfer::Exporting(_))) { return; }
+            if key.key == "escape" { self.action(Action::Cancel, window, cx); cx.stop_propagation(); }
+            else if key.key == "enter" && (key.modifiers.control || key.modifiers.platform) {
+                if matches!(self.snippet_transfer, Some(SnippetTransfer::Review(_))) { self.action(Action::ConfirmSnippetImport, window, cx); }
+                else if matches!(self.snippet_transfer, Some(SnippetTransfer::ExportDisclosure)) { self.action(Action::ChooseSnippetExport, window, cx); }
+                cx.stop_propagation();
+            }
             return;
         }
         if let Some(form) = &self.snippet_arguments {
@@ -1281,7 +1444,7 @@ impl Render for Launcher {
                     .border_b_1()
                     .border_color(colors.divider)
                     .child(div().text_lg().child("XCast"))
-                    .when(self.snippet_arguments.is_none(), |header| header.child(
+                    .when(self.snippet_arguments.is_none() && self.snippet_transfer.is_none(), |header| header.child(
                         div()
                             .flex()
                             .gap_2()
@@ -1291,7 +1454,25 @@ impl Render for Launcher {
                             .child(self.button("Appearance", Action::Theme, cx)),
                     )),
             );
-        if let Some(form) = &self.snippet_arguments {
+        if let Some(transfer) = &self.snippet_transfer {
+            let mut view = div().id("snippet-json-transfer").track_focus(&self.snippet_transfer_focus).flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3();
+            match transfer {
+                SnippetTransfer::Review(items) => {
+                    view = view.child(format!("Review {} snippets", items.len()));
+                    for item in items {
+                        view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or(""))));
+                    }
+                    view = view.child(div().flex().gap_2().child(self.button("Confirm Import", Action::ConfirmSnippetImport, cx)).child(self.button("Cancel", Action::Cancel, cx)));
+                }
+                SnippetTransfer::ExportDisclosure => {
+                    view = view.child("Exports plaintext JSON containing snippet names, content and keywords. This is not a full backup; local expansion settings are excluded. Tagged snippets cannot be exported in this format.")
+                        .child(div().flex().gap_2().child(self.button("Choose Export File", Action::ChooseSnippetExport, cx)).child(self.button("Cancel", Action::Cancel, cx)));
+                }
+                SnippetTransfer::Importing(_) | SnippetTransfer::Exporting(_) => { view = view.child("Working…"); }
+                _ => { view = view.child("Waiting for file…").child(self.button("Cancel", Action::Cancel, cx)); }
+            }
+            content = content.child(view);
+        } else if let Some(form) = &self.snippet_arguments {
             let mut view = div().id("snippet-arguments").flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3()
                 .child(form.entry.title.clone());
             for (argument, input) in &form.fields {
@@ -1643,7 +1824,11 @@ impl Render for Launcher {
                 .pb_2()
                 .text_xs()
                 .text_color(colors.muted)
-                .child(if self.snippet_arguments.is_some() {
+                .child(if matches!(self.snippet_transfer, Some(SnippetTransfer::Importing(_) | SnippetTransfer::Exporting(_))) {
+                    "Working…".to_string()
+                } else if self.snippet_transfer.is_some() {
+                    "Ctrl+Enter · Continue   Esc · Cancel".to_string()
+                } else if self.snippet_arguments.is_some() {
                     format!("Tab / Shift+Tab   Enter · {}   Esc · {}", i18n::text("Copy"), i18n::text("Cancel"))
                 } else if self.emoji_picker {
                     format!("{}\n{}\n{} · {}   {} · {}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"), if cfg!(target_os = "macos") { "Ctrl+Cmd+C" } else { "Ctrl+Shift+C" }, i18n::text("Copy All Emojis from Section"), if cfg!(target_os = "macos") { "Cmd+S" } else { "Ctrl+S" }, i18n::text("Save as Snippet"))
@@ -1912,6 +2097,22 @@ fn main() -> Result<()> {
         .is_some_and(|argument| argument == "ai-provider")
     {
         return run_ai_cli(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "snippets") {
+        anyhow::ensure!(args.len() == 3 && matches!(args[1].as_str(), "import" | "export"), "Usage: xcast-launcher snippets import FILE | export NEW_FILE");
+        let path = Path::new(&args[2]);
+        let store = Store::open(&default_db_path())?;
+        if args[1] == "import" {
+            let items = xcast_core::snippet_json::read(path)?;
+            let result = store.import_snippets(&items)?;
+            println!("Imported {} snippets", result.imported);
+            if result.inactive_keywords > 0 { eprintln!("{} keywords inactive because they are already in use", result.inactive_keywords); }
+        } else {
+            let items = store.export_snippets()?;
+            xcast_core::snippet_json::write(path, &items)?;
+            println!("Exported {} snippets", items.len());
+        }
+        return Ok(());
     }
     anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
     let data_dir = default_db_path()

@@ -1,0 +1,6 @@
+PASS Python syntax: docs/evidence/2026-11-14-r3-snippet-json/automated/cli-interchange.py
+PASS Python syntax: scripts/acceptance/snippet-json-linux.py
+PASS 391 local Markdown file links
+PASS SOURCE_SHA256SUMS
+PASS ARTIFACT_SHA256SUMS
+PASS git diff --check

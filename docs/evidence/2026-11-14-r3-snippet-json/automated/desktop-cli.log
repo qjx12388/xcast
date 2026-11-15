@@ -1,0 +1,10 @@
+PASS xcast-desktop: empty-profile export initializes no content
+PASS xcast-desktop: Unicode, multiline, literal tokens, duplicate names and inactive keyword import
+PASS xcast-desktop: plain interchange export preserves requested fields and uses private Unix mode
+PASS xcast-desktop: export refuses to overwrite an existing file
+PASS xcast-desktop: malformed, future-field, wrong-root and invalid-keyword files mutate nothing
+PASS xcast-desktop: oversized file rejected without changes
+PASS xcast-desktop: late database failure rolls back entries, metadata and sync pending changes
+PASS xcast-desktop: re-import creates distinct entries without stealing keywords or enabling observation
+PASS xcast-desktop: tagged content export fails before creating a lossy file
+9 CLI integration checks passed.

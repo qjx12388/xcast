@@ -1,0 +1,1 @@
+{"passed": true, "binary_sha256": "651913f3e0145bba7b35e68b46d4fbc393be4827efa6854245868d918cf02635", "picker": "simulated XDG portal response", "review_cancel_without_writes": true, "import_unicode_multiline_duplicate_keyword": true, "invalid_no_writes": true, "export_json_roundtrip": true, "tagged_export_rejected_without_data_loss": true}

@@ -10,6 +10,20 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Plain snippet JSON interchange (partial R3)
+
+Both clients add Import Snippets with file selection, review and explicit
+confirmation, plus Export Snippets to a new unencrypted JSON file. The shared
+core preserves literal text, allocates fresh identities, saves batches atomically
+and retains received duplicate keywords inactive. Unknown fields and tagged
+exports fail instead of silently losing metadata. Local use remains account-free.
+
+See the [format and XCast limits](snippet-json.md) and
+[checks and remaining gates](evidence/2026-11-14-r3-snippet-json/README.md).
+This implements the documented import shape, not a complete Raycast export or
+backup contract. Rich content, tag-bearing interchange, encrypted backups and exact native reference
+validation remain open; native Windows verification stays open by user choice.
+
 ### 2026-11-14 — Versioned snippet metadata foundation (partial R3)
 
 Content documents preserve exact tag labels and requested snippet keywords

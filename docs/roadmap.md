@@ -247,6 +247,12 @@ and Auto Quit. Local launch/search remains available offline.
   and filter behavior before exposing tag UI. Define rich bodies from reference
   evidence and preserve them through every transfer path so a plain editor
   cannot silently discard formatting.
+  [Plain snippet JSON interchange](snippet-json.md) now supplies file selection,
+  review/confirmation and atomic batch import in both desktop clients, plus
+  unencrypted export of names/text/requested keywords. It rejects unknown fields
+  and tagged exports. Establish native reference validation/merge/export details
+  before closing import fidelity; rich/tag-bearing files and encrypted full
+  backups remain open. See [evidence](evidence/2026-11-14-r3-snippet-json/README.md).
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled
   backups and migration previews. Version schemas before sync; exclude credentials
   and provide recoverable import errors.

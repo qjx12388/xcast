@@ -1,0 +1,10 @@
+PASS xcast-launcher: empty-profile export initializes no content
+PASS xcast-launcher: Unicode, multiline, literal tokens, duplicate names and inactive keyword import
+PASS xcast-launcher: plain interchange export preserves requested fields and uses private Unix mode
+PASS xcast-launcher: export refuses to overwrite an existing file
+PASS xcast-launcher: malformed, future-field, wrong-root and invalid-keyword files mutate nothing
+PASS xcast-launcher: oversized file rejected without changes
+PASS xcast-launcher: late database failure rolls back entries, metadata and sync pending changes
+PASS xcast-launcher: re-import creates distinct entries without stealing keywords or enabling observation
+PASS xcast-launcher: tagged content export fails before creating a lossy file
+9 CLI integration checks passed.

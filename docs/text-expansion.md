@@ -75,8 +75,9 @@ respected and a 128-KiB read limit.
 It retains the current token in memory (up to 65 scalar values, including
 an overflow sentinel), the pending snippet body, and up to 256 keyboard events
 typed during insertion. It does not log keystrokes. The keyword map reaches it via
-stdin, not process arguments. Keywords and exclusion settings stay in local SQLite
-and do not enter sync payloads. Snippet bodies retain their existing sync behavior.
+stdin, not process arguments. Requested keywords now travel with snippet bodies in [content documents](content-documents.md)
+through private sync and team sharing. Expansion enabled state and application
+exclusions stay device-local. Duplicate received keywords are retained inactive.
 
 The helper runs as XCast's native child without a separate Seatbelt profile; it
 has the user's granted event/Accessibility access. This does not grant those
@@ -103,7 +104,8 @@ and focus can change between checks. Use app exclusions or Pause when needed.
 The AX validation and replacement are separate system calls, not an atomic
 transaction. Input methods, custom editors, remapped keys and application-specific Tab/Return
 handling can differ. Browser password fields, IME composition and every text editor
-have not been accepted in real windows. Synced keywords remain unsupported.
+have not been accepted in real windows. Native expansion on Windows/Linux remains
+unsupported.
 The interactive and clipboard paths pass core/protocol tests and scoped native
 integration acceptance; physical keyboard and marked IME remain unverified.
 
@@ -163,7 +165,8 @@ oversized rendered keyword body fails before insertion; runtime target changes
 and secure input follow the cancellation rules above. Exact Raycast validation
 and unsupported-token behavior remain unverified.
 
-Snippet storage, sync and sharing currently carry plain strings. Rich editing
+Snippet bodies remain plain strings; [content metadata](content-documents.md)
+now accompanies them through storage, sync and sharing. Rich editing
 must establish a versioned representation with a plain fallback and verified
 save/reopen, backup/sync and rich/plain target round-trips before those formats
 can be declared supported.

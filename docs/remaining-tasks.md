@@ -63,6 +63,10 @@ filters, rich content and native reference normalization remain open. Follow the
 [document contract](content-documents.md) for upgrade boundaries: same-profile
 downgrades are unsupported, and a content backlog over the 64 MiB staging cap
 cannot currently progress. Native Windows validation remains open by user choice.
+[Plain snippet JSON interchange](snippet-json.md) adds the documented import
+shape with review/confirmation, atomic saves and new identities, plus an explicitly
+limited unencrypted export. Rich/tag-bearing files, `.rayconfig`, Quicklink
+imports and exact reference validation/merge/export behavior remain open.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 

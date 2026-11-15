@@ -82,6 +82,7 @@ mod saas_ui;
 mod script_commands;
 mod session;
 mod sharing;
+mod snippet_json;
 mod sync;
 mod text_expansion;
 mod tinted_image;
@@ -6547,6 +6548,11 @@ impl Launcher {
     }
 
     fn navigate_back(&mut self, cx: &mut Context<Self>) {
+        if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["pending"] == true && (view["xcastSnippetImport"].is_string() || view["xcastSnippetExport"].is_string())) {
+            self.status = Some("Please wait for the snippet operation to finish".into());
+            cx.notify();
+            return;
+        }
         self.script_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.status = None;
         if self.expansion_request.is_some() {
@@ -7206,6 +7212,42 @@ impl Launcher {
         self.status = None;
     }
 
+    fn begin_snippet_import(&mut self, cx: &mut Context<Self>) {
+        let token = uuid::Uuid::new_v4().to_string();
+        self.set_mode(Mode::ExtensionView { title: "Import Snippets".into(), view: serde_json::json!({"kind":"detail", "xcastSnippetLoading":token, "markdown":"Choose a snippet JSON file to review before importing."}) }, "", "Escape to cancel", cx);
+        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose".into()) });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) => None,
+                _ => { let _ = this.update(cx, |l, cx| { if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) { l.status = Some("Could not open file picker".into()); cx.notify(); } }); return; }
+            };
+            let Some(path) = path else { let _ = this.update(cx, |l, cx| { if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) { l.navigate_back(cx); } }); return; };
+            let current = this.update(cx, |l, _| matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token)).unwrap_or(false);
+            if !current { return; }
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || { let _ = tx.send(xcast_core::snippet_json::read(&path)); });
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => { let _ = this.update(cx, |l, cx| {
+                        if !matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetLoading"] == token) { return; }
+                        match result {
+                            Ok(items) => { l.set_mode(Mode::ExtensionView { title:"Review Snippets".into(), view:snippet_json::review(&items, &token) }, "", "Review each item · Confirm Import or Cancel", cx); l.status = Some(format!("{} snippets ready to import", items.len())); }
+                            Err(error) => l.status = Some(format!("Could not read snippets: {error:#}")),
+                        }
+                        cx.notify();
+                    }); break; }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                    Err(_) => break,
+                }
+            }
+        }).detach();
+    }
+
+    fn begin_snippet_export(&mut self, cx: &mut Context<Self>) {
+        self.set_mode(Mode::ExtensionView { title:"Export Snippets".into(), view:serde_json::json!({"kind":"detail", "xcastSnippetExport":uuid::Uuid::new_v4().to_string(), "markdown":"Exports unencrypted JSON containing only name, text and requested keyword. Tagged snippets cannot be exported in this format. This is not a full backup; local expansion settings are excluded.", "actions":[{"id":"choose", "title":"Choose Save Location"}, {"id":"cancel", "title":"Cancel"}]}) }, "", "Escape to cancel", cx);
+    }
+
     fn begin_delete(&mut self, cx: &mut Context<Self>) {
         let Some(entry) = self.entries.get(self.selected).cloned() else {
             return;
@@ -7297,6 +7339,87 @@ impl Launcher {
             Mode::Search | Mode::FileSearch => return self.launch(cx),
             Mode::ClipboardHistory => return self.clipboard_action(ClipboardAction::Paste, cx),
             Mode::ExtensionView { view, .. } => {
+                if view["xcastSnippetImport"].is_string() {
+                    if view["pending"] == true { return Ok(()); }
+                    let action = extension_actions(view, self.selected).get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("");
+                    if action == "cancel" { self.navigate_back(cx); return Ok(()); }
+                    if action == "confirm" {
+                        let token = view["xcastSnippetImport"].as_str().unwrap_or_default().to_owned();
+                        let documents = view["documents"].clone();
+                        if let Mode::ExtensionView { view, .. } = &mut self.mode { view["pending"] = true.into(); }
+                        self.status = Some("Importing snippets…".into());
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let result = (|| -> Result<_> {
+                                let items: Vec<xcast_core::snippet_json::SnippetJson> = serde_json::from_value(documents)?;
+                                Store::open(&default_db_path())?.import_snippets(&items)
+                            })();
+                            let _ = tx.send(result);
+                        });
+                        cx.spawn(async move |this, cx| loop { match rx.try_recv() {
+                            Ok(result) => { let _ = this.update(cx, |l, cx| {
+                                if !matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetImport"] == token) { return; }
+                                match result {
+                                    Ok(result) => {
+                                        l.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                                        l.refresh();
+                                        l.status = Some(format!("Imported {} snippets · {} keywords inactive due to duplicates", result.imported, result.inactive_keywords));
+                                    }
+                                    Err(error) => {
+                                        if let Mode::ExtensionView { view, .. } = &mut l.mode { view["pending"] = false.into(); }
+                                        l.status = Some(format!("Import failed: {error:#}"));
+                                    }
+                                }
+                                cx.notify();
+                            }); break; }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; }
+                            Err(_) => break,
+                        }}).detach();
+                    }
+                    return Ok(());
+                }
+                if view["xcastSnippetExport"].is_string() {
+                    if view["pending"] == true { return Ok(()); }
+                    let action = extension_actions(view, self.selected).get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("");
+                    if action == "cancel" { self.navigate_back(cx); return Ok(()); }
+                    if action != "choose" { return Ok(()); }
+                    let token = view["xcastSnippetExport"].as_str().unwrap_or_default().to_owned();
+                    if let Mode::ExtensionView { view, .. } = &mut self.mode { view["pending"] = true.into(); }
+                    let directory = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+                    let receiver = cx.prompt_for_new_path(&directory, Some("snippets.json"));
+                    cx.spawn(async move |this, cx| {
+                        let result = receiver.await;
+                        let current = this.update(cx, |l, _| matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetExport"] == token)).unwrap_or(false);
+                        if !current { return; }
+                        let path = match result {
+                            Ok(Ok(Some(path))) => path,
+                            other => { let _ = this.update(cx, |l, cx| { if let Mode::ExtensionView { view, .. } = &mut l.mode { if view["xcastSnippetExport"] == token {
+                                view["pending"] = false.into();
+                                if !matches!(other, Ok(Ok(None))) { l.status = Some("Could not open save picker".into()); }
+                                cx.notify();
+                            } } }); return; }
+                        };
+                        let _ = this.update(cx, |l, cx| { if matches!(&l.mode, Mode::ExtensionView { view, .. } if view["xcastSnippetExport"] == token) { l.status = Some("Exporting snippets…".into()); cx.notify(); } });
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let result = (|| -> Result<usize> {
+                                let items = Store::open(&default_db_path())?.export_snippets()?;
+                                xcast_core::snippet_json::write(&path, &items)?;
+                                Ok(items.len())
+                            })();
+                            let _ = tx.send(result);
+                        });
+                        loop { match rx.try_recv() {
+                            Ok(result) => { let _ = this.update(cx, |l, cx| { if let Mode::ExtensionView { view, .. } = &mut l.mode { if view["xcastSnippetExport"] == token {
+                                view["pending"] = false.into();
+                                l.status = Some(match result { Ok(count) => format!("Exported {count} snippets as unencrypted JSON"), Err(error) => format!("Export failed: {error:#}") }); cx.notify();
+                            } }}); break; },
+                            Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
+                            Err(_) => break,
+                        }}
+                    }).detach();
+                    return Ok(());
+                }
                 if let Some(HostForm::Snippet(id)) = &self.host_form {
                     let field = |index: usize| if self.selected == index { raw_value.as_str() } else { view["fields"][index]["value"].as_str().unwrap_or("") };
                     let name = field(0).trim();
@@ -8930,6 +9053,8 @@ impl Launcher {
             );
         }
         self.entries.insert(0, Entry { id: "xcast:emoji-symbols".into(), kind: EntryKind::Command, title: "Search Emoji & Symbols".into(), subtitle: "Offline catalog · copy or paste".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:snippet-import".into(), kind: EntryKind::Command, title: "Import Snippets".into(), subtitle: "Review a snippet JSON file before importing".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:snippet-export".into(), kind: EntryKind::Command, title: "Export Snippets".into(), subtitle: "Export unencrypted snippet JSON".into(), target: String::new() });
         {
             self.entries.insert(
                 0,
@@ -9587,6 +9712,8 @@ impl Launcher {
             cx.notify();
             return Ok(());
         }
+        if entry.id == "xcast:snippet-import" { self.begin_snippet_import(cx); return Ok(()); }
+        if entry.id == "xcast:snippet-export" { self.begin_snippet_export(cx); return Ok(()); }
         if entry.id == "xcast:text-expansion" {
             let settings = self.store.text_expansion_settings()?;
             self.set_mode(
@@ -12573,6 +12700,7 @@ fn main() -> Result<()> {
             }
             "sessions" => return saas::sessions(&args[1..]),
             "sharing" => return sharing::run(&store, &args[1..]),
+            "snippets" => return snippet_json::run(&store, &args[1..]),
             "login" if args.len() == 2 => return saas::login(&args[1]),
             "register" if args.len() == 2 => return saas::register(&args[1]),
             "verify-email" if args.len() == 1 => return saas::verify_email_stdin(),

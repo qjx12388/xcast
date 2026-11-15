@@ -13,6 +13,7 @@ Mobile and tablet clients follow the desktop work and are not implemented.
 | Application search, favorites, usage ranking | Yes | Yes, native application catalogs |
 | Command aliases and hotkeys | Preferences | Per-result Alias/Global Shortcut editors; shortcuts on Windows/X11 |
 | Quicklinks, snippets, notes | Yes | Local create/edit/delete; browser launch or clipboard copy |
+| Plain snippet JSON import/export | File review/confirmation and unencrypted export | Same shared format; [scope and limits](snippet-json.md) |
 | Calculator | Yes, with history | Results and copy; no history screen |
 | English / 简体中文 / 繁體中文 / 日本語 / system | Yes | Yes |
 | System/light/dark appearance | Yes | Yes |

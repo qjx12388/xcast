@@ -1,0 +1,18 @@
+ M crates/xcast-core/src/lib.rs
+ M crates/xcast-desktop/src/main.rs
+ M crates/xcast-launcher/src/main.rs
+ M docs/compatibility.md
+ M docs/cross-platform.md
+ M docs/raycast-feature-audit-2026-11-14.md
+ M docs/remaining-tasks.md
+ M docs/roadmap.md
+ M docs/text-expansion.md
+?? crates/xcast-core/src/snippet_json.rs
+?? crates/xcast-desktop/src/snippet_json.rs
+?? docs/evidence/2026-11-14-r3-snippet-json/
+?? docs/snippet-json.md
+?? scripts/acceptance/snippet-json-linux.py
+d45aec85a49e2e42740bbb5c3856f6f6111d9979d316f5b1f1dd51aa24dbd92e  -
+d4e167a0756a55dce46e575194207d46f7a36b95db67eefe32f763bf29d0185b  -
+sha256:ad06c8853e7e5e6e20c57fd43440eba0f39b6d259741ff697a4e55ffac0eb0d3 xcast-linux-test:1.99.1
+sha256:538f2fb10ce8f1589c11b636e12d8f0db47e1b76a6b288051e5de4bea28efb14 xcast-localized-acceptance-wm:local
