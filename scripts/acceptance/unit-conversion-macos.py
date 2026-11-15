@@ -17,7 +17,10 @@ OUT.mkdir(parents=True, exist_ok=True)
 BINARY = Path(os.environ.get('XCAST_ACCEPTANCE_BINARY', ROOT / 'target/release/xcast-desktop')).resolve(strict=True)
 CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.90718474 kg'),
          ('volume', '1 us-gal to ml', '3785.411784 ml'), ('temperature', '32 F to C', '0 C'),
-         ('arithmetic', '2 + 3 * 4', '14')]
+         ('arithmetic', '2 + 3 * 4', '14'),
+         ('percentage-of', '52% of 900', '468'), ('discount', '20% off 80', '64'),
+         ('tip', '15% tip on 80', '92'), ('vat', '20% vat in 120', '20'),
+         ('decrease', '15% decrease from 813', '691.05')]
 
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()

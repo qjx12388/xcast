@@ -1184,6 +1184,25 @@ mod tests {
     }
 
     #[test]
+    fn percentage_search_takes_precedence_without_persisting_results() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for title in ["10% of 200", "10% of"] {
+            store.upsert(&Entry { id: title.into(), kind: EntryKind::Application, title: title.into(), subtitle: String::new(), target: title.into() }).unwrap();
+        }
+        for query in ["10% of 200", "=10% of 200", "= 10% of 200"] {
+            let results = store.search(query, 8).unwrap();
+            assert_eq!(results[0].kind, EntryKind::Calculator);
+            assert_eq!(results[0].target, "20");
+        }
+        assert!(store.search("10% of 200", 0).unwrap().is_empty());
+        let malformed = store.search("10% of", 8).unwrap();
+        assert_eq!(malformed[0].kind, EntryKind::Application);
+        assert_eq!(malformed[0].title, "10% of");
+        assert_eq!(store.list().unwrap().len(), 2);
+        assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
+    }
+
+    #[test]
     fn conversion_search_is_ephemeral_and_respects_limit() {
         let store = Store::open(Path::new(":memory:")).unwrap();
         for query in ["1 mi to km", "= 1 mi to km"] {

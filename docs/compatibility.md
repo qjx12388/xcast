@@ -10,6 +10,29 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Numeric percentage phrases (partial R4)
+
+Both Root Search clients and the opt-in AI calculate tool now accept complete
+numeric percentage phrases: `52% of 900` → `468`, `20% off 80` → `64`,
+`15% tip on 80` → `92`, `20% vat in 120` → `20`, and
+`15% decrease from 813` → `691.05`. VAT returns the tax included in the amount;
+tip returns the total. The shared parser accepts signed finite numeric literals,
+decimals and exponents, case-insensitive phrase words, whitespace and optional
+`=`. It rejects incomplete phrases, trailing tokens, nonfinite/overflow results
+and the undefined `-100% vat in 120`. Local use needs no account or network.
+
+These forms match bounded [Raycast display observations](evidence/2026-11-14-r4-percentage-native/README.md)
+and the [official examples](evidence/2026-11-14-r4-percentage-reference.md).
+Existing binary `%` remainder expressions retain their arithmetic behavior.
+Currency symbols, split bills, ratios, postfix percentages such as `200 + 10%`,
+and mixed percentage arithmetic remain unsupported by this slice. Percentage
+titles and numeric copy/tool targets use the existing unit-conversion formatter
+to suppress common floating-point noise. Its bounded precision is an XCast
+policy; general Raycast precision, rounding, copied values and locale behavior
+are unverified.
+See [implementation checks and open gates](evidence/2026-11-14-r4-percentage/README.md).
+Native Windows validation remains open at the user's choice.
+
 ### 2026-11-14 — Ordinary unit conversion search (partial R4)
 
 Root Search now accepts the existing four-word unit grammar without an `=` prefix,

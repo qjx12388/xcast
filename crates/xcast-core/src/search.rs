@@ -94,6 +94,26 @@ impl SearchIndex {
     }
 }
 
+fn percentage_value(expression: &str) -> Option<f64> {
+    if expression.len() > 512 { return None; }
+    let (percent, phrase) = expression.split_once('%')?;
+    let percent: f64 = percent.trim().parse().ok()?;
+    let phrase = phrase.to_ascii_lowercase();
+    let words: Vec<_> = phrase.split_whitespace().take(4).collect();
+    let amount: f64 = words.last()?.parse().ok()?;
+    if !percent.is_finite() || !amount.is_finite() { return None; }
+    let portion = amount * (percent / 100.);
+    // shortcut: numeric phrases only; extend after currency and precedence reference checks.
+    let value = match words.as_slice() {
+        ["of", _] => portion,
+        ["off", _] | ["decrease", "from", _] => amount - portion,
+        ["tip", "on", _] => amount + portion,
+        ["vat", "in", _] => amount * (percent / (100. + percent)),
+        _ => return None,
+    };
+    value.is_finite().then_some(value)
+}
+
 pub fn calculator_entry(query: &str) -> Option<Entry> {
     let query = query.trim();
     let explicit = query.starts_with('=');
@@ -105,9 +125,14 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         // Ordinary titles and numeric application names must remain searchable.
         if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
             || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
-        let value = evalexpr::eval_number(expression).ok()?;
-        if !value.is_finite() { return None; }
-        (value.to_string(), value.to_string())
+        let target = if let Some(value) = percentage_value(expression) {
+            crate::format_conversion(value)
+        } else {
+            let value = evalexpr::eval_number(expression).ok()?;
+            if !value.is_finite() { return None; }
+            value.to_string()
+        };
+        (target.clone(), target)
     };
     Some(Entry { id: format!("calculator:{expression}"), kind: EntryKind::Calculator,
         title, subtitle: format!("Copy result · {expression}"), target })
@@ -164,6 +189,39 @@ mod tests {
             "1e308 km to mm", "-1 K to C", "1 m to", "1 mi to km extra"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
+    }
+
+    #[test]
+    fn numeric_percentage_phrases_match_the_reference_without_rewriting_modulo() {
+        for (query, expected) in [
+            ("52% of 900", "468"), ("20% off 80", "64"),
+            ("15% tip on 80", "92"), ("20% vat in 120", "20"),
+            ("15% decrease from 813", "691.05"), ("0% tip on 80", "80"),
+            ("-20% vat in 120", "-30"), ("0% vat in 120", "0"),
+            ("-20% of 80", "-16"), ("20% off -80", "-64"),
+            ("52% OF 900", "468"), ("52 % of 900", "468"),
+            ("1e2% of 80", "80"), (".5% of 200", "1"),
+            ("20% of 3", "0.6"), ("10% of 3", "0.3"),
+            ("10%2", "0"), ("10 % 3", "1"), ("10 % -3", "1"),
+            ("100+10%-2", "100"), ("2+10%3*4", "6"),
+        ] {
+            for input in [query.to_owned(), format!("= {query}")] {
+                let result = calculator_entry(&input).expect(&input);
+                assert_eq!(result.kind, EntryKind::Calculator, "{input}");
+                assert_eq!(result.title, expected, "{input}");
+                assert_eq!(result.target, expected, "{input}");
+            }
+        }
+        let small: f64 = calculator_entry("10% of 1e-10").unwrap().target.parse().unwrap();
+        assert!((small - 1e-11).abs() < 1e-25);
+        for query in ["10%", "10% of", "10% of 200 extra", "10% of 2+3",
+            "NaN% of 80", "20% of inf", "1e309% of 80", "200% of 1e308",
+            "-100% vat in 120", "15% Discount", "1Password", "2026",
+            "15% tip on $80", "25% off $60 split 3", "1/8 is what %",
+            "200 + 10%", "200 - 10%", "200 * 10%"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+        assert!(percentage_value(&format!("10% of {}1", " ".repeat(512))).is_none());
     }
 
     #[test]

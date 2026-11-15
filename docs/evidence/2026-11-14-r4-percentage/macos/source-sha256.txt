@@ -1,0 +1,4 @@
+25b4837e22e4064413b7524be39d4ad6855475274470ac37d7cef6454f3fe0b2  crates/xcast-core/src/search.rs
+5459cdd9496d1a0a244b9b396cb33827827ff9c08cbc3b46fd31c12323fef77f  crates/xcast-core/src/lib.rs
+0ea20c004f63dc6ef75e2e01a19373c95be7ea6af66cee8212156b22ee1d42aa  crates/xcast-core/src/ai.rs
+6d8d39270eb22f6c63eb6f06118980b3d7a8ee595a054d03300f12c13eae8a82  scripts/acceptance/unit-conversion-macos.py

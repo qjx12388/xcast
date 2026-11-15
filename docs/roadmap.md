@@ -382,8 +382,16 @@ not be implied encrypted.
   reached an unsaved draft but lost window access before formatting/save/reopen;
   that evidence remains a preceding gate. Do not choose a rich storage schema
   from docs alone.
-  Next offline work should establish a reference expression corpus and percentage,
-  tip and tax grammar without changing existing `%` remainder behavior blindly.
+- [Numeric percentage phrases](evidence/2026-11-14-r4-percentage/README.md)
+  now cover percentage-of, discount, tip total, included VAT and decrease with
+  finite numeric operands. [Official examples](evidence/2026-11-14-r4-percentage-reference.md)
+  and [bounded macOS Raycast observations](evidence/2026-11-14-r4-percentage-native/README.md)
+  establish these forms and some boundaries; binary `%` remainder is unchanged.
+  Next extend the reference corpus and grammar to currency/split/ratio and
+  postfix percentages, with explicit mixed-expression precedence and output
+  precision/copy policies. `200 + 10% * 2` and `(200 + 10%) * 2` have different
+  observed semantics; a global `%` substitution is insufficient. General
+  numeric/locale behavior and native Windows acceptance remain open.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve
