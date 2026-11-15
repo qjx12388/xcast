@@ -4,7 +4,7 @@ import CoreGraphics
 import Foundation
 import Carbon
 
-struct Expansion: Decodable { let keyword: String; let text: String }
+struct Expansion: Decodable { let keyword: String; let text: String; let revision: String; let requires_render: Bool }
 struct Configuration: Decodable { let enabled: Bool; let excluded_apps: [String]; let snippets: [Expansion] }
 
 // The matcher only retains the current token; no keystrokes are logged or persisted.
@@ -32,21 +32,12 @@ struct Matcher {
 // Unicode deletion differs between editors; replace a verified AX UTF-16 range instead.
 func requiresExactRange(_ keyword: String) -> Bool { !keyword.utf8.allSatisfy { $0 < 128 } }
 
-func expandDynamic(_ text: String, date: Date = Date()) -> String? {
-    guard text.contains("{date}") || text.contains("{time}") || text.contains("{uuid}") else { return text }
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.dateFormat = "yyyy-MM-dd"
-    let day = formatter.string(from: date)
-    formatter.dateFormat = "HH:mm:ss"
-    let time = formatter.string(from: date)
-    var expanded = text.replacingOccurrences(of: "{date}", with: day)
-        .replacingOccurrences(of: "{time}", with: time)
-    while let range = expanded.range(of: "{uuid}") {
-        expanded.replaceSubrange(range, with: UUID().uuidString)
-        if expanded.utf16.count > 16_384 { return nil }
-    }
-    return expanded.utf16.count <= 16_384 ? expanded : nil
+func needsRenderer(_ keyword: String, snippets: [Expansion]) -> Bool {
+    requiresExactRange(keyword) || (snippets.first { $0.keyword == keyword }?.requires_render ?? true)
+}
+
+func renderRequest(_ id: String, expansion: Expansion) -> [String: Any] {
+    ["request_id": id, "keyword": expansion.keyword, "template": expansion.text, "revision": expansion.revision]
 }
 
 func usesKeyboardLayout() -> Bool {
@@ -148,7 +139,8 @@ func interactiveDelimiter(_ delimiter: String, keyword: String, value: String, r
 }
 
 func beginInteractive(_ keyword: String, _ template: String, event: CGEvent) {
-    guard interactive == nil, !IsSecureEventInputEnabled(), let field = focused,
+    guard let expansion = config.snippets.first(where: { $0.keyword == keyword && $0.text == template }),
+          interactive == nil, let field = focused, !IsSecureEventInputEnabled(),
           let app = NSWorkspace.shared.frontmostApplication else { return }
     var length = 0; var units = [UniChar](repeating: 0, count: 4)
     event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
@@ -166,7 +158,7 @@ func beginInteractive(_ keyword: String, _ template: String, event: CGEvent) {
         guard let observed = interactiveDelimiter(delimiter, keyword: keyword, value: value, range: range) else { cancelInteractive(); return }
         pending.delimiter = observed
         pending.value = value; pending.range = range; interactive = pending
-        emit(["request_id": id, "template": template])
+        emit(renderRequest(id, expansion: expansion))
     }
 }
 
@@ -272,6 +264,16 @@ func post(_ event: CGEvent) {
     event.post(tap: .cgSessionEventTap)
 }
 
+func expandMatch(_ match: (Int, String, String), event: CGEvent, proxy: CGEventTapProxy?, deferred: [CGEvent] = []) -> Bool {
+    let (count, text, keyword) = match
+    if needsRenderer(keyword, snippets: config.snippets) {
+        beginInteractive(keyword, text, event: event)
+        return false
+    }
+    replace(count, text, delimiter: event, proxy: proxy, deferred: deferred)
+    return insertion != nil
+}
+
 func advanceInsertion() {
     guard !blocked, var pending = insertion else { return }
     // Bound the number of event pairs: tiny chunks repeatedly
@@ -297,13 +299,15 @@ func advanceInsertion() {
     // order. Mouse/focus changes cancel instead of injecting into another field.
     if !pending.deferred.isEmpty {
         let next = pending.deferred.removeFirst()
-        if next.type == .keyDown, let (count, text, keyword) = matchKey(next),
-           !requiresExactRange(keyword), !text.contains("{argument"), !text.contains("{clipboard}") {
-            replace(count, text, delimiter: next, proxy: nil, deferred: pending.deferred)
-            return
+        insertion = pending
+        if next.type == .keyDown {
+            // Replayed typing invalidates a pending exact-range request just like live typing.
+            cancelInteractive()
+            if let match = matchKey(next), expandMatch(match, event: next, proxy: nil, deferred: pending.deferred) {
+                return
+            }
         }
         post(next)
-        insertion = pending
         return
     }
     insertion = nil
@@ -320,9 +324,7 @@ func matchKey(_ event: CGEvent) -> (Int, String, String)? {
     var length = 0; var units = [UniChar](repeating: 0, count: 64)
     event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
     guard let (count, text, keyword) = matcher.accept(String(utf16CodeUnits: units, count: min(length, units.count))) else { return nil }
-    if requiresExactRange(keyword) || text.contains("{argument") || text.contains("{clipboard}") { return (count, text, keyword) }
-    guard let expanded = expandDynamic(text) else { return nil }
-    return (count, expanded, keyword)
+    return (count, text, keyword)
 }
 
 let callback: CGEventTapCallBack = { proxy, type, event, _ in
@@ -352,14 +354,7 @@ let callback: CGEventTapCallBack = { proxy, type, event, _ in
     guard interactive == nil, !blocked, config.enabled else {
         matcher.reset(); return Unmanaged.passUnretained(event)
     }
-    if let (count, expansion, keyword) = matchKey(event) {
-        if requiresExactRange(keyword) || expansion.contains("{argument") || expansion.contains("{clipboard}") {
-            beginInteractive(keyword, expansion, event: event)
-            return Unmanaged.passUnretained(event)
-        }
-        replace(count, expansion, delimiter: event, proxy: proxy)
-        if insertion != nil { return nil }
-    }
+    if let match = matchKey(event), expandMatch(match, event: event, proxy: proxy) { return nil }
     return Unmanaged.passUnretained(event)
 }
 
@@ -398,20 +393,27 @@ if args.contains("--self-test") {
     assert(!requiresExactRange(";hi"))
     assert(interactiveDelimiter(" ", keyword: "e\u{301}x", value: "e\u{301}x ", range: CFRange(location:4,length:0)) == " ")
     assert(interactiveDelimiter(" ", keyword: "e\u{301}x", value: "éx ", range: CFRange(location:3,length:0)) == nil)
-    let expanded = expandDynamic("{date} {time}", date: Date(timeIntervalSince1970: 0))!
-    assert(expanded.count == 19 && !expanded.contains("{"))
-    assert(expandDynamic(String(repeating: "{date}", count: 2000)) == nil)
-    let uuids = expandDynamic("{uuid}/{uuid}")!.split(separator: "/")
-    assert(uuids.count == 2 && UUID(uuidString: String(uuids[0])) != nil && UUID(uuidString: String(uuids[1])) != nil)
-    assert(uuids[0] != uuids[1] && uuids.allSatisfy { $0 == $0.uppercased() })
-    assert(expandDynamic("{uuid}") != expandDynamic("{uuid}"))
-    assert(expandDynamic(String(repeating: "😀", count: 8174) + "{uuid}")?.utf16.count == 16_384)
-    assert(expandDynamic(String(repeating: "😀", count: 8175) + "{uuid}") == nil)
-    assert(expandDynamic("{uuid") == "{uuid")
-    let manyUUIDs = String(repeating: "{uuid}", count: 455) + "😀😀"
-    assert(expandDynamic(manyUUIDs)?.utf16.count == 16_384)
-    assert(expandDynamic(manyUUIDs + "x") == nil)
-    assert(expandDynamic(String(repeating: "{uuid}", count: 500)) == nil)
+    let upper = Expansion(keyword: ";upper", text: "same", revision: "upper-plan", requires_render: true)
+    let lower = Expansion(keyword: ";lower", text: "same", revision: "lower-plan", requires_render: true)
+    let plain = Expansion(keyword: ";plain", text: "plain", revision: "plain-plan", requires_render: false)
+    let modifiedClipboard = Expansion(keyword: ";clip", text: "{clipboard | uppercase}", revision: "clip-plan", requires_render: true)
+    let modifiedDate = Expansion(keyword: ";date", text: "{date | uppercase}", revision: "date-plan", requires_render: true)
+    let expansions = [upper, lower, plain, modifiedClipboard, modifiedDate]
+    assert(needsRenderer(";upper", snippets: expansions) && needsRenderer(";lower", snippets: expansions))
+    assert(needsRenderer(";clip", snippets: expansions) && needsRenderer(";date", snippets: expansions))
+    assert(needsRenderer("missing", snippets: expansions) && !needsRenderer(";plain", snippets: expansions))
+    let request = renderRequest("id", expansion: upper)
+    assert(request["keyword"] as? String == ";upper" && request["revision"] as? String == "upper-plan")
+    assert(renderRequest("id", expansion: lower)["revision"] as? String == "lower-plan")
+    assert(request["template"] as? String == "same")
+    config = Configuration(enabled: true, excluded_apps: [], snippets: expansions)
+    let delimiter = CGEvent(keyboardEventSource: nil, virtualKey: 49, keyDown: true)!
+    // No focused field or deletions: verify dispatch without observing or injecting input.
+    insertion = Insertion(units: [66], deferred: [delimiter])
+    assert(!expandMatch((0, "same", ";upper"), event: delimiter, proxy: nil))
+    assert(insertion?.units == [66] && insertion?.deferred.count == 1)
+    assert(expandMatch((0, "plain", ";plain"), event: delimiter, proxy: nil))
+    assert(insertion?.units == Array("plain".utf16))
     insertion = Insertion(units: [65])
     matcher = Matcher(snippets: [";max": "fixture"])
     for c in ";ma" { _ = matcher.accept(String(c)) }

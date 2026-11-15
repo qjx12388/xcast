@@ -19,7 +19,7 @@ mod arguments;
 pub use arguments::{
     parse_arguments, parse_quicklink_arguments, render_quicklink_arguments, render_snippet_copy, render_snippet_template, snippet_template_uses_clipboard,
     snippet_template_uses_clock,
-    substitute_arguments, Argument,
+    substitute_arguments, Argument, PreparedSnippet,
 };
 mod conversion;
 pub use conversion::{convert_units, format_conversion};

@@ -239,37 +239,22 @@ impl Expander {
     }
 }
 
-pub fn render(template: &str, values: &[String]) -> Result<String> {
-    render_with_context(template, values, false)
-}
-
-pub fn render_copy(template: &str, values: &[String]) -> Result<String> {
-    render_with_context(template, values, true)
-}
-
-fn render_with_context(template: &str, values: &[String], copy: bool) -> Result<String> {
-    let (date, time) = if xcast_core::snippet_template_uses_clock(template)? {
+pub fn render_prepared(template: &xcast_core::PreparedSnippet, values: &[String], copy: bool) -> Result<String> {
+    let (date, time) = if template.uses_clock()? {
         let clock = Command::new("/bin/date").arg("+%Y-%m-%d\n%H:%M:%S").output()?;
         if !clock.status.success() { bail!("local date unavailable"); }
         let clock = std::str::from_utf8(&clock.stdout)?;
         let mut parts = clock.lines();
-        (
-            parts.next().context("local date unavailable")?.to_owned(),
-            parts.next().context("local time unavailable")?.to_owned(),
-        )
-    } else {
-        (String::new(), String::new())
-    };
-    let clipboard = if xcast_core::snippet_template_uses_clipboard(template)? {
+        (parts.next().context("local date unavailable")?.to_owned(), parts.next().context("local time unavailable")?.to_owned())
+    } else { (String::new(), String::new()) };
+    let clipboard = if template.uses_clipboard()? {
         Some(crate::clipboard::request(&json!({"method":"read_text","respect_privacy":true}))?
             ["text"].as_str().context("clipboard text unavailable")?.to_owned())
     } else { None };
-    if copy {
-        xcast_core::render_snippet_copy(template, values, &date, &time, clipboard.as_deref())
-    } else {
-        xcast_core::render_snippet_template(template, values, &date, &time, clipboard.as_deref())
-    }
+    if copy { template.render_copy(values, &date, &time, clipboard.as_deref()) }
+    else { template.render_expansion(values, &date, &time, clipboard.as_deref()) }
 }
+
 impl Drop for Expander {
     fn drop(&mut self) {
         self.stop();
@@ -282,8 +267,20 @@ mod tests {
     #[test]
     fn render_copy_keeps_modified_argument_defaults_literal() {
         let template = r#"{argument name="a" default="{clipboard | trim}" | uppercase}"#;
-        assert_eq!(render_copy(template, &[String::new()]).unwrap(), "{CLIPBOARD | TRIM}");
-        assert_eq!(render_copy("{argument | trim | uppercase}", &[" {clipboard} ".into()]).unwrap(), "{CLIPBOARD}");
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        assert_eq!(render_prepared(&store.prepare_snippet(template).unwrap(), &[String::new()], true).unwrap(), "{CLIPBOARD | TRIM}");
+        assert_eq!(render_prepared(&store.prepare_snippet("{argument | trim | uppercase}").unwrap(), &[" {clipboard} ".into()], true).unwrap(), "{CLIPBOARD}");
+    }
+    #[test]
+    fn prepared_copy_retains_reference_plan_without_context_access() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "child".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Child".into(), subtitle: String::new(), target: "{argument default=\"{clipboard}\"}".into() };
+        store.upsert(&child).unwrap();
+        let prepared = store.prepare_snippet("{snippet name=\"Child\" | uppercase}").unwrap();
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        assert_eq!(render_prepared(&prepared, &[String::new()], true).unwrap(), "{CLIPBOARD}");
     }
     #[test]
     fn interactive_requests_are_not_lost_and_replies_are_framed() {

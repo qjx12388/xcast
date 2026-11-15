@@ -1,0 +1,54 @@
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+   Compiling xcast-launcher v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-launcher)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.30s
+warning: the following packages contain code that will be rejected by a future version of Rust: block v0.1.6, proc-macro-error2 v2.0.1
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (target/debug/deps/xcast_launcher-6d52dc8c6287ac84)
+
+running 30 tests
+test icons::tests::stale_generation_does_not_apply_results ... ok
+test catalog::tests::windows_app_ids_are_structured_not_shell_code ... ok
+test catalog::tests::linux_entry_preserves_icon_source ... ok
+test icons::tests::new_catalog_keeps_hits_and_retries_failures_only_for_current_ids ... ok
+test icons::tests::schedules_current_sources_again_without_pending_duplicates ... ok
+test catalog::tests::scan_does_not_follow_directory_symlink_loops ... ok
+test icons::tests::windows_icon_location_and_uwp_variant_selection ... ok
+test instance::tests::profile_id_is_stable_for_one_profile ... ok
+test icons::tests::rejects_svg_lookalikes_and_cache_directory_symlinks ... ok
+test icons::tests::rejects_fake_uwp_prefix_and_package_escape ... ok
+test instance::unix::tests::activation_refused_when_reply_is_not_ok ... ok
+test instance::tests::stale_socket_file_does_not_block_primary ... ok
+test icons::tests::prefers_svg_over_upscaled_bitmap_and_rejects_traversal ... ok
+test instance::unix::tests::concurrent_claim_has_one_primary ... ok
+test instance::tests::profiles_are_independent ... ok
+test catalog::tests::linux_localization_visibility_and_precedence ... ok
+test icons::tests::resolves_absolute_pixmaps_and_nearest_hicolor_icons ... ok
+test icons::tests::validates_supported_signatures_and_rejects_bad_sources ... ok
+test tests::local_forms_reject_executable_urls_and_invalid_content ... ok
+test tests::quicklink_templates_and_final_targets_have_separate_validation ... ok
+test instance::unix::tests::activation_times_out_within_deadline ... ok
+test instance::profile_path_tests::nonexistent_nested_profile_forwards_to_first_primary ... ok
+test icons::tests::cache_path_changes_when_source_changes ... ok
+test instance::tests::primary_forwards_and_releases ... ok
+test instance::unix::tests::rejects_unknown_request_without_activation ... ok
+test instance::unix::tests::rejects_oversized_request ... FAILED
+test instance::profile_path_tests::relative_and_absolute_paths_share_a_profile ... ok
+test instance::unix::tests::secondary_claim_forwards_activation ... ok
+test instance::unix::tests::full_queue_still_acknowledges ... ok
+test instance::unix::tests::connect_times_out_within_deadline ... ok
+
+failures:
+
+---- instance::unix::tests::rejects_oversized_request stdout ----
+
+thread 'instance::unix::tests::rejects_oversized_request' (1733110) panicked at crates/xcast-launcher/src/instance/unix.rs:197:35:
+called `Result::unwrap()` on an `Err` value: Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    instance::unix::tests::rejects_oversized_request
+
+test result: FAILED. 29 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `-p xcast-launcher --lib`

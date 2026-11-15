@@ -1,0 +1,21 @@
+# Referenced snippets and modifiers: official reference
+
+Primary sources were accessed over HTTP on 2026-11-14. No native Raycast, host GUI, clipboard or Keychain probe was performed.
+
+## Explicitly documented
+
+Raycast's [Dynamic Placeholders manual](https://manual.raycast.com/dynamic-placeholders) introduces placeholders for Snippets, Quicklinks and AI Commands. Its table gives `{snippet name="…"}` as the snippet placeholder, says it inserts the content of the referenced snippet, and restricts insertion to snippets that do not themselves reference other snippets. The snippet row has no context-restriction footnote. The manual does not give a concrete reference example in a Quicklink or AI Command; applicability to those contexts follows from the introduction and the unqualified table row rather than a demonstrated example.
+
+The same page's [Modifiers section](https://manual.raycast.com/dynamic-placeholders#modifiers) says modifiers work on all placeholders and illustrates `{clipboard | uppercase}` and a chain `{clipboard | trim | uppercase}`. It lists `uppercase`, `lowercase`, `trim`, `percent-encode`, `json-stringify`, and `raw` (which opts out of automatic context formatting). Taken together, the general statements support applying modifiers to snippet references, but the manual does **not** show `{snippet name="…" | uppercase}` or another modified reference specifically. That syntax is an inference from the two separately documented forms.
+
+The manual says Quicklinks automatically percent-encode special characters, while AI Commands wrap placeholder values in triple quotes; `raw` opts out ([source](https://manual.raycast.com/dynamic-placeholders#modifiers)). The [Snippets](https://manual.raycast.com/snippets) and [Quicklinks](https://manual.raycast.com/quicklinks) manuals refer to dynamic placeholders but do not provide a reference-modifier example or define the order of nested processing.
+
+## Not established by the sources
+
+The documentation does not specify whether a reference's child placeholders and arguments are expanded before the reference modifier, whether formatting applies once to the entire referenced result or separately to its components, how `raw` interacts with a nested placeholder's formatting, or whether literal-looking inserted values are reparsed. It does not specify cursor or selection behavior inside a transformed reference; duplicate/missing names, matching and case sensitivity; reference modifiers on a child that itself includes a reference; chain order; empty values; errors; platform differences; or size limits. The one-level restriction is documented; the exact failure mode is not. Native tests are needed before claiming these details match Raycast.
+
+## Suggested next work
+
+Implement reference modifiers as a separately documented, bounded slice after defining provisional processing and context rules; use native comparison to determine evaluation order and formatting before claiming fidelity. Test referenced arguments and context placeholders, repeated references, literal placeholder-looking values, nested-reference rejection, errors and output limits.
+
+For subsequent date work, the [offset](https://manual.raycast.com/dynamic-placeholders#date-and-time-offset), [custom format](https://manual.raycast.com/dynamic-placeholders#custom-date-formats), and [locale](https://manual.raycast.com/dynamic-placeholders#date-and-time-locale) sections explicitly specify signed offsets, formatting and locale examples, including case-sensitive units and exclusion of `format` with `locale`. These are separate from pipe transforms and warrant an independently scoped implementation and platform tests. For Quicklinks, the [placeholder table](https://manual.raycast.com/dynamic-placeholders) and modifier section document contextual values and default encoding, but do not fully specify ordering or all availability details; acquire clipboard/selection context only when actually needed and label any unverified encoding or platform decisions as XCast behavior. The table's repeated “only available” footnotes on some rows are not a complete unambiguous cross-platform matrix; verify individual contexts rather than infer unsupported availability.

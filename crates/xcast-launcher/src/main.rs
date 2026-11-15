@@ -101,6 +101,7 @@ struct AliasEditor {
 struct SnippetArguments {
     entry: Entry,
     resolved_target: String,
+    prepared_snippet: Option<xcast_core::PreparedSnippet>,
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
 }
 #[derive(Clone, Copy)]
@@ -623,24 +624,24 @@ impl Launcher {
             self.status.clear();
             let prepared = if entry.kind == EntryKind::Quicklink {
                 check_quicklink_application(&self.store, &entry).and_then(|_| {
-                    xcast_core::parse_quicklink_arguments(&entry.target).map(|fields| (entry.target.clone(), fields))
+                    xcast_core::parse_quicklink_arguments(&entry.target).map(|fields| (entry.target.clone(), None, fields))
                 })
-            } else { snippet::prepare(&self.store, &entry.target) };
+            } else { snippet::prepare(&self.store, &entry.target).map(|(prepared, fields)| (String::new(), Some(prepared), fields)) };
             match prepared {
-                Ok((resolved_target, arguments)) if arguments.is_empty() => {
+                Ok((resolved_target, prepared_snippet, arguments)) if arguments.is_empty() => {
                     if entry.kind == EntryKind::Quicklink {
                         match xcast_core::render_quicklink_arguments(&resolved_target, &[]) {
                             Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, false, window, cx); }
                             Err(error) => self.status = error.to_string(),
                         }
                     } else {
-                        match snippet::render(&resolved_target, &[]) {
+                        match prepared_snippet.as_ref().context("Missing snippet snapshot").and_then(|snapshot| snippet::render(snapshot, &[])) {
                             Ok(value) => self.copy_snippet(&entry, value, cx),
                             Err(error) => self.status = error.to_string(),
                         }
                     }
                 }
-                Ok((resolved_target, arguments)) => {
+                Ok((resolved_target, prepared_snippet, arguments)) => {
                     let fields: Vec<_> = arguments.into_iter().map(|argument| {
                         let input = cx.new(TextInput::new);
                         input.update(cx, |input, cx| {
@@ -650,7 +651,7 @@ impl Launcher {
                         (argument, input)
                     }).collect();
                     if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
-                    self.snippet_arguments = Some(SnippetArguments { entry, resolved_target, fields });
+                    self.snippet_arguments = Some(SnippetArguments { entry, resolved_target, prepared_snippet, fields });
                 }
                 Err(error) => self.status = error.to_string(),
             }
@@ -1044,7 +1045,7 @@ impl Launcher {
                             entry.target = xcast_core::render_quicklink_arguments(&form.resolved_target, &values)?;
                             self.launch_entry(entry, true, window, cx);
                         } else {
-                            let value = snippet::render(&form.resolved_target, &values)?;
+                            let value = snippet::render(form.prepared_snippet.as_ref().context("Missing snippet snapshot")?, &values)?;
                             self.copy_snippet(&entry, value, cx);
                             self.snippet_arguments = None;
                             window.focus(&self.input.focus_handle(cx));

@@ -279,9 +279,16 @@ and Auto Quit. Local launch/search remains available offline.
   chained transforms to arguments and existing simple snippet context tokens,
   with per-occurrence transforms and Quicklink `raw`. Left-to-right ordering,
   default/explicit encoding interactions and Unicode rules remain provisional
-  pending native comparison. Snippet-reference modifiers, richer dates and
-  other dynamic Quicklink/AI tokens remain open. Exact native parsing/encoding
-  and platform comparison are still gates.
+  pending native comparison. The subsequent
+  [reference-modifier slice](evidence/2026-11-14-r3-reference-modifiers/README.md)
+  renders child arguments/context before applying the reference chain in both
+  snippet-copy clients and macOS keyword expansion. Forms retain prepared
+  snapshots; helper requests identify the keyword and structural revision,
+  including deferred dynamic-keyword dispatch. Native transform order, child
+  UUID semantics and interaction remain gates. Next establish richer date/time
+  attributes, then field-specific Quicklink/AI reference context and encoding;
+  cursor/selection/browser/calculator context and rich content remain open.
+  Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled

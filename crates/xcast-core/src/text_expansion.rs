@@ -32,6 +32,10 @@ impl Default for TextExpansionSettings {
 pub struct SnippetExpansion {
     pub keyword: String,
     pub text: String,
+    pub revision: String,
+    pub requires_render: bool,
+    #[serde(skip)]
+    pub prepared: Option<crate::PreparedSnippet>,
 }
 
 pub(crate) fn validate_expansion(text: &str) -> Result<()> {
@@ -207,15 +211,18 @@ impl Store {
         for row in rows {
             let (entry, keyword) = row?;
             if let Some(keyword) = keyword {
-                records.push(SnippetExpansion { keyword, text: entry.target.clone() });
+                records.push(SnippetExpansion { keyword, text: entry.target.clone(), revision: String::new(), requires_render: false, prepared: None });
             }
             catalog.push(entry);
         }
         let mut result = Vec::new();
         for record in records {
             let mut record = record;
-            let Ok(resolved) = Self::resolve_snippet_references_in(&record.text, &catalog) else { continue };
-            record.text = resolved;
+            let Ok(prepared) = Self::prepare_snippet_in(&record.text, &catalog) else { continue };
+            record.text = prepared.text().to_owned();
+            record.revision = prepared.revision();
+            record.requires_render = prepared.requires_render();
+            record.prepared = Some(prepared);
             // Synced or edited snippets can become malformed or exceed the native limit.
             if validate_expansion(&record.text).is_ok() {
                 result.push(record);
@@ -244,6 +251,23 @@ mod tests {
             })
             .unwrap();
     }
+    #[test]
+    fn keyword_records_preserve_reference_modifier_identity() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        snippet(&store, "child", "hello");
+        snippet(&store, "upper", r#"{snippet name="child" | uppercase}"#);
+        snippet(&store, "lower", r#"{snippet name="child" | lowercase}"#);
+        store.set_snippet_keyword("upper", ";upper").unwrap();
+        store.set_snippet_keyword("lower", ";lower").unwrap();
+        let records = store.snippet_expansions().unwrap();
+        assert_eq!(records[0].text, records[1].text);
+        assert_ne!(records[0].revision, records[1].revision);
+        assert!(records.iter().all(|record| record.requires_render));
+        let upper = records.iter().find(|record| record.keyword == ";upper").unwrap();
+        assert_eq!(upper.prepared.as_ref().unwrap().render_expansion(&[], "", "", None).unwrap(), "HELLO");
+        assert!(serde_json::to_value(upper).unwrap().get("prepared").is_none());
+    }
+
     #[test]
     fn expansion_resolves_leaf_references_and_skips_missing() {
         let store = Store::open(Path::new(":memory:")).unwrap();

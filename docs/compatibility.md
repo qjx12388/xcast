@@ -10,6 +10,29 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Referenced snippet modifiers (partial R3)
+
+Both snippet-copy clients and macOS keyword expansion now support chains such as
+`{snippet name="Child" | trim | uppercase}`. Child arguments and supported context
+are rendered first, then the reference chain transforms that rendered value.
+Repeated named arguments share one input across parent and child occurrences;
+each reference applies its own chain. Inserted/transformed values remain literal.
+Forms retain the prepared catalog snapshot through submission and errors.
+
+The macOS helper routes template syntax and reference transforms through the
+shared renderer, including keywords buffered during an earlier insertion.
+Requests carry keyword, flattened text and a structural revision so differing
+modifier plans and stale configurations cannot select the wrong snippet.
+Dynamic templates now require verified AX replacement rather than the former
+date/time/UUID blind-insertion path; unsupported fields retain the keyword.
+
+Leaf-only references, exact unique-name lookup, boundary rejection and size caps
+remain enforced. Child rendering before reference transforms is a provisional
+XCast policy pending native comparison. See [reference and acceptance](evidence/2026-11-14-r3-reference-modifiers/README.md).
+Quicklink/AI references, richer dates and other field-specific placeholders remain
+open. Native macOS GUI/insertion and Windows acceptance remain open; Windows
+stays open by user choice. Local use remains account-free.
+
 ### 2026-11-14 — Placeholder modifiers (partial R3)
 
 Snippet arguments and the existing simple `{date}`, `{time}`, `{clipboard}` and
@@ -31,8 +54,8 @@ size behavior and keyword expansion retains its stricter final limit.
 These are provisional XCast policies pending native comparison, not established
 Raycast edge behavior. See [reference and checks](evidence/2026-11-14-r3-placeholder-modifiers/README.md).
 
-Snippet-reference modifiers, date/time attributes, other Quicklink dynamic tokens
-and AI Command modifiers remain open. Local use stays account-free; storage and
+The subsequent reference-modifier slice above extends snippet workflows.
+Date/time attributes, other Quicklink dynamic tokens and AI Command modifiers remain open. Local use stays account-free; storage and
 extension permissions are unchanged. Native macOS GUI/insertion and Windows
 acceptance remain open; Windows stays open by user choice.
 

@@ -60,9 +60,10 @@ Use the launcher permission action when macOS grants are missing.
 ## Permission boundary and limitations
 
 The trusted Swift helper observes session keyboard events with CGEventTap and
-injects tagged backspace/Unicode events for ordinary, date/time and UUID snippets.
-Interactive and clipboard templates instead retain the typed keyword until the
-host has rendered a result. They require a writable AX selected-text field and
+injects tagged backspace/Unicode events for plain snippets.
+Templates containing brace syntax, reference modifiers and non-ASCII keywords
+retain the typed keyword until the shared host renderer has produced a result.
+They require a writable AX selected-text field and
 replace only after checking the same application, field, complete text and
 selection. Changed text, focus in a third application, continued typing, secure
 input, configuration changes or a 60-second timeout cancel the request. They do
@@ -70,8 +71,8 @@ not fall back to blind backspaces in an unsupported field. Return accepts CR/LF
 normalization by the editor and preserves its stored newline, while still
 requiring the exact keyword immediately before that newline. The helper does not
 read or replace the clipboard; the trusted host reads plain text only when the
-template contains `{clipboard}`, with the clipboard history privacy markers
-respected and a 128-KiB read limit.
+template contains a supported clipboard token, with clipboard history privacy
+markers respected and a 128-KiB read limit.
 It retains the current token in memory (up to 65 scalar values, including
 an overflow sentinel), the pending snippet body, and up to 256 keyboard events
 typed during insertion. It does not log keystrokes. The keyword map reaches it via
@@ -139,7 +140,8 @@ therefore open.
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
 | `{snippet name="Name"}` | Resolves a uniquely named leaf before validation | Resolves a uniquely named leaf before prompting/copy | Resolves a uniquely named leaf before prompting/copy |
-| Cursor, selection, calculator/browser context, snippet-reference modifiers | Unsupported | Unsupported | Unsupported |
+| Modifiers on snippet references | Child rendered before chain; native insertion unverified | Child rendered before chain; native GUI unverified | Child rendered before chain; Linux isolated GUI checked, Windows unverified |
+| Cursor, selection, calculator/browser context | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
 
 Both Quicklink clients prompt for up to three distinct arguments, resolve required
@@ -180,7 +182,7 @@ ordinary unmodified copies keep their existing size behavior. Keyword expansion
 still checks the final 16,384 UTF-16-unit limit. Modified context tokens formed
 across snippet-reference insertion boundaries are rejected too.
 Unknown/empty/unclosed modifiers on supported tokens fail. Unsupported context
-attributes/types stay literal; snippet-reference modifiers remain unsupported.
+attributes/types stay literal.
 The [modifier reference and evidence](evidence/2026-11-14-r3-placeholder-modifiers/README.md)
 separate these policies from verified Raycast behavior. Exact chain order,
 encoding interactions, Unicode behavior and native platform comparison remain
@@ -202,8 +204,19 @@ plain copies retain their existing behavior without the keyword insertion limit.
 Clipboard context reads still have the native bridge's 128 KiB UTF-8 limit and
 reject privacy markers, missing text or a clipboard change during the read.
 Such failures abort before writing a copy; an open argument form is retained.
-Snippet references resolve from a single catalog snapshot before argument parsing
-and context detection. Names match exactly, including case and whitespace;
+Snippet references are prepared from a single catalog snapshot before argument
+parsing and context detection. A reference can apply the same modifier chains,
+for example `{snippet name="Child" | trim | uppercase}`. The child arguments and
+supported context render first, then the reference chain transforms that output;
+no inserted value is reparsed. Named arguments share one input across all
+occurrences, while anonymous inputs retain occurrence order. Child rendering
+before transforms is provisional pending native comparison. See
+[reference-modifier evidence](evidence/2026-11-14-r3-reference-modifiers/README.md).
+Keyword requests carry keyword, flattened text and a structural revision; stale
+requests and different modifier plans cannot alias the same flattened text.
+Live and buffered keywords use the same renderer dispatch; continued buffered
+typing cancels pending exact-range rendering like live input.
+Names match exactly, including case and whitespace;
 missing or duplicate names fail. Referenced snippets need no keyword, but must
 not reference another snippet. Self-reference and multi-level/cyclic references
 fail. Child argument and supported dynamic tokens use the existing renderer;

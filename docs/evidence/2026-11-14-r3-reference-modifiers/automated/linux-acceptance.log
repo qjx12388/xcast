@@ -1,0 +1,10 @@
+35a32c288737bf24406e2b289280a99f570a011df188421831e0cd7fdfcd7f8e  /target/release/xcast-launcher
+PASS: child arguments/date/UUID render before per-reference transforms; token-like input/default stay literal; open form retains snapshot
+PASS: next invocation resolves edited child; parent template unchanged
+PASS: no-argument reference copy
+PASS: Fixture Missing leaves clipboard and usage unchanged
+PASS: Fixture Ambiguous leaves clipboard and usage unchanged
+PASS: Fixture Nested leaves clipboard and usage unchanged
+PASS: Fixture Bad leaves clipboard and usage unchanged
+PASS: Fixture Malformed leaves clipboard and usage unchanged
+PASS: Fixture Clipboard leaves clipboard and usage unchanged

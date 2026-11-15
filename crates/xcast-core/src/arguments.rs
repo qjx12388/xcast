@@ -1,4 +1,6 @@
 use anyhow::{bail, Context, Result};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::{collections::HashMap, ops::Range};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,7 +32,7 @@ struct Token {
     modifiers: Vec<Modifier>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 enum Modifier {
     Uppercase,
     Lowercase,
@@ -418,6 +420,7 @@ fn render_snippet(
             time,
             clipboard,
             bounded,
+            false,
         )?;
         append_snippet(
             &mut result,
@@ -427,6 +430,7 @@ fn render_snippet(
                 false,
             )?,
             bounded,
+            false,
         )?;
         cursor = token.range.end;
     }
@@ -437,6 +441,7 @@ fn render_snippet(
         time,
         clipboard,
         bounded,
+        false,
     )?;
     if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
         bail!("rendered expansion must contain 1–16384 UTF-16 units");
@@ -451,9 +456,10 @@ fn render_gap(
     time: &str,
     clipboard: Option<&str>,
     bounded: bool,
+    intermediate: bool,
 ) -> Result<()> {
     while let Some(start) = gap.find('{') {
-        append_snippet(result, &gap[..start], bounded)?;
+        append_snippet(result, &gap[..start], bounded, intermediate)?;
         gap = &gap[start..];
         if let Some((len, name, chain)) = context_token(gap)? {
             let uuid;
@@ -467,18 +473,31 @@ fn render_gap(
                 }
                 _ => unreachable!(),
             };
-            append_snippet(result, &transform(value, &chain, false)?, bounded)?;
+            append_snippet(
+                result,
+                &transform(value, &chain, false)?,
+                bounded,
+                intermediate,
+            )?;
             gap = &gap[len..];
         } else {
-            append_snippet(result, "{", bounded)?;
+            append_snippet(result, "{", bounded, intermediate)?;
             gap = &gap[1..];
         }
     }
-    append_snippet(result, gap, bounded)?;
+    append_snippet(result, gap, bounded, intermediate)?;
     Ok(())
 }
 
-fn append_snippet(result: &mut String, value: &str, bounded: bool) -> Result<()> {
+fn append_snippet(
+    result: &mut String,
+    value: &str,
+    bounded: bool,
+    intermediate: bool,
+) -> Result<()> {
+    if intermediate && value.len() > (1024 * 1024usize).saturating_sub(result.len()) {
+        bail!("Modified snippet intermediate exceeds 1 MiB");
+    }
     if bounded && value.len() > (16_384 * 4usize).saturating_sub(result.len()) {
         bail!("rendered expansion must contain 1–16384 UTF-16 units");
     }
@@ -528,7 +547,7 @@ fn argument_tokens(template: &str) -> Result<Vec<Token>> {
 }
 
 // Parse references only outside argument attributes, which are literal metadata.
-fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String)>> {
+fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String, Vec<Modifier>)>> {
     let arguments = argument_tokens(template)?;
     let mut refs = Vec::new();
     let mut cursor = 0;
@@ -587,19 +606,192 @@ fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String)>> {
         }
         let rest = template[cursor..].trim_start();
         cursor = template.len() - rest.len();
-        if !rest.starts_with('}') {
+        if !rest.starts_with('}') && !rest.starts_with('|') {
             bail!("Unsupported snippet reference attributes");
         }
-        cursor += 1;
+        let chain = modifiers(template, &mut cursor)?;
         if name.trim().is_empty() {
             bail!("Snippet name must not be empty");
         }
-        refs.push((start..cursor, name));
+        refs.push((start..cursor, name, chain));
         if refs.len() > 128 {
             bail!("Too many snippet references");
         }
     }
     Ok(refs)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+struct PreparedReference {
+    range: Range<usize>,
+    modifiers: Vec<Modifier>,
+}
+
+/// A snippet with reference boundaries retained for one-pass rendering.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PreparedSnippet {
+    text: String,
+    references: Vec<PreparedReference>,
+}
+
+impl PreparedSnippet {
+    pub fn revision(&self) -> String {
+        let bytes = serde_json::to_vec(self).expect("prepared snippet serialization cannot fail");
+        format!("{:x}", Sha256::digest(bytes))
+    }
+    pub fn requires_render(&self) -> bool {
+        self.text.contains('{') || self.references.iter().any(|r| !r.modifiers.is_empty())
+    }
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+    pub fn arguments(&self) -> Result<Vec<Argument>> {
+        parse_arguments(&self.text)
+    }
+    pub fn uses_clipboard(&self) -> Result<bool> {
+        snippet_template_uses_clipboard(&self.text)
+    }
+    pub fn uses_clock(&self) -> Result<bool> {
+        snippet_template_uses_clock(&self.text)
+    }
+    pub fn render_copy(
+        &self,
+        values: &[String],
+        date: &str,
+        time: &str,
+        clipboard: Option<&str>,
+    ) -> Result<String> {
+        self.render(values, date, time, clipboard, false)
+    }
+    pub fn render_expansion(
+        &self,
+        values: &[String],
+        date: &str,
+        time: &str,
+        clipboard: Option<&str>,
+    ) -> Result<String> {
+        self.render(values, date, time, clipboard, true)
+    }
+    fn render(
+        &self,
+        values: &[String],
+        date: &str,
+        time: &str,
+        clipboard: Option<&str>,
+        bounded: bool,
+    ) -> Result<String> {
+        let (arguments, tokens) = parse(&self.text)?;
+        if arguments.len() != values.len() {
+            bail!(
+                "Expected {} arguments, got {}",
+                arguments.len(),
+                values.len()
+            );
+        }
+        let mut result = String::new();
+        let mut cursor = 0;
+        for reference in &self.references {
+            render_prepared_range(
+                &mut result,
+                &self.text,
+                cursor..reference.range.start,
+                &arguments,
+                &tokens,
+                values,
+                date,
+                time,
+                clipboard,
+                bounded,
+                false,
+            )?;
+            let mut child = String::new();
+            render_prepared_range(
+                &mut child,
+                &self.text,
+                reference.range.clone(),
+                &arguments,
+                &tokens,
+                values,
+                date,
+                time,
+                clipboard,
+                bounded,
+                !reference.modifiers.is_empty(),
+            )?;
+            append_snippet(
+                &mut result,
+                &transform(&child, &reference.modifiers, false)?,
+                bounded,
+                false,
+            )?;
+            cursor = reference.range.end;
+        }
+        render_prepared_range(
+            &mut result,
+            &self.text,
+            cursor..self.text.len(),
+            &arguments,
+            &tokens,
+            values,
+            date,
+            time,
+            clipboard,
+            bounded,
+            false,
+        )?;
+        if bounded && (result.is_empty() || result.encode_utf16().count() > 16_384) {
+            bail!("rendered expansion must contain 1–16384 UTF-16 units");
+        }
+        Ok(result)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn render_prepared_range(
+    result: &mut String,
+    text: &str,
+    range: Range<usize>,
+    arguments: &[Argument],
+    tokens: &[Token],
+    values: &[String],
+    date: &str,
+    time: &str,
+    clipboard: Option<&str>,
+    bounded: bool,
+    intermediate: bool,
+) -> Result<()> {
+    let mut cursor = range.start;
+    for token in tokens
+        .iter()
+        .filter(|token| token.range.start >= range.start && token.range.end <= range.end)
+    {
+        render_gap(
+            result,
+            &text[cursor..token.range.start],
+            date,
+            time,
+            clipboard,
+            bounded,
+            intermediate,
+        )?;
+        let value = arguments[token.index].resolved_value(&values[token.index])?;
+        append_snippet(
+            result,
+            &transform(value, &token.modifiers, false)?,
+            bounded,
+            intermediate,
+        )?;
+        cursor = token.range.end;
+    }
+    render_gap(
+        result,
+        &text[cursor..range.end],
+        date,
+        time,
+        clipboard,
+        bounded,
+        intermediate,
+    )
 }
 
 impl crate::Store {
@@ -616,21 +808,55 @@ impl crate::Store {
         Self::resolve_snippet_references_in(template, &catalog)
     }
 
+    pub fn prepare_snippet(&self, template: &str) -> Result<PreparedSnippet> {
+        let catalog = if template.contains("{snippet") {
+            self.list()?
+                .into_iter()
+                .filter(|entry| entry.kind == crate::EntryKind::Snippet)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self::prepare_snippet_in(template, &catalog)
+    }
+
     pub(crate) fn resolve_snippet_references_in(
         template: &str,
         catalog: &[crate::Entry],
     ) -> Result<String> {
+        let prepared = Self::prepare_snippet_in(template, catalog)?;
+        if prepared
+            .references
+            .iter()
+            .any(|reference| !reference.modifiers.is_empty())
+        {
+            bail!("Snippet reference modifiers require prepared rendering");
+        }
+        Ok(prepared.text)
+    }
+
+    pub(crate) fn prepare_snippet_in(
+        template: &str,
+        catalog: &[crate::Entry],
+    ) -> Result<PreparedSnippet> {
         if !template.contains("{snippet") {
-            return Ok(template.to_owned());
+            return Ok(PreparedSnippet {
+                text: template.to_owned(),
+                references: Vec::new(),
+            });
         }
         let refs = snippet_references(template)?;
         if refs.is_empty() {
-            return Ok(template.to_owned());
+            return Ok(PreparedSnippet {
+                text: template.to_owned(),
+                references: Vec::new(),
+            });
         }
+        let mut references = Vec::new();
         let mut result = String::new();
         let mut seams = Vec::new();
         let mut cursor = 0;
-        for (range, name) in refs {
+        for (range, name, chain) in refs {
             let mut matching = catalog.iter().filter(|entry| entry.title == name);
             let child = matching
                 .next()
@@ -641,11 +867,21 @@ impl crate::Store {
             if !snippet_references(&child.target)?.is_empty() {
                 bail!("Nested snippet references are not supported");
             }
-            for part in [&template[cursor..range.start], child.target.as_str()] {
+            for (index, part) in [&template[cursor..range.start], child.target.as_str()]
+                .into_iter()
+                .enumerate()
+            {
+                let start = result.len();
                 if part.len() > (1024 * 1024usize).saturating_sub(result.len()) {
                     bail!("Resolved snippet exceeds 1 MiB");
                 }
                 result.push_str(part);
+                if index == 1 {
+                    references.push(PreparedReference {
+                        range: start..result.len(),
+                        modifiers: chain.clone(),
+                    });
+                }
                 seams.push(result.len());
             }
             cursor = range.end;
@@ -660,7 +896,7 @@ impl crate::Store {
         if arguments.iter().any(|token| crosses(&token.range))
             || snippet_references(&result)?
                 .iter()
-                .any(|(range, _)| crosses(range))
+                .any(|(range, _, _)| crosses(range))
         {
             bail!("Snippet substitution formed a template token across a boundary");
         }
@@ -680,7 +916,10 @@ impl crate::Store {
                 at += 1;
             }
         }
-        Ok(result)
+        Ok(PreparedSnippet {
+            text: result,
+            references,
+        })
     }
 }
 
@@ -698,6 +937,61 @@ mod tests {
                 target: body.into(),
             })
             .unwrap();
+    }
+
+    #[test]
+    fn prepared_references_render_children_before_per_occurrence_modifiers() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"{argument name="who"} {clipboard} {date}"#,
+        );
+        let template = r#"{argument name="who"}: {snippet name="child" | uppercase} / {snippet name="child" | lowercase}"#;
+        let prepared = store.prepare_snippet(template).unwrap();
+        assert_eq!(prepared.arguments().unwrap().len(), 1);
+        assert!(prepared.uses_clipboard().unwrap());
+        assert!(prepared.uses_clock().unwrap());
+        assert_eq!(
+            prepared
+                .render_copy(&["{date}".into()], "Today", "", Some("Clip"))
+                .unwrap(),
+            "{date}: {DATE} CLIP TODAY / {date} clip today"
+        );
+        assert!(prepared.render_copy(&["a".into()], "", "", None).is_err());
+        assert!(store.resolve_snippet_references(template).is_err());
+        assert!(store
+            .prepare_snippet(r#"{snippet name="child" | bogus}"#)
+            .is_err());
+    }
+
+    #[test]
+    fn prepared_reference_intermediate_limit_and_revision() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", "child", "{argument}");
+        let upper = store
+            .prepare_snippet(r#"{snippet name="child" | uppercase}"#)
+            .unwrap();
+        let lower = store
+            .prepare_snippet(r#"{snippet name="child" | lowercase}"#)
+            .unwrap();
+        assert_eq!(upper.text(), lower.text());
+        assert_ne!(upper.revision(), lower.revision());
+        assert!(upper
+            .render_copy(&["a".repeat(1024 * 1024 + 1)], "", "", None)
+            .is_err());
+        assert!(upper
+            .render_expansion(&["a".repeat(16385)], "", "", None)
+            .is_err());
+        let unmodified = store.prepare_snippet(r#"{snippet name="child"}"#).unwrap();
+        assert_eq!(
+            unmodified
+                .render_copy(&["a".repeat(1024 * 1024 + 1)], "", "", None)
+                .unwrap()
+                .len(),
+            1024 * 1024 + 1
+        );
     }
 
     #[test]

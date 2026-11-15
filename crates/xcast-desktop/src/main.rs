@@ -498,6 +498,7 @@ enum Mode {
         values: Vec<String>,
         selected: usize,
         launch: Option<serde_json::Value>,
+        snippet: Option<xcast_core::PreparedSnippet>,
     },
     Note {
         id: Option<String>,
@@ -745,18 +746,16 @@ fn mode_name(mode: &Mode) -> &'static str {
     }
 }
 
-fn prepare_launch_entry(store: &Store, mut entry: Entry) -> Result<Entry> {
-    if entry.kind == EntryKind::Snippet {
-        entry.target = store.resolve_snippet_references(&entry.target)?;
-    }
-    Ok(entry)
+fn expansion_snapshot(
+    expansions: Vec<xcast_core::SnippetExpansion>, keyword: &str, revision: &str, text: &str,
+) -> Result<xcast_core::PreparedSnippet> {
+    expansions.into_iter()
+        .find(|s| s.keyword == keyword && s.revision == revision && s.text == text)
+        .and_then(|s| s.prepared)
+        .context("snippet configuration changed")
 }
 
 fn argument_target(entry: &Entry, values: &[String]) -> Result<String> {
-    #[cfg(target_os = "macos")]
-    if entry.kind == EntryKind::Snippet {
-        return text_expansion::render_copy(&entry.target, values);
-    }
     if entry.kind == EntryKind::Quicklink {
         return xcast_core::render_quicklink_arguments(&entry.target, values);
     }
@@ -2504,14 +2503,37 @@ mod action_tests {
             title: "Parent".into(), subtitle: String::new(),
             target: "Hello {snippet name=\"Child\"}".into(),
         };
-        let prepared = super::prepare_launch_entry(&store, parent.clone()).unwrap();
-        assert_eq!(xcast_core::parse_arguments(&prepared.target).unwrap().len(), 1);
-        assert!(xcast_core::snippet_template_uses_clipboard(&prepared.target).unwrap());
-        assert!(xcast_core::snippet_template_uses_clock(&prepared.target).unwrap());
+        let prepared = store.prepare_snippet(&parent.target).unwrap();
+        assert_eq!(prepared.arguments().unwrap().len(), 1);
+        assert!(prepared.uses_clipboard().unwrap());
+        assert!(prepared.uses_clock().unwrap());
         child.target = "changed".into();
         store.upsert(&child).unwrap();
-        assert_eq!(prepared.target, "Hello {argument name=\"person\"} {clipboard} {date}");
-        assert_eq!(super::prepare_launch_entry(&store, parent).unwrap().target, "Hello changed");
+        assert_eq!(prepared.text(), "Hello {argument name=\"person\"} {clipboard} {date}");
+        assert_eq!(store.prepare_snippet(&parent.target).unwrap().text(), "Hello changed");
+    }
+
+    #[test]
+    fn expansion_snapshot_uses_keyword_revision_and_text() {
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let child = super::Entry { id: "child".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Child".into(), subtitle: String::new(), target: "{argument}".into() };
+        store.upsert(&child).unwrap();
+        for (id, keyword, target) in [("one", ";one", "{snippet name=\"Child\" | uppercase}"), ("two", ";two", "{snippet name=\"Child\" | lowercase}")] {
+            let entry = super::Entry { id: id.into(), kind: xcast_core::EntryKind::Snippet,
+                title: id.into(), subtitle: String::new(), target: target.into() };
+            store.upsert(&entry).unwrap();
+            store.set_snippet_keyword(id, keyword).unwrap();
+        }
+        let snapshots = store.snippet_expansions().unwrap();
+        let one = snapshots.iter().find(|s| s.keyword == ";one").unwrap();
+        let two = snapshots.iter().find(|s| s.keyword == ";two").unwrap();
+        assert_eq!(one.text, two.text);
+        let selected = super::expansion_snapshot(snapshots.clone(), &one.keyword, &one.revision, &one.text).unwrap();
+        assert_eq!(selected.render_expansion(&["MiXeD".into()], "", "", None).unwrap(), "MIXED");
+        let selected = super::expansion_snapshot(snapshots.clone(), &two.keyword, &two.revision, &two.text).unwrap();
+        assert_eq!(selected.render_expansion(&["MiXeD".into()], "", "", None).unwrap(), "mixed");
+        assert!(super::expansion_snapshot(snapshots.clone(), &one.keyword, "stale", &one.text).is_err());
     }
 
     #[test]
@@ -2522,14 +2544,14 @@ mod action_tests {
             title: "Parent".into(), subtitle: String::new(),
             target: "{snippet name=\"Child\"}".into(),
         };
-        assert!(super::prepare_launch_entry(&store, entry.clone()).is_err());
+        assert!(store.prepare_snippet(&entry.target).is_err());
         entry.title = "Child".into();
         entry.target = "one".into();
         store.upsert(&entry).unwrap();
         entry.id = "child2".into();
         store.upsert(&entry).unwrap();
         entry.target = "{snippet name=\"Child\"}".into();
-        assert!(super::prepare_launch_entry(&store, entry).is_err());
+        assert!(store.prepare_snippet(&entry.target).is_err());
     }
 
     #[test]
@@ -2542,7 +2564,7 @@ mod action_tests {
             target: "  {argument}\n{argument default=\"fallback\"}".into(),
         };
         assert_eq!(
-            super::argument_target(&entry, &["{argument} & 🍵".into(), "".into()]).unwrap(),
+            super::text_expansion::render_prepared(&super::Store::open(std::path::Path::new(":memory:")).unwrap().prepare_snippet(&entry.target).unwrap(), &["{argument} & 🍵".into(), "".into()], true).unwrap(),
             "  {argument} & 🍵\nfallback"
         );
     }
@@ -2557,17 +2579,19 @@ mod action_tests {
             subtitle: String::new(),
             target: r#"{uuid}/{argument}/{argument default="{clipboard}/{uuid}"}"#.into(),
         };
-        let output = super::argument_target(&entry, &["{date}".into(), "".into()]).unwrap();
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let render = |text: &str, values: &[String]| super::text_expansion::render_prepared(&store.prepare_snippet(text).unwrap(), values, true).unwrap();
+        let output = render(&entry.target, &["{date}".into(), "".into()]);
         let (uuid, literal) = output.split_once('/').unwrap();
         assert!(uuid::Uuid::parse_str(uuid).is_ok());
         assert_eq!(literal, "{date}/{clipboard}/{uuid}");
         assert!(entry.target.starts_with("{uuid}"));
         entry.target.clear();
-        assert_eq!(super::argument_target(&entry, &[]).unwrap(), "");
+        assert_eq!(render(&entry.target, &[]), "");
         entry.target = "🍵".repeat(20_000);
-        assert_eq!(super::argument_target(&entry, &[]).unwrap(), entry.target);
+        assert_eq!(render(&entry.target, &[]), entry.target);
         entry.target = r#"{argument default="{clipboard}"}"#.into();
-        assert_eq!(super::argument_target(&entry, &["".into()]).unwrap(), "{clipboard}");
+        assert_eq!(render(&entry.target, &["".into()]), "{clipboard}");
     }
 
     #[test]
@@ -6973,12 +6997,12 @@ impl Launcher {
                     || window.is_window_active()
                     || self.expansion_result.is_some()
                 { bail!("launcher is busy"); }
-                if !self.store.snippet_expansions()?.iter().any(|s| s.text == template) {
-                    bail!("snippet configuration changed");
-                }
-                let fields = parse_arguments(template)?;
+                let keyword = event["keyword"].as_str().context("missing snippet keyword")?;
+                let revision = event["revision"].as_str().context("missing snippet revision")?;
+                let prepared = expansion_snapshot(self.store.snippet_expansions()?, keyword, revision, template)?;
+                let fields = prepared.arguments()?;
                 if fields.is_empty() {
-                    let text = text_expansion::render(template, &[])?;
+                    let text = text_expansion::render_prepared(&prepared, &[], false)?;
                     self.text_expander.respond(id, Some(&text))?;
                     self.expansion_result = Some(id.to_owned());
                     return Ok(());
@@ -6990,7 +7014,7 @@ impl Launcher {
                 self.set_mode(Mode::Arguments {
                     entry: Entry { id: format!("text-expansion:{id}"), kind: EntryKind::Snippet,
                         title: "Expand Snippet".into(), subtitle: String::new(), target: template.into() },
-                    fields, values, selected: 0, launch: None,
+                    fields, values, selected: 0, launch: None, snippet: Some(prepared),
                 }, "", &placeholder, cx);
                 self.expansion_request = Some(id.to_owned());
                 self.status = Some(crate::i18n::text("Enter values to expand · Escape keeps the original text").into());
@@ -7024,6 +7048,7 @@ impl Launcher {
             values,
             selected,
             launch,
+            snippet,
             ..
         } = &self.mode
         else {
@@ -7032,6 +7057,7 @@ impl Launcher {
         let mut entry = entry.clone();
         let mut values = values.clone();
         let launch = launch.clone();
+        let snippet = snippet.clone();
         values[*selected] = self.input.read(cx).text().to_owned();
         if let Some((index, error)) =
             fields
@@ -7049,7 +7075,7 @@ impl Launcher {
             return Err(error);
         }
         if let Some(id) = self.expansion_request.clone() {
-            let text = text_expansion::render(&entry.target, &values)?;
+            let text = text_expansion::render_prepared(snippet.as_ref().context("snippet snapshot unavailable")?, &values, false)?;
             self.text_expander.respond(&id, Some(&text))?;
             self.expansion_request = None;
             self.set_mode(Mode::Search, "", "Search apps and commands", cx);
@@ -7088,7 +7114,9 @@ impl Launcher {
             self.refresh();
             return Ok(());
         }
-        entry.target = argument_target(&entry, &values)?;
+        entry.target = if let Some(snippet) = &snippet {
+            text_expansion::render_prepared(snippet, &values, true)?
+        } else { argument_target(&entry, &values)? };
         // Execute the resolved copy, leaving the saved template intact.
         self.execute_entry(entry, launch, cx)?;
         self.set_mode(Mode::Search, "", "Search apps and commands", cx);
@@ -9478,7 +9506,9 @@ impl Launcher {
         let Some(mut entry) = self.entries.get(self.selected).cloned() else {
             return Ok(());
         };
-        entry = prepare_launch_entry(&self.store, entry)?;
+        let snippet = if entry.kind == EntryKind::Snippet {
+            Some(self.store.prepare_snippet(&entry.target)?)
+        } else { None };
         if matches!(self.mode, Mode::FileSearch) && entry.kind == EntryKind::File {
             self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Open, cx);
             return Ok(());
@@ -9512,7 +9542,7 @@ impl Launcher {
             } else if entry.kind == EntryKind::Quicklink {
                 xcast_core::parse_quicklink_arguments(&entry.target)?
             } else {
-                parse_arguments(&entry.target)?
+                snippet.as_ref().context("snippet snapshot unavailable")?.arguments()?
             };
             if !fields.is_empty() {
                 let values = vec![String::new(); fields.len()];
@@ -9529,6 +9559,7 @@ impl Launcher {
                         values,
                         selected: 0,
                         launch,
+                        snippet,
                     },
                     "",
                     &placeholder,
@@ -9555,6 +9586,7 @@ impl Launcher {
                         values,
                         selected: 0,
                         launch,
+                        snippet: None,
                     },
                     "",
                     &placeholder,
@@ -9565,7 +9597,7 @@ impl Launcher {
         }
         #[cfg(target_os = "macos")]
         if entry.kind == EntryKind::Snippet {
-            entry.target = argument_target(&entry, &[])?;
+            entry.target = text_expansion::render_prepared(snippet.as_ref().context("snippet snapshot unavailable")?, &[], true)?;
         }
         self.execute_entry(entry, launch, cx)
     }
