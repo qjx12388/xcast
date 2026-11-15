@@ -238,3 +238,35 @@ not a new runtime certification. This report does not establish performance,
 visual, accessibility, security certification or every OS-version match. Read
 [the roadmap](roadmap.md) for measurable closure gates and update this baseline
 before starting each release slice.
+
+
+## 2026-11-15 CALC-01 follow-up
+
+The [implicit/factorial slice](evidence/2026-11-15-r4-implicit-factorial/README.md)
+adds bounded native-engine comparisons and shared calculator implementation for
+implicit multiplication, factorial and their measured numeric boundaries.
+It follows the numeric-fidelity, expanded-function and comma-grammar slices.
+Those records supersede the earlier CALC-01 precision/grammar gaps only for
+observed cases. CALC-01 and CALC-02 remain partial: complete grammar, native copy,
+locales, specialized units and platform acceptance are still open. The original
+audit's runtime-evidence limitation describes its initial review; subsequent
+linked observations identify their actual engine or GUI scope.
+
+### CALC-01 dimensional follow-up — 2026-11-15
+
+The [dimensional slice](evidence/2026-11-15-r4-specialized-dimensional-slice/README.md)
+adds a bounded exact-factor vocabulary for speed, area, volume, density and derived
+units, plus selected compatible two-quantity arithmetic. Shared launcher/AI routing
+is compared against 67 native records, including ordinary quantity arithmetic.
+Errors remain rejected rather than reproducing native error text. CALC-01 remains
+partial: music, chemistry, broader grammar, copy/locale and platform
+acceptance are still open. No percentage-of-parity estimate is inferred.
+
+### CALC-02 pace/data follow-up — 2026-11-15
+
+The [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md) adds bounded
+scalar pace, decimal/binary data-size and transfer-rate conversions against 39
+native records through plain and explicit shared calculator routing. Observed
+speed-to-pace rejection and case-sensitive aliases are preserved. Music,
+chemistry, broader arithmetic/grammar, copy/locale and platform acceptance remain
+open; these comparisons do not establish complete CALC-02 fidelity.

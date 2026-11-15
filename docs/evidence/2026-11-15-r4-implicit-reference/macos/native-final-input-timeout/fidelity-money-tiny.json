@@ -1,0 +1,28 @@
+[
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      534,
+      412,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:calculator:$9.99999999996e-9 split 1",
+    "label": "$1e-8",
+    "role": "AXButton",
+    "selected": true,
+    "selection": [
+      0,
+      0
+    ],
+    "subrole": "",
+    "title": "",
+    "value": "Copy result \u00b7 $9.99999999996e-9 split 1"
+  }
+]

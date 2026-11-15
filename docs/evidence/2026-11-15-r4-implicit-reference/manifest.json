@@ -1,0 +1,12 @@
+{
+  "captured": "2026-11-15",
+  "platform": "macOS arm64",
+  "raycast_version": "2.12.1.0",
+  "locale": "en-US",
+  "method": "direct native calculator binding; no GUI",
+  "probe_sha256": "ef6120f2da6ed67f61bb827aa5f120d4c855926c0c9df99b83bb4b43eac62dd6",
+  "native_module_sha256": "a29e94e2a3ff793b0ce06882cf58b11b5a8b2285b45831ddb5ed5d3228458d11",
+  "case_count": 104,
+  "success_count": 83,
+  "error_count": 21
+}

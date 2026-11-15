@@ -1,0 +1,14 @@
+AX input retry 1 for '0x1<<127'
+AX input retry 2 for '0x1<<127'
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 333, in <module>
+    search(query)
+    ~~~~~~^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 308, in search
+    wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()),
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         'input for ' + repr(query), timeout=5)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 256, in wait
+    raise AssertionError('timed out: ' + label)
+AssertionError: timed out: input for '0x1<<127'

@@ -1,0 +1,14 @@
+AX input retry 1 for '2π'
+AX input retry 2 for '2π'
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 345, in <module>
+    search(query)
+    ~~~~~~^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 326, in search
+    wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()),
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         'input for ' + repr(query), timeout=5)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 274, in wait
+    raise AssertionError('timed out: ' + label)
+AssertionError: timed out: input for '2π'

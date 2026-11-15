@@ -8615,6 +8615,7 @@ dependencies = [
  "icu_locale",
  "icu_time",
  "libc",
+ "libm",
  "num-bigint",
  "num-rational",
  "num-traits",

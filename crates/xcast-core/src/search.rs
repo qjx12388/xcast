@@ -228,7 +228,28 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     let decimal_comma = original.contains(',') && !original.contains('.')
         && original.trim_start_matches(['+', '-']).chars().all(|ch| ch.is_ascii_digit() || ch == ',')
         && expression.contains('.');
-    let (target, title) = if let Some(result) = ratio_percentage(expression) {
+    if crate::calculator_implicit::rejects_radix_percent(expression) { return None; }
+    let implicit = crate::calculator_implicit::normalize(expression)
+        .filter(|(_, changed)| *changed);
+    let factorial = crate::calculator_factorial::claims(expression)
+        .then(|| crate::calculator_factorial::calculate(expression));
+    let expression = implicit.as_ref().map_or(expression, |(text, _)| text.as_str());
+    let (target, title) = if let Some(result) = factorial {
+        let result = result?;
+        (result.clone(), result)
+    } else if implicit.is_some() {
+        let result = crate::calculator_functions::calculate(expression)
+            .or_else(|| crate::calculator_bases::calculate(expression))
+            .or_else(|| crate::calculator_money::calculate(expression))
+            .or_else(|| crate::calculator_functions::arithmetic(expression))?;
+        (result.clone(), result)
+    } else if crate::calculator_rates::claims(expression) {
+        let result = crate::calculator_rates::calculate(expression)?;
+        (result.clone(), result)
+    } else if crate::calculator_dimensions::claims(expression) {
+        let result = crate::calculator_dimensions::calculate(expression)?;
+        (result.clone(), result)
+    } else if let Some(result) = ratio_percentage(expression) {
         (result.clone(), result)
     } else if let Some(result) = crate::calculator_money::calculate(expression) {
         (result.clone(), result)
@@ -238,6 +259,8 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         let result = crate::calculator_bases::calculate(expression)?;
         (result.clone(), result)
     } else if let Some(result) = crate::calculator_bases::calculate(expression) {
+        (result.clone(), result)
+    } else if let Some(result) = crate::calculator_functions::quantity_calculate(expression) {
         (result.clone(), result)
     } else if crate::calculator_functions::claims(expression) {
         let result = crate::calculator_functions::calculate(expression).or_else(|| {
@@ -394,6 +417,8 @@ mod tests {
         assert_eq!(calculator_entry("=math::pow(2, 1/2)").unwrap().target, "1.4142135624");
         assert_eq!(calculator_entry("=bitand(1+1, 3)").unwrap().target, "2");
         assert_eq!(calculator_entry("=if(1<2, 1, 2)").unwrap().target, "1");
+        assert_eq!(calculator_entry("=if(1!=2,1,0)").unwrap().target, "1");
+        assert_eq!(calculator_entry("=if(1!=1,1,0)").unwrap().target, "0");
         assert_eq!(calculator_entry("=len(\"a\"+\"b\")").unwrap().target, "2");
         assert_eq!(calculator_entry("=len(\"(\")").unwrap().target, "1");
         assert_eq!(calculator_entry("=len(\")\")").unwrap().target, "1");

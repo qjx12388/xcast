@@ -1,0 +1,104 @@
+2pi
+2 pi
+2pi^2
+-2pi^2
++2pi^2
+2+3pi^2
+2-3pi^2
+2/3pi^2
+2*3pi^2
+2^3pi^2
+2^3^2pi
+2pi^2^3
+2pi/3^2
+2(3+4)^2
+(2)(3)^2
+2sin(1)^2
+2pi^2pi
+2%3pi^2
+5%3pi
+5%(3)pi
+50%pi
+50% pi
+2pi%
+2pi%3
+2pi%3^2
+2%3pi
+-2pi
+2(-3)
+2(+3)
+2pi-3
+2pi+-3
+2pi--3
+2-pi(2)
+2sin(1)
+sin(1)cos(1)
+2sum(1,2)
+sum(1,2)pi
+sum(2pi,3)
+sin(2pi)
+sum(1,sin(2pi))
+2round(1.23,1)
+2(3(4+1))
+2 3
+2.0 3
+2.0.3
+pi pi
+pipi
+pi2
+pi(2)
+2e
+2 e
+2e+1
+2e-1pi
+2e3pi
+2tau
+2phi
+2π
+0x2pi
+2 0x3
+0x2(3)
+0x2sin(1)
+2pi to hex
+2m
+2 m
+2m pi
+2(3m)
+2sin(1m)
+sin(1m)pi
+2unknown(1)
+2foo
+2"3"
+2(3)junk
+2^(-3)pi
+2^(-3)pi^2
+2*-3pi^2
+2--3pi^2
+2/-3pi^2
+2^3!pi
+2pi!^2
+2pi%-3
+-50%pi
+2+50%pi
+(50%)pi
+2sin(1,2)
+2max(1,2)
+2min(1,2)
+2avg(1,2)
+2sqrt(4)
+2abs(-3)
+2log2(8)
+sum(2pi,3pi)
+sum(2(3),4)
+(2+3)pi^2
+2+(-3pi)^2
+2 e+1
+2e2+1
+(2e2)pi
+2.0e2pi
+2(1e2)pi
+0x2+3pi^2
+0b10pi^2
+0x2pi^2
+2km pi
+2(3ft)

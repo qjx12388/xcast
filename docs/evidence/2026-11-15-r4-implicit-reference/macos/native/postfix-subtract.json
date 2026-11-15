@@ -1,0 +1,28 @@
+[
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      534,
+      412,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:calculator:100+10%-2",
+    "label": "108",
+    "role": "AXButton",
+    "selected": true,
+    "selection": [
+      0,
+      0
+    ],
+    "subrole": "",
+    "title": "",
+    "value": "Copy result \u00b7 100+10%-2"
+  }
+]

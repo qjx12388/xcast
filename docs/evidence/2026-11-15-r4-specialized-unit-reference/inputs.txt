@@ -1,0 +1,140 @@
+1 m/s to km/h
+10 m/s to mph
+60 mph to km/h
+100 km/h to m/s
+1 mph to ft/s
+1 knot to km/h
+1 knots to mph
+1 km/h to min/km
+5 min/km to km/h
+5 min/km to min/mile
+8 min/mile to km/h
+1 mile per hour to km per hour
+1 meter per second to kilometers per hour
+1 m / s to km / h
+1 km per hour to m per second
+1 m/s + 1 km/h
+10 km / 2 h
+10 km / 2 h to km/h
+10 m * 2 m
+10 m * 2 m to m²
+1 m² to ft²
+1 m^2 to ft^2
+1 square meter to square feet
+1 sq m to sq ft
+1 hectare to acres
+1 acre to m2
+1 m³ to liters
+1 m^3 to l
+1 cubic meter to liters
+1 kg/m3 to g/cm3
+1 kg/m^3 to g/cm^3
+1 N to kg m/s2
+1 J to kWh
+1 kWh to J
+1 watt to horsepower
+1 psi to bar
+1 atm to kPa
+1 Pa to N/m2
+1 m/s^2 to ft/s^2
+1 GB to MB
+1 GB to MiB
+1 GiB to MB
+1 byte to bits
+1 MB/s to Mbps
+100 Mbps to MB/s
+1 Gbps to Mbps
+1 MBps to Mbps
+100 Mbit/s to MB/s
+1 megabyte per second to megabits per second
+1 kilobyte to bytes
+1 kibibyte to bytes
+1 tb to gb
+1 TB to GB
+1 b to B
+1 B to b
+1 Hz to kHz
+440 Hz to kHz
+120 bpm to hz
+120 bpm to ms
+60 bpm to seconds
+1 beat to seconds
+A4 to Hz
+440 Hz to note
+C4 to Hz
+middle C to Hz
+1 semitone to cents
+1 octave to cents
+12 semitones to octave
+1 mol to molecules
+1 mole to atoms
+1 mol H2O to grams
+1 mole of water to grams
+H2O molar mass
+molar mass H2O
+molar mass of H2O
+CO2 molecular weight
+1 g H2O to mol
+1 ppm to percent
+1 percent to ppm
+1 mol/L to mmol/L
+1 M to mM
+1 mol to kg
+1 kg to m/s
+0 km/h to m/s
+-1 km/h to mph
+1e-10 km/h to m/s
+123456789.123456789 km/h to mph
+12 km/h to min/km
+12 km/h to pace
+1 km/h to s/m
+0 min/km to km/h
+-5 min/km to km/h
+1 min/km to m/s
+1 m/s to s/km
+1 mile/hour to meter/second
+1 m * 1 ft
+1 m / 1 s
+1 m / 1 m
+1 m + 1 s
+1 m² to m
+1 km^2 to m^2
+1 liter to m³
+1 lb/ft3 to kg/m3
+1 J to cal
+1 calorie to J
+1 watt to J/s
+1 m/s to m/s
+1 byte to bit
+1 bit to byte
+1 kbps to kB/s
+1 kibibit/s to KiB/s
+1 KiB/s to kibibit/s
+1 MB/s to MiB/s
+1 mbps to MB/s
+1 kb to bytes
+1 KB to bytes
+1 Gb to MB
+1 Gb/s to MB/s
+1 mb to KB
+A#4 to Hz
+Bb4 to Hz
+A3 to Hz
+A5 to Hz
+0 Hz to note
+-1 Hz to note
+441 Hz to note
+432 Hz to note
+1000 Hz to note
+molar mass NaCl
+molar mass C6H12O6
+molar mass CO2
+molar mass Xx2
+2 mol H2O to g
+18.015 g H2O to mol
+1 mol CO2 to g
+1 mmol/L to mol/L
+2 mol/L to mmol/L
+1 mol/l to mmol/l
+1 mmol to mol
+1 mol to mmol

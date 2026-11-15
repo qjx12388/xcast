@@ -1,0 +1,6 @@
+Executable: target/release/xcast-desktop
+Executable SHA-256: 6475e50b034390631ce2f13a7d8d74072a3e43fcb3799da9892980622f26e090
+Harness: native-harness.py
+Harness SHA-256: a7fbe96419a5a7949dc6443113c8b493a235d636d850f3068920d3abec293a4f
+Result: 207 positive cases, 36 negative cases, 2 owned application fixture checks passed; 207 screenshots; exit 0.
+Previous same-binary attempt stopped at AX input verification for 2π; preserved as native-final-input-timeout. The successful retry log contains no input retries.

@@ -432,6 +432,13 @@ mod tests {
             ("cbrt(-8)", "-2"), ("phi+0", "1.6180339887"),
             ("sin(1,2)", "0.932039086"), ("sum((1,234),2)", "1,236"),
             ("$1,20 split 2", "$0.60"), ("1,2 is what %", "120%"),
+            ("2/3pi^2", "4.3864908449"), ("2pi%/2", "3.1415926536%"),
+            ("0.5!", "0.8862269255"), ("171!", "∞"),
+            ("1 m/s to km/h", "3.6 km/h"), ("10m*2m", "20 m²"),
+            ("1 kg/m3 to g/cm3", "0.001 g/cm³"),
+            ("5 min/km to km/h", "12 km/h"), ("100 Mbps to MB/s", "12.5 MB/s"),
+            ("1 GB to MiB", "953.6743164063 MiB"),
+            ("0x2pi-2pi", "0"), ("50%pi^2", "2.4674011003"),
             ("1.5e-28+0", "2e-28")] {
             let arguments = json!({"expression":expression}).to_string();
             assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);

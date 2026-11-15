@@ -1,0 +1,40 @@
+{
+  "captured": "2026-11-15",
+  "scope": "Implicit/factorial, dimensions, pace and data conversions; finite native observations",
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 225,
+    "core_integration_test_functions": 8,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "6475e50b034390631ce2f13a7d8d74072a3e43fcb3799da9892980622f26e090",
+    "desktop_suite": {
+      "passed": 338,
+      "failed": 1,
+      "failure": "extension::tests::oauth_service_refresh_and_retry_through_sandboxed_worker timed out waiting on channel",
+      "isolated_retry": "passed (1 test)"
+    }
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1, direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 223,
+    "core_integration_test_functions": 8,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "7b8dfb2027a352def8d8b178307bfa18b13b3d7fcb5a96a79a68df223ca3a515"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "gui": {
+    "status": "passed",
+    "platform": "macOS arm64",
+    "positive_cases": 207,
+    "absence_checks": 36,
+    "application_fixture_checks": 2,
+    "harness_sha256": "a7fbe96419a5a7949dc6443113c8b493a235d636d850f3068920d3abec293a4f",
+    "prior_attempt": "same binary input-sync timeout preserved; superseded attempts do not certify this binary"
+  },
+  "clipboard": "not accessed; copied-value fidelity remains unverified",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from test logs; native JSON responses remain unchanged"
+}

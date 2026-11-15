@@ -466,9 +466,20 @@ not be implied encrypted.
   [comma grammar slice](evidence/2026-11-15-r4-commas/README.md) closes its measured
   number/list cases across shared calculator routing, with 79 native-engine
   comparisons and separate search-claiming checks. Its explicit `=` escape hatch
-  remains an XCast behavior. Implicit multiplication, factorial and bare-constant
-  ambiguity remain open before specialized units; final validation is recorded
-  per slice.
+  remains an XCast behavior. The subsequent
+  [implicit/factorial slice](evidence/2026-11-15-r4-implicit-factorial/README.md)
+  adds measured adjacency/power binding, percent type propagation, exact small
+  factorials and sampled fractional/extended/infinite values, including legacy
+  inequality routing protection. Four ambiguous engine cases and bare-constant
+  claiming remain open. Final source/build/native validation is linked per slice;
+  the subsequent [dimensional slice](evidence/2026-11-15-r4-specialized-dimensional-slice/README.md)
+  adds measured speed/area/volume/density and derived-unit conversions and bounded
+  two-quantity arithmetic. Its 67 shared-route records also protect ordinary
+  duration/length/mass arithmetic. The [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md)
+  adds 39 shared-route records for scalar pace, decimal/binary data sizes and
+  transfer rates, retaining observed asymmetric conversions and alias casing.
+  Music and chemistry follow next; general dimensional/rate grammar remains
+  open. Finite observations do not close the unit category.
   Continue in this order, closing each matrix against native reference results:
   (1) remaining functions/constants and natural-language expression grammar;
   (2) specialized/compound units, chemistry, pace/data transfer/music;

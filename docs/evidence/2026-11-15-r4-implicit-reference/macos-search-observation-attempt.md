@@ -1,0 +1,3 @@
+# macOS Root Search observation attempt
+
+On 2026-11-15, the four queries `2 3`, `2.0 3`, `2m`, and `2 m` could not be observed in Raycast Root Search. Raycast PID 887 was running, the accessibility check reported trusted and unlocked, but no Raycast accessibility window appeared after opening the application, using its configured Command-Space hotkey, or opening `raycast://`. No query was submitted and no conclusion about Calculator rows follows from this attempt. The native engine results in `native.jsonl` do not establish Root Search routing for these queries; those four GUI checks remain open.

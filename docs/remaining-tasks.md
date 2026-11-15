@@ -1,5 +1,21 @@
 # Remaining work for the independent XCast launcher
 
+The latest [implicit/factorial slice](evidence/2026-11-15-r4-implicit-factorial/README.md)
+supersedes earlier implicit-multiplication and factorial gaps for its measured
+cases. Earlier [numeric fidelity](evidence/2026-11-15-r4-fidelity/README.md),
+[expanded functions/constants](evidence/2026-11-15-r4-functions-expanded/README.md)
+and [comma grammar](evidence/2026-11-15-r4-commas/README.md) slices supersede the
+older precision limitations below where explicitly observed. The subsequent
+[dimensional slice](evidence/2026-11-15-r4-specialized-dimensional-slice/README.md)
+adds a bounded specialized/compound-unit vocabulary and two-quantity arithmetic,
+checked through shared routing against 67 native records. The subsequent
+[pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md) adds 39 native
+records for scalar pace, decimal/binary data sizes and transfer rates, including
+measured rejections. Next: music and chemistry, broader dimensional/rate grammar,
+then dates and online services. Native copy, full locale behavior and platform
+gates remain open.
+No finite corpus or completed slice establishes 100% product fidelity.
+
 The [2026-11-15 calculator slice](evidence/2026-11-15-r4-base-unit/README.md)
 adds prefixed-number arithmetic, bitwise operations/shifts, nested unit-valued
 function lists, compound durations and output conversions, following the

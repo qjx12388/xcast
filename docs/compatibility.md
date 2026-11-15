@@ -10,6 +10,51 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Pace and data conversions (partial R4)
+
+The [pace/data slice](evidence/2026-11-15-r4-rates-slice/README.md) adds measured
+pace-to-speed, pace-to-pace, decimal/binary data-size and data-rate conversions
+using exact rational factors. Examples include `5 min/km to km/h` → `12 km/h`,
+`100 Mbps to MB/s` → `12.5 MB/s` and `1 GB to MiB` → `953.6743164063 MiB`.
+Measured case-sensitive aliases are preserved. Speed-to-pace and zero-pace
+conversion reject, following the native reference rather than assuming symmetry.
+
+Shared routing checks all 39 records with and without `=`, alongside the 67
+dimensional records. This remains a scalar, measured-alias implementation;
+broader rate arithmetic, music, chemistry, native copy, locale and platform gates
+remain open. Final platform evidence is shared with the implicit/factorial slice.
+
+### 2026-11-15 — Dimensional quantities (partial R4)
+
+The [dimensional slice](evidence/2026-11-15-r4-specialized-dimensional-slice/README.md)
+adds measured speed, area, volume, density, acceleration, force, energy, power
+and pressure aliases with exact rational conversion factors. Supported two-quantity
+arithmetic checks dimensions and handles measured multiplication/division results.
+The shared route also now reaches existing ordinary quantity arithmetic:
+`1h+1s` → `1 hour 1 s`, `1m+1ft` → `1.3048 m`, `1kg-1g` → `0.999 kg`.
+Signs between quantities select arithmetic rather than a compound literal.
+
+The shared-route test checks 67 native records, with and without explicit `=`;
+three of those are ordinary-unit boundary observations. Native error descriptions
+are represented as absence of a result, not matching error text. The parser is
+bounded to measured aliases and at most two quantities; general dimensional
+expression grammar, music, chemistry, locale and copied values remain
+open. Final platform evidence is shared with the implicit/factorial slice.
+
+### 2026-11-15 — Implicit multiplication and factorial (partial R4)
+
+The [implicit/factorial slice](evidence/2026-11-15-r4-implicit-factorial/README.md)
+adds measured adjacency/power precedence, percentage propagation, exact small
+integer factorials and sampled fractional/extended/infinite results. It shares
+Root Search, history and opt-in AI calculator routing. Legacy inequality and
+quoted exclamation marks preserve their existing behavior. Linked records retain
+native responses, exclusions, source/build hashes and final validation.
+
+This supersedes the implicit-multiplication/factorial gaps in the earlier slices
+below for the measured cases only. Four ambiguous engine cases still lack
+launcher evidence. Native copy, complete locales, specialized-unit completion
+and platform gates remain open; these results do not establish 100% fidelity.
+
 ### 2026-11-15 — Comma numbers and function lists (partial R4)
 
 The [comma grammar slice](evidence/2026-11-15-r4-commas/README.md) distinguishes
