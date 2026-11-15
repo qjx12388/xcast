@@ -1,0 +1,1827 @@
+{
+  "evidence_id": "ev_170e1c2cb66fa72fc7974f2e6ebf55637167e5cc7e2727baf57327b5492ada98",
+  "subject": null,
+  "provider": {
+    "id": "rea-process",
+    "name": "REA process capture",
+    "version": "3"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.process-capture",
+  "operation": "capture_process_scenario",
+  "parameters": {
+    "executable_name": "python3",
+    "argument_count": 1,
+    "event_count": 0,
+    "filesystem_observation_path_count": 0,
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    }
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "manifest": {
+      "rea_version": "6.8.0",
+      "provider_version": "3",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "pty_backend": "node-pty",
+      "started_at": "2026-11-15T05:21:09.953Z",
+      "completed_at": "2026-11-15T05:21:26.457Z",
+      "scenario": {
+        "executable": "/usr/bin/python3",
+        "arguments": [
+          "/Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-ratio-reference/capture.py"
+        ],
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 30,
+          "scrollback": 30
+        },
+        "events": [],
+        "timeout_ms": 35000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 30000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd"
+      },
+      "comparison_contract": {
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "ambient_environment": "unknown",
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 30,
+          "scrollback": 30
+        },
+        "events": [],
+        "timeout_ms": 35000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 30000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "terminal_observation_version": "deferred-rendered-journal-v1",
+        "pid_normalization_version": "sampled-identifiers-v2",
+        "port_normalization_version": "contextual-endpoints-v3",
+        "rendered_line_format": "trailing-spaces-trimmed-v1"
+      },
+      "full_scenario_sha256": "2d6eb2bda1e0fdd12f03229bd443c7c02a4b7b612d943175a981dab0693ed113",
+      "comparison_contract_sha256": "561eb30fbeee6fa5ff99cc47aa46a87e635d3ff2355ed19d6b8eb2ffab510189",
+      "selected_executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_identity": {
+        "state": "path_metadata_unchanged",
+        "reason": null
+      },
+      "normalization_sha256": "5c58aa1aa890197f15f9c59ef755d01120e6e07f356fa1ef2f20787e63b6fa87"
+    },
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    },
+    "frames": [
+      {
+        "sequence": 0,
+        "at_ms": 900,
+        "data": "'1/8 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1750,
+        "data": "'1/3 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2600,
+        "data": "'2 is what % of 8' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3450,
+        "data": "'2/8 as %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4300,
+        "data": "'-1/8 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5150,
+        "data": "'1/-8 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6000,
+        "data": "'0/8 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 6860,
+        "data": "'1/0 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 7710,
+        "data": "'0/0 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 8570,
+        "data": "'1/8 is what % please' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 9420,
+        "data": "'(1+1)/8 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 10270,
+        "data": "'1/(4+4) is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 11120,
+        "data": "'1+1/8 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 11970,
+        "data": "'1/8 IS WHAT %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 12830,
+        "data": "'1 / 8  is  what  %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 13690,
+        "data": "'1/8 is what percent' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 14540,
+        "data": "'$2 is what % of $8' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 15390,
+        "data": "'25% off $60 split 3' no calculator match observed\r\n"
+      }
+    ],
+    "rendered_frames": [
+      {
+        "sequence": 0,
+        "at_ms": 900,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 1,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1750,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 2,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2600,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 3,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\u001b[1B\u001b[47D"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3450,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 4,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\u001b[1B\u001b[39D"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4300,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 5,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\u001b[1B\u001b[45D"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5150,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 6,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\u001b[1B\u001b[45D"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6000,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 7,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 6860,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 8,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 7710,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 9,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 8570,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 10,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\u001b[1B\u001b[51D"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 9420,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 11,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\u001b[1B\u001b[48D"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 10270,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 12,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\u001b[1B\u001b[48D"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 11120,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 13,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "'1+1/8 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\r\n'1+1/8 is what %' no calculator match observed\u001b[1B\u001b[46D"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 11970,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 14,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "'1+1/8 is what %' no calculator match observed",
+          "'1/8 IS WHAT %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\r\n'1+1/8 is what %' no calculator match observed\r\n'1/8 IS WHAT %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 12830,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 15,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "'1+1/8 is what %' no calculator match observed",
+          "'1/8 IS WHAT %' no calculator match observed",
+          "'1 / 8  is  what  %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\r\n'1+1/8 is what %' no calculator match observed\r\n'1/8 IS WHAT %' no calculator match observed\r\n'1 / 8  is  what  %' no calculator match observed\u001b[1B\u001b[49D"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 13690,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 16,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "'1+1/8 is what %' no calculator match observed",
+          "'1/8 IS WHAT %' no calculator match observed",
+          "'1 / 8  is  what  %' no calculator match observed",
+          "'1/8 is what percent' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\r\n'1+1/8 is what %' no calculator match observed\r\n'1/8 IS WHAT %' no calculator match observed\r\n'1 / 8  is  what  %' no calculator match observed\r\n'1/8 is what percent' no calculator match observed\u001b[1B\u001b[50D"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 14540,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 17,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "'1+1/8 is what %' no calculator match observed",
+          "'1/8 IS WHAT %' no calculator match observed",
+          "'1 / 8  is  what  %' no calculator match observed",
+          "'1/8 is what percent' no calculator match observed",
+          "'$2 is what % of $8' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\r\n'1+1/8 is what %' no calculator match observed\r\n'1/8 IS WHAT %' no calculator match observed\r\n'1 / 8  is  what  %' no calculator match observed\r\n'1/8 is what percent' no calculator match observed\r\n'$2 is what % of $8' no calculator match observed\u001b[1B\u001b[49D"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 15390,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 18,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' no calculator match observed",
+          "'1/3 is what %' no calculator match observed",
+          "'2 is what % of 8' no calculator match observed",
+          "'2/8 as %' no calculator match observed",
+          "'-1/8 is what %' no calculator match observed",
+          "'1/-8 is what %' no calculator match observed",
+          "'0/8 is what %' no calculator match observed",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' no calculator match observed",
+          "'1/(4+4) is what %' no calculator match observed",
+          "'1+1/8 is what %' no calculator match observed",
+          "'1/8 IS WHAT %' no calculator match observed",
+          "'1 / 8  is  what  %' no calculator match observed",
+          "'1/8 is what percent' no calculator match observed",
+          "'$2 is what % of $8' no calculator match observed",
+          "'25% off $60 split 3' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' no calculator match observed\r\n'1/3 is what %' no calculator match observed\r\n'2 is what % of 8' no calculator match observed\r\n'2/8 as %' no calculator match observed\r\n'-1/8 is what %' no calculator match observed\r\n'1/-8 is what %' no calculator match observed\r\n'0/8 is what %' no calculator match observed\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' no calculator match observed\r\n'1/(4+4) is what %' no calculator match observed\r\n'1+1/8 is what %' no calculator match observed\r\n'1/8 IS WHAT %' no calculator match observed\r\n'1 / 8  is  what  %' no calculator match observed\r\n'1/8 is what percent' no calculator match observed\r\n'$2 is what % of $8' no calculator match observed\r\n'25% off $60 split 3' no calculator match observed\u001b[1B\u001b[50D"
+      }
+    ],
+    "interaction_events": [],
+    "exit": {
+      "code": 0,
+      "signal": 0,
+      "reason": "exited"
+    },
+    "settlement": {
+      "state": "quiesced",
+      "elapsed_ms": 180,
+      "cleanup_outcome": "not_required"
+    },
+    "process_samples": [
+      {
+        "at_ms": 110,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-ratio-reference/capture.py",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 110,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 910,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/3 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1770,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2 is what % of 8",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2580,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2630,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2/8 as %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3440,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3490,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent -1/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4300,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/-8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5160,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 0/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5970,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6020,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/0 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6840,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6890,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 0/0 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7700,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7750,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 is what % please",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8560,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8610,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (1+1)/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 9420,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/(4+4) is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10230,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10290,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1+1/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11120,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 IS WHAT %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11930,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11980,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1 / 8  is  what  %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12800,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12850,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 is what percent",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13710,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $2 is what % of $8",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14520,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14570,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off $60 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15380,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15430,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16240,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "(Python)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16240,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      }
+    ],
+    "filesystem_checkpoints": [
+      {
+        "name": "before",
+        "at_ms": 0,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      },
+      {
+        "name": "after_settlement",
+        "at_ms": 16503,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      }
+    ],
+    "event_journal": [
+      {
+        "capture_order": 0,
+        "collection": "filesystem_checkpoints",
+        "index": 0
+      },
+      {
+        "capture_order": 1,
+        "collection": "process_samples",
+        "index": 0
+      },
+      {
+        "capture_order": 2,
+        "collection": "process_samples",
+        "index": 1
+      },
+      {
+        "capture_order": 3,
+        "collection": "frames",
+        "index": 0
+      },
+      {
+        "capture_order": 4,
+        "collection": "process_samples",
+        "index": 2
+      },
+      {
+        "capture_order": 5,
+        "collection": "frames",
+        "index": 1
+      },
+      {
+        "capture_order": 6,
+        "collection": "process_samples",
+        "index": 3
+      },
+      {
+        "capture_order": 7,
+        "collection": "frames",
+        "index": 2
+      },
+      {
+        "capture_order": 8,
+        "collection": "process_samples",
+        "index": 4
+      },
+      {
+        "capture_order": 9,
+        "collection": "process_samples",
+        "index": 5
+      },
+      {
+        "capture_order": 10,
+        "collection": "frames",
+        "index": 3
+      },
+      {
+        "capture_order": 11,
+        "collection": "process_samples",
+        "index": 6
+      },
+      {
+        "capture_order": 12,
+        "collection": "process_samples",
+        "index": 7
+      },
+      {
+        "capture_order": 13,
+        "collection": "frames",
+        "index": 4
+      },
+      {
+        "capture_order": 14,
+        "collection": "process_samples",
+        "index": 8
+      },
+      {
+        "capture_order": 15,
+        "collection": "frames",
+        "index": 5
+      },
+      {
+        "capture_order": 16,
+        "collection": "process_samples",
+        "index": 9
+      },
+      {
+        "capture_order": 17,
+        "collection": "frames",
+        "index": 6
+      },
+      {
+        "capture_order": 18,
+        "collection": "process_samples",
+        "index": 10
+      },
+      {
+        "capture_order": 19,
+        "collection": "process_samples",
+        "index": 11
+      },
+      {
+        "capture_order": 20,
+        "collection": "frames",
+        "index": 7
+      },
+      {
+        "capture_order": 21,
+        "collection": "process_samples",
+        "index": 12
+      },
+      {
+        "capture_order": 22,
+        "collection": "process_samples",
+        "index": 13
+      },
+      {
+        "capture_order": 23,
+        "collection": "frames",
+        "index": 8
+      },
+      {
+        "capture_order": 24,
+        "collection": "process_samples",
+        "index": 14
+      },
+      {
+        "capture_order": 25,
+        "collection": "process_samples",
+        "index": 15
+      },
+      {
+        "capture_order": 26,
+        "collection": "frames",
+        "index": 9
+      },
+      {
+        "capture_order": 27,
+        "collection": "process_samples",
+        "index": 16
+      },
+      {
+        "capture_order": 28,
+        "collection": "process_samples",
+        "index": 17
+      },
+      {
+        "capture_order": 29,
+        "collection": "frames",
+        "index": 10
+      },
+      {
+        "capture_order": 30,
+        "collection": "process_samples",
+        "index": 18
+      },
+      {
+        "capture_order": 31,
+        "collection": "frames",
+        "index": 11
+      },
+      {
+        "capture_order": 32,
+        "collection": "process_samples",
+        "index": 19
+      },
+      {
+        "capture_order": 33,
+        "collection": "process_samples",
+        "index": 20
+      },
+      {
+        "capture_order": 34,
+        "collection": "frames",
+        "index": 12
+      },
+      {
+        "capture_order": 35,
+        "collection": "process_samples",
+        "index": 21
+      },
+      {
+        "capture_order": 36,
+        "collection": "frames",
+        "index": 13
+      },
+      {
+        "capture_order": 37,
+        "collection": "process_samples",
+        "index": 22
+      },
+      {
+        "capture_order": 38,
+        "collection": "process_samples",
+        "index": 23
+      },
+      {
+        "capture_order": 39,
+        "collection": "frames",
+        "index": 14
+      },
+      {
+        "capture_order": 40,
+        "collection": "process_samples",
+        "index": 24
+      },
+      {
+        "capture_order": 41,
+        "collection": "process_samples",
+        "index": 25
+      },
+      {
+        "capture_order": 42,
+        "collection": "frames",
+        "index": 15
+      },
+      {
+        "capture_order": 43,
+        "collection": "process_samples",
+        "index": 26
+      },
+      {
+        "capture_order": 44,
+        "collection": "frames",
+        "index": 16
+      },
+      {
+        "capture_order": 45,
+        "collection": "process_samples",
+        "index": 27
+      },
+      {
+        "capture_order": 46,
+        "collection": "process_samples",
+        "index": 28
+      },
+      {
+        "capture_order": 47,
+        "collection": "frames",
+        "index": 17
+      },
+      {
+        "capture_order": 48,
+        "collection": "process_samples",
+        "index": 29
+      },
+      {
+        "capture_order": 49,
+        "collection": "process_samples",
+        "index": 30
+      },
+      {
+        "capture_order": 50,
+        "collection": "lifecycle",
+        "index": 0
+      },
+      {
+        "capture_order": 51,
+        "collection": "process_samples",
+        "index": 31
+      },
+      {
+        "capture_order": 52,
+        "collection": "process_samples",
+        "index": 32
+      },
+      {
+        "capture_order": 53,
+        "collection": "lifecycle",
+        "index": 1
+      },
+      {
+        "capture_order": 54,
+        "collection": "filesystem_checkpoints",
+        "index": 1
+      },
+      {
+        "capture_order": 55,
+        "collection": "rendered_frames",
+        "index": 0
+      },
+      {
+        "capture_order": 56,
+        "collection": "rendered_frames",
+        "index": 1
+      },
+      {
+        "capture_order": 57,
+        "collection": "rendered_frames",
+        "index": 2
+      },
+      {
+        "capture_order": 58,
+        "collection": "rendered_frames",
+        "index": 3
+      },
+      {
+        "capture_order": 59,
+        "collection": "rendered_frames",
+        "index": 4
+      },
+      {
+        "capture_order": 60,
+        "collection": "rendered_frames",
+        "index": 5
+      },
+      {
+        "capture_order": 61,
+        "collection": "rendered_frames",
+        "index": 6
+      },
+      {
+        "capture_order": 62,
+        "collection": "rendered_frames",
+        "index": 7
+      },
+      {
+        "capture_order": 63,
+        "collection": "rendered_frames",
+        "index": 8
+      },
+      {
+        "capture_order": 64,
+        "collection": "rendered_frames",
+        "index": 9
+      },
+      {
+        "capture_order": 65,
+        "collection": "rendered_frames",
+        "index": 10
+      },
+      {
+        "capture_order": 66,
+        "collection": "rendered_frames",
+        "index": 11
+      },
+      {
+        "capture_order": 67,
+        "collection": "rendered_frames",
+        "index": 12
+      },
+      {
+        "capture_order": 68,
+        "collection": "rendered_frames",
+        "index": 13
+      },
+      {
+        "capture_order": 69,
+        "collection": "rendered_frames",
+        "index": 14
+      },
+      {
+        "capture_order": 70,
+        "collection": "rendered_frames",
+        "index": 15
+      },
+      {
+        "capture_order": 71,
+        "collection": "rendered_frames",
+        "index": 16
+      },
+      {
+        "capture_order": 72,
+        "collection": "rendered_frames",
+        "index": 17
+      }
+    ],
+    "files_before": [],
+    "files_after": [],
+    "filesystem_effects": [],
+    "truncated": false,
+    "truncation_details": {
+      "raw_terminal": {
+        "budget_bytes": 30000,
+        "observed_bytes": 867,
+        "retained_bytes": 867,
+        "observed_frames": 18,
+        "retained_frames": 18
+      },
+      "rendered_terminal": {
+        "budget_bytes": 30000,
+        "observed_bytes": 15894,
+        "retained_bytes": 15894,
+        "observed_frames": 18,
+        "retained_frames": 18
+      },
+      "normalized_terminal": {
+        "budget_bytes": 30000,
+        "retained_bytes": 867,
+        "omitted_frames": 0
+      },
+      "filesystem_before": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "filesystem_after": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "process": {
+        "sample_limit": 1000,
+        "sampling_partial": false,
+        "retained_samples": 33,
+        "sample_limit_reached": false,
+        "sampling_failures": 0,
+        "first_sampling_failure": null,
+        "coverage": "sampled"
+      }
+    },
+    "limitations": [
+      "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+      "Process trees are sampled and may omit short-lived descendants.",
+      "Filesystem observations are before/after snapshots, not syscall traces.",
+      "Inherited host environment variables are not recorded and may affect results.",
+      "No filesystem observation paths were selected; filesystem effects remain unknown."
+    ],
+    "residual_unknowns": [
+      {
+        "scope": "process",
+        "reason": "Process trees are sampled and may omit short-lived descendants."
+      },
+      {
+        "scope": "process",
+        "reason": "The executable digest is a prelaunch file sample; operating-system image binding is not atomically observed."
+      },
+      {
+        "scope": "environment",
+        "reason": "Inherited host environment variables are not recorded."
+      },
+      {
+        "scope": "network",
+        "reason": "Network activity is not observed by this capture."
+      },
+      {
+        "scope": "filesystem",
+        "reason": "No filesystem observation paths were selected; filesystem effects remain unknown."
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 81404 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 84543 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 84547 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 84550 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 86478 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 86479 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 86700 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 86723 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 87524 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 87525 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 87526 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      }
+    ],
+    "cleanup": {
+      "owned_process_group": "verified",
+      "temporary_root": "removed",
+      "unverified_processes": [
+        {
+          "pid": 81404,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 84543,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 84547,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 84550,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 86478,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 86479,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 86700,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 86723,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 87524,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 87525,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 87526,
+          "reason": "platform_binary_environment_withheld"
+        }
+      ]
+    }
+  },
+  "confidence": "observed",
+  "authority": "controlled-replay",
+  "environment": {
+    "id": "darwin-arm64",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "isolation": "process"
+  },
+  "limitations": [
+    "Artifact identity is unavailable for this observation.",
+    "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+    "Process trees are sampled and may omit short-lived descendants.",
+    "Filesystem observations are before/after snapshots, not syscall traces.",
+    "Inherited host environment variables are not recorded and may affect results.",
+    "No filesystem observation paths were selected; filesystem effects remain unknown."
+  ],
+  "relationship_coverage": null,
+  "locations": [],
+  "evidence_links": []
+}

@@ -419,6 +419,9 @@ mod tests {
         let percentage = json!({"expression":"15% tip on 80"}).to_string();
         assert_eq!(tool("calculate",&percentage,&[],true).unwrap()["result"],"92");
         assert!(tool("calculate",&percentage,&[],false).unwrap_err().to_string().contains("permission"));
+        let ratio = json!({"expression":"1/8 is what %"}).to_string();
+        assert_eq!(tool("calculate",&ratio,&[],true).unwrap()["result"],"12.5%");
+        assert!(tool("calculate",&ratio,&[],false).unwrap_err().to_string().contains("permission"));
         assert!(tool("shell",r#"{"command":"ls"}"#,&[],true).is_err());
         assert!(tool("calculate",r#"{"expression":"2+2","path":"/etc/passwd"}"#,&[],true).is_err());
         let docs = vec![Document{name:"note.md".into(),text:"first\nneedle evidence\nlast".into()}];

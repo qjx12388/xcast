@@ -36,6 +36,21 @@ impl Store {
 mod tests {
     use super::*;
     #[test]
+    fn percentage_result_survives_reopen() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = Store::open(&path).unwrap();
+        store.record_calculation(&crate::calculator_entry("1/8 is what %").unwrap()).unwrap();
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let history = store.calculator_history().unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].title, "12.5%");
+        assert_eq!(history[0].target, "12.5%");
+        assert_eq!(history[0].subtitle, "1/8 is what %");
+    }
+
+    #[test]
     fn history_is_bounded_persisted_and_separate_from_private_sync() {
         let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("db");
         let store = Store::open(&path).unwrap();

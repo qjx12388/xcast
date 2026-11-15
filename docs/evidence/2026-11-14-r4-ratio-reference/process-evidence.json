@@ -1,0 +1,1750 @@
+{
+  "evidence_id": "ev_262946d7e468e73d1f073899c48917b99c4d1be7582751cc87b3a21cb3b2000f",
+  "subject": null,
+  "provider": {
+    "id": "rea-process",
+    "name": "REA process capture",
+    "version": "3"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.process-capture",
+  "operation": "capture_process_scenario",
+  "parameters": {
+    "executable_name": "python3",
+    "argument_count": 1,
+    "event_count": 0,
+    "filesystem_observation_path_count": 0,
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    }
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "manifest": {
+      "rea_version": "6.8.0",
+      "provider_version": "3",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "pty_backend": "node-pty",
+      "started_at": "2026-11-15T05:22:38.928Z",
+      "completed_at": "2026-11-15T05:22:56.717Z",
+      "scenario": {
+        "executable": "/usr/bin/python3",
+        "arguments": [
+          "/Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-ratio-reference/capture.py"
+        ],
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 30,
+          "scrollback": 30
+        },
+        "events": [],
+        "timeout_ms": 35000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 30000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd"
+      },
+      "comparison_contract": {
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "ambient_environment": "unknown",
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 30,
+          "scrollback": 30
+        },
+        "events": [],
+        "timeout_ms": 35000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 30000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "terminal_observation_version": "deferred-rendered-journal-v1",
+        "pid_normalization_version": "sampled-identifiers-v2",
+        "port_normalization_version": "contextual-endpoints-v3",
+        "rendered_line_format": "trailing-spaces-trimmed-v1"
+      },
+      "full_scenario_sha256": "2d6eb2bda1e0fdd12f03229bd443c7c02a4b7b612d943175a981dab0693ed113",
+      "comparison_contract_sha256": "561eb30fbeee6fa5ff99cc47aa46a87e635d3ff2355ed19d6b8eb2ffab510189",
+      "selected_executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_identity": {
+        "state": "path_metadata_unchanged",
+        "reason": null
+      },
+      "normalization_sha256": "5c58aa1aa890197f15f9c59ef755d01120e6e07f356fa1ef2f20787e63b6fa87"
+    },
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    },
+    "frames": [
+      {
+        "sequence": 0,
+        "at_ms": 970,
+        "data": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1890,
+        "data": "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2810,
+        "data": "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3750,
+        "data": "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4680,
+        "data": "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5600,
+        "data": "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6520,
+        "data": "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 7440,
+        "data": "'1/0 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 8360,
+        "data": "'0/0 is what %' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 9280,
+        "data": "'1/8 is what % please' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 10210,
+        "data": "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 11150,
+        "data": "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 12070,
+        "data": "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 12990,
+        "data": "'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 13910,
+        "data": "'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14820,
+        "data": "'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']\r\n"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 15740,
+        "data": "'$2 is what % of $8' ['Calculator', '$2 is what % of $8', 'Percentage', '25%', 'Result']\r\n"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 16670,
+        "data": "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n"
+      }
+    ],
+    "rendered_frames": [
+      {
+        "sequence": 0,
+        "at_ms": 970,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 1,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\u001b[1B\u001b[80D"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1890,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 2,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\u001b[1B\u001b[89D"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2810,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 3,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\u001b[1B\u001b[84D"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3750,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 4,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\u001b[1B\u001b[68D"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4680,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 5,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\u001b[1B\u001b[83D"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5600,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 6,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\u001b[1B\u001b[83D"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6520,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 7,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\u001b[1B\u001b[77D"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 7440,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 8,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 8360,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 9,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\u001b[1B\u001b[44D"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 9280,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 10,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\u001b[1B\u001b[51D"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 10210,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 11,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\u001b[1B\u001b[86D"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 11150,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 12,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\u001b[1B\u001b[88D"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 12070,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 13,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\u001b[1B\u001b[85D"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 12990,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 14,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']",
+          "'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\r\n'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']\u001b[1B\u001b[80D"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 13910,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 15,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']",
+          "'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']",
+          "'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\r\n'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']\r\n'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']\u001b[1B\u001b[87D"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14820,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 16,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']",
+          "'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']",
+          "'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\r\n'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']\r\n'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']\u001b[1B\u001b[88D"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 15740,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 17,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']",
+          "'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']",
+          "'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']",
+          "'$2 is what % of $8' ['Calculator', '$2 is what % of $8', 'Percentage', '25%', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\r\n'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']\r\n'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']\r\n'$2 is what % of $8' ['Calculator', '$2 is what % of $8', 'Percentage', '25%', 'Result']\u001b[1B\u001b[88D"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 16670,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 18,
+        "active_buffer": "normal",
+        "lines": [
+          "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']",
+          "'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']",
+          "'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']",
+          "'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']",
+          "'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']",
+          "'1/0 is what %' no calculator match observed",
+          "'0/0 is what %' no calculator match observed",
+          "'1/8 is what % please' no calculator match observed",
+          "'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']",
+          "'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']",
+          "'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']",
+          "'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']",
+          "'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']",
+          "'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']",
+          "'$2 is what % of $8' ['Calculator', '$2 is what % of $8', 'Percentage', '25%', 'Result']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'1/8 is what %' ['Calculator', '1÷8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/3 is what %' ['Calculator', '1÷3 is what %', 'Percentage', '33.3333333333%', 'Result']\r\n'2 is what % of 8' ['Calculator', '2 is what % of 8', 'Percentage', '25%', 'Result']\r\n'2/8 as %' ['Calculator', '2÷8 as %', 'Percentage', '25%', 'Result']\r\n'-1/8 is what %' ['Calculator', '-1÷8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'1/-8 is what %' ['Calculator', '1÷-8 is what %', 'Percentage', '-12.5%', 'Result']\r\n'0/8 is what %' ['Calculator', '0÷8 is what %', 'Percentage', '0%', 'Result']\r\n'1/0 is what %' no calculator match observed\r\n'0/0 is what %' no calculator match observed\r\n'1/8 is what % please' no calculator match observed\r\n'(1+1)/8 is what %' ['Calculator', '(1+1)÷8 is what %', 'Expression', '25%', 'Result']\r\n'1/(4+4) is what %' ['Calculator', '1÷(4+4) is what %', 'Expression', '12.5%', 'Result']\r\n'1+1/8 is what %' ['Calculator', '1+1÷8 is what %', 'Expression', '112.5%', 'Result']\r\n'1/8 IS WHAT %' ['Calculator', '1÷8 IS WHAT %', 'Percentage', '12.5%', 'Result']\r\n'1 / 8  is  what  %' ['Calculator', '1 ÷ 8 is what %', 'Percentage', '12.5%', 'Result']\r\n'1/8 is what percent' ['Calculator', '1÷8 is what percent', 'Divide', '12.5%', 'Result']\r\n'$2 is what % of $8' ['Calculator', '$2 is what % of $8', 'Percentage', '25%', 'Result']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\u001b[1B\u001b[96D"
+      }
+    ],
+    "interaction_events": [],
+    "exit": {
+      "code": 0,
+      "signal": 0,
+      "reason": "exited"
+    },
+    "settlement": {
+      "state": "quiesced",
+      "elapsed_ms": 138,
+      "cleanup_outcome": "not_required"
+    },
+    "process_samples": [
+      {
+        "at_ms": 110,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-ratio-reference/capture.py",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 110,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 960,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/3 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1870,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1930,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2 is what % of 8",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2790,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2840,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 2/8 as %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3750,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent -1/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4660,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4710,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/-8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5580,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5630,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 0/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6490,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6540,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/0 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7450,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 0/0 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8370,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 is what % please",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 9280,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent (1+1)/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10200,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10250,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/(4+4) is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11110,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11170,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1+1/8 is what %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12080,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 IS WHAT %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12990,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1 / 8  is  what  %",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13900,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13950,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 1/8 is what percent",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14810,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14860,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $2 is what % of $8",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15730,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15780,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off $60 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16640,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16690,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17550,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      }
+    ],
+    "filesystem_checkpoints": [
+      {
+        "name": "before",
+        "at_ms": 0,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      },
+      {
+        "name": "after_settlement",
+        "at_ms": 17788,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      }
+    ],
+    "event_journal": [
+      {
+        "capture_order": 0,
+        "collection": "filesystem_checkpoints",
+        "index": 0
+      },
+      {
+        "capture_order": 1,
+        "collection": "process_samples",
+        "index": 0
+      },
+      {
+        "capture_order": 2,
+        "collection": "process_samples",
+        "index": 1
+      },
+      {
+        "capture_order": 3,
+        "collection": "frames",
+        "index": 0
+      },
+      {
+        "capture_order": 4,
+        "collection": "process_samples",
+        "index": 2
+      },
+      {
+        "capture_order": 5,
+        "collection": "frames",
+        "index": 1
+      },
+      {
+        "capture_order": 6,
+        "collection": "process_samples",
+        "index": 3
+      },
+      {
+        "capture_order": 7,
+        "collection": "process_samples",
+        "index": 4
+      },
+      {
+        "capture_order": 8,
+        "collection": "frames",
+        "index": 2
+      },
+      {
+        "capture_order": 9,
+        "collection": "process_samples",
+        "index": 5
+      },
+      {
+        "capture_order": 10,
+        "collection": "process_samples",
+        "index": 6
+      },
+      {
+        "capture_order": 11,
+        "collection": "frames",
+        "index": 3
+      },
+      {
+        "capture_order": 12,
+        "collection": "process_samples",
+        "index": 7
+      },
+      {
+        "capture_order": 13,
+        "collection": "frames",
+        "index": 4
+      },
+      {
+        "capture_order": 14,
+        "collection": "process_samples",
+        "index": 8
+      },
+      {
+        "capture_order": 15,
+        "collection": "process_samples",
+        "index": 9
+      },
+      {
+        "capture_order": 16,
+        "collection": "frames",
+        "index": 5
+      },
+      {
+        "capture_order": 17,
+        "collection": "process_samples",
+        "index": 10
+      },
+      {
+        "capture_order": 18,
+        "collection": "process_samples",
+        "index": 11
+      },
+      {
+        "capture_order": 19,
+        "collection": "frames",
+        "index": 6
+      },
+      {
+        "capture_order": 20,
+        "collection": "process_samples",
+        "index": 12
+      },
+      {
+        "capture_order": 21,
+        "collection": "process_samples",
+        "index": 13
+      },
+      {
+        "capture_order": 22,
+        "collection": "frames",
+        "index": 7
+      },
+      {
+        "capture_order": 23,
+        "collection": "process_samples",
+        "index": 14
+      },
+      {
+        "capture_order": 24,
+        "collection": "frames",
+        "index": 8
+      },
+      {
+        "capture_order": 25,
+        "collection": "process_samples",
+        "index": 15
+      },
+      {
+        "capture_order": 26,
+        "collection": "frames",
+        "index": 9
+      },
+      {
+        "capture_order": 27,
+        "collection": "process_samples",
+        "index": 16
+      },
+      {
+        "capture_order": 28,
+        "collection": "frames",
+        "index": 10
+      },
+      {
+        "capture_order": 29,
+        "collection": "process_samples",
+        "index": 17
+      },
+      {
+        "capture_order": 30,
+        "collection": "process_samples",
+        "index": 18
+      },
+      {
+        "capture_order": 31,
+        "collection": "frames",
+        "index": 11
+      },
+      {
+        "capture_order": 32,
+        "collection": "process_samples",
+        "index": 19
+      },
+      {
+        "capture_order": 33,
+        "collection": "process_samples",
+        "index": 20
+      },
+      {
+        "capture_order": 34,
+        "collection": "frames",
+        "index": 12
+      },
+      {
+        "capture_order": 35,
+        "collection": "process_samples",
+        "index": 21
+      },
+      {
+        "capture_order": 36,
+        "collection": "frames",
+        "index": 13
+      },
+      {
+        "capture_order": 37,
+        "collection": "process_samples",
+        "index": 22
+      },
+      {
+        "capture_order": 38,
+        "collection": "frames",
+        "index": 14
+      },
+      {
+        "capture_order": 39,
+        "collection": "process_samples",
+        "index": 23
+      },
+      {
+        "capture_order": 40,
+        "collection": "process_samples",
+        "index": 24
+      },
+      {
+        "capture_order": 41,
+        "collection": "frames",
+        "index": 15
+      },
+      {
+        "capture_order": 42,
+        "collection": "process_samples",
+        "index": 25
+      },
+      {
+        "capture_order": 43,
+        "collection": "process_samples",
+        "index": 26
+      },
+      {
+        "capture_order": 44,
+        "collection": "frames",
+        "index": 16
+      },
+      {
+        "capture_order": 45,
+        "collection": "process_samples",
+        "index": 27
+      },
+      {
+        "capture_order": 46,
+        "collection": "process_samples",
+        "index": 28
+      },
+      {
+        "capture_order": 47,
+        "collection": "frames",
+        "index": 17
+      },
+      {
+        "capture_order": 48,
+        "collection": "process_samples",
+        "index": 29
+      },
+      {
+        "capture_order": 49,
+        "collection": "process_samples",
+        "index": 30
+      },
+      {
+        "capture_order": 50,
+        "collection": "process_samples",
+        "index": 31
+      },
+      {
+        "capture_order": 51,
+        "collection": "lifecycle",
+        "index": 0
+      },
+      {
+        "capture_order": 52,
+        "collection": "lifecycle",
+        "index": 1
+      },
+      {
+        "capture_order": 53,
+        "collection": "filesystem_checkpoints",
+        "index": 1
+      },
+      {
+        "capture_order": 54,
+        "collection": "rendered_frames",
+        "index": 0
+      },
+      {
+        "capture_order": 55,
+        "collection": "rendered_frames",
+        "index": 1
+      },
+      {
+        "capture_order": 56,
+        "collection": "rendered_frames",
+        "index": 2
+      },
+      {
+        "capture_order": 57,
+        "collection": "rendered_frames",
+        "index": 3
+      },
+      {
+        "capture_order": 58,
+        "collection": "rendered_frames",
+        "index": 4
+      },
+      {
+        "capture_order": 59,
+        "collection": "rendered_frames",
+        "index": 5
+      },
+      {
+        "capture_order": 60,
+        "collection": "rendered_frames",
+        "index": 6
+      },
+      {
+        "capture_order": 61,
+        "collection": "rendered_frames",
+        "index": 7
+      },
+      {
+        "capture_order": 62,
+        "collection": "rendered_frames",
+        "index": 8
+      },
+      {
+        "capture_order": 63,
+        "collection": "rendered_frames",
+        "index": 9
+      },
+      {
+        "capture_order": 64,
+        "collection": "rendered_frames",
+        "index": 10
+      },
+      {
+        "capture_order": 65,
+        "collection": "rendered_frames",
+        "index": 11
+      },
+      {
+        "capture_order": 66,
+        "collection": "rendered_frames",
+        "index": 12
+      },
+      {
+        "capture_order": 67,
+        "collection": "rendered_frames",
+        "index": 13
+      },
+      {
+        "capture_order": 68,
+        "collection": "rendered_frames",
+        "index": 14
+      },
+      {
+        "capture_order": 69,
+        "collection": "rendered_frames",
+        "index": 15
+      },
+      {
+        "capture_order": 70,
+        "collection": "rendered_frames",
+        "index": 16
+      },
+      {
+        "capture_order": 71,
+        "collection": "rendered_frames",
+        "index": 17
+      }
+    ],
+    "files_before": [],
+    "files_after": [],
+    "filesystem_effects": [],
+    "truncated": true,
+    "truncation_details": {
+      "raw_terminal": {
+        "budget_bytes": 30000,
+        "observed_bytes": 1449,
+        "retained_bytes": 1449,
+        "observed_frames": 18,
+        "retained_frames": 18
+      },
+      "rendered_terminal": {
+        "budget_bytes": 30000,
+        "observed_bytes": 26638,
+        "retained_bytes": 26638,
+        "observed_frames": 18,
+        "retained_frames": 18
+      },
+      "normalized_terminal": {
+        "budget_bytes": 30000,
+        "retained_bytes": 1449,
+        "omitted_frames": 0
+      },
+      "filesystem_before": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "filesystem_after": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "process": {
+        "sample_limit": 1000,
+        "sampling_partial": true,
+        "retained_samples": 32,
+        "sample_limit_reached": false,
+        "sampling_failures": 1,
+        "first_sampling_failure": "Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown",
+        "coverage": "sampled"
+      }
+    },
+    "limitations": [
+      "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+      "Process trees are sampled and may omit short-lived descendants.",
+      "Process-tree sampling ended with an incomplete observation.",
+      "Filesystem observations are before/after snapshots, not syscall traces.",
+      "Inherited host environment variables are not recorded and may affect results.",
+      "No filesystem observation paths were selected; filesystem effects remain unknown.",
+      "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+    ],
+    "residual_unknowns": [
+      {
+        "scope": "process",
+        "reason": "Process trees are sampled and may omit short-lived descendants."
+      },
+      {
+        "scope": "process",
+        "reason": "The executable digest is a prelaunch file sample; operating-system image binding is not atomically observed."
+      },
+      {
+        "scope": "environment",
+        "reason": "Inherited host environment variables are not recorded."
+      },
+      {
+        "scope": "network",
+        "reason": "Network activity is not observed by this capture."
+      },
+      {
+        "scope": "filesystem",
+        "reason": "No filesystem observation paths were selected; filesystem effects remain unknown."
+      },
+      {
+        "scope": "process",
+        "reason": "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 92615 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 95634 could not be verified; it was left untouched: sysctl_failed_22"
+      }
+    ],
+    "cleanup": {
+      "owned_process_group": "verified",
+      "temporary_root": "removed",
+      "unverified_processes": [
+        {
+          "pid": 92615,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 95634,
+          "reason": "sysctl_failed_22"
+        }
+      ]
+    }
+  },
+  "confidence": "observed",
+  "authority": "controlled-replay",
+  "environment": {
+    "id": "darwin-arm64",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "isolation": "process"
+  },
+  "limitations": [
+    "Artifact identity is unavailable for this observation.",
+    "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+    "Process trees are sampled and may omit short-lived descendants.",
+    "Process-tree sampling ended with an incomplete observation.",
+    "Filesystem observations are before/after snapshots, not syscall traces.",
+    "Inherited host environment variables are not recorded and may affect results.",
+    "No filesystem observation paths were selected; filesystem effects remain unknown.",
+    "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+  ],
+  "relationship_coverage": null,
+  "locations": [],
+  "evidence_links": []
+}

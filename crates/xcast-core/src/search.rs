@@ -114,11 +114,97 @@ fn percentage_value(expression: &str) -> Option<f64> {
     value.is_finite().then_some(value)
 }
 
+fn ratio_operand(expression: &str) -> Option<f64> {
+    fn power(left: &evalexpr::Node, exponent: f64, depth: usize) -> Option<f64> {
+        if depth > 32 || !exponent.is_finite() { return None; }
+        // Raycast associates exponent chains rightward; parenthesized roots stay intact.
+        if let (evalexpr::Operator::Exp, [base, next]) = (left.operator(), left.children()) {
+            power(base, evaluate(next, depth + 1)?.powf(exponent), depth + 1)
+        } else {
+            Some(evaluate(left, depth + 1)?.powf(exponent))
+        }
+    }
+    fn evaluate(node: &evalexpr::Node, depth: usize) -> Option<f64> {
+        use evalexpr::{Operator, Value};
+        if depth > 32 { return None; }
+        let children = node.children();
+        let value = match (node.operator(), children) {
+            (Operator::Const { value: Value::Int(value) }, []) => *value as f64,
+            (Operator::Const { value: Value::Float(value) }, []) => *value,
+            (Operator::RootNode, [child]) => evaluate(child, depth + 1)?,
+            (Operator::Neg, [child]) => -evaluate(child, depth + 1)?,
+            (Operator::Exp, [left, right]) => power(left, evaluate(right, depth + 1)?, depth + 1)?,
+            (operator, [left, right]) => {
+                let left = evaluate(left, depth + 1)?;
+                let right = evaluate(right, depth + 1)?;
+                match operator {
+                    Operator::Add => left + right,
+                    Operator::Sub => left - right,
+                    Operator::Mul => left * right,
+                    Operator::Div if right != 0. => left / right,
+                    Operator::Mod if right != 0. => left % right,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        value.is_finite().then_some(value)
+    }
+    // Ratios need real division even when both literals are integers.
+    let mut nesting = 0_usize;
+    for byte in expression.bytes() {
+        match byte {
+            b'(' => { nesting += 1; if nesting > 32 { return None; } }
+            b')' => nesting = nesting.checked_sub(1)?,
+            _ => {}
+        }
+    }
+    if nesting != 0 { return None; }
+    evaluate(&evalexpr::build_operator_tree(expression).ok()?, 0)
+}
+
+fn ratio_percentage(expression: &str) -> Option<String> {
+    use writeable::Writeable;
+    if expression.len() > 512 { return None; }
+    let expression = expression.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
+    let value = if let Some(operand) = expression.strip_suffix(" is what %")
+        .or_else(|| expression.strip_suffix(" is what percent"))
+        .or_else(|| expression.strip_suffix(" as %"))
+        .or_else(|| expression.strip_suffix(" as percent")) {
+        ratio_operand(operand)?
+    } else {
+        let (left, right) = expression.split_once(" is what % of ")
+            .or_else(|| expression.split_once(" as % of "))?;
+        let (left, right) = if let Some(symbol) = ["$", "€"].into_iter().find(|symbol| left.starts_with(symbol) && right.starts_with(symbol)) {
+            (ratio_operand(left.strip_prefix(symbol)?)?, ratio_operand(right.strip_prefix(symbol)?)?)
+        } else if let (Some(left), Some(right)) = (ratio_operand(left), ratio_operand(right)) {
+            (left, right)
+        } else {
+            let left: Vec<_> = left.split_whitespace().collect();
+            let right: Vec<_> = right.split_whitespace().collect();
+            let ([amount, unit], [denominator, target_unit]) = (left.as_slice(), right.as_slice()) else { return None; };
+            let (left, _) = crate::convert_units(&format!("{amount} {unit} to {target_unit}"))?;
+            (left, denominator.parse::<f64>().ok()?)
+        };
+        if !right.is_finite() { return None; }
+        if right == 0. { return None; }
+        left / right
+    } * 100.;
+    if !value.is_finite() { return None; }
+    let text = crate::format_conversion(value);
+    let decimal: icu_decimal::input::Decimal = text.parse().ok()?;
+    // shortcut: en-US ratio display; broaden after calculator locale reference checks.
+    let formatter = icu_decimal::DecimalFormatter::try_new(icu_locale::locale!("en-US").into(), Default::default()).ok()?;
+    Some(format!("{}%", formatter.format(&decimal).write_to_string()))
+}
+
 pub fn calculator_entry(query: &str) -> Option<Entry> {
     let query = query.trim();
     let explicit = query.starts_with('=');
     let expression = query.strip_prefix('=').unwrap_or(query).trim();
-    let (target, title) = if let Some((value, unit)) = crate::convert_units(expression) {
+    let (target, title) = if let Some(result) = ratio_percentage(expression) {
+        (result.clone(), result)
+    } else if let Some((value, unit)) = crate::convert_units(expression) {
         let target = crate::format_conversion(value);
         (target.clone(), format!("{target} {unit}"))
     } else {
@@ -217,11 +303,48 @@ mod tests {
         for query in ["10%", "10% of", "10% of 200 extra", "10% of 2+3",
             "NaN% of 80", "20% of inf", "1e309% of 80", "200% of 1e308",
             "-100% vat in 120", "15% Discount", "1Password", "2026",
-            "15% tip on $80", "25% off $60 split 3", "1/8 is what %",
+            "15% tip on $80", "25% off $60 split 3",
             "200 + 10%", "200 - 10%", "200 * 10%"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
         assert!(percentage_value(&format!("10% of {}1", " ".repeat(512))).is_none());
+    }
+
+    #[test]
+    fn ratio_percentages_keep_real_division_and_percent_results() {
+        for (query, expected) in [
+            ("1/8 is what %", "12.5%"), ("1/3 is what %", "33.3333333333%"),
+            ("2 is what % of 8", "25%"), ("2/8 as %", "25%"),
+            ("-1/8 is what %", "-12.5%"), ("1/-8 is what %", "-12.5%"),
+            ("0/8 is what %", "0%"), ("(1+1)/8 is what %", "25%"),
+            ("1/(4+4) is what %", "12.5%"), ("1+1/8 is what %", "112.5%"),
+            ("1/8 IS WHAT %", "12.5%"), (" 1/8  is  what  % ", "12.5%"),
+            ("1/8 is what percent", "12.5%"),
+            ("2 as % of 8", "25%"), ("2 / 8 as percent", "25%"),
+            ("2^3^2 is what %", "51,200%"), ("-2^2 is what %", "-400%"),
+            ("(2^3)^2 is what %", "6,400%"), ("2^(3^2) is what %", "51,200%"),
+            ("(10%3)/8 is what %", "12.5%"), ("1e2/8 is what %", "1,250%"),
+            ("750 m as % of 3 km", "25%"), ("2 kg as % of 8 kg", "25%"),
+            ("$2 is what % of $8", "25%"), ("€2 is what % of €8", "25%"),
+        ] {
+            for input in [query.to_owned(), format!("= {query}")] {
+                let result = calculator_entry(&input).expect(&input);
+                assert_eq!(result.title, expected, "{input}");
+                assert_eq!(result.target, expected, "{input}");
+            }
+        }
+        for query in ["1/0 is what %", "0/0 is what %", "2 is what % of 0",
+            "1/(1/0) is what %", "1e309/8 is what %", "1e308*1e308 is what %",
+            "1/(10%0) is what %", "(-1)^0.5 is what %", "2^(1/0) is what %",
+            "1/8 is what % please", "1/8 is what", "1/8 as", "is what %",
+            "a=2; a/8 is what %", "1;2 is what %", "true is what %",
+            "\"1\" is what %", "math::sqrt(4)/8 is what %", "1,2 is what %",
+            "1 kg as % of 8 m", "750 m as % of 0 km", "2 kg as % of inf kg",
+            "$2/$8 is what %", "$2 is what % of €8"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+        assert!(ratio_percentage(&format!("{}1{} is what %", "(".repeat(40), ")".repeat(40))).is_none());
+        assert!(ratio_percentage(&format!("1/8{} is what %", " ".repeat(512))).is_none());
     }
 
     #[test]

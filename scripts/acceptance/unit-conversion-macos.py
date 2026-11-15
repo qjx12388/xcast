@@ -20,7 +20,12 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('arithmetic', '2 + 3 * 4', '14'),
          ('percentage-of', '52% of 900', '468'), ('discount', '20% off 80', '64'),
          ('tip', '15% tip on 80', '92'), ('vat', '20% vat in 120', '20'),
-         ('decrease', '15% decrease from 813', '691.05')]
+         ('decrease', '15% decrease from 813', '691.05'),
+         ('ratio', '1/8 is what %', '12.5%'),
+         ('ratio-expression', '(1+1)/8 is what %', '25%'),
+         ('ratio-unit', '750 m as % of 3 km', '25%'),
+         ('ratio-currency', '$2 is what % of $8', '25%'),
+         ('ratio-grouping', '1e2/8 is what %', '1,250%')]
 
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()

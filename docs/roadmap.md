@@ -387,11 +387,20 @@ not be implied encrypted.
   finite numeric operands. [Official examples](evidence/2026-11-14-r4-percentage-reference.md)
   and [bounded macOS Raycast observations](evidence/2026-11-14-r4-percentage-native/README.md)
   establish these forms and some boundaries; binary `%` remainder is unchanged.
-  Next extend the reference corpus and grammar to currency/split/ratio and
-  postfix percentages, with explicit mixed-expression precedence and output
+  [Ratio percentages](evidence/2026-11-14-r4-ratio/README.md) now support
+  checked real arithmetic, `is what %`/`as %` suffixes, numeric comparisons,
+  compatible quantities in the existing unit vocabulary, and matching dollar/
+  euro ratios. [Native observations](evidence/2026-11-14-r4-ratio-reference/README.md)
+  establish these displayed forms and right-associated ratio exponent chains.
+  Percent strings survive AI/copy/history in XCast; native copied output is
+  unverified. Cross-currency ratios remain a known gap requiring rates.
+  Next extend the reference corpus and grammar to monetary percentage phrases,
+  split bills and postfix percentages, with explicit mixed-expression precedence and output
   precision/copy policies. `200 + 10% * 2` and `(200 + 10%) * 2` have different
   observed semantics; a global `%` substitution is insufficient. General
-  numeric/locale behavior and native Windows acceptance remain open.
+  numeric/locale behavior and native Windows acceptance remain open. Ordinary
+  arithmetic still uses evalexpr's integer division and left-associated exponent
+  semantics; unifying it with verified real arithmetic is also required.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve

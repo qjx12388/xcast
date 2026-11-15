@@ -10,6 +10,31 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Ratio percentages (partial R4)
+
+Root Search and the opt-in AI calculate tool now accept `1/8 is what %` →
+`12.5%`, `(1+1)/8 is what %` → `25%`, `2 is what % of 8` → `25%`, and
+`2/8 as %` → `25%`. The observed `is what percent` and `as percent` suffixes,
+case and whitespace variants are accepted. Ratio operands use checked real
+arithmetic with parentheses, signs, exponents and remainder; zero divisors,
+nonfinite intermediates/results, variables, functions and statement chains are
+rejected. Input is limited to 512 bytes, with nesting and evaluation depth limits.
+Existing ordinary arithmetic and remainder routing are unchanged.
+
+Compatible quantities use the existing unit converter (`750 m as % of 3 km`
+→ `25%`). Matching dollar/euro ratios also work (`$2 is what % of $8` → `25%`).
+These are offline and account-free. [Native macOS observations](evidence/2026-11-14-r4-ratio-reference/README.md)
+establish the displayed examples, right-associated ratio exponent chains and
+English grouping (`2^3^2 is what %` → `51,200%`). XCast retains the displayed
+percent string in its copy/tool target and persisted calculator history; native
+Raycast copied output remains unverified. Ratio output uses the existing bounded
+number precision and ICU en-US grouping; other locales and general precision
+are open. Unit vocabulary, monetary percentages/split bills, postfix percentages
+and functions remain open. Cross-currency ratios are a known gap: Raycast returned
+a rate-dependent result; XCast does not fetch rates for these expressions.
+See [checks and remaining gates](evidence/2026-11-14-r4-ratio/README.md).
+Native Windows validation remains open at the user's choice.
+
 ### 2026-11-14 — Numeric percentage phrases (partial R4)
 
 Both Root Search clients and the opt-in AI calculate tool now accept complete
