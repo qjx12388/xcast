@@ -36,6 +36,8 @@ mod launcher_sync;
 pub use launcher_sync::{LauncherSettings, LauncherSettingsChange};
 mod calculator_history;
 mod calculator_money;
+mod calculator_functions;
+mod calculator_bases;
 pub use launcher::{LauncherPreference, LauncherUsage};
 mod search;
 pub use search::{calculator_entry, SearchIndex};
@@ -1152,7 +1154,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
         let store = Store::open(&path).unwrap();
-        let cases = [("1/8", "0.125"), ("2^3^2", "512"), ("(2^3)^2", "64")];
+        let cases = [("1/8", "0.125"), ("2^3^2", "512"), ("(2^3)^2", "64"),
+            ("sqrt(1/4)", "0.5"), ("sum(1,2,3)", "6"), ("255 to hex", "0xFF"),
+            ("0xff to decimal", "255")];
         for (expression, expected) in cases {
             let result = store.search(expression, 8).unwrap().remove(0);
             assert_eq!(result.kind, EntryKind::Calculator, "{expression}");

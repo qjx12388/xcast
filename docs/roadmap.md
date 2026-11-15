@@ -416,9 +416,15 @@ not be implied encrypted.
   `1/8` → `0.125` and `2^3^2` → `512`; [new capture attempts](evidence/2026-11-14-r4-arithmetic-reference/README.md)
   did not establish broader native behavior. Existing built-in syntax remains,
   including corrected nested numeric arguments, but native function grammar is
-  open. Next capture and align native grammar, functions, lists and bases, then
-  continue the remaining R4 categories. Native copy, locale, tiny-value
-  underflow, floating-point precision and Windows validation remain open.
+  open in that earlier slice. The subsequent [numeric functions and bases](evidence/2026-11-15-r4-functions/README.md)
+  add 14 function names, nested numeric argument lists, decimal-safe rounding of
+  the measured examples and explicit base conversions, against the [new native
+  corpus](evidence/2026-11-15-r4-functions-reference/README.md). Decimal literals
+  still pass through f64; base inputs have a conservative signed-128-bit limit.
+  Next measure and align prefixed-number arithmetic, unit-valued function lists,
+  additional functions/constants and natural-language syntax, then specialized
+  units and remaining R4 categories. Native copy, locale, tiny-value underflow,
+  floating-point precision and Windows validation remain open.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve

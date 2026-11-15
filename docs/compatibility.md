@@ -10,6 +10,31 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Numeric functions, argument lists and bases (partial R4)
+
+Root Search and the opt-in AI calculator now accept numeric `sqrt`, `abs`,
+`round`, `floor`, `ceil`, `sin`, `cos`, `log`, `ln`, `min`, `max`, `sum`,
+`average` and `gcd` calls, nested arithmetic and comma-separated arguments.
+`round(1.005,2)` → `1.01`, `sum(1,2,3)*2` → `12`, and
+`sin(pi/2)` → `1` follow the [native macOS reference](evidence/2026-11-15-r4-functions-reference/README.md).
+Trig inputs use radians. Invalid native-only calls such as `sum(1)` and
+`sqrt(-1)` return to search. Existing mixed legacy built-ins retain their prior
+route. Explicit integer conversions support `hex`, `binary`, `octal`, `decimal`
+and `base 2` through `base 36`, including `255 to base 7` → `513` and
+`0xff to decimal` → `255`; bases 2/8/16 retain their prefixes. Negative
+nondecimal outputs use 128-bit two's-complement representation.
+
+Numeric function operations use bounded rational intermediates after literal
+parsing; evalexpr parses decimal literals through f64, so long decimal literals
+can lose precision. Transcendental functions also use f64. Final formatting keeps
+the existing 10-place half-away rounding and en-US grouping. Explicit base input
+is conservatively limited to signed 128-bit values pending complete boundary
+measurements. These are bounded implementations, not complete grammar parity.
+See [checks and limits](evidence/2026-11-15-r4-functions/README.md).
+Local calculation remains offline and account-free. Unit-valued function lists,
+prefixed-number arithmetic, richer math/natural language, other locales, native
+copied output, Linux GUI and native Windows verification remain open.
+
 ### 2026-11-15 — Ordinary arithmetic (partial R4)
 
 The shared calculator now evaluates ordinary numeric arithmetic with bounded exact

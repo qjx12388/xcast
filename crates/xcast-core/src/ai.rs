@@ -416,6 +416,12 @@ mod tests {
             assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);
             assert!(tool("calculate", &arguments, &[], false).unwrap_err().to_string().contains("permission"));
         }
+        for (expression, expected) in [("sqrt(1/4)", "0.5"), ("sum(1,2,3)", "6"),
+            ("255 to hex", "0xFF"), ("0xff to decimal", "255")] {
+            let arguments = json!({"expression":expression}).to_string();
+            assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);
+            assert!(tool("calculate", &arguments, &[], false).unwrap_err().to_string().contains("permission"));
+        }
         for expression in ["1 mi to km", "= 1 mi to km"] {
             let arguments = json!({"expression":expression}).to_string();
             assert_eq!(tool("calculate",&arguments,&[],true).unwrap()["result"],"1.609344");

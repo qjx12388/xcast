@@ -1,0 +1,18 @@
+{
+  "base_commit": "5de6985b50f191c6c944f71c930a80cb681b17e4",
+  "source_sha256": {
+    "crates/xcast-core/src/calculator_functions.rs": "870080806ff8ab267f28632e9ed9041bb3d9fd10b149d36365eea54366a85a28",
+    "crates/xcast-core/src/calculator_bases.rs": "179eb0b138fb3ce58b4b73b832b3942cdd4d66ce46d8ebf37966e4d9091801ba",
+    "crates/xcast-core/src/calculator_money.rs": "1cd978db18c50a728d61c687e46b5008c225c875a117cd7f895f7d3800c139a7",
+    "crates/xcast-core/src/search.rs": "d3dfd93545dfbc4dd9733f0c8f7a7480b3b6886099037ca9f8236d0ccafa9603",
+    "crates/xcast-core/src/lib.rs": "8aabfd6dbcb3863a47662a13ea1602ff843c0b95d464f2eed986df178c0dec34",
+    "crates/xcast-core/src/ai.rs": "7a0a629601b58900c69b6cc97954b4a866c0fc098ea1b4cfdac6356867405300",
+    "scripts/acceptance/unit-conversion-macos.py": "db3e3de9264ef26818ca2fabfc5d2bcfbdece53306095390de40dd22536d19a7",
+    "Cargo.lock": "97456db28099e775e478975628b91f39305f6802e4df7046880d552ff24fb1a4",
+    "crates/xcast-core/Cargo.toml": "09521e0ac7d44b636441516b86e3038d0dc61ef5aac158ee76de21afe5750e0d",
+    "crates/xcast-desktop/Cargo.toml": "9f473d9e52f310bce46d53baaff7cd7f8d04edb50fde69f1b73e00082410b37a"
+  },
+  "source_state": "Working changes after base_commit; delivery commit contains these source bytes.",
+  "macos_release_sha256": "da626616daa8dbbda27a1f6ed2221b53d90c8d6f68ed1bbae6333a49d34f4bee",
+  "linux_release_sha256": "506d967142bed8aff6bbfc38ffdd731a2c7e66e5edb161f03f537d859dd5208d"
+}

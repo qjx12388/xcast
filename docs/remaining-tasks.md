@@ -1,5 +1,11 @@
 # Remaining work for the independent XCast launcher
 
+The [2026-11-15 calculator slice](evidence/2026-11-15-r4-functions/README.md)
+adds measured numeric functions, argument lists and explicit base conversions.
+Next R4 work: prefixed-number arithmetic, unit-valued lists, additional
+functions/constants and natural-language syntax. Decimal precision, exact base
+bounds, native copy, locale and platform acceptance gates remain open.
+
 ## Current planning baseline — 2026-11-14
 
 Use the [Raycast feature audit](raycast-feature-audit-2026-11-14.md) and

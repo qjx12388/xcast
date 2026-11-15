@@ -57,7 +57,20 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('postfix-mixed-off', '2*10% off $80', '0.25%'),
          ('postfix-precision', '2*10% off 60', '0.3333333333%'),
          ('postfix-vat', '200+10% vat in 80', '207.2727272727'),
-         ('numeric-phrase-amount', '10% of 2+3', '0.5')]
+         ('numeric-phrase-amount', '10% of 2+3', '0.5'),
+         ('function-sqrt', 'sqrt(4)', '2'), ('function-sqrt-nested', 'sqrt(1/4)', '0.5'),
+         ('function-abs', 'abs(-3)', '3'), ('function-round', 'round(1.5)', '2'),
+         ('function-floor', 'floor(1.9)', '1'), ('function-ceil', 'ceil(1.1)', '2'),
+         ('function-sin', 'sin(0)', '0'), ('function-cos', 'cos(0)', '1'),
+         ('function-log', 'log(100)', '2'), ('function-ln', 'ln(1)', '0'),
+         ('function-min', 'min(1,2)', '1'), ('function-max', 'max(1,2)', '2'),
+         ('function-sum', 'sum(1,2,3)', '6'), ('function-average', 'average(1,2,3)', '2'),
+         ('hex-encode', '255 to hex', '0xFF'), ('hex-decode', '0xff to decimal', '255'),
+         ('function-round-places', 'round(1.005,2)', '1.01'),
+         ('function-round-negative-places', 'round(123.456,-1)', '120'),
+         ('function-sum-expression', 'sum(1,2,3)*2', '12'),
+         ('function-sin-radians', 'sin(90)', '0.8939966636'),
+         ('function-gcd', 'gcd(48,18)', '6')]
 
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()

@@ -1,0 +1,28 @@
+[
+  {
+    "actions": [
+      "AXPick",
+      "AXPress"
+    ],
+    "depth": 1,
+    "focused": false,
+    "frame": [
+      534,
+      412,
+      732,
+      40
+    ],
+    "help": "",
+    "id": "entry:calculator:9007199254740993+1",
+    "label": "9,007,199,254,740,994",
+    "role": "AXButton",
+    "selected": true,
+    "selection": [
+      0,
+      0
+    ],
+    "subrole": "",
+    "title": "",
+    "value": "Copy result \u00b7 9007199254740993+1"
+  }
+]

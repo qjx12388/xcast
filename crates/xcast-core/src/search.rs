@@ -228,6 +228,16 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     } else if let Some((value, unit)) = crate::convert_units(expression) {
         let target = crate::format_conversion(value);
         (target.clone(), format!("{target} {unit}"))
+    } else if let Some(result) = crate::calculator_bases::calculate(expression) {
+        (result.clone(), result)
+    } else if crate::calculator_functions::claims(expression) {
+        let result = crate::calculator_functions::calculate(expression).or_else(|| {
+            if !(explicit || expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch)))
+                || !crate::calculator_functions::allows_legacy(expression) { return None; }
+            let value = num_rational::BigRational::from_float(arithmetic_operand(expression, true)?)?;
+            crate::calculator_money::format_number(&value)
+        })?;
+        (result.clone(), result)
     } else {
         // Ordinary titles and numeric application names must remain searchable.
         if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
@@ -271,6 +281,28 @@ mod tests {
         for query in ["1Password", "Visual Studio Code", "2+", "=1/0", "2026"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
+    }
+
+    #[test]
+    fn native_functions_and_bases_share_search_routing() {
+        for (query, expected) in [("sqrt(1/4)", "0.5"), ("round(1.005,2)", "1.01"),
+            ("sum(1,2,3)*2", "12"), ("255 to hex", "0xFF"), ("0xff to decimal", "255"),
+            ("255 to base 7", "513")] {
+            for input in [query.to_owned(), format!("= {query}")] {
+                let entry = calculator_entry(&input).expect(&input);
+                assert_eq!(entry.kind, EntryKind::Calculator);
+                assert_eq!(entry.title, expected, "{input}");
+                assert_eq!(entry.target, expected, "{input}");
+            }
+        }
+        for query in ["sum(1)", "=sum(1)", "average(1)", "sqrt(-1)", "log(0)",
+            "sum(1,2) extra", "255 to hex extra", "0xff to km", "sqrt", "Sum App"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+        assert_eq!(calculator_entry("=len(\"sqrt(4)\")").unwrap().target, "7");
+        assert_eq!(calculator_entry("=max(len(\"abc\"),2)").unwrap().target, "3");
+        assert_eq!(calculator_entry("=max(math::sqrt(4),2)").unwrap().target, "2");
+        assert_eq!(calculator_entry("2+max(len(\"abc\"),2)").unwrap().target, "5");
     }
 
     #[test]

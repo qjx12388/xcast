@@ -9,7 +9,7 @@ fn checked(v: BigRational) -> Option<BigRational> {
     (v.numer().bits() <= 4096 && v.denom().bits() <= 4096).then_some(v)
 }
 
-fn number(raw: &str) -> Option<BigRational> {
+pub(crate) fn number(raw: &str) -> Option<BigRational> {
     let (mantissa, exp) = match raw.find(['e', 'E']) {
         Some(i) => (&raw[..i], raw[i + 1..].parse::<i32>().ok()?),
         None => (raw, 0),

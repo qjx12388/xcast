@@ -1,0 +1,2058 @@
+{
+  "evidence_id": "ev_45b185d3f09e78dd7a024b0a5c12c1815ae3231249248e6674bc9959deab82ab",
+  "subject": null,
+  "provider": {
+    "id": "rea-process",
+    "name": "REA process capture",
+    "version": "3"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.process-capture",
+  "operation": "capture_process_scenario",
+  "parameters": {
+    "executable_name": "python3",
+    "argument_count": 1,
+    "event_count": 0,
+    "filesystem_observation_path_count": 0,
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    }
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "manifest": {
+      "rea_version": "6.8.0",
+      "provider_version": "3",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "pty_backend": "node-pty",
+      "started_at": "2026-11-15T10:46:04.456Z",
+      "completed_at": "2026-11-15T10:46:26.003Z",
+      "scenario": {
+        "executable": "/usr/bin/python3",
+        "arguments": [
+          "/Users/corrin/codexProjects/xcast/docs/evidence/2026-11-15-r4-functions-reference/followup-capture.py"
+        ],
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 25,
+          "scrollback": 30
+        },
+        "events": [],
+        "timeout_ms": 30000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 60000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd"
+      },
+      "comparison_contract": {
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "ambient_environment": "unknown",
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 25,
+          "scrollback": 30
+        },
+        "events": [],
+        "timeout_ms": 30000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 60000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "terminal_observation_version": "deferred-rendered-journal-v1",
+        "pid_normalization_version": "sampled-identifiers-v2",
+        "port_normalization_version": "contextual-endpoints-v3",
+        "rendered_line_format": "trailing-spaces-trimmed-v1"
+      },
+      "full_scenario_sha256": "ef36fea7efa690e9d63775210eb8015e67443619b86cea1e9b03d397eb61ed43",
+      "comparison_contract_sha256": "0bc86daef04409538f862309e9f2208bc7062ff0d29507c9ad5c443ac7276952",
+      "selected_executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_identity": {
+        "state": "path_metadata_unchanged",
+        "reason": null
+      },
+      "normalization_sha256": "5c58aa1aa890197f15f9c59ef755d01120e6e07f356fa1ef2f20787e63b6fa87"
+    },
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    },
+    "frames": [
+      {
+        "sequence": 0,
+        "at_ms": 80,
+        "data": "selected PID 887\r\n"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1040,
+        "data": "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 1980,
+        "data": "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 2930,
+        "data": "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 3880,
+        "data": "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 4810,
+        "data": "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 5720,
+        "data": "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 6640,
+        "data": "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 7570,
+        "data": "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 8480,
+        "data": "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 9410,
+        "data": "'sum(1)' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 10340,
+        "data": "'sum()' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 11280,
+        "data": "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 12190,
+        "data": "'average(1)' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 13100,
+        "data": "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14030,
+        "data": "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 14950,
+        "data": "'log(0)' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 15860,
+        "data": "'sqrt(-1)' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 18,
+        "at_ms": 16780,
+        "data": "'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']\r\n"
+      },
+      {
+        "sequence": 19,
+        "at_ms": 17690,
+        "data": "'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']\r\n"
+      },
+      {
+        "sequence": 20,
+        "at_ms": 18610,
+        "data": "'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']\r\n"
+      },
+      {
+        "sequence": 21,
+        "at_ms": 19510,
+        "data": "'-255 to hex' ['Calculator', '-255 to hex', 'Expression', '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF01', 'Result']\r\n"
+      },
+      {
+        "sequence": 22,
+        "at_ms": 20430,
+        "data": "'0xFF+1' ['Calculator', '0xFF+1', 'Sum', '0x100', 'Result']\r\n"
+      }
+    ],
+    "rendered_frames": [
+      {
+        "sequence": 0,
+        "at_ms": 80,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 1,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\u001b[1B\u001b[16D"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1040,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 2,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\u001b[1B\u001b[98D"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 1980,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 3,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\u001b[1B\u001b[96D"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 2930,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 4,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\u001b[1B\u001b[76D"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 3880,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 5,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\u001b[1B\u001b[91D"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 4810,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 6,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\u001b[1B\u001b[69D"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 5720,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 7,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\u001b[1B\u001b[78D"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 6640,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 8,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\u001b[1B\u001b[75D"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 7570,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 9,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\u001b[1B\u001b[65D"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 8480,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 10,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\u001b[1B\u001b[67D"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 9410,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 11,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\u001b[1B\u001b[37D"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 10340,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 12,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\u001b[1B\u001b[36D"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 11280,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 13,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\u001b[1B\u001b[59D"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 12190,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 14,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\u001b[1B\u001b[41D"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 13100,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 15,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\u001b[1B\u001b[59D"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14030,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 16,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\u001b[1B\u001b[122D"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 14950,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 17,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\u001b[1B\u001b[37D"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 15860,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 18,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "'sqrt(-1)' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\r\n'sqrt(-1)' no calculator match observed\u001b[1B\u001b[39D"
+      },
+      {
+        "sequence": 18,
+        "at_ms": 16780,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 19,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "'sqrt(-1)' no calculator match observed",
+          "'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\r\n'sqrt(-1)' no calculator match observed\r\n'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']\u001b[1B\u001b[78D"
+      },
+      {
+        "sequence": 19,
+        "at_ms": 17690,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 20,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "'sqrt(-1)' no calculator match observed",
+          "'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']",
+          "'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\r\n'sqrt(-1)' no calculator match observed\r\n'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']\r\n'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']\u001b[1B\u001b[85D"
+      },
+      {
+        "sequence": 20,
+        "at_ms": 18610,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 21,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "'sqrt(-1)' no calculator match observed",
+          "'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']",
+          "'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']",
+          "'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\r\n'sqrt(-1)' no calculator match observed\r\n'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']\r\n'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']\r\n'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']\u001b[1B\u001b[78D"
+      },
+      {
+        "sequence": 21,
+        "at_ms": 19510,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 22,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "'sqrt(-1)' no calculator match observed",
+          "'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']",
+          "'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']",
+          "'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']",
+          "'-255 to hex' ['Calculator', '-255 to hex', 'Expression', '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF01', 'Result']",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\r\n'sqrt(-1)' no calculator match observed\r\n'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']\r\n'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']\r\n'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']\r\n'-255 to hex' ['Calculator', '-255 to hex', 'Expression', '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF01', 'Result']\u001b[1B\u001b[105D"
+      },
+      {
+        "sequence": 22,
+        "at_ms": 20430,
+        "columns": 160,
+        "rows": 25,
+        "cursor_x": 0,
+        "cursor_y": 23,
+        "active_buffer": "normal",
+        "lines": [
+          "selected PID 887",
+          "'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']",
+          "'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']",
+          "'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']",
+          "'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']",
+          "'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']",
+          "'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']",
+          "'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']",
+          "'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']",
+          "'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']",
+          "'sum(1)' no calculator match observed",
+          "'sum()' no calculator match observed",
+          "'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']",
+          "'average(1)' no calculator match observed",
+          "'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']",
+          "'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']",
+          "'log(0)' no calculator match observed",
+          "'sqrt(-1)' no calculator match observed",
+          "'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']",
+          "'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']",
+          "'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']",
+          "'-255 to hex' ['Calculator', '-255 to hex', 'Expression', '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF01', 'Result']",
+          "'0xFF+1' ['Calculator', '0xFF+1', 'Sum', '0x100', 'Result']",
+          "",
+          ""
+        ],
+        "serialized_state": "selected PID 887\r\n'round(23.456,1)' ['Calculator', 'round(23.456,1)', 'Rounding', '23.5', 'Twenty-Three Point Five']\r\n'round(123.456,-1)' ['Calculator', 'round(123.456,-1)', 'Rounding', '120', 'One Hundred Twenty']\r\n'round(-1.5)' ['Calculator', 'round(-1.5)', 'Expression', '-2', 'Minus Two']\r\n'round(1.005,2)' ['Calculator', 'round(1.005,2)', 'Rounding', '1.01', 'One Point Zero One']\r\n'round(2.5)' ['Calculator', 'round(2.5)', 'Expression', '3', 'Three']\r\n'abs(-3)+sqrt(4)' ['Calculator', 'abs(-3)+sqrt(4)', 'Expression', '5', 'Five']\r\n'sum(1,2,3)*2' ['Calculator', 'sum(1,2,3)×2', 'Expression', '12', 'Twelve']\r\n'min(3,5)' ['Calculator', 'min(3,5)', 'Expression', '3', 'Three']\r\n'gcd(48,18)' ['Calculator', 'gcd(48,18)', 'Expression', '6', 'Six']\r\n'sum(1)' no calculator match observed\r\n'sum()' no calculator match observed\r\n'min(1)' ['Calculator', 'min(1)', 'Expression', '1', 'One']\r\n'average(1)' no calculator match observed\r\n'sin(pi/2)' ['Calculator', 'sin(pi÷2)', 'Sine', '1', 'One']\r\n'sin(90)' ['Calculator', 'sin(90)', 'Sine', '0.8939966636', 'Zero Point Eight Nine Three Nine Nine Six Six Six Three Six']\r\n'log(0)' no calculator match observed\r\n'sqrt(-1)' no calculator match observed\r\n'255 to base 7' ['Calculator', '255 to base 7', 'Expression', '513', 'Result']\r\n'255 to binary' ['Calculator', '255 to binary', 'Expression', '0b11111111', 'Result']\r\n'255 to octal' ['Calculator', '255 to octal', 'Expression', '0o377', 'Result']\r\n'-255 to hex' ['Calculator', '-255 to hex', 'Expression', '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF01', 'Result']\r\n'0xFF+1' ['Calculator', '0xFF+1', 'Sum', '0x100', 'Result']\u001b[1B\u001b[59D"
+      }
+    ],
+    "interaction_events": [],
+    "exit": {
+      "code": 0,
+      "signal": 0,
+      "reason": "exited"
+    },
+    "settlement": {
+      "state": "quiesced",
+      "elapsed_ms": 136,
+      "cleanup_outcome": "not_required"
+    },
+    "process_samples": [
+      {
+        "at_ms": 170,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-15-r4-functions-reference/followup-capture.py",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 170,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 round(23.456,1)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1010,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1060,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 round(123.456,-1)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1980,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 round(-1.5)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2890,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2940,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 round(1.005,2)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3850,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3900,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 round(2.5)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4810,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 abs(-3)+sqrt(4)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5730,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 sum(1,2,3)*2",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6640,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6690,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 min(3,5)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7550,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7600,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 gcd(48,18)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8460,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8510,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 sum(1)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 9370,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 9420,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 sum()",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10330,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10380,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 min(1)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11240,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11290,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 average(1)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12200,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 sin(pi/2)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13120,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 sin(90)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14030,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 log(0)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14940,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14990,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 sqrt(-1)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15850,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15900,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 255 to base 7",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16760,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16810,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 255 to binary",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17670,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17720,
+        "pid": 22,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 255 to octal",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 18580,
+        "pid": 22,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 18630,
+        "pid": 23,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 -255 to hex",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 19500,
+        "pid": 23,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 19540,
+        "pid": 24,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887 0xFF+1",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 20410,
+        "pid": 24,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 20460,
+        "pid": 25,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-functions-ax 887",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 21320,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "(Python)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 21320,
+        "pid": 25,
+        "parent_pid": 1,
+        "command": "(xcast-functions-)",
+        "process_group_id": 1,
+        "session_id": null
+      }
+    ],
+    "filesystem_checkpoints": [
+      {
+        "name": "before",
+        "at_ms": 0,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      },
+      {
+        "name": "after_settlement",
+        "at_ms": 21546,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      }
+    ],
+    "event_journal": [
+      {
+        "capture_order": 0,
+        "collection": "filesystem_checkpoints",
+        "index": 0
+      },
+      {
+        "capture_order": 1,
+        "collection": "frames",
+        "index": 0
+      },
+      {
+        "capture_order": 2,
+        "collection": "process_samples",
+        "index": 0
+      },
+      {
+        "capture_order": 3,
+        "collection": "process_samples",
+        "index": 1
+      },
+      {
+        "capture_order": 4,
+        "collection": "frames",
+        "index": 1
+      },
+      {
+        "capture_order": 5,
+        "collection": "process_samples",
+        "index": 2
+      },
+      {
+        "capture_order": 6,
+        "collection": "process_samples",
+        "index": 3
+      },
+      {
+        "capture_order": 7,
+        "collection": "frames",
+        "index": 2
+      },
+      {
+        "capture_order": 8,
+        "collection": "process_samples",
+        "index": 4
+      },
+      {
+        "capture_order": 9,
+        "collection": "frames",
+        "index": 3
+      },
+      {
+        "capture_order": 10,
+        "collection": "process_samples",
+        "index": 5
+      },
+      {
+        "capture_order": 11,
+        "collection": "process_samples",
+        "index": 6
+      },
+      {
+        "capture_order": 12,
+        "collection": "frames",
+        "index": 4
+      },
+      {
+        "capture_order": 13,
+        "collection": "process_samples",
+        "index": 7
+      },
+      {
+        "capture_order": 14,
+        "collection": "process_samples",
+        "index": 8
+      },
+      {
+        "capture_order": 15,
+        "collection": "frames",
+        "index": 5
+      },
+      {
+        "capture_order": 16,
+        "collection": "process_samples",
+        "index": 9
+      },
+      {
+        "capture_order": 17,
+        "collection": "frames",
+        "index": 6
+      },
+      {
+        "capture_order": 18,
+        "collection": "process_samples",
+        "index": 10
+      },
+      {
+        "capture_order": 19,
+        "collection": "frames",
+        "index": 7
+      },
+      {
+        "capture_order": 20,
+        "collection": "process_samples",
+        "index": 11
+      },
+      {
+        "capture_order": 21,
+        "collection": "process_samples",
+        "index": 12
+      },
+      {
+        "capture_order": 22,
+        "collection": "frames",
+        "index": 8
+      },
+      {
+        "capture_order": 23,
+        "collection": "process_samples",
+        "index": 13
+      },
+      {
+        "capture_order": 24,
+        "collection": "process_samples",
+        "index": 14
+      },
+      {
+        "capture_order": 25,
+        "collection": "frames",
+        "index": 9
+      },
+      {
+        "capture_order": 26,
+        "collection": "process_samples",
+        "index": 15
+      },
+      {
+        "capture_order": 27,
+        "collection": "process_samples",
+        "index": 16
+      },
+      {
+        "capture_order": 28,
+        "collection": "frames",
+        "index": 10
+      },
+      {
+        "capture_order": 29,
+        "collection": "process_samples",
+        "index": 17
+      },
+      {
+        "capture_order": 30,
+        "collection": "process_samples",
+        "index": 18
+      },
+      {
+        "capture_order": 31,
+        "collection": "frames",
+        "index": 11
+      },
+      {
+        "capture_order": 32,
+        "collection": "process_samples",
+        "index": 19
+      },
+      {
+        "capture_order": 33,
+        "collection": "process_samples",
+        "index": 20
+      },
+      {
+        "capture_order": 34,
+        "collection": "frames",
+        "index": 12
+      },
+      {
+        "capture_order": 35,
+        "collection": "process_samples",
+        "index": 21
+      },
+      {
+        "capture_order": 36,
+        "collection": "process_samples",
+        "index": 22
+      },
+      {
+        "capture_order": 37,
+        "collection": "frames",
+        "index": 13
+      },
+      {
+        "capture_order": 38,
+        "collection": "process_samples",
+        "index": 23
+      },
+      {
+        "capture_order": 39,
+        "collection": "frames",
+        "index": 14
+      },
+      {
+        "capture_order": 40,
+        "collection": "process_samples",
+        "index": 24
+      },
+      {
+        "capture_order": 41,
+        "collection": "frames",
+        "index": 15
+      },
+      {
+        "capture_order": 42,
+        "collection": "process_samples",
+        "index": 25
+      },
+      {
+        "capture_order": 43,
+        "collection": "frames",
+        "index": 16
+      },
+      {
+        "capture_order": 44,
+        "collection": "process_samples",
+        "index": 26
+      },
+      {
+        "capture_order": 45,
+        "collection": "process_samples",
+        "index": 27
+      },
+      {
+        "capture_order": 46,
+        "collection": "frames",
+        "index": 17
+      },
+      {
+        "capture_order": 47,
+        "collection": "process_samples",
+        "index": 28
+      },
+      {
+        "capture_order": 48,
+        "collection": "process_samples",
+        "index": 29
+      },
+      {
+        "capture_order": 49,
+        "collection": "frames",
+        "index": 18
+      },
+      {
+        "capture_order": 50,
+        "collection": "process_samples",
+        "index": 30
+      },
+      {
+        "capture_order": 51,
+        "collection": "process_samples",
+        "index": 31
+      },
+      {
+        "capture_order": 52,
+        "collection": "frames",
+        "index": 19
+      },
+      {
+        "capture_order": 53,
+        "collection": "process_samples",
+        "index": 32
+      },
+      {
+        "capture_order": 54,
+        "collection": "process_samples",
+        "index": 33
+      },
+      {
+        "capture_order": 55,
+        "collection": "frames",
+        "index": 20
+      },
+      {
+        "capture_order": 56,
+        "collection": "process_samples",
+        "index": 34
+      },
+      {
+        "capture_order": 57,
+        "collection": "process_samples",
+        "index": 35
+      },
+      {
+        "capture_order": 58,
+        "collection": "frames",
+        "index": 21
+      },
+      {
+        "capture_order": 59,
+        "collection": "process_samples",
+        "index": 36
+      },
+      {
+        "capture_order": 60,
+        "collection": "process_samples",
+        "index": 37
+      },
+      {
+        "capture_order": 61,
+        "collection": "frames",
+        "index": 22
+      },
+      {
+        "capture_order": 62,
+        "collection": "process_samples",
+        "index": 38
+      },
+      {
+        "capture_order": 63,
+        "collection": "process_samples",
+        "index": 39
+      },
+      {
+        "capture_order": 64,
+        "collection": "lifecycle",
+        "index": 0
+      },
+      {
+        "capture_order": 65,
+        "collection": "process_samples",
+        "index": 40
+      },
+      {
+        "capture_order": 66,
+        "collection": "process_samples",
+        "index": 41
+      },
+      {
+        "capture_order": 67,
+        "collection": "lifecycle",
+        "index": 1
+      },
+      {
+        "capture_order": 68,
+        "collection": "filesystem_checkpoints",
+        "index": 1
+      },
+      {
+        "capture_order": 69,
+        "collection": "rendered_frames",
+        "index": 0
+      },
+      {
+        "capture_order": 70,
+        "collection": "rendered_frames",
+        "index": 1
+      },
+      {
+        "capture_order": 71,
+        "collection": "rendered_frames",
+        "index": 2
+      },
+      {
+        "capture_order": 72,
+        "collection": "rendered_frames",
+        "index": 3
+      },
+      {
+        "capture_order": 73,
+        "collection": "rendered_frames",
+        "index": 4
+      },
+      {
+        "capture_order": 74,
+        "collection": "rendered_frames",
+        "index": 5
+      },
+      {
+        "capture_order": 75,
+        "collection": "rendered_frames",
+        "index": 6
+      },
+      {
+        "capture_order": 76,
+        "collection": "rendered_frames",
+        "index": 7
+      },
+      {
+        "capture_order": 77,
+        "collection": "rendered_frames",
+        "index": 8
+      },
+      {
+        "capture_order": 78,
+        "collection": "rendered_frames",
+        "index": 9
+      },
+      {
+        "capture_order": 79,
+        "collection": "rendered_frames",
+        "index": 10
+      },
+      {
+        "capture_order": 80,
+        "collection": "rendered_frames",
+        "index": 11
+      },
+      {
+        "capture_order": 81,
+        "collection": "rendered_frames",
+        "index": 12
+      },
+      {
+        "capture_order": 82,
+        "collection": "rendered_frames",
+        "index": 13
+      },
+      {
+        "capture_order": 83,
+        "collection": "rendered_frames",
+        "index": 14
+      },
+      {
+        "capture_order": 84,
+        "collection": "rendered_frames",
+        "index": 15
+      },
+      {
+        "capture_order": 85,
+        "collection": "rendered_frames",
+        "index": 16
+      },
+      {
+        "capture_order": 86,
+        "collection": "rendered_frames",
+        "index": 17
+      },
+      {
+        "capture_order": 87,
+        "collection": "rendered_frames",
+        "index": 18
+      },
+      {
+        "capture_order": 88,
+        "collection": "rendered_frames",
+        "index": 19
+      },
+      {
+        "capture_order": 89,
+        "collection": "rendered_frames",
+        "index": 20
+      },
+      {
+        "capture_order": 90,
+        "collection": "rendered_frames",
+        "index": 21
+      },
+      {
+        "capture_order": 91,
+        "collection": "rendered_frames",
+        "index": 22
+      }
+    ],
+    "files_before": [],
+    "files_after": [],
+    "filesystem_effects": [],
+    "truncated": true,
+    "truncation_details": {
+      "raw_terminal": {
+        "budget_bytes": 60000,
+        "observed_bytes": 1614,
+        "retained_bytes": 1614,
+        "observed_frames": 23,
+        "retained_frames": 23
+      },
+      "rendered_terminal": {
+        "budget_bytes": 60000,
+        "observed_bytes": 38115,
+        "retained_bytes": 38115,
+        "observed_frames": 23,
+        "retained_frames": 23
+      },
+      "normalized_terminal": {
+        "budget_bytes": 60000,
+        "retained_bytes": 1614,
+        "omitted_frames": 0
+      },
+      "filesystem_before": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "filesystem_after": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "process": {
+        "sample_limit": 1000,
+        "sampling_partial": true,
+        "retained_samples": 42,
+        "sample_limit_reached": false,
+        "sampling_failures": 1,
+        "first_sampling_failure": "Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown",
+        "coverage": "sampled"
+      }
+    },
+    "limitations": [
+      "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+      "Process trees are sampled and may omit short-lived descendants.",
+      "Process-tree sampling ended with an incomplete observation.",
+      "Filesystem observations are before/after snapshots, not syscall traces.",
+      "Inherited host environment variables are not recorded and may affect results.",
+      "No filesystem observation paths were selected; filesystem effects remain unknown.",
+      "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+    ],
+    "residual_unknowns": [
+      {
+        "scope": "process",
+        "reason": "Process trees are sampled and may omit short-lived descendants."
+      },
+      {
+        "scope": "process",
+        "reason": "The executable digest is a prelaunch file sample; operating-system image binding is not atomically observed."
+      },
+      {
+        "scope": "environment",
+        "reason": "Inherited host environment variables are not recorded."
+      },
+      {
+        "scope": "network",
+        "reason": "Network activity is not observed by this capture."
+      },
+      {
+        "scope": "filesystem",
+        "reason": "No filesystem observation paths were selected; filesystem effects remain unknown."
+      },
+      {
+        "scope": "process",
+        "reason": "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 63385 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 63387 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 63388 could not be verified; it was left untouched: sysctl_failed_22"
+      }
+    ],
+    "cleanup": {
+      "owned_process_group": "verified",
+      "temporary_root": "removed",
+      "unverified_processes": [
+        {
+          "pid": 63385,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 63387,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 63388,
+          "reason": "sysctl_failed_22"
+        }
+      ]
+    }
+  },
+  "confidence": "observed",
+  "authority": "controlled-replay",
+  "environment": {
+    "id": "darwin-arm64",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "isolation": "process"
+  },
+  "limitations": [
+    "Artifact identity is unavailable for this observation.",
+    "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+    "Process trees are sampled and may omit short-lived descendants.",
+    "Process-tree sampling ended with an incomplete observation.",
+    "Filesystem observations are before/after snapshots, not syscall traces.",
+    "Inherited host environment variables are not recorded and may affect results.",
+    "No filesystem observation paths were selected; filesystem effects remain unknown.",
+    "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+  ],
+  "relationship_coverage": null,
+  "locations": [],
+  "evidence_links": []
+}
