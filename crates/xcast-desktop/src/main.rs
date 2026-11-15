@@ -499,6 +499,7 @@ enum Mode {
         selected: usize,
         launch: Option<serde_json::Value>,
         snippet: Option<xcast_core::PreparedSnippet>,
+        selection: Option<String>,
     },
     Note {
         id: Option<String>,
@@ -7063,7 +7064,7 @@ impl Launcher {
                 self.set_mode(Mode::Arguments {
                     entry: Entry { id: format!("text-expansion:{id}"), kind: EntryKind::Snippet,
                         title: "Expand Snippet".into(), subtitle: String::new(), target: template.into() },
-                    fields, values, selected: 0, launch: None, snippet: Some(prepared),
+                    fields, values, selected: 0, launch: None, snippet: Some(prepared), selection: None,
                 }, "", &placeholder, cx);
                 self.expansion_request = Some(id.to_owned());
                 self.status = Some(crate::i18n::text("Enter values to expand · Escape keeps the original text").into());
@@ -7098,11 +7099,13 @@ impl Launcher {
             selected,
             launch,
             snippet,
+            selection,
             ..
         } = &self.mode
         else {
             return Ok(());
         };
+        let selection = selection.clone();
         let mut entry = entry.clone();
         let mut values = values.clone();
         let launch = launch.clone();
@@ -7165,7 +7168,7 @@ impl Launcher {
         }
         entry.target = if let Some(snippet) = &snippet {
             if entry.kind == EntryKind::Quicklink {
-                text_expansion::render_quicklink(snippet, &values)?
+                text_expansion::render_quicklink(snippet, &values, selection.as_deref())?
             } else {
                 text_expansion::render_prepared(snippet, &values, true)?
             }
@@ -9616,6 +9619,7 @@ impl Launcher {
                         selected: 0,
                         launch,
                         snippet,
+                        selection: self.selected_text.clone(),
                     },
                     "",
                     &placeholder,
@@ -9643,6 +9647,7 @@ impl Launcher {
                         selected: 0,
                         launch,
                         snippet: None,
+                        selection: None,
                     },
                     "",
                     &placeholder,
@@ -9656,7 +9661,7 @@ impl Launcher {
             entry.target = text_expansion::render_prepared(snippet.as_ref().context("snippet snapshot unavailable")?, &[], true)?;
         }
         if entry.kind == EntryKind::Quicklink {
-            entry.target = text_expansion::render_quicklink(snippet.as_ref().context("quicklink snapshot unavailable")?, &[])?;
+            entry.target = text_expansion::render_quicklink(snippet.as_ref().context("quicklink snapshot unavailable")?, &[], self.selected_text.as_deref())?;
         }
         self.execute_entry(entry, launch, cx)
     }

@@ -15,21 +15,26 @@ pub fn prepare_quicklink(store: &xcast_core::Store, template: &str) -> Result<(x
 fn render_quicklink_with_context(
     template: &xcast_core::PreparedSnippet,
     values: &[String],
+    selection: Option<&str>,
     clock: impl FnOnce() -> Result<xcast_core::SnippetClock>,
 ) -> Result<String> {
     template.preflight_quicklink(values)?;
+    if template.uses_selection()? {
+        anyhow::ensure!(selection.is_some_and(|value| !value.is_empty()), "Enter selection text");
+    }
+    anyhow::ensure!(!selection.is_some_and(|value| value.len() > 1024 * 1024), "selected text exceeds 1 MiB");
     if template.uses_clipboard()? {
         bail!("Clipboard placeholders are not supported in this launcher");
     }
     if template.uses_clock()? {
-        template.render_quicklink_with_clock(values, &clock()?, None)
+        template.render_quicklink_with_clock_and_selection(values, &clock()?, None, selection)
     } else {
-        template.render_quicklink(values, "", "", None)
+        template.render_quicklink_with_selection(values, "", "", None, selection)
     }
 }
 
-pub fn render_quicklink(template: &xcast_core::PreparedSnippet, values: &[String]) -> Result<String> {
-    render_quicklink_with_context(template, values, || xcast_core::SnippetClock::capture().context("Could not render Quicklink date/time"))
+pub fn render_quicklink(template: &xcast_core::PreparedSnippet, values: &[String], selection: Option<&str>) -> Result<String> {
+    render_quicklink_with_context(template, values, selection, || xcast_core::SnippetClock::capture().context("Could not render Quicklink date/time"))
 }
 
 #[cfg(test)]
@@ -75,6 +80,20 @@ pub fn render(template: &xcast_core::PreparedSnippet, values: &[String]) -> Resu
 mod tests {
     use super::*;
     #[test]
+    fn quicklink_selection_is_explicit_literal_and_validated_before_clock() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "child-selection".into(), kind: xcast_core::EntryKind::Snippet, title: "Child selection".into(), subtitle: String::new(), target: "{selection}".into() };
+        store.upsert(&child).unwrap();
+        let (snapshot, fields) = prepare_quicklink(&store, r#"https://example.test/{snippet name="Child selection"}?q={argument}"#).unwrap();
+        assert_eq!(fields.len(), 1);
+        child.target = "changed".into(); store.upsert(&child).unwrap();
+        assert_eq!(render_quicklink_with_context(&snapshot, &["a&b".into()], Some("{date}\n雪"), || panic!("literal selection needs no clock")).unwrap(), "https://example.test/%7Bdate%7D%0A%E9%9B%AA?q=a%26b");
+        let (dated, _) = prepare_quicklink(&store, "https://example.test/{date}/{selection}").unwrap();
+        for selection in [None, Some(""), Some("x".repeat(1024 * 1024 + 1).as_str())] {
+            assert!(render_quicklink_with_context(&dated, &[], selection, || panic!("invalid selection must fail before clock")).is_err());
+        }
+    }
+    #[test]
     fn cursor_copy_uses_snapshot_and_keeps_inserted_markers_literal() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let mut child = xcast_core::Entry { id: "cursor-child".into(), kind: xcast_core::EntryKind::Snippet,
@@ -100,14 +119,14 @@ mod tests {
         child.target = "changed".into();
         store.upsert(&child).unwrap();
         let mut calls = 0;
-        let result = render_quicklink_with_context(&snapshot, &["tea & 🍵".into()], || {
+        let result = render_quicklink_with_context(&snapshot, &["tea & 🍵".into()], None, || {
             calls += 1;
             xcast_core::SnippetClock::from_rfc3339("2022-06-14T13:44:00Z", "UTC", "en-US")
         }).unwrap();
         assert_eq!(result, "https://example.test/?q=HELLO%20TEA%20%26%20%F0%9F%8D%B5%20%26%202022&other=tea%20%26%20%F0%9F%8D%B5");
         assert_eq!(calls, 1);
         let (plain, _) = prepare_quicklink(&store, r#"https://example.test/{snippet name="Quick child"}"#).unwrap();
-        assert_eq!(render_quicklink_with_context(&plain, &[], || panic!("clock is lazy")).unwrap(), "https://example.test/changed");
+        assert_eq!(render_quicklink_with_context(&plain, &[], None, || panic!("clock is lazy")).unwrap(), "https://example.test/changed");
     }
 
     #[test]
@@ -116,7 +135,7 @@ mod tests {
         let child = xcast_core::Entry { id: "quick-child".into(), kind: xcast_core::EntryKind::Snippet, title: "Quick child".into(), subtitle: String::new(), target: "{date} {clipboard}".into() };
         store.upsert(&child).unwrap();
         let (snapshot, _) = prepare_quicklink(&store, r#"https://example.test/{snippet name="Quick child"}"#).unwrap();
-        assert!(render_quicklink_with_context(&snapshot, &[], || panic!("clipboard must fail first")).unwrap_err().to_string().contains("not supported"));
+        assert!(render_quicklink_with_context(&snapshot, &[], None, || panic!("clipboard must fail first")).unwrap_err().to_string().contains("not supported"));
         assert!(prepare_quicklink(&store, r#"https://example.test/{date} {day locale="bad_locale"}"#).is_err());
         assert!(prepare_quicklink(&store, r#"https://example.test/{snippet name="Missing"}"#).is_err());
         assert!(prepare_quicklink(&store, r#"https://example.test/{argument name="a"}/{argument name="b"}/{argument name="c"}/{argument name="d"}"#).is_err());
@@ -127,10 +146,10 @@ mod tests {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let (snapshot, _) = prepare_quicklink(&store, r#"https://example.test/{date}/{argument name="query"}"#).unwrap();
         for values in [vec![], vec![String::new()], vec!["x".repeat(1024 * 1024 + 1)]] {
-            assert!(render_quicklink_with_context(&snapshot, &values, || panic!("invalid arguments must fail before clock capture")).is_err());
+            assert!(render_quicklink_with_context(&snapshot, &values, None, || panic!("invalid arguments must fail before clock capture")).is_err());
         }
         let (options, _) = prepare_quicklink(&store, r#"https://example.test/{date}/{argument options="tea, coffee"}"#).unwrap();
-        assert!(render_quicklink_with_context(&options, &["invalid".into()], || panic!("invalid option must fail before clock capture")).is_err());
+        assert!(render_quicklink_with_context(&options, &["invalid".into()], None, || panic!("invalid option must fail before clock capture")).is_err());
     }
     fn render_template(template: &str, values: &[String], clock: impl FnOnce() -> Result<(String, String)>) -> Result<String> {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:"))?;

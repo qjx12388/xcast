@@ -202,6 +202,21 @@ Quicklinks reject original clipboard tokens before capturing the clock or openin
 a URL. AI Command field formatting is described separately below. See the
 [field-reference evidence](evidence/2026-11-14-r3-field-references/README.md).
 
+Quicklink targets additionally accept `{selection}` with the same modifier chains
+and encoding policy, including within prepared leaf references. All occurrences
+use one supplied value. macOS captures foreground Accessibility text before
+launcher activation and freezes it while an argument form is open; unavailable
+or empty text rejects the launch. The portable launcher prompts for explicit
+multiline selection text even when there are no arguments. Enter inserts a
+newline in that field; Ctrl+Enter opens the Quicklink. It reads neither system
+selection nor the clipboard for that value. Selection and final output are
+bounded to 1 MiB; context-independent validation and required-selection checks
+precede clock/clipboard reads. Supplied selection stays literal. Snippet bodies
+continue to leave `{selection}` literal. Exact native capture timing, absence
+behavior and encoding order are unverified. The separate single-argument hotkey
+autofill setting and Create Quicklink selected-text autofill are not implemented.
+See [selection evidence and limits](evidence/2026-11-14-r3-quicklink-selection/README.md).
+
 Explicit AI Command templates in both clients use the same prepared leaf snapshots
 and maximum of three shared arguments. Root argument/context values receive
 literal triple-quote delimiters after modifiers unless that occurrence uses `raw`.

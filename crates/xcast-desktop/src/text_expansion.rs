@@ -260,8 +260,8 @@ fn render_positioned_with_context(
     }
 }
 
-pub fn render_quicklink(template: &xcast_core::PreparedSnippet, values: &[String]) -> Result<String> {
-    render_quicklink_with_context(template, values, xcast_core::SnippetClock::capture, read_clipboard)
+pub fn render_quicklink(template: &xcast_core::PreparedSnippet, values: &[String], selection: Option<&str>) -> Result<String> {
+    render_quicklink_with_context(template, values, selection, xcast_core::SnippetClock::capture, read_clipboard)
 }
 
 fn read_clipboard() -> Result<String> {
@@ -270,15 +270,19 @@ fn read_clipboard() -> Result<String> {
 }
 
 fn render_quicklink_with_context(
-    template: &xcast_core::PreparedSnippet, values: &[String],
+    template: &xcast_core::PreparedSnippet, values: &[String], selection: Option<&str>,
     clock: impl FnOnce() -> Result<xcast_core::SnippetClock>, clipboard: impl FnOnce() -> Result<String>,
 ) -> Result<String> {
     template.preflight_quicklink(values)?;
+    if template.uses_selection()? {
+        let selection = selection.filter(|value| !value.is_empty()).context("selected text is unavailable")?;
+        if selection.len() > 1024 * 1024 { bail!("selected text exceeds 1 MiB"); }
+    }
     let clock = if template.uses_clock()? { Some(clock()?) } else { None };
     let clipboard = if template.uses_clipboard()? { Some(clipboard()?) } else { None };
     match clock.as_ref() {
-        Some(clock) => template.render_quicklink_with_clock(values, clock, clipboard.as_deref()),
-        None => template.render_quicklink(values, "", "", clipboard.as_deref()),
+        Some(clock) => template.render_quicklink_with_clock_and_selection(values, clock, clipboard.as_deref(), selection),
+        None => template.render_quicklink_with_selection(values, "", "", clipboard.as_deref(), selection),
     }
 }
 
@@ -341,7 +345,7 @@ mod tests {
         store.upsert(&child).unwrap();
         let clock_reads = std::cell::Cell::new(0);
         let clipboard_reads = std::cell::Cell::new(0);
-        let result = render_quicklink_with_context(&prepared, &["tea & 🍵".into()], || {
+        let result = render_quicklink_with_context(&prepared, &["tea & 🍵".into()], None, || {
             clock_reads.set(clock_reads.get() + 1);
             xcast_core::SnippetClock::from_rfc3339("2022-06-14T13:44:00Z", "UTC", "en-US")
         }, || {
@@ -356,18 +360,33 @@ mod tests {
     fn quicklink_context_is_lazy_and_errors_before_clipboard_access() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let literal = store.prepare_snippet("https://example.com/").unwrap();
-        assert_eq!(render_quicklink_with_context(&literal, &[], || panic!("clock"), || panic!("clipboard")).unwrap(), "https://example.com/");
+        assert_eq!(render_quicklink_with_context(&literal, &[], None, || panic!("clock"), || panic!("clipboard")).unwrap(), "https://example.com/");
         let prepared = store.prepare_snippet("https://example.com/{argument}/{date}/{clipboard}").unwrap();
-        assert!(render_quicklink_with_context(&prepared, &[], || panic!("clock"), || panic!("clipboard")).is_err());
+        assert!(render_quicklink_with_context(&prepared, &[], None, || panic!("clock"), || panic!("clipboard")).is_err());
         let oversized = store.prepare_snippet("https://example.com/{argument | uppercase}/{clipboard}").unwrap();
-        assert!(render_quicklink_with_context(&oversized, &["x".repeat(1024 * 1024 + 1)], || panic!("clock"), || panic!("clipboard")).is_err());
+        assert!(render_quicklink_with_context(&oversized, &["x".repeat(1024 * 1024 + 1)], None, || panic!("clock"), || panic!("clipboard")).is_err());
         let options = store.prepare_snippet(r#"https://example.com/{argument options="one,two"}/{date}/{clipboard}"#).unwrap();
-        assert!(render_quicklink_with_context(&options, &["invalid".into()], || panic!("clock"), || panic!("clipboard")).is_err());
-        assert!(render_quicklink_with_context(&prepared, &["ok".into()], || bail!("clock unavailable"), || panic!("clipboard"))
+        assert!(render_quicklink_with_context(&options, &["invalid".into()], None, || panic!("clock"), || panic!("clipboard")).is_err());
+        assert!(render_quicklink_with_context(&prepared, &["ok".into()], None, || bail!("clock unavailable"), || panic!("clipboard"))
             .unwrap_err().to_string().contains("clock unavailable"));
-        assert!(render_quicklink_with_context(&prepared, &["ok".into()], ||
+        assert!(render_quicklink_with_context(&prepared, &["ok".into()], None, ||
             xcast_core::SnippetClock::from_rfc3339("2022-06-14T13:44:00Z", "UTC", "en-US"), || bail!("clipboard unavailable"))
             .unwrap_err().to_string().contains("clipboard unavailable"));
+    }
+
+    #[test]
+    fn quicklink_selection_is_literal_encoded_and_validated_before_context_reads() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let prepared = store.prepare_snippet("https://example.com/{selection}/{date}/{clipboard}").unwrap();
+        for selection in [None, Some(""), Some("x".repeat(1024 * 1024 + 1).as_str())] {
+            assert!(render_quicklink_with_context(&prepared, &[], selection, || panic!("clock"), || panic!("clipboard")).is_err());
+        }
+        let result = render_quicklink_with_context(&prepared, &[], Some("a & {clipboard} 🍵"), ||
+            xcast_core::SnippetClock::from_rfc3339("2022-06-14T13:44:00Z", "UTC", "en-US"), || Ok("clip".into())).unwrap();
+        assert!(result.starts_with("https://example.com/a%20%26%20%7Bclipboard%7D%20%F0%9F%8D%B5/"));
+        assert!(result.ends_with("/clip"));
+        let literal = store.prepare_snippet("https://example.com/{selection}").unwrap();
+        assert_eq!(render_quicklink_with_context(&literal, &[], Some("a/b"), || panic!("clock"), || panic!("clipboard")).unwrap(), "https://example.com/a%2Fb");
     }
 
     #[test]

@@ -10,6 +10,28 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Quicklink selected text (partial R3)
+
+Quicklinks now render `{selection}` with the existing modifier chains, default
+URL-component encoding and `raw` opt-out. Prepared leaf references share the
+selection value and render plainly before the enclosing reference's transform
+and encoding. Argument, default, clipboard and selection values stay literal.
+Snippet copy/expansion still leave selection syntax literal; AI templates retain
+their separate quoting behavior.
+
+macOS uses the foreground Accessibility selection captured before XCast takes
+focus and retains it in argument forms. Missing, empty or oversized required
+selection fails before clock/clipboard reads and URL launch. The portable client
+offers an explicit multiline selection field, without reading system selection
+or the clipboard. This is a usable local fallback, not native selection parity.
+
+The [reference and validation evidence](evidence/2026-11-14-r3-quicklink-selection/README.md)
+separates documented syntax from XCast capture, absence and encoding policies.
+Native Raycast timing/error/encoding comparison, portable system selection,
+single-argument hotkey autofill and Create Quicklink autofill remain open.
+Windows validation remains open by user choice after Actions billing limits.
+Local use requires no account; extension permission boundaries are unchanged.
+
 ### 2026-11-14 — Snippet cursor placement (partial R3)
 
 macOS keyword expansion now carries an original `{cursor}` as a separate UTF-16
@@ -39,7 +61,7 @@ references receive triple-quote delimiters unless `raw`; child content renders
 plainly before outer modifiers. Inserted values stay inert, including embedded
 triple quotes. Delimiters are formatting, not a prompt-injection boundary.
 
-Templates support existing snippet context tokens plus AI-only `{selection}`.
+Templates support existing snippet context tokens plus `{selection}`.
 macOS uses its existing captured selection and privacy-aware clipboard adapter;
 portable selection is supplied explicitly and clipboard placeholders fail. Input
 and context-free output checks precede native context acquisition. Templates are

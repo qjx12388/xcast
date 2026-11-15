@@ -1,0 +1,3 @@
+PASS: selection-only form rejects empty; multiline literal selection URL encoded exactly
+PASS: tab reaches selection; root and referenced selection encoded; prepared snapshot retained
+PASS: clipboard unsupported and cancel produce no open or usage

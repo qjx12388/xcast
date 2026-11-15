@@ -1,0 +1,17 @@
+AXIsProcessTrusted=true screenLocked=false
+secureInput=false
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-_7_31jv2/Selection Editor.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-_7_31jv2/Selection Editor.app: 1 (Operation not permitted)
+2026-11-14 19:54:12.466 editor[31666:2269962] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+PASS: Unicode and reserved selection encoded once 'https://example.invalid/?q=%E9%9B%AA%20%26%2F%25%F0%9F%98%80'
+PASS: raw selection 'https://example.invalid/?q=a&b=2'
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-_7_31jv2/Selection Editor.app: 1 (Operation not permitted)
+PASS: original input source restored com.apple.keylayout.ABC
+Acceptance artifacts: /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-_7_31jv2
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/quicklink-selection-macos.py", line 135, in <module>
+    wait(lambda: foreground(launcher.pid), 'launcher did not reactivate after selection change')
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/quicklink-selection-macos.py", line 38, in wait
+    raise AssertionError(message)
+AssertionError: launcher did not reactivate after selection change

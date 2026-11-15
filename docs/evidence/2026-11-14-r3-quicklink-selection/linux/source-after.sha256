@@ -1,0 +1,4 @@
+c43dc4a584bbd3304096a9c1f1651d7421219fd710f498ebcfb7f7613b41dd65  crates/xcast-core/src/arguments.rs
+92a6e9d0de601de6adb68cc31d4fb3164b378592e89ad9e2ca919fd8f203e8f9  crates/xcast-launcher/src/main.rs
+25a72131f4b06f2ac666aca7518e467b3bbc99f728187148420bd75e96d38bc4  crates/xcast-launcher/src/snippet.rs
+97a8b4c38a34bb74d92fc07c8db4f44012c9aa7ceb78e5400a87c2a6d9ecba26  scripts/acceptance/quicklink-selection-linux.py

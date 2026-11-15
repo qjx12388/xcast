@@ -1,0 +1,15 @@
+AXIsProcessTrusted=true screenLocked=false
+secureInput=false
+Original input source: com.apple.inputmethod.SCIM.ITABC
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-9ouze4j3/Selection Editor.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-9ouze4j3/Selection Editor.app: 1 (Operation not permitted)
+2026-11-14 19:56:20.762 editor[32989:2282469] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+PASS: Unicode and reserved selection encoded once 'https://example.invalid/?q=%E9%9B%AA%20%26%2F%25%F0%9F%98%80'
+PASS: raw selection 'https://example.invalid/?q=a&b=2'
+PASS: frozen selection, literal argument and default 'https://example.invalid/?s=%E9%9B%AA%20%26%2F%25%F0%9F%98%80&a=A%20%26%2F%25%7Bselection%7D&d=default%20%26%20value'
+PASS: missing selection does not open a URL
+PASS: original Quicklink templates remain saved
+sandbox_extension_issue_file_to_process failed for /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-9ouze4j3/Selection Editor.app: 1 (Operation not permitted)
+PASS: original input source restored com.apple.inputmethod.SCIM.ITABC
+PASS: owned processes stopped
+Acceptance artifacts: /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-quicklink-selection-9ouze4j3

@@ -330,8 +330,18 @@ and Auto Quit. Local launch/search remains available offline.
   rich content remain open.
   Five isolated macOS caret cases and Linux copy acceptance pass; native
   warning/focus-race failure paths and Windows acceptance remain gates.
-  Next continue selection/browser/calculator context and rich content,
-  starting with field-specific source evidence and explicit native-context boundaries.
+  The [Quicklink selection slice](evidence/2026-11-14-r3-quicklink-selection/README.md)
+  adds `{selection}` and modifiers in root targets and prepared leaf references.
+  macOS uses its foreground Accessibility snapshot and freezes it across argument
+  forms; the portable launcher offers an explicit multiline selection field.
+  Missing/empty context fails before clock/clipboard acquisition and URL launch.
+  Inserted values stay literal and use the existing provisional encoding policy.
+  Native Raycast timing/absence/encoding, portable selection capture, single-argument
+  hotkey autofill and Create Quicklink selected-text autofill remain open.
+  Next continue browser/calculator context and rich content, using the
+  [field-specific source findings](evidence/2026-11-14-r3-context-research.md)
+  and explicit native-context boundaries; remaining selection
+  workflows and comparison gates must also close before declaring parity.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.

@@ -102,6 +102,7 @@ struct SnippetArguments {
     entry: Entry,
     prepared_snippet: Option<xcast_core::PreparedSnippet>,
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
+    selection: Option<Entity<TextInput>>,
 }
 #[derive(Clone, Copy)]
 enum TransferKind { Snippets, Quicklinks }
@@ -627,9 +628,9 @@ impl Launcher {
                 })
             } else { snippet::prepare(&self.store, &entry.target) };
             match prepared {
-                Ok((prepared_snippet, arguments)) if arguments.is_empty() => {
+                Ok((prepared_snippet, arguments)) if arguments.is_empty() && !(entry.kind == EntryKind::Quicklink && prepared_snippet.uses_selection().unwrap_or(false)) => {
                     if entry.kind == EntryKind::Quicklink {
-                        match snippet::render_quicklink(&prepared_snippet, &[]) {
+                        match snippet::render_quicklink(&prepared_snippet, &[], None) {
                             Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, false, window, cx); }
                             Err(error) => self.status = error.to_string(),
                         }
@@ -649,8 +650,13 @@ impl Launcher {
                         });
                         (argument, input)
                     }).collect();
-                    if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
-                    self.snippet_arguments = Some(SnippetArguments { entry, prepared_snippet: Some(prepared_snippet), fields });
+                    let selection = if entry.kind == EntryKind::Quicklink && prepared_snippet.uses_selection().unwrap_or(false) {
+                        let input = cx.new(TextInput::new);
+                        input.update(cx, |input, cx| { input.set_multiline(true, cx); input.set_placeholder(&i18n::text("Selection text"), cx); });
+                        Some(input)
+                    } else { None };
+                    if let Some(input) = fields.first().map(|(_, input)| input).or(selection.as_ref()) { window.focus(&input.focus_handle(cx)); }
+                    self.snippet_arguments = Some(SnippetArguments { entry, prepared_snippet: Some(prepared_snippet), fields, selection });
                 }
                 Err(error) => self.status = error.to_string(),
             }
@@ -1041,7 +1047,8 @@ impl Launcher {
                         let values: Vec<_> = form.fields.iter().map(|(_, input)| input.read(cx).text().to_owned()).collect();
                         let mut entry = form.entry.clone();
                         if entry.kind == EntryKind::Quicklink {
-                            entry.target = snippet::render_quicklink(form.prepared_snippet.as_ref().context("Missing Quicklink snapshot")?, &values)?;
+                            let selection = form.selection.as_ref().map(|input| input.read(cx).text().to_owned());
+                            entry.target = snippet::render_quicklink(form.prepared_snippet.as_ref().context("Missing Quicklink snapshot")?, &values, selection.as_deref())?;
                             self.launch_entry(entry, true, window, cx);
                         } else {
                             let value = snippet::render(form.prepared_snippet.as_ref().context("Missing snippet snapshot")?, &values)?;
@@ -1220,7 +1227,7 @@ impl Launcher {
             return;
         }
         if let Some(form) = &self.snippet_arguments {
-            if form.fields.iter().any(|(_, input)| input.read(cx).is_composing()) { return; }
+            if form.fields.iter().any(|(_, input)| input.read(cx).is_composing()) || form.selection.as_ref().is_some_and(|input| input.read(cx).is_composing()) { return; }
             if self.launching { cx.stop_propagation(); return; }
             if matches!(key.key.as_str(), "up" | "down") && !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt && !key.modifiers.shift {
                 if let Some((argument, input)) = form.fields.iter().find(|(_, input)| input.focus_handle(cx).is_focused(window)) {
@@ -1231,14 +1238,21 @@ impl Launcher {
                     }
                 }
             }
-            if key.key == "escape" || (key.key == "enter" && !key.modifiers.alt && !key.modifiers.shift) {
+            let selection_focused = form.selection.as_ref().is_some_and(|input| input.focus_handle(cx).is_focused(window));
+            if selection_focused && key.key == "enter" && !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt {
+                form.selection.as_ref().unwrap().update(cx, |input, cx| input.insert_newline(cx));
+                cx.stop_propagation();
+                return;
+            }
+            if key.key == "escape" || (key.key == "enter" && !key.modifiers.alt && !key.modifiers.shift && (!selection_focused || key.modifiers.control || key.modifiers.platform)) {
                 self.action(if key.key == "escape" { Action::Cancel } else { Action::Save }, window, cx);
                 cx.stop_propagation();
-            } else if key.key == "tab" && !form.fields.is_empty() {
-                let current = form.fields.iter().position(|(_, input)| input.focus_handle(cx).is_focused(window)).unwrap_or(0);
-                let len = form.fields.len();
+            } else if key.key == "tab" && (!form.fields.is_empty() || form.selection.is_some()) {
+                let inputs: Vec<_> = form.fields.iter().map(|(_, input)| input).chain(form.selection.iter()).collect();
+                let current = inputs.iter().position(|input| input.focus_handle(cx).is_focused(window)).unwrap_or(0);
+                let len = inputs.len();
                 let next = if key.modifiers.shift { (current + len - 1) % len } else { (current + 1) % len };
-                window.focus(&form.fields[next].1.focus_handle(cx));
+                window.focus(&inputs[next].focus_handle(cx));
                 cx.stop_propagation();
             }
             return;
@@ -1575,6 +1589,9 @@ impl Render for Launcher {
                         })));
                     view = view.child(div().text_sm().text_color(colors.muted).child(if argument.default.is_some() { "Choose an option or use ↑/↓; Backspace/Delete uses the default." } else { "Choose an option or use ↑/↓; Backspace/Delete clears the selection." })).child(choices);
                 }
+            }
+            if let Some(selection) = &form.selection {
+                view = view.child(i18n::text("Selection text (provided explicitly; no system selection is read)" )).child(selection.clone());
             }
             content = content.child(view.child(div().flex().gap_2().child(self.button(if form.entry.kind == EntryKind::Quicklink { "Open" } else { "Copy" }, Action::Save, cx)).child(self.button("Cancel", Action::Cancel, cx))));
         } else if let Some(editor) = &self.emoji_keyword_editor {
@@ -1923,7 +1940,7 @@ impl Render for Launcher {
                 } else if self.snippet_transfer.is_some() {
                     "Ctrl+Enter · Continue   Esc · Cancel".to_string()
                 } else if self.snippet_arguments.is_some() {
-                    format!("Tab / Shift+Tab   Enter · {}   Esc · {}", i18n::text(if self.snippet_arguments.as_ref().is_some_and(|form| form.entry.kind == EntryKind::Quicklink) { "Open" } else { "Copy" }), i18n::text("Cancel"))
+                    format!("Tab / Shift+Tab   {} · {}   Esc · {}", if self.snippet_arguments.as_ref().is_some_and(|form| form.selection.is_some()) { "Ctrl+Enter" } else { "Enter" }, i18n::text(if self.snippet_arguments.as_ref().is_some_and(|form| form.entry.kind == EntryKind::Quicklink) { "Open" } else { "Copy" }), i18n::text("Cancel"))
                 } else if self.emoji_picker {
                     format!("{}\n{}\n{} · {}   {} · {}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"), if cfg!(target_os = "macos") { "Ctrl+Cmd+C" } else { "Ctrl+Shift+C" }, i18n::text("Copy All Emojis from Section"), if cfg!(target_os = "macos") { "Cmd+S" } else { "Ctrl+S" }, i18n::text("Save as Snippet"))
                 } else { format!(
