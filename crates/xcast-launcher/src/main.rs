@@ -100,6 +100,7 @@ struct AliasEditor {
 }
 struct SnippetArguments {
     entry: Entry,
+    resolved_target: String,
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
 }
 #[derive(Clone, Copy)]
@@ -650,21 +651,21 @@ impl Launcher {
             .detach();
         } else if entry.kind == EntryKind::Snippet {
             self.status.clear();
-            match xcast_core::parse_arguments(&entry.target) {
-                Ok(arguments) if arguments.is_empty() => {
-                    match snippet::render(&entry.target, &[]) {
+            match snippet::prepare(&self.store, &entry.target) {
+                Ok((resolved_target, arguments)) if arguments.is_empty() => {
+                    match snippet::render(&resolved_target, &[]) {
                         Ok(value) => self.copy_snippet(&entry, value, cx),
                         Err(error) => self.status = error.to_string(),
                     }
                 }
-                Ok(arguments) => {
+                Ok((resolved_target, arguments)) => {
                     let fields: Vec<_> = arguments.into_iter().map(|argument| {
                         let input = cx.new(TextInput::new);
                         input.update(cx, |input, cx| input.set_placeholder(&argument.placeholder, cx));
                         (argument, input)
                     }).collect();
                     if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
-                    self.snippet_arguments = Some(SnippetArguments { entry, fields });
+                    self.snippet_arguments = Some(SnippetArguments { entry, resolved_target, fields });
                 }
                 Err(error) => self.status = error.to_string(),
             }
@@ -1024,7 +1025,7 @@ impl Launcher {
                 Action::Save => {
                     if let Some(form) = &self.snippet_arguments {
                         let values: Vec<_> = form.fields.iter().map(|(_, input)| input.read(cx).text().to_owned()).collect();
-                        let value = snippet::render(&form.entry.target, &values)?;
+                        let value = snippet::render(&form.resolved_target, &values)?;
                         let entry = form.entry.clone();
                         self.copy_snippet(&entry, value, cx);
                         self.snippet_arguments = None;

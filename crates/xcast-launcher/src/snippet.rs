@@ -1,5 +1,11 @@
 use anyhow::{bail, Context, Result};
 
+pub fn prepare(store: &xcast_core::Store, template: &str) -> Result<(String, Vec<xcast_core::Argument>)> {
+    let resolved = store.resolve_snippet_references(template)?;
+    let arguments = xcast_core::parse_arguments(&resolved)?;
+    Ok((resolved, arguments))
+}
+
 pub fn render_with_clock(
     template: &str,
     values: &[String],
@@ -65,6 +71,27 @@ mod tests {
         assert_eq!(render_with_clock("{date} {time}", &[], || Ok(("D".into(), "T".into()))).unwrap(), "D T");
         let id = render_with_clock("{uuid}", &[], || panic!("unneeded clock")).unwrap();
         assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
+    }
+    #[test]
+    fn referenced_snippets_use_a_resolved_snapshot_and_literal_arguments() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "child".into(), kind: xcast_core::EntryKind::Snippet, title: "Child".into(), subtitle: String::new(), target: r#"{date} {argument name="x" default="{clipboard}"}"#.into() };
+        store.upsert(&child).unwrap();
+        let (resolved, arguments) = prepare(&store, r#"Before {snippet name="Child"}"#).unwrap();
+        assert_eq!(arguments.len(), 1);
+        child.target = "Changed".into();
+        store.upsert(&child).unwrap();
+        assert_eq!(render_with_clock(&resolved, &[String::new()], || Ok(("D".into(), "T".into()))).unwrap(), "Before D {clipboard}");
+        assert_eq!(render_with_clock(&resolved, &["{date}".into()], || Ok(("D".into(), "T".into()))).unwrap(), "Before D {date}");
+        child.target = "{clipboard}".into();
+        store.upsert(&child).unwrap();
+        let (resolved, _) = prepare(&store, r#"{snippet name="Child"}"#).unwrap();
+        assert!(render_with_clock(&resolved, &[], || panic!("clipboard must fail first")).unwrap_err().to_string().contains("not supported"));
+        child.target = "plain".into();
+        store.upsert(&child).unwrap();
+        let (resolved, _) = prepare(&store, r#"{snippet name="Child"}"#).unwrap();
+        assert_eq!(render_with_clock(&resolved, &[], || panic!("clock must be lazy")).unwrap(), "plain");
+        assert!(prepare(&store, r#"{snippet name="Missing"}"#).is_err());
     }
     #[test]
     fn native_clock_has_valid_calendar_and_time_fields() {

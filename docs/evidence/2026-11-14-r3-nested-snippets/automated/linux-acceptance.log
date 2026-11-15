@@ -1,0 +1,9 @@
+f2c14f6eadbfc223dc06f1db39c3d2e45a2a7b20c6c9d6ff0218c8645175bd31  /target/release/xcast-launcher
+PASS: Fixture Missing leaves clipboard and usage unchanged
+PASS: Fixture Ambiguous leaves clipboard and usage unchanged
+PASS: Fixture Multi leaves clipboard and usage unchanged
+PASS: Fixture Self leaves clipboard and usage unchanged
+PASS: Fixture Child Clipboard leaves clipboard and usage unchanged
+PASS: Fixture Seam leaves clipboard and usage unchanged
+PASS: open form retains resolved child snapshot; child argument, literal input/default, date and UUID render
+PASS: next launch reads edited child; stored parent template remains unchanged

@@ -731,6 +731,13 @@ fn mode_name(mode: &Mode) -> &'static str {
     }
 }
 
+fn prepare_launch_entry(store: &Store, mut entry: Entry) -> Result<Entry> {
+    if entry.kind == EntryKind::Snippet {
+        entry.target = store.resolve_snippet_references(&entry.target)?;
+    }
+    Ok(entry)
+}
+
 fn argument_target(entry: &Entry, values: &[String]) -> Result<String> {
     #[cfg(target_os = "macos")]
     if entry.kind == EntryKind::Snippet {
@@ -2452,6 +2459,48 @@ mod action_tests {
         );
         assert!(requests.is_empty());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn snippet_launch_resolves_a_snapshot_before_discovering_arguments() {
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = super::Entry {
+            id: "child".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Child".into(), subtitle: String::new(),
+            target: "{argument name=\"person\"} {clipboard} {date}".into(),
+        };
+        store.upsert(&child).unwrap();
+        let parent = super::Entry {
+            id: "parent".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Parent".into(), subtitle: String::new(),
+            target: "Hello {snippet name=\"Child\"}".into(),
+        };
+        let prepared = super::prepare_launch_entry(&store, parent.clone()).unwrap();
+        assert_eq!(xcast_core::parse_arguments(&prepared.target).unwrap().len(), 1);
+        assert!(xcast_core::snippet_template_uses_clipboard(&prepared.target).unwrap());
+        assert!(xcast_core::snippet_template_uses_clock(&prepared.target).unwrap());
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        assert_eq!(prepared.target, "Hello {argument name=\"person\"} {clipboard} {date}");
+        assert_eq!(super::prepare_launch_entry(&store, parent).unwrap().target, "Hello changed");
+    }
+
+    #[test]
+    fn snippet_launch_rejects_missing_or_ambiguous_references() {
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut entry = super::Entry {
+            id: "parent".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Parent".into(), subtitle: String::new(),
+            target: "{snippet name=\"Child\"}".into(),
+        };
+        assert!(super::prepare_launch_entry(&store, entry.clone()).is_err());
+        entry.title = "Child".into();
+        entry.target = "one".into();
+        store.upsert(&entry).unwrap();
+        entry.id = "child2".into();
+        store.upsert(&entry).unwrap();
+        entry.target = "{snippet name=\"Child\"}".into();
+        assert!(super::prepare_launch_entry(&store, entry).is_err());
     }
 
     #[test]
@@ -9373,6 +9422,7 @@ impl Launcher {
         let Some(mut entry) = self.entries.get(self.selected).cloned() else {
             return Ok(());
         };
+        entry = prepare_launch_entry(&self.store, entry)?;
         if matches!(self.mode, Mode::FileSearch) && entry.kind == EntryKind::File {
             self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Open, cx);
             return Ok(());

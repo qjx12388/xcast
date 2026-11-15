@@ -312,9 +312,305 @@ fn append_snippet(result: &mut String, value: &str, bounded: bool) -> Result<()>
     Ok(())
 }
 
+// Hide braces in quoted reference names from the argument parser while preserving offsets.
+fn argument_tokens(template: &str) -> Result<Vec<Token>> {
+    let mut masked = template.as_bytes().to_vec();
+    let mut cursor = 0;
+    while let Some(offset) = template[cursor..].find("{snippet") {
+        let start = cursor + offset;
+        cursor = start + "{snippet".len();
+        let rest = template[cursor..].trim_start();
+        if rest.len() == template[cursor..].len() {
+            continue;
+        }
+        let Some(rest) = rest.strip_prefix("name") else {
+            continue;
+        };
+        let Some(rest) = rest.trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let Some(rest) = rest.trim_start().strip_prefix('"') else {
+            continue;
+        };
+        let mut at = template.len() - rest.len();
+        while at < template.len() {
+            match masked[at] {
+                b'\\' => {
+                    at += 1;
+                    if at < template.len() {
+                        at += 1;
+                    }
+                }
+                b'"' => break,
+                b'{' => {
+                    masked[at] = b' ';
+                    at += 1;
+                }
+                _ => at += 1,
+            }
+        }
+    }
+    Ok(parse(std::str::from_utf8(&masked)?)?.1)
+}
+
+// Parse references only outside argument attributes, which are literal metadata.
+fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String)>> {
+    let arguments = argument_tokens(template)?;
+    let mut refs = Vec::new();
+    let mut cursor = 0;
+    while let Some(offset) = template[cursor..].find("{snippet") {
+        let start = cursor + offset;
+        cursor = start + "{snippet".len();
+        if arguments.iter().any(|a| a.range.contains(&start)) {
+            continue;
+        }
+        if template[cursor..]
+            .chars()
+            .next()
+            .is_some_and(|c| c != '}' && !c.is_whitespace())
+        {
+            continue;
+        }
+        let rest = &template[cursor..];
+        let trimmed = rest.trim_start();
+        if trimmed.len() == rest.len() {
+            bail!("Snippet reference needs a name attribute");
+        }
+        let rest = trimmed
+            .strip_prefix("name")
+            .context("Snippet reference needs a name attribute")?
+            .trim_start();
+        let rest = rest
+            .strip_prefix('=')
+            .context("Snippet name needs =")?
+            .trim_start();
+        let rest = rest
+            .strip_prefix('"')
+            .context("Snippet name must use double quotes")?;
+        cursor = template.len() - rest.len();
+        let mut name = String::new();
+        loop {
+            let ch = template[cursor..]
+                .chars()
+                .next()
+                .context("Unclosed snippet name")?;
+            cursor += ch.len_utf8();
+            match ch {
+                '"' => break,
+                '\\' => {
+                    let escaped = template[cursor..]
+                        .chars()
+                        .next()
+                        .context("Unclosed snippet escape")?;
+                    if !matches!(escaped, '"' | '\\') {
+                        bail!("Unsupported snippet escape");
+                    }
+                    cursor += escaped.len_utf8();
+                    name.push(escaped);
+                }
+                c => name.push(c),
+            }
+        }
+        let rest = template[cursor..].trim_start();
+        cursor = template.len() - rest.len();
+        if !rest.starts_with('}') {
+            bail!("Unsupported snippet reference attributes");
+        }
+        cursor += 1;
+        if name.trim().is_empty() {
+            bail!("Snippet name must not be empty");
+        }
+        refs.push((start..cursor, name));
+        if refs.len() > 128 {
+            bail!("Too many snippet references");
+        }
+    }
+    Ok(refs)
+}
+
+impl crate::Store {
+    /// Resolve uniquely named leaf snippets before parsing template arguments.
+    pub fn resolve_snippet_references(&self, template: &str) -> Result<String> {
+        if !template.contains("{snippet") {
+            return Ok(template.to_owned());
+        }
+        let catalog = self
+            .list()?
+            .into_iter()
+            .filter(|entry| entry.kind == crate::EntryKind::Snippet)
+            .collect::<Vec<_>>();
+        Self::resolve_snippet_references_in(template, &catalog)
+    }
+
+    pub(crate) fn resolve_snippet_references_in(
+        template: &str,
+        catalog: &[crate::Entry],
+    ) -> Result<String> {
+        if !template.contains("{snippet") {
+            return Ok(template.to_owned());
+        }
+        let refs = snippet_references(template)?;
+        if refs.is_empty() {
+            return Ok(template.to_owned());
+        }
+        let mut result = String::new();
+        let mut seams = Vec::new();
+        let mut cursor = 0;
+        for (range, name) in refs {
+            let mut matching = catalog.iter().filter(|entry| entry.title == name);
+            let child = matching
+                .next()
+                .with_context(|| format!("Snippet not found: {name}"))?;
+            if matching.next().is_some() {
+                bail!("Ambiguous snippet name: {name}");
+            }
+            if !snippet_references(&child.target)?.is_empty() {
+                bail!("Nested snippet references are not supported");
+            }
+            for part in [&template[cursor..range.start], child.target.as_str()] {
+                if part.len() > (1024 * 1024usize).saturating_sub(result.len()) {
+                    bail!("Resolved snippet exceeds 1 MiB");
+                }
+                result.push_str(part);
+                seams.push(result.len());
+            }
+            cursor = range.end;
+        }
+        let tail = &template[cursor..];
+        if tail.len() > (1024 * 1024usize).saturating_sub(result.len()) {
+            bail!("Resolved snippet exceeds 1 MiB");
+        }
+        result.push_str(tail);
+        let crosses = |r: &Range<usize>| seams.iter().any(|&s| r.start < s && s < r.end);
+        let arguments = argument_tokens(&result)?;
+        if arguments.iter().any(|token| crosses(&token.range))
+            || snippet_references(&result)?
+                .iter()
+                .any(|(range, _)| crosses(range))
+        {
+            bail!("Snippet substitution formed a template token across a boundary");
+        }
+        for token in ["{date}", "{time}", "{clipboard}", "{uuid}"] {
+            if result
+                .match_indices(token)
+                .any(|(start, _)| crosses(&(start..start + token.len())))
+            {
+                bail!("Snippet substitution formed a template token across a boundary");
+            }
+        }
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn add_snippet(store: &crate::Store, id: &str, name: &str, body: &str) {
+        store
+            .upsert(&crate::Entry {
+                id: id.into(),
+                kind: crate::EntryKind::Snippet,
+                title: name.into(),
+                subtitle: String::new(),
+                target: body.into(),
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn leaf_references_resolve_and_preserve_dynamic_tokens() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "子\"項",
+            "Hello {date} {argument name=\"who\"}",
+        );
+        let input = r#"x {snippet name="子\"項"} {argument default="{snippet name=\"ignore\"}"}"#;
+        let resolved = store.resolve_snippet_references(input).unwrap();
+        assert!(resolved.starts_with("x Hello {date}"));
+        assert!(resolved.contains(r#"{snippet name=\"ignore\"}"#));
+        assert_eq!(parse_arguments(&resolved).unwrap().len(), 2);
+        assert_eq!(store.resolve_snippet_references("").unwrap(), "");
+        assert_eq!(
+            store
+                .resolve_snippet_references(&"x".repeat(1024 * 1024 + 1))
+                .unwrap()
+                .len(),
+            1024 * 1024 + 1
+        );
+    }
+
+    #[test]
+    fn reference_name_can_contain_argument_syntax() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", "{argument broken}", "ok");
+        assert_eq!(
+            store
+                .resolve_snippet_references(r#"{snippet name="{argument broken}"}"#)
+                .unwrap(),
+            "ok"
+        );
+    }
+
+    #[test]
+    fn reference_names_and_argument_defaults_remain_opaque() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let name = "{argument unfinished \\\"";
+        add_snippet(&store, "1", name, "ok");
+        let reference = format!("{{snippet name={}}}", serde_json::to_string(name).unwrap());
+        assert_eq!(store.resolve_snippet_references(&reference).unwrap(), "ok");
+        let literal = r#"{argument default="{snippet name=\"missing\"}"}"#;
+        assert_eq!(store.resolve_snippet_references(literal).unwrap(), literal);
+    }
+
+    #[test]
+    fn references_reject_missing_ambiguous_nested_and_limits() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        assert!(store
+            .resolve_snippet_references(r#"{snippet name="missing"}"#)
+            .is_err());
+        add_snippet(&store, "1", "same", "a");
+        add_snippet(&store, "2", "same", "b");
+        assert!(store
+            .resolve_snippet_references(r#"{snippet name="same"}"#)
+            .is_err());
+        add_snippet(&store, "3", "nested", r#"{snippet name="nested"}"#);
+        assert!(store
+            .resolve_snippet_references(r#"{snippet name="nested"}"#)
+            .is_err());
+        add_snippet(&store, "4", "one", "a");
+        assert!(store
+            .resolve_snippet_references(&r#"{snippet name="one"}"#.repeat(129))
+            .is_err());
+        assert!(store
+            .resolve_snippet_references(&format!(
+                "{}{}",
+                "x".repeat(1024 * 1024),
+                r#"{snippet name="one"}"#
+            ))
+            .is_err());
+    }
+
+    #[test]
+    fn substitution_cannot_form_tokens_across_boundaries() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", "end", "te}");
+        add_snippet(&store, "2", "argument", "ument name=\"x\"}");
+        add_snippet(&store, "3", "reference", "ppet name=\"x\"}");
+        add_snippet(&store, "4", "close", "ument}");
+        assert!(store
+            .resolve_snippet_references(r#"{snippetname="{arg{snippet name="close"}"}"#)
+            .is_err());
+        for input in [
+            r#"{da{snippet name="end"}"#,
+            r#"{arg{snippet name="argument"}"#,
+            r#"{sni{snippet name="reference"}"#,
+        ] {
+            assert!(store.resolve_snippet_references(input).is_err(), "{input}");
+        }
+    }
 
     #[test]
     fn snippet_copy_is_unbounded_and_inserted_values_are_literal() {

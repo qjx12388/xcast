@@ -136,7 +136,8 @@ therefore open.
 | `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
-| Cursor, selection, nested snippets, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
+| `{snippet name="Name"}` | Resolves a uniquely named leaf before validation | Resolves a uniquely named leaf before prompting/copy | Resolves a uniquely named leaf before prompting/copy |
+| Cursor, selection, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
 
 Quicklinks on macOS substitute named arguments with URL-component encoding;
@@ -154,14 +155,30 @@ automated and native platform checks separately.
 Malformed argument syntax is rejected by the argument parser. Other unrecognized
 brace-delimited tokens remain literal, including unsupported UUID attributes.
 Argument input/defaults and clipboard text are never recursively expanded.
-macOS ordinary launch/copy renders the original template exactly once, including
+macOS ordinary launch/copy renders the resolved template once, including
 after argument submission; the saved template stays unchanged. Empty and large
 plain copies retain their existing behavior without the keyword insertion limit.
 Clipboard context reads still have the native bridge's 128 KiB UTF-8 limit and
 reject privacy markers, missing text or a clipboard change during the read.
 Such failures abort before writing a copy; an open argument form is retained.
-Nested snippets and cycles are not evaluated. Missing clipboard text or an
-oversized rendered keyword body fails before insertion; runtime target changes
+Snippet references resolve from a single catalog snapshot before argument parsing
+and context detection. Names match exactly, including case and whitespace;
+missing or duplicate names fail. Referenced snippets need no keyword, but must
+not reference another snippet. Self-reference and multi-level/cyclic references
+fail. Child argument and supported dynamic tokens use the existing renderer;
+argument/default/clipboard values remain literal. Argument forms retain the
+resolved snapshot even if a child is edited later. Automatic expansion skips
+invalid references and revalidates its resolved helper configuration.
+
+Templates with references allow at most 128 insertions and 1 MiB of assembled
+UTF-8 text, followed by the existing keyword limits. Placeholder tokens formed
+across insertion boundaries fail rather than acquiring new behavior. These
+matching/error/boundary policies are XCast choices; the [public reference](evidence/2026-11-14-r3-nested-snippets/reference.md)
+establishes the leaf restriction but does not establish those native details or
+child-placeholder evaluation. Quicklinks and AI Commands still do not resolve
+snippet references. See [checks and remaining gates](evidence/2026-11-14-r3-nested-snippets/README.md).
+
+Missing clipboard text or an oversized rendered keyword body fails before insertion; runtime target changes
 and secure input follow the cancellation rules above. Exact Raycast validation
 and unsupported-token behavior remain unverified.
 

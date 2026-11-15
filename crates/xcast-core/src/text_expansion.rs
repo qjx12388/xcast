@@ -194,18 +194,28 @@ impl Store {
 
     pub fn snippet_expansions(&self) -> Result<Vec<SnippetExpansion>> {
         let mut stmt = self.db.prepare(
-            "SELECT keyword,target FROM snippet_keywords JOIN entries USING(id)
-             WHERE entries.kind='snippet' AND snippet_keywords.enabled=1 ORDER BY keyword",
+            "SELECT entries.id,entries.title,entries.subtitle,entries.target,
+                    CASE WHEN snippet_keywords.enabled=1 THEN snippet_keywords.keyword END
+             FROM entries LEFT JOIN snippet_keywords USING(id)
+             WHERE entries.kind='snippet' ORDER BY snippet_keywords.keyword",
         )?;
-        let records = stmt.query_map([], |r| {
-            Ok(SnippetExpansion {
-                keyword: r.get(0)?,
-                text: r.get(1)?,
-            })
+        let rows = stmt.query_map([], |r| {
+            Ok((crate::Entry { id: r.get(0)?, kind: EntryKind::Snippet, title: r.get(1)?, subtitle: r.get(2)?, target: r.get(3)? }, r.get::<_, Option<String>>(4)?))
         })?;
+        let mut catalog = Vec::new();
+        let mut records = Vec::new();
+        for row in rows {
+            let (entry, keyword) = row?;
+            if let Some(keyword) = keyword {
+                records.push(SnippetExpansion { keyword, text: entry.target.clone() });
+            }
+            catalog.push(entry);
+        }
         let mut result = Vec::new();
         for record in records {
-            let record = record?;
+            let mut record = record;
+            let Ok(resolved) = Self::resolve_snippet_references_in(&record.text, &catalog) else { continue };
+            record.text = resolved;
             // Synced or edited snippets can become malformed or exceed the native limit.
             if validate_expansion(&record.text).is_ok() {
                 result.push(record);
@@ -234,6 +244,19 @@ mod tests {
             })
             .unwrap();
     }
+    #[test]
+    fn expansion_resolves_leaf_references_and_skips_missing() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        snippet(&store, "child", "Hello {date}");
+        snippet(&store, "parent", r#"{snippet name="child"}!"#);
+        snippet(&store, "missing", r#"{snippet name="absent"}"#);
+        store.set_snippet_keyword("parent", ";parent").unwrap();
+        store.set_snippet_keyword("missing", ";missing").unwrap();
+        let records = store.snippet_expansions().unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].text, "Hello {date}!");
+    }
+
     #[test]
     fn keywords_are_unique_local_and_cleaned_up() {
         let store = Store::open(Path::new(":memory:")).unwrap();

@@ -232,7 +232,13 @@ and Auto Quit. Local launch/search remains available offline.
   Establish reference copy output and repeated-token UUID identity/casing before
   closing that behavior: the sampled reference preview differs from XCast's
   current UUID choices. Resume native copy acceptance on an unlocked desktop.
-  Continue rich editor, tags/filters, nested snippets, cursor,
+  The [leaf-reference slice](evidence/2026-11-14-r3-nested-snippets/README.md)
+  adds `{snippet name="Name"}` to snippet copy in both clients and macOS
+  keyword expansion, resolving before argument/context checks and retaining
+  the resolved form snapshot. The documented leaf-only restriction is enforced;
+  exact matching, ambiguity/errors and child-token evaluation remain native
+  reference gates. Extend and verify field-specific references in Quicklinks
+  and AI Commands separately. Continue rich editor, tags/filters, cursor,
   selection, dates, calculator/browser context and modifiers; library import
   and active-tab autofill. Specify placeholder support per field; bound recursion/
   output and detect cycles. Handle IME, combining characters and secure input.

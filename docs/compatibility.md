@@ -10,6 +10,26 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Leaf snippet references (partial R3)
+
+Both clients resolve `{snippet name="Name"}` before snippet argument prompts
+and copy; macOS keyword expansion resolves before helper configuration and
+context checks. Referenced snippets need no keyword and cannot themselves
+reference snippets. Child arguments and supported dynamic tokens follow the
+existing renderer, including privacy-checked macOS clipboard context and the
+portable unsupported-context error. Argument forms retain their resolved snapshot;
+stored templates and inserted argument/default/clipboard values stay literal.
+
+XCast requires a unique exact title, rejects missing/ambiguous or multi-level
+references, bounds referenced templates to 128 insertions / 1 MiB UTF-8 and
+rejects placeholder tokens formed across insertion boundaries. These are explicit
+XCast policies, with native Raycast lookup/error and child-token evaluation still
+unverified. See the [reference, checks and limits](evidence/2026-11-14-r3-nested-snippets/README.md)
+and [placeholder matrix](text-expansion.md#placeholder-and-format-support-matrix--2026-11-14).
+Quicklinks and AI Commands, richer placeholders and formatting remain open.
+No account, schema or extension permission change is required. Native macOS
+GUI/clipboard and Windows acceptance remain open for this slice.
+
 ### 2026-11-14 — Quicklink JSON interchange (partial R3)
 
 Both clients add Import Quicklinks with file review and explicit confirmation,
