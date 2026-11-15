@@ -232,6 +232,20 @@ requires a new preview. Ordinary chat, continuations, CLI input and retry keep
 literal semantics. The 40,000-byte rendered-template limit applies after quoting.
 See [AI field-reference evidence and open native gates](evidence/2026-11-14-r3-ai-field-references/README.md).
 
+macOS AI templates also accept `{browser-tab}` (default Markdown),
+`{browser-tab format="text"}`, `{browser-tab format="html"}` and a quoted
+`selector` attribute, with the same modifiers and quoting policy. Preview captures
+the active tab in the connected Chromium browser's last-focused window. Distinct
+format/selector requests share one injection; repeated requests reuse content.
+Send uses the displayed snapshot. Browser text and selector attributes remain
+literal data, including any placeholder-like syntax. The portable client rejects
+browser context explicitly; Snippets and Quicklinks keep browser syntax literal.
+The connector must be installed and connected, and protected pages may reject
+access. Missing selector matches return empty text. Batches are limited to 128
+distinct requests and 40,000 content bytes, with the final rendered limit still
+applied. Reader-mode conversion and snapshot timing remain provisional; see
+[browser context evidence and permission boundaries](evidence/2026-11-14-r3-browser-context/README.md).
+
 The portable client validates an inert probe using an available argument choice
 when saving a template. The probe substitutes reference/context markers without
 looking up snippets or reading context; execution resolves names and validates

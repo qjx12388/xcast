@@ -10,6 +10,37 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — AI browser tab context (partial R3)
+
+macOS AI Command previews now resolve `{browser-tab}` using the connected XCast
+Chromium extension. Markdown is the default; `format="text"`, `format="html"`
+and quoted `selector` attributes are supported with existing modifiers and `raw`.
+Distinct requests run in one injection against one active tab in the last-focused
+browser window. Repeated placeholders reuse their captured value. Send uses the
+stored preview, so later page changes do not silently change the submitted prompt.
+Preparing a template reads no page content and sends no provider request.
+
+Browser content, argument values and quoted selector metadata stay opaque to
+template expansion. Context-free validation precedes acquisition. Missing bridge,
+invalid selectors, protected pages and oversized or malformed replies fail without
+submission. Missing selector matches produce empty text. Batches allow at most
+128 distinct requests and 40,000 UTF-8 content bytes; final prompt limits also
+apply. The portable launcher rejects browser placeholders before context reads.
+The Native Messaging host preserves Unicode split across socket reads. Transport
+and protocol failures close the affected connection so late replies cannot be
+reused for a later request; valid browser error replies keep it usable.
+
+The [evidence and remaining gates](evidence/2026-11-14-r3-browser-context/README.md)
+separate implemented behavior from unverified Raycast extraction, focus, timing
+and error policies. The native AI workflow passed with a controlled socket bridge;
+live Chromium acceptance remains open after fixture loading/host startup failures.
+Calculator context and broader R3 parity remain open. Local
+preview requires no XCast account; submission uses the configured AI provider.
+The connector has `tabs`, `scripting` and `<all_urls>` permissions; installed
+untrusted extensions can still request page data through the host while it is
+connected, without per-extension prompts. Preview review applies to this AI flow,
+not to all extension browser reads. Windows verification remains open by choice.
+
 ### 2026-11-14 — Quicklink selected text (partial R3)
 
 Quicklinks now render `{selection}` with the existing modifier chains, default
@@ -1650,7 +1681,7 @@ On 2026-11-05, the extension loader gained a `@raycast/utils` entry point and `u
 
 On 2026-11-05, the Browser Extension bridge was exercised end to end in an isolated real macOS XCast window with an isolated Chrome profile and Native Messaging host. A React command rendered `BROWSER ACCEPTED`, `Access: true`, `Tabs: 1`, and `HTML`, `Text`, and `Markdown: true` after reading a local test page (`/tmp/xcast-browser-accepted.png`). The Chrome injection now passes `null` for an omitted selector because `chrome.scripting.executeScript` rejects `undefined` in `args`. Regression tests cover that serialization, replacement of a disconnected socket, and idle disconnect detection. `xcast-desktop browser-install` now installs the same host manifest for detected Chrome, Chromium, Edge, Brave, Vivaldi, and Arc profiles (Chrome remains the fresh-machine default). This validates host installation paths and the Chromium-compatible protocol, but not a live session in every browser. Browser page data is available to any installed XCast extension while the connector is active, subject to protected-page restrictions described below.
 
-On 2026-11-04, `BrowserExtension.getTabs()` and `getContent({ format, cssSelector, tabId })` use a Chromium extension and a local Native Messaging bridge. Run `xcast-desktop browser-install`, then load `browser/chrome` as an unpacked Chrome/Chromium-family extension (ID `gfoncphelbnhancjlplelbogdgbekimj`). `environment.canAccess(BrowserExtension)` reports whether the bridge was connected when the command started. Without a connection, calls reject. HTML returns the selected element's `outerHTML`, text returns its visible text, and Markdown uses a small reader-mode heuristic; Markdown cannot be combined with a CSS selector. Browser protected pages can block content scripting, and this bridge does not claim Raycast's exact reader-mode conversion. The extension has `tabs`, `scripting`, and `<all_urls>` permissions: it can read tab metadata and page DOM. The untrusted XCast extension worker cannot connect to the browser or local socket from its sandbox; it requests browser operations through the host protocol. Any installed XCast extension may request browser data while this bridge is connected, so the host does not provide per-extension browser permission prompts. This is a material privacy boundary, not full SDK parity.
+On 2026-11-04, `BrowserExtension.getTabs()` and `getContent({ format, cssSelector, tabId })` use a Chromium extension and a local Native Messaging bridge. Run `xcast-desktop browser-install`, then load `browser/chrome` as an unpacked Chrome/Chromium-family extension (ID `gfoncphelbnhancjlplelbogdgbekimj`). `environment.canAccess(BrowserExtension)` reports whether the bridge was connected when the command started. Without a connection, calls reject. HTML returns the selected element's `outerHTML`, text returns its visible text, and Markdown uses a small reader-mode heuristic, now also supporting a selected subtree. Browser protected pages can block content scripting, and this bridge does not claim Raycast's exact reader-mode conversion. The extension has `tabs`, `scripting`, and `<all_urls>` permissions: it can read tab metadata and page DOM. The untrusted XCast extension worker cannot connect to the browser or local socket from its sandbox; it requests browser operations through the host protocol. Any installed XCast extension may request browser data while this bridge is connected, so the host does not provide per-extension browser permission prompts. This is a material privacy boundary, not full SDK parity.
 
 On 2026-11-04, `Detail.markdown` and `List.Item.Detail.markdown` now render CommonMark inline bold, italic and code spans, plus GitHub-style strikethrough and tables. Table headers and rows appear as separate bordered cells; inline code has a shaded background. On 2026-11-05, ordinary paragraphs and table cells preserve every supported HTTP(S)/mailto link's exact text range and target; each link is an independent host hit target, including single-link paragraphs. The isolated acceptance fixture verified that a non-link click emits no metadata-link control and that three link clicks emit the three expected targets (`/one`, `/two`, `/table`) in order (`/tmp/xcast-markdown-links-reyxdtrf`). The host's `XCAST_METADATA_LINK_LOG` diagnostic is opt-in and local-only. GPUI 0.2.2 has no public glyph-level InteractiveText callback, so this uses independent inline children rather than true glyph layout. The untrusted extension still supplies Markdown as data; the host parses and draws it without executing HTML.
 

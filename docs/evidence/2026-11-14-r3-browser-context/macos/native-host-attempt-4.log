@@ -1,0 +1,6 @@
+socket request: {"id":"20d8cbcf-def0-47b7-9866-ee03a39c743c","method":"get_content_batch","options":{"requests":[{"format":"markdown"},{"format":"text"},{"format":"html"},{"
+socket request: format":"text","cssSelector":".pick"}]}}
+
+frame payload length: 197
+header write: true
+payload write: true

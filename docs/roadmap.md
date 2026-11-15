@@ -338,10 +338,23 @@ and Auto Quit. Local launch/search remains available offline.
   Inserted values stay literal and use the existing provisional encoding policy.
   Native Raycast timing/absence/encoding, portable selection capture, single-argument
   hotkey autofill and Create Quicklink selected-text autofill remain open.
-  Next continue browser/calculator context and rich content, using the
+  The [AI browser context slice](evidence/2026-11-14-r3-browser-context/README.md)
+  connects default Markdown, text, HTML and selector placeholders to the macOS
+  Chromium bridge. Preview batches distinct requests in one active-tab injection
+  and Send retains that snapshot; the portable client explicitly rejects capture.
+  Quoted metadata and inserted values stay opaque, and context-free validation
+  precedes acquisition. This is partial functionality: native Raycast conversion,
+  selectors, timing and errors, live Chromium acceptance, multi-browser routing and portable capture remain
+  open. The installed-reference investigation did not establish calculator input
+  semantics; do not infer them from the Root Search evaluator.
+  Next continue calculator reference/workflow and rich content, using the
   [field-specific source findings](evidence/2026-11-14-r3-context-research.md)
   and explicit native-context boundaries; remaining selection
   workflows and comparison gates must also close before declaring parity.
+  For [rich snippets](evidence/2026-11-14-r3-rich-snippet-reference.md), first
+  observe owned styled fixtures through editor persistence, clipboard, paste and
+  keyword expansion. Public documentation does not specify the representation
+  or image/export fidelity, so choose storage only after that comparison.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.

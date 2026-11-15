@@ -74,7 +74,7 @@ fn serve(mut stream: UnixStream, rx: mpsc::Receiver<Request>, id: u64) {
                 continue;
             }
         };
-        let answer = (|| -> Result<Value> {
+        let response = (|| -> Result<Value> {
             writeln!(stream, "{request}")?;
             let mut bytes = Vec::new();
             reader
@@ -88,17 +88,22 @@ fn serve(mut stream: UnixStream, rx: mpsc::Receiver<Request>, id: u64) {
             if response["id"] != request["id"] {
                 bail!("browser response ID mismatch");
             }
+            match response["ok"].as_bool() {
+                Some(true) if response.get("value").is_some() => {},
+                Some(false) if response["error"].is_string() => {},
+                _ => bail!("invalid browser response"),
+            }
+            Ok(response)
+        })();
+        let fatal = response.is_err();
+        let answer = response.and_then(|response| {
             if response["ok"] != true {
-                bail!(
-                    "{}",
-                    response["error"]
-                        .as_str()
-                        .unwrap_or("browser request failed")
-                );
+                bail!("{}", response["error"].as_str().unwrap_or("browser request failed"));
             }
             Ok(response["value"].clone())
-        })();
+        });
         let _ = reply.send(answer);
+        if fatal { break; }
     }
     if let Ok(mut client) = CLIENT.get().unwrap().lock() {
         if ACTIVE_CLIENT_ID.load(Ordering::Acquire) == id {
@@ -228,6 +233,36 @@ mod tests {
             !available(),
             "an idle closed socket must clear availability"
         );
+    }
+
+    #[test]
+    fn protocol_failure_closes_client_but_browser_errors_do_not() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        CLIENT.get_or_init(|| Mutex::new(None));
+        let (socket, mut peer) = UnixStream::pair().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let id = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
+        install_client(tx, id);
+        let server = thread::spawn(move || serve(socket, rx, id));
+        let mut reader = BufReader::new(peer.try_clone().unwrap());
+
+        let first = thread::spawn(|| request("get_tabs", &Value::Null));
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        writeln!(peer, "{}", json!({"id":sent["id"],"ok":false,"error":"browser refused"})).unwrap();
+        assert!(first.join().unwrap().unwrap_err().to_string().contains("browser refused"));
+        assert!(available());
+
+        let second = thread::spawn(|| request("get_tabs", &Value::Null));
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        writeln!(peer, "{}", json!({"id":"wrong","ok":true,"value":[]})).unwrap();
+        assert!(second.join().unwrap().unwrap_err().to_string().contains("ID mismatch"));
+        server.join().unwrap();
+        assert!(!available());
+        line.clear();
+        assert_eq!(reader.read_line(&mut line).unwrap(), 0);
     }
 
     #[test]

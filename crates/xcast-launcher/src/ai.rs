@@ -64,8 +64,9 @@ fn render_command_preview(
     clock: impl FnOnce() -> Result<xcast_core::SnippetClock>,
 ) -> Result<String> {
     snapshot.preflight_ai(values)?;
-    anyhow::ensure!(!snapshot.uses_clipboard()?, "Clipboard placeholders are not supported in this launcher");
-    let clock = if snapshot.uses_clock()? { Some(clock()?) } else { None };
+    anyhow::ensure!(snapshot.browser_tabs()?.is_empty(), "Browser tab placeholders require the XCast browser extension on macOS; this launcher does not support browser capture");
+    anyhow::ensure!(!snapshot.ai_uses_clipboard()?, "Clipboard placeholders are not supported in this launcher");
+    let clock = if snapshot.ai_uses_clock()? { Some(clock()?) } else { None };
     snapshot.render_ai(values, clock.as_ref(), None, Some(selection))
 }
 
@@ -371,7 +372,7 @@ fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>)
                 form.prepared = None;
                 form.preview = None;
                 let source = form.template.read(cx).text().to_owned();
-                let snapshot = launcher.store.prepare_snippet(&source)?;
+                let snapshot = launcher.store.prepare_ai_template(&source)?;
                 let arguments = snapshot.ai_arguments()?;
                 let fields = arguments.into_iter().map(|argument| {
                     let input = cx.new(TextInput::new);
@@ -814,7 +815,7 @@ mod tests {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let mut child = xcast_core::Entry { id: "child".into(), kind: xcast_core::EntryKind::Snippet, title: "Child".into(), subtitle: String::new(), target: r#"{argument name="x"} {selection}"#.into() };
         store.upsert(&child).unwrap();
-        let snapshot = store.prepare_snippet(r#"Use {snippet name="Child"}"#).unwrap();
+        let snapshot = store.prepare_ai_template(r#"Use {snippet name="Child"}"#).unwrap();
         assert_eq!(snapshot.ai_arguments().unwrap().len(), 1);
         child.target = "changed".into();
         store.upsert(&child).unwrap();
@@ -825,10 +826,25 @@ mod tests {
     }
 
     #[test]
+    fn browser_context_fails_closed_after_argument_validation() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let snapshot = store.prepare_ai_template("{argument} {browser-tab} {date}").unwrap();
+        let invalid = render_command_preview(&snapshot, &[String::new()], "", || panic!("clock must remain unread")).unwrap_err().to_string();
+        assert!(!invalid.contains("Browser tab placeholders"));
+        let unavailable = render_command_preview(&snapshot, &["valid".into()], "", || panic!("clock must remain unread")).unwrap_err().to_string();
+        assert!(unavailable.contains("this launcher does not support browser capture"));
+        let selector = store.prepare_ai_template(r#"{browser-tab selector="{argument}"}"#).unwrap();
+        assert!(selector.ai_arguments().unwrap().is_empty());
+        assert!(render_command_preview(&selector, &[], "", || panic!("clock must remain unread")).unwrap_err().to_string().contains("this launcher does not support browser capture"));
+        let ordinary = store.prepare_ai_template("Input: {argument}").unwrap();
+        assert_eq!(render_command_preview(&ordinary, &["{browser-tab}".into()], "", || panic!("clock must remain unread")).unwrap(), r#"Input: """{browser-tab}""""#);
+    }
+
+    #[test]
     fn command_preflight_and_preview_identity_prevent_unreviewed_send() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         for template in [r#"{date} {argument}"#, "{date} {clipboard}"] {
-            let snapshot = store.prepare_snippet(template).unwrap();
+            let snapshot = store.prepare_ai_template(template).unwrap();
             let values = if template.contains("argument") { vec![String::new()] } else { vec![] };
             assert!(render_command_preview(&snapshot, &values, "", || panic!("must fail before clock")).is_err());
         }

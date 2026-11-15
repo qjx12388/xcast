@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/ai-browser-context-macos.py", line 125, in <module>
+    wait(native_pid.exists, 'native host connection'); wait(lambda: '/state' in state['gets'], 'fixture page script ready'); time.sleep(1)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/ai-browser-context-macos.py", line 62, in wait
+    raise AssertionError(label)
+AssertionError: native host connection

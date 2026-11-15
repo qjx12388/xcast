@@ -1,0 +1,2 @@
+socket request: {"id":"f8b1cfd4-1835-4a20-bb49-51cd36b65684","method":"get_content_batch","options":{"requests":[{"format":"markdown"},{"format":"text"
+socket request: },{"format":"html"},{"format":"text","cssSelector":".pick"}]}}

@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 const data = process.env.XCAST_DATA_DIR ?? join(homedir(), 'Library', 'Application Support', 'XCast');
 const socket = connect(join(data, 'browser.sock'));
 let browserBytes = Buffer.alloc(0);
-let hostBytes = '';
+let hostBytes = Buffer.alloc(0);
 
 process.stdin.on('data', chunk => {
   browserBytes = Buffer.concat([browserBytes, chunk]);
@@ -20,12 +20,12 @@ process.stdin.on('data', chunk => {
 });
 
 socket.on('data', chunk => {
-  hostBytes += chunk.toString('utf8');
+  hostBytes = Buffer.concat([hostBytes, chunk]);
   if (hostBytes.length > 1_048_576) process.exit(1);
   let newline;
-  while ((newline = hostBytes.indexOf('\n')) !== -1) {
-    const payload = Buffer.from(hostBytes.slice(0, newline));
-    hostBytes = hostBytes.slice(newline + 1);
+  while ((newline = hostBytes.indexOf(0x0a)) !== -1) {
+    const payload = hostBytes.subarray(0, newline);
+    hostBytes = hostBytes.subarray(newline + 1);
     const header = Buffer.alloc(4);
     header.writeUInt32LE(payload.length);
     process.stdout.write(header);

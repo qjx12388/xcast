@@ -125,6 +125,97 @@ struct DateSpec {
     locale: Option<icu_locale::Locale>,
 }
 
+/// A browser page requested by an AI template.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BrowserTabSpec {
+    pub format: String,
+    pub selector: Option<String>,
+}
+
+fn browser_token(gap: &str) -> Result<Option<(usize, BrowserTabSpec, Vec<Modifier>)>> {
+    let Some(rest) = gap.strip_prefix("{browser-tab") else { return Ok(None) };
+    if !rest.is_empty() && !rest.starts_with('}') && !rest.starts_with('|') && !rest.starts_with(char::is_whitespace) {
+        return Ok(None);
+    }
+    let mut cursor = "{browser-tab".len();
+    let mut format = None;
+    let mut selector = None;
+    loop {
+        let rest = &gap[cursor..];
+        let trimmed = rest.trim_start();
+        let separated = rest.len() != trimmed.len();
+        cursor += rest.len() - trimmed.len();
+        if trimmed.starts_with('}') || trimmed.starts_with('|') {
+            let chain = modifiers(gap, &mut cursor)?;
+            return Ok(Some((cursor, BrowserTabSpec { format: format.unwrap_or_else(|| "markdown".into()), selector }, chain)));
+        }
+        if !separated || trimmed.is_empty() { bail!("Malformed browser-tab placeholder"); }
+        let (key, slot) = if trimmed.starts_with("format=") { ("format", &mut format) }
+            else if trimmed.starts_with("selector=") { ("selector", &mut selector) }
+            else { bail!("Unsupported browser-tab attribute"); };
+        if slot.is_some() { bail!("Duplicate browser-tab attribute: {key}"); }
+        cursor += key.len() + 1;
+        if !gap[cursor..].starts_with('"') { bail!("Browser-tab attributes must be quoted"); }
+        cursor += 1;
+        let mut value = String::new();
+        loop {
+            let ch = gap[cursor..].chars().next().context("Unclosed browser-tab attribute")?;
+            cursor += ch.len_utf8();
+            match ch {
+                '"' => break,
+                '\\' => {
+                    let escaped = gap[cursor..].chars().next().context("Unclosed browser-tab escape")?;
+                    if !matches!(escaped, '"' | '\\') { bail!("Unsupported browser-tab escape"); }
+                    cursor += escaped.len_utf8();
+                    value.push(escaped);
+                }
+                c => value.push(c),
+            }
+        }
+        if key == "format" && !matches!(value.as_str(), "markdown" | "text" | "html") { bail!("Unsupported browser-tab format: {value}"); }
+        if key == "selector" && value.is_empty() { bail!("Browser-tab selector must not be empty"); }
+        *slot = Some(value);
+    }
+}
+
+// Skip reference metadata when searching for browser placeholders.
+fn snippet_reference_end(template: &str, start: usize) -> Option<usize> {
+    let tail = template[start..].strip_prefix("{snippet")?;
+    if !tail.starts_with('}') && !tail.starts_with('|') && !tail.starts_with(char::is_whitespace) { return None; }
+    let mut quoted = false;
+    let mut escaped = false;
+    for (at, ch) in tail.char_indices() {
+        if escaped { escaped = false; continue; }
+        match ch {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '}' if !quoted => return Some(start + "{snippet".len() + at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+// AI-only mask preserves offsets while keeping browser metadata opaque to other parsers.
+fn mask_ai_browser(template: &str) -> Result<String> {
+    let mut masked = template.as_bytes().to_vec();
+    let mut at = 0;
+    while let Some(offset) = template[at..].find('{') {
+        at += offset;
+        if let Some(end) = argument_end(template, at).or_else(|| snippet_reference_end(template, at)) { at = end; continue; }
+        if let Some((len, _, _, _)) = context_token(&template[at..])? { at += len; continue; }
+        if let Some((len, _, _)) = browser_token(&template[at..])? {
+            masked[at..at + len].fill(b' ');
+            at += len;
+        } else { at += 1; }
+    }
+    Ok(String::from_utf8(masked).expect("mask retains UTF-8"))
+}
+
+fn parse_ai(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
+    parse(&mask_ai_browser(template)?, true)
+}
+
 // Recognized context tokens only; unsupported attributes remain literal as a unit.
 fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSpec)>> {
     for name in ["date", "time", "day", "datetime", "clipboard", "uuid"] {
@@ -1087,7 +1178,7 @@ impl PreparedSnippet {
     }
     /// Return distinct AI template inputs in first-occurrence order.
     pub fn ai_arguments(&self) -> Result<Vec<Argument>> {
-        let arguments = self.arguments()?;
+        let (arguments, _) = parse_ai(&self.text)?;
         if arguments.len() > 3 {
             bail!("AI templates support at most three distinct arguments");
         }
@@ -1095,7 +1186,7 @@ impl PreparedSnippet {
     }
     pub fn uses_selection(&self) -> Result<bool> {
         let (_, tokens) = parse(&self.text, true)?;
-        validate_ai_seams(&self.text, &tokens, &self.references)?;
+        validate_selection_seams(&self.text, &tokens, &self.references)?;
         let mut used = false;
         for range in ai_gaps(&self.text, &tokens) {
             scan_ai_gap(&self.text[range], |name, _, _| {
@@ -1107,13 +1198,30 @@ impl PreparedSnippet {
         }
         Ok(used)
     }
+    /// Detect selection tokens in an AI template without inspecting browser metadata.
+    pub fn ai_uses_selection(&self) -> Result<bool> {
+        let masked = mask_ai_browser(&self.text)?;
+        let (_, tokens) = parse(&masked, true)?;
+        validate_ai_seams(&self.text, &tokens, &self.references)?;
+        let mut used = false;
+        for range in ai_gaps(&masked, &tokens) {
+            scan_ai_gap(&masked[range], |name, _, _| { if name == "selection" { used = true; } Ok(()) })?;
+        }
+        Ok(used)
+    }
+    pub fn ai_uses_clipboard(&self) -> Result<bool> {
+        snippet_template_uses_clipboard(&mask_ai_browser(&self.text)?)
+    }
+    pub fn ai_uses_clock(&self) -> Result<bool> {
+        snippet_template_uses_clock(&mask_ai_browser(&self.text)?)
+    }
     /// Validate inputs and context-free output without reading context or creating a UUID.
     pub fn preflight_ai(&self, values: &[String]) -> Result<()> {
         self.preflight_ai_len(values).map(|_| ())
     }
     /// Return the context-free preview size in bytes for combined input checks.
     pub fn preflight_ai_len(&self, values: &[String]) -> Result<usize> {
-        self.render_ai_inner(values, None, None, None, true)
+        self.render_ai_inner(values, None, None, None, &[], true)
             .map(|preview| preview.len())
     }
     pub fn render_ai(
@@ -1123,7 +1231,35 @@ impl PreparedSnippet {
         clipboard: Option<&str>,
         selection: Option<&str>,
     ) -> Result<String> {
-        self.render_ai_inner(values, clock, clipboard, selection, false)
+        self.render_ai_with_browser(values, clock, clipboard, selection, &[])
+    }
+    /// Return distinct browser requests in first-occurrence order.
+    pub fn browser_tabs(&self) -> Result<Vec<BrowserTabSpec>> {
+        let (_, tokens) = parse_ai(&self.text)?;
+        validate_ai_seams(&self.text, &tokens, &self.references)?;
+        let mut specs = Vec::new();
+        for range in ai_gaps(&self.text, &tokens) {
+            let mut gap = &self.text[range];
+            while let Some(start) = gap.find('{') {
+                gap = &gap[start..];
+                if let Some((len, spec, _)) = browser_token(gap)? {
+                    if !specs.contains(&spec) {
+                        specs.push(spec);
+                        if specs.len() > 128 { bail!("AI templates support at most 128 browser requests"); }
+                    }
+                    gap = &gap[len..];
+                } else if let Some((len, _)) = selection_token(gap)? { gap = &gap[len..]; }
+                else if let Some((len, _, _, _)) = context_token(gap)? { gap = &gap[len..]; }
+                else { gap = &gap[1..]; }
+            }
+        }
+        Ok(specs)
+    }
+    pub fn render_ai_with_browser(
+        &self, values: &[String], clock: Option<&crate::SnippetClock>, clipboard: Option<&str>,
+        selection: Option<&str>, browser: &[(BrowserTabSpec, String)],
+    ) -> Result<String> {
+        self.render_ai_inner(values, clock, clipboard, selection, browser, false)
     }
     fn render_ai_inner(
         &self,
@@ -1131,9 +1267,11 @@ impl PreparedSnippet {
         clock: Option<&crate::SnippetClock>,
         clipboard: Option<&str>,
         selection: Option<&str>,
+        browser: &[(BrowserTabSpec, String)],
         preflight: bool,
     ) -> Result<String> {
-        let (arguments, tokens) = parse(&self.text, true)?;
+        let (arguments, tokens) = parse_ai(&self.text)?;
+        self.browser_tabs()?;
         if arguments.len() > 3 {
             bail!("AI templates support at most three distinct arguments");
         }
@@ -1152,6 +1290,7 @@ impl PreparedSnippet {
             clock,
             clipboard,
             selection,
+            browser,
             preflight,
         };
         let mut result = String::new();
@@ -1529,12 +1668,30 @@ fn scan_ai_gap(
     Ok(())
 }
 
-fn validate_ai_seams(text: &str, tokens: &[Token], references: &[PreparedReference]) -> Result<()> {
+fn validate_selection_seams(text: &str, tokens: &[Token], references: &[PreparedReference]) -> Result<()> {
     for gap in ai_gaps(text, tokens) {
         let mut at = gap.start;
         while let Some(offset) = text[at..gap.end].find('{') {
             at += offset;
             if let Some((len, _)) = selection_token(&text[at..gap.end])? {
+                let end = at + len;
+                if references.iter().any(|r| (at < r.range.start && r.range.start < end) || (at < r.range.end && r.range.end < end)) {
+                    bail!("Snippet substitution formed a template token across a boundary");
+                }
+                at = end;
+            } else if let Some((len, _, _, _)) = context_token(&text[at..gap.end])? { at += len; }
+            else { at += 1; }
+        }
+    }
+    Ok(())
+}
+
+fn validate_ai_seams(text: &str, tokens: &[Token], references: &[PreparedReference]) -> Result<()> {
+    for gap in ai_gaps(text, tokens) {
+        let mut at = gap.start;
+        while let Some(offset) = text[at..gap.end].find('{') {
+            at += offset;
+            if let Some(len) = browser_token(&text[at..gap.end])?.map(|x| x.0).or(selection_token(&text[at..gap.end])?.map(|x| x.0)) {
                 let end = at + len;
                 if references.iter().any(|r| {
                     (at < r.range.start && r.range.start < end)
@@ -1558,6 +1715,7 @@ struct AiContext<'a> {
     clock: Option<&'a crate::SnippetClock>,
     clipboard: Option<&'a str>,
     selection: Option<&'a str>,
+    browser: &'a [(BrowserTabSpec, String)],
     preflight: bool,
 }
 fn ai_append(output: &mut String, value: &str) -> Result<()> {
@@ -1579,6 +1737,16 @@ fn ai_gap(output: &mut String, mut gap: &str, context: AiContext<'_>, quoted: bo
     while let Some(start) = gap.find('{') {
         ai_append(output, &gap[..start])?;
         gap = &gap[start..];
+        if let Some((len, spec, chain)) = browser_token(gap)? {
+            if !context.preflight {
+                let value = &context.browser.iter().find(|(key, _)| key == &spec)
+                    .context("browser tab content is unavailable")?.1;
+                if value.len() > AI_LIMIT { bail!("AI template exceeds 40000 bytes"); }
+                ai_append(output, &ai_transform(value, &chain, quoted)?)?;
+            }
+            gap = &gap[len..];
+            continue;
+        }
         let selection = selection_token(gap)?;
         let token = if let Some((len, chain)) = selection {
             Some((len, "selection", chain, DateSpec::default()))
@@ -1786,6 +1954,14 @@ impl crate::Store {
         Self::prepare_snippet_in(template, &catalog)
     }
 
+    /// Prepare an AI prompt, treating browser placeholder attributes as literal metadata.
+    pub fn prepare_ai_template(&self, template: &str) -> Result<PreparedSnippet> {
+        let catalog = if template.contains("{snippet") {
+            self.list()?.into_iter().filter(|entry| entry.kind == crate::EntryKind::Snippet).collect()
+        } else { Vec::new() };
+        Self::prepare_template_in(template, &catalog, true)
+    }
+
     pub(crate) fn resolve_snippet_references_in(
         template: &str,
         catalog: &[crate::Entry],
@@ -1805,13 +1981,18 @@ impl crate::Store {
         template: &str,
         catalog: &[crate::Entry],
     ) -> Result<PreparedSnippet> {
+        Self::prepare_template_in(template, catalog, false)
+    }
+
+    fn prepare_template_in(template: &str, catalog: &[crate::Entry], ai: bool) -> Result<PreparedSnippet> {
         if !template.contains("{snippet") {
             return Ok(PreparedSnippet {
                 text: template.to_owned(),
                 references: Vec::new(),
             });
         }
-        let refs = snippet_references(template)?;
+        let masked = if ai { mask_ai_browser(template)? } else { template.to_owned() };
+        let refs = snippet_references(&masked)?;
         if refs.is_empty() {
             return Ok(PreparedSnippet {
                 text: template.to_owned(),
@@ -1830,7 +2011,8 @@ impl crate::Store {
             if matching.next().is_some() {
                 bail!("Ambiguous snippet name: {name}");
             }
-            if !snippet_references(&child.target)?.is_empty() {
+            let child_masked = if ai { mask_ai_browser(&child.target)? } else { child.target.clone() };
+            if !snippet_references(&child_masked)?.is_empty() {
                 bail!("Nested snippet references are not supported");
             }
             for (index, part) in [&template[cursor..range.start], child.target.as_str()]
@@ -1858,22 +2040,23 @@ impl crate::Store {
         }
         result.push_str(tail);
         let crosses = |r: &Range<usize>| seams.iter().any(|&s| r.start < s && s < r.end);
-        let arguments = argument_tokens(&result)?;
+        let masked_result = if ai { mask_ai_browser(&result)? } else { result.clone() };
+        let arguments = argument_tokens(&masked_result)?;
         if arguments.iter().any(|token| crosses(&token.range))
-            || snippet_references(&result)?
+            || snippet_references(&masked_result)?
                 .iter()
                 .any(|(range, _, _)| crosses(range))
         {
             bail!("Snippet substitution formed a template token across a boundary");
         }
         let mut at = 0;
-        while let Some(offset) = result[at..].find('{') {
+        while let Some(offset) = masked_result[at..].find('{') {
             at += offset;
             if let Some(argument) = arguments.iter().find(|token| token.range.contains(&at)) {
                 at = argument.range.end;
                 continue;
             }
-            if let Some((len, _, _, _)) = context_token(&result[at..])? {
+            if let Some((len, _, _, _)) = context_token(&masked_result[at..])? {
                 if crosses(&(at..at + len)) {
                     bail!("Snippet substitution formed a template token across a boundary");
                 }
@@ -2377,6 +2560,63 @@ mod tests {
         assert!(store
             .prepare_snippet(r#"{snippet name="child" | bogus}"#)
             .is_err());
+    }
+
+    #[test]
+    fn ai_browser_context_is_validated_and_rendered_once() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", "page", r#"{browser-tab format="text" selector="a.title" | trim}"#);
+        let p = store.prepare_snippet(r#"{argument name="x"} {browser-tab} {snippet name="page" | uppercase} {browser-tab format="markdown" | raw}"#).unwrap();
+        let specs = p.browser_tabs().unwrap();
+        assert_eq!(specs, vec![BrowserTabSpec { format: "markdown".into(), selector: None }, BrowserTabSpec { format: "text".into(), selector: Some("a.title".into()) }]);
+        assert!(p.preflight_ai(&["{browser-tab}".into()]).is_ok());
+        assert!(p.render_ai(&["x".into()], None, None, None).is_err());
+        let values = vec![(specs[0].clone(), "{selection}".into()), (specs[1].clone(), " page ".into())];
+        assert_eq!(p.render_ai_with_browser(&["{browser-tab}".into()], None, None, None, &values).unwrap(), r#""""{browser-tab}""" """{selection}""" """PAGE""" {selection}"#);
+        let oversized = vec![(specs[0].clone(), " ".repeat(40_001)), values[1].clone()];
+        assert!(p.render_ai_with_browser(&["x".into()], None, None, None, &oversized).is_err());
+        assert!(p.render_copy(&["x".into()], "", "", None).unwrap().contains("{browser-tab}"));
+        assert!(p.render_quicklink(&["x".into()], "", "", None).unwrap().contains("{browser-tab}"));
+        for bad in [r#"{browser-tab format="xml"}"#, r#"{browser-tab format="text" format="html"}"#, r#"{browser-tab selector=""}"#, "{browser-tab foo=bar}", "{browser-tab | bogus}", "{browser-tab"] {
+            let bad = store.prepare_snippet(bad).unwrap();
+            assert!(bad.browser_tabs().is_err(), "{bad:?}");
+            assert!(bad.preflight_ai(&[]).is_err());
+        }
+        add_snippet(&store, "2", "seam", "tab}");
+        let seam = store.prepare_snippet(r#"{browser-{snippet name="seam"}"#).unwrap();
+        assert!(seam.browser_tabs().is_err());
+        assert!(seam.preflight_ai(&[]).is_err());
+    }
+
+    #[test]
+    fn ai_browser_metadata_is_opaque_and_bounded() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let source = r#"{browser-tab format="text" selector="[data-x=\"{argument} {snippet name=\"missing\"} {selection} {clipboard} {date}\"]"}"#;
+        let p = store.prepare_ai_template(source).unwrap();
+        assert!(p.ai_arguments().unwrap().is_empty());
+        assert!(!p.ai_uses_selection().unwrap());
+        assert!(!p.ai_uses_clipboard().unwrap());
+        assert!(!p.ai_uses_clock().unwrap());
+        let specs = p.browser_tabs().unwrap();
+        assert_eq!(specs.len(), 1);
+        assert!(specs[0].selector.as_ref().unwrap().contains("{argument}"));
+        assert!(p.preflight_ai(&[]).is_ok());
+        assert_eq!(p.render_ai_with_browser(&[], None, None, None, &[(specs[0].clone(), "ok".into())]).unwrap(), "\"\"\"ok\"\"\"");
+        for source in ["https://x/{browser-tab | bogus}", r#"https://x/{browser-tab format="xml"}"#] {
+            let q = store.prepare_snippet(source).unwrap();
+            assert!(q.quicklink_arguments().is_ok());
+            assert!(q.preflight_quicklink(&[]).is_ok());
+            assert_eq!(q.render_quicklink(&[], "", "", None).unwrap(), source);
+        }
+        add_snippet(&store, "3", "{browser-tab}", "first");
+        add_snippet(&store, "4", "{browser-tab | bogus} \"quoted\"", "second");
+        let named = store.prepare_ai_template(r#"{snippet name="{browser-tab}"} {snippet name="{browser-tab | bogus} \"quoted\""}"#).unwrap();
+        assert!(named.browser_tabs().unwrap().is_empty());
+        assert_eq!(named.render_ai(&[], None, None, None).unwrap(), "\"\"\"first\"\"\" \"\"\"second\"\"\"");
+        let many = (0..129).map(|i| format!(r#"{{browser-tab selector=".x{i}"}}"#)).collect::<String>();
+        let p = store.prepare_ai_template(&many).unwrap();
+        assert!(p.browser_tabs().is_err());
+        assert!(p.preflight_ai(&[]).is_err());
     }
 
     #[test]

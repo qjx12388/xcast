@@ -1,0 +1,23 @@
+[52282:2399423:1114/203405.321078:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:556] Applying FieldTrialTestingConfig
+[52282:2399423:1114/203405.323416:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:357] VariationsSetupComplete
+[52282:2399423:1114/203405.328502:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/global.
+[52282:2399423:1114/203405.328526:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/*.
+[52282:2399423:1114/203405.328536:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for browser/amsc.
+[52282:2399423:1114/203405.343760:VERBOSE1:components/device_event_log/device_event_log_impl.cc:204] [20:34:05.337] Display: EVENT: screen_mac.mm:454 Displays updated, count: 2
+[52282:2399423:1114/203405.343865:VERBOSE1:components/device_event_log/device_event_log_impl.cc:204] [20:34:05.343] Display: EVENT: screen_mac.mm:456 Display[1] bounds=[0,0 1800x1169], workarea=[0,39 1800x1084], scale=2, rotation=0, panel_rotation=0 internal detected
+[52282:2399423:1114/203405.343891:VERBOSE1:components/device_event_log/device_event_log_impl.cc:204] [20:34:05.343] Display: EVENT: screen_mac.mm:456 Display[2] bounds=[-2560,0 2560x1440], workarea=[-2560,30 2560x1410], scale=1, rotation=0, panel_rotation=0 external detected
+[52282:2399423:1114/203405.356078:VERBOSE1:chrome/browser/media/webrtc/webrtc_event_log_manager.cc:121] WebRTC remote-bound event logging enabled.
+[52282:2399423:1114/203405.408299:VERBOSE1:components/proxy_config/pref_proxy_config_tracker_impl.cc:462] 0x11400302080: set chrome proxy config service to 0x11400ab1340
+[52282:2399510:1114/203405.411066:VERBOSE1:base/files/file_util_posix.cc:309] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-usy4kqph/chromium-profile/component_crx_cache/metadata.json": No such file or directory (2)
+[52282:2399509:1114/203405.416912:VERBOSE1:base/files/file_util_posix.cc:309] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-usy4kqph/chromium-profile/Consent To Send Stats": No such file or directory (2)
+[52291:2399519:1114/203405.463459:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/global.
+[52292:2399520:1114/203405.463480:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/global.
+[52291:2399519:1114/203405.463708:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/*.
+[52291:2399519:1114/203405.463730:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/amsc.
+[52292:2399520:1114/203405.463733:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/*.
+[52292:2399520:1114/203405.463781:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/amsc.
+[52291:2399519:1114/203405.463909:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for gpu-process/main.
+[52292:2399520:1114/203405.463931:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:138] No entry found for utility/main.
+[52291:2399519:1114/203405.635462:VERBOSE1:components/viz/service/main/viz_main_impl.cc:86] VizNullHypothesis is disabled (not a warning)
+[52292:2399520:1114/203420.467080:INFO:content/child/child_thread_impl.cc:902] Terminating current process after 15 seconds with no connection.
+[52282:2399505:1114/203433.670610:VERBOSE1:chrome/browser/shutdown_signal_handlers_posix.cc:131] Handling shutdown for signal 15.

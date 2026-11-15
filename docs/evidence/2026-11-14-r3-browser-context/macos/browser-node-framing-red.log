@@ -1,0 +1,60 @@
+TAP version 13
+# Subtest: native host preserves UTF-8 split across socket chunks in both directions
+not ok 1 - native host preserves UTF-8 split across socket chunks in both directions
+  ---
+  duration_ms: 144.629792
+  type: 'test'
+  location: '/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-host-red-63ccijlj/native-host.test.mjs:11:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly deep-equal:
+    + actual - expected
+
+      {
+        id: '1',
+        method: 'get_content_batch',
+        options: {
+          requests: [
+            {
+    +         cssSelector: '.caf��',
+    -         cssSelector: '.café',
+              format: 'text'
+            }
+          ]
+        }
+      }
+
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+    id: '1'
+    method: 'get_content_batch'
+    options:
+      requests:
+        0:
+          format: 'text'
+          cssSelector: '.café'
+  actual:
+    id: '1'
+    method: 'get_content_batch'
+    options:
+      requests:
+        0:
+          format: 'text'
+          cssSelector: '.caf��'
+  operator: 'deepStrictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-host-red-63ccijlj/native-host.test.mjs:36:12)
+    process.processTicksAndRejections (node:internal/process/task_queues:105:5)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+1..1
+# tests 1
+# suites 0
+# pass 0
+# fail 1
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 195.584917

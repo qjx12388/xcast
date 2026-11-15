@@ -1,0 +1,23 @@
+[
+  {
+    "id": "e02cd3c3-f5ec-45f4-b20a-53fb9936cb83",
+    "method": "get_content_batch",
+    "options": {
+      "requests": [
+        {
+          "format": "markdown"
+        },
+        {
+          "format": "text"
+        },
+        {
+          "format": "html"
+        },
+        {
+          "format": "text",
+          "cssSelector": ".pick"
+        }
+      ]
+    }
+  }
+]

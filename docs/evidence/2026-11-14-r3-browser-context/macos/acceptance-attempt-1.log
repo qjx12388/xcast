@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/ai-browser-context-macos.py", line 110, in <module>
+    press('submit'); wait(lambda: find('actions') and 'ORIGINAL fixture body' in json.dumps(rows()), 'browser preview')
+                     ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/ai-browser-context-macos.py", line 60, in wait
+    raise AssertionError(label)
+AssertionError: browser preview

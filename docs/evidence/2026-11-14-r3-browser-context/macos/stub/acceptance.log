@@ -1,0 +1,2 @@
+PASS: controlled bridge default Markdown, text, HTML, selector, repeated spec and opaque argument
+PASS: prepare and preview made no provider request; Send used frozen preview after fixture change

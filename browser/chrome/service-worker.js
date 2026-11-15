@@ -2,20 +2,24 @@ const HOST = 'com.xcast.browser';
 let port;
 
 function connect() {
-  port = chrome.runtime.connectNative(HOST);
-  port.onMessage.addListener(async request => {
+  const connection = chrome.runtime.connectNative(HOST);
+  port = connection;
+  connection.onMessage.addListener(async request => {
     try {
       const value = request.method === 'get_tabs'
         ? await getTabs()
         : request.method === 'get_content'
           ? await getContent(request.options ?? {})
+          : request.method === 'get_content_batch'
+            ? await getContentBatch(request.options ?? {})
           : (() => { throw new Error('unsupported browser request'); })();
-      port.postMessage({ id: request.id, ok: true, value });
+      if (port === connection) connection.postMessage({ id: request.id, ok: true, value });
     } catch (error) {
-      port.postMessage({ id: request.id, ok: false, error: String(error?.message ?? error) });
+      if (port === connection) connection.postMessage({ id: request.id, ok: false, error: String(error?.message ?? error) });
     }
   });
-  port.onDisconnect.addListener(() => {
+  connection.onDisconnect.addListener(() => {
+    if (port !== connection) return;
     port = undefined;
     setTimeout(connect, 1500);
   });
@@ -29,26 +33,45 @@ async function getTabs() {
       ...(tab.favIconUrl === undefined ? {} : { favicon: tab.favIconUrl }) }));
 }
 
-async function getContent(options) {
+function validateContent(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) throw new TypeError('invalid content options');
   if (!['html', 'text', 'markdown'].includes(options.format ?? 'html')) throw new TypeError('invalid content format');
-  if (options.cssSelector !== undefined && (typeof options.cssSelector !== 'string' || options.format === 'markdown')) {
-    throw new TypeError('cssSelector requires a string and does not support markdown');
+  if (options.cssSelector !== undefined && typeof options.cssSelector !== 'string') {
+    throw new TypeError('cssSelector requires a string');
   }
   if (options.tabId !== undefined && (!Number.isSafeInteger(options.tabId) || options.tabId < 0)) {
     throw new TypeError('tabId must be a nonnegative integer');
   }
+}
+
+async function getContent(options) {
+  validateContent(options);
   const tab = options.tabId === undefined
     ? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0]
     : await chrome.tabs.get(options.tabId);
-  if (!tab?.id) throw new Error('no active browser tab');
+  if (!Number.isSafeInteger(tab?.id) || tab.id < 0) throw new Error('no active browser tab');
+  return (await extractContent(tab.id, [options]))[0];
+}
+
+async function getContentBatch(options) {
+  if (!options || !Array.isArray(options.requests) || options.requests.length === 0 || options.requests.length > 128) {
+    throw new TypeError('invalid content requests');
+  }
+  for (const request of options.requests) {
+    validateContent(request);
+    if (request.tabId !== undefined) throw new TypeError('batch requests cannot specify tabId');
+  }
+  const tab = (await chrome.tabs.query({ active: true, lastFocusedWindow: true }))[0];
+  if (!Number.isSafeInteger(tab?.id) || tab.id < 0) throw new Error('no active browser tab');
+  return extractContent(tab.id, options.requests, 40000);
+}
+
+async function extractContent(tabId, requests, limit) {
   const [{ result }] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id },
-    func: (selector, format) => {
-      const element = selector ? document.querySelector(selector) : document.documentElement;
-      if (!element) return '';
-      if (format === 'html') return element.outerHTML;
-      if (format === 'text') return (selector ? element : document.body)?.innerText ?? '';
-      const root = document.querySelector('article, main, [role="main"]') ?? document.body;
+    target: { tabId },
+    func: (requests, limit) => {
+      // Resolve every selector first so a malformed selector cannot yield a partial preview.
+      const elements = requests.map(({ cssSelector }) => cssSelector ? document.querySelector(cssSelector) : document.documentElement);
       const render = node => {
         if (node.nodeType === Node.TEXT_NODE) return node.textContent.replace(/\s+/g, ' ');
         if (node.nodeType !== Node.ELEMENT_NODE || ['SCRIPT', 'STYLE', 'NAV', 'FOOTER'].includes(node.tagName)) return '';
@@ -63,13 +86,26 @@ async function getContent(options) {
         if (node.tagName === 'BR') return '\n';
         return body;
       };
-      return render(root).trim();
+      let size = 0;
+      return requests.map(({ cssSelector, format }, index) => {
+        const element = elements[index];
+        if (!element) return '';
+        const value = format === 'html' ? element.outerHTML
+          : format === 'text' ? (cssSelector ? element : document.body)?.innerText ?? ''
+          : render(cssSelector ? element : (document.querySelector('article, main, [role="main"]') ?? document.body)).trim();
+        if (limit !== null) {
+          size += new TextEncoder().encode(value).length;
+          if (size > limit) throw new Error('browser content exceeds 40000 bytes');
+        }
+        return value;
+      });
     },
-    // Chrome's executeScript args must be JSON serializable. `undefined` is
-    // valid for our optional selector but cannot cross the injection boundary.
-    args: [options.cssSelector ?? null, options.format ?? 'html'],
+    args: [requests.map(options => ({ cssSelector: options.cssSelector ?? null, format: options.format ?? 'html' })), limit ?? null],
   });
-  return result ?? '';
+  if (!Array.isArray(result) || result.length !== requests.length || result.some(value => typeof value !== 'string')) {
+    throw new Error('invalid browser content response');
+  }
+  return result;
 }
 
 connect();

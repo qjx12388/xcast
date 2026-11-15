@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: single content extraction keeps its default and uses serializable arguments
+ok 1 - single content extraction keeps its default and uses serializable arguments
+  ---
+  duration_ms: 2.23775
+  type: 'test'
+  ...
+# Subtest: batch uses one active tab and extracts selected Markdown, text and HTML in order
+ok 2 - batch uses one active tab and extracts selected Markdown, text and HTML in order
+  ---
+  duration_ms: 0.561833
+  type: 'test'
+  ...
+# Subtest: batch validates every request before browser access and every selector before extraction
+ok 3 - batch validates every request before browser access and every selector before extraction
+  ---
+  duration_ms: 0.701875
+  type: 'test'
+  ...
+# Subtest: batch rejects oversized UTF-8 content and reports errors through the port
+ok 4 - batch rejects oversized UTF-8 content and reports errors through the port
+  ---
+  duration_ms: 0.440041
+  type: 'test'
+  ...
+# Subtest: a response from a disconnected port cannot be sent to its replacement
+ok 5 - a response from a disconnected port cannot be sent to its replacement
+  ---
+  duration_ms: 0.355584
+  type: 'test'
+  ...
+# Subtest: native host preserves UTF-8 split across socket chunks in both directions
+ok 6 - native host preserves UTF-8 split across socket chunks in both directions
+  ---
+  duration_ms: 237.871375
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 280.260042

@@ -65,7 +65,7 @@ impl CommandDraft {
         ensure!(command == "ask" || !input.trim().is_empty(), "Enter a prompt and input for this command");
         let documents: Vec<ai::Document> = serde_json::from_value(form["documents"].clone())?;
         ai::validate_documents(&documents)?;
-        let prepared = store.prepare_snippet(field(&form, "prompt").as_str().unwrap_or(""))?;
+        let prepared = store.prepare_ai_template(field(&form, "prompt").as_str().unwrap_or(""))?;
         prepared.ai_arguments()?;
         Ok(Self { form, settings, prepared, selection, prompt: None })
     }
@@ -88,14 +88,37 @@ impl CommandDraft {
     }
 
     pub fn preview(&mut self, values: &[String], clock: impl FnOnce() -> Result<xcast_core::SnippetClock>, clipboard: impl FnOnce() -> Result<String>) -> Result<()> {
+        self.preview_with_browser(values, clock, clipboard, |options| crate::browser_bridge::request("get_content_batch", options))
+    }
+
+    fn preview_with_browser(&mut self, values: &[String], clock: impl FnOnce() -> Result<xcast_core::SnippetClock>, clipboard: impl FnOnce() -> Result<String>, browser: impl FnOnce(&Value) -> Result<Value>) -> Result<()> {
         self.prompt = None;
         let instruction_len = self.prepared.preflight_ai_len(values)?;
         let input_len = field(&self.form, "input").as_str().unwrap_or("").len();
         ensure!(instruction_len.saturating_add(input_len) <= 40_000, "AI input exceeds 40000 bytes");
-        let selection = if self.prepared.uses_selection()? { Some(self.selection.as_deref().context("No selected text captured")?) } else { None };
-        let clock = if self.prepared.uses_clock()? { Some(clock()?) } else { None };
-        let clipboard = if self.prepared.uses_clipboard()? { Some(clipboard()?) } else { None };
-        let instruction = self.prepared.render_ai(values, clock.as_ref(), clipboard.as_deref(), selection)?;
+        let specs = self.prepared.browser_tabs()?;
+        let selection = if self.prepared.ai_uses_selection()? { Some(self.selection.as_deref().context("No selected text captured")?) } else { None };
+        let clock = if self.prepared.ai_uses_clock()? { Some(clock()?) } else { None };
+        let clipboard = if self.prepared.ai_uses_clipboard()? { Some(clipboard()?) } else { None };
+        let captures = if specs.is_empty() { Vec::new() } else {
+            let requests: Vec<Value> = specs.iter().map(|spec| {
+                let mut request = json!({"format": spec.format});
+                if let Some(selector) = &spec.selector { request["cssSelector"] = json!(selector); }
+                request
+            }).collect();
+            let response = browser(&json!({"requests": requests}))
+                .map_err(|error| anyhow::anyhow!("Could not capture browser tab: {error:#}"))?;
+            let contents = response.as_array().context("Invalid browser tab response: expected an array")?;
+            ensure!(contents.len() == specs.len(), "Invalid browser tab response: wrong number of results");
+            let mut size = instruction_len.saturating_add(input_len);
+            specs.into_iter().zip(contents).map(|(spec, content)| {
+                let content = content.as_str().context("Invalid browser tab response: expected text")?;
+                size = size.saturating_add(content.len());
+                ensure!(size <= 40_000, "AI input exceeds 40000 bytes");
+                Ok((spec, content.to_owned()))
+            }).collect::<Result<Vec<_>>>()?
+        };
+        let instruction = self.prepared.render_ai_with_browser(values, clock.as_ref(), clipboard.as_deref(), selection, &captures)?;
         self.prompt = Some(ai::prompt(field(&self.form,"command").as_str().unwrap_or("ask"), &instruction, field(&self.form,"input").as_str().unwrap_or(""))?);
         Ok(())
     }
@@ -241,6 +264,63 @@ mod tests {
         set_field(&mut form, "input", "x".repeat(2_000).into());
         let mut draft = CommandDraft::prepare(&store, form, None, fixture_settings()).unwrap();
         assert!(draft.preview(&[], || panic!("clock"), || panic!("clipboard")).is_err());
+    }
+
+    #[test]
+    fn browser_preview_batches_distinct_specs_and_rejects_bad_responses() {
+        let store = xcast_core::Store::open(Path::new(":memory:")).unwrap();
+        let mut form = super::form(&fixture_settings());
+        set_field(&mut form, "prompt", r#"{browser-tab format="text"} {browser-tab format="text"} {browser-tab format="html"}"#.into());
+        let mut draft = CommandDraft::prepare(&store, form, None, fixture_settings()).unwrap();
+        draft.preview_with_browser(&[], || panic!("clock"), || panic!("clipboard"), |options| {
+            assert_eq!(options["requests"].as_array().unwrap().len(), 2);
+            assert_eq!(options["requests"][0]["format"], "text");
+            Ok(json!(["page", "<p>page</p>"]))
+        }).unwrap();
+        let prompt = draft.prompt.as_ref().unwrap();
+        assert_eq!(prompt.matches("\"\"\"page\"\"\"").count(), 2);
+        assert!(prompt.contains("<p>page</p>"));
+        for reply in [json!(["only one"]), json!(["page", null]), json!(["x".repeat(40_001), "page"])] {
+            assert!(draft.preview_with_browser(&[], || panic!("clock"), || panic!("clipboard"), |_| Ok(reply)).is_err());
+            assert!(draft.prompt.is_none());
+        }
+        let error = draft.preview_with_browser(&[], || panic!("clock"), || panic!("clipboard"), |_| anyhow::bail!("XCast browser extension is not connected")).unwrap_err();
+        assert!(format!("{error:#}").contains("not connected"));
+    }
+
+    #[test]
+    fn browser_preview_validates_arguments_before_capture() {
+        let store = xcast_core::Store::open(Path::new(":memory:")).unwrap();
+        let mut form = super::form(&fixture_settings());
+        set_field(&mut form, "prompt", r#"{argument options="one,two"} {browser-tab}"#.into());
+        let mut draft = CommandDraft::prepare(&store, form, None, fixture_settings()).unwrap();
+        assert!(draft.preview_with_browser(&["invalid".into()], || panic!("clock"), || panic!("clipboard"), |_| panic!("browser capture")).is_err());
+    }
+
+    #[test]
+    fn browser_selector_is_opaque_to_template_preparation() {
+        let store = xcast_core::Store::open(Path::new(":memory:")).unwrap();
+        let mut form = super::form(&fixture_settings());
+        let selector = "[data-value='{argument} {snippet} {clipboard} {date} {selection}']";
+        set_field(&mut form, "prompt", format!(r#"{{browser-tab format="text" selector="{selector}"}}"#).into());
+        let mut draft = CommandDraft::prepare(&store, form, None, fixture_settings()).unwrap();
+        assert!(draft.prepared.ai_arguments().unwrap().is_empty());
+        draft.preview_with_browser(&[], || panic!("clock"), || panic!("clipboard"), |options| {
+            assert_eq!(options["requests"][0]["cssSelector"], selector);
+            Ok(json!(["page"]))
+        }).unwrap();
+    }
+
+    #[test]
+    fn too_many_browser_specs_fail_before_context_reads() {
+        let store = xcast_core::Store::open(Path::new(":memory:")).unwrap();
+        let mut form = super::form(&fixture_settings());
+        let mut template = (0..129).map(|i| format!(r#"{{browser-tab format="text" selector=".item-{i}"}}"#)).collect::<String>();
+        template.push_str("{clipboard}");
+        set_field(&mut form, "prompt", template.into());
+        let mut draft = CommandDraft::prepare(&store, form, None, fixture_settings()).unwrap();
+        let error = draft.preview_with_browser(&[], || panic!("clock"), || panic!("clipboard"), |_| panic!("browser capture")).unwrap_err();
+        assert!(error.to_string().contains("128 browser requests"));
     }
 
     #[test]

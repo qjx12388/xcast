@@ -1,0 +1,645 @@
+[51191:2391589:1114/203229.733689:VERBOSE1:components/policy/core/common/policy_service_impl.cc:632] Taking initial snapshot of POLICY_DOMAIN_CHROME policies
+[51191:2391589:1114/203229.749950:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:612] Applying FieldTrialTestingConfig
+[51191:2391589:1114/203229.756281:VERBOSE1:components/variations/service/variations_field_trial_creator.cc:407] VariationsSetupComplete
+[51191:2391589:1114/203229.777974:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for browser/global.
+[51191:2391589:1114/203229.778016:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for browser/*.
+[51191:2391589:1114/203229.792107:VERBOSE1:components/device_event_log/device_event_log_impl.cc:214] [20:32:29.792] Display: EVENT: screen_mac.mm:461 Displays updated, count: 2
+[51191:2391589:1114/203229.792878:VERBOSE1:components/device_event_log/device_event_log_impl.cc:214] [20:32:29.792] Display: EVENT: screen_mac.mm:463 Display[1] bounds=[0,0 1800x1169], workarea=[0,39 1800x1084], scale=2, rotation=0, panel_rotation=0 internal detected
+[51191:2391589:1114/203229.792895:VERBOSE1:components/device_event_log/device_event_log_impl.cc:214] [20:32:29.792] Display: EVENT: screen_mac.mm:463 Display[2] bounds=[-2560,0 2560x1440], workarea=[-2560,30 2560x1410], scale=1, rotation=0, panel_rotation=0 external detected
+[51191:2391589:1114/203229.803787:VERBOSE1:chrome/browser/media/webrtc/webrtc_event_log_manager.cc:126] WebRTC remote-bound event logging enabled.
+[51191:2391589:1114/203229.810948:VERBOSE1:components/proxy_config/pref_proxy_config_tracker_impl.cc:510] 0x124005c03c0: set chrome proxy config service to 0x12400450d20
+[51191:2391644:1114/203229.833867:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/component_crx_cache/metadata.json": No such file or directory (2)
+[51191:2391636:1114/203229.857020:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Optimization Guide On DeviceModels Manifest
+[51191:2391589:1114/203229.858080:VERBOSE1:components/enterprise/browser/controller/chrome_browser_cloud_management_controller.cc:206] Cloud management controller initialization aborted as CBCM is not enabled. Please use the `--enable-chrome-browser-cloud-management` command line flag to enable it if you are not using the official Google Chrome build.
+[51191:2391589:1114/203229.867109:VERBOSE1:chrome/browser/enterprise/platform_auth/platform_auth_policy_observer.cc:108] PlatformAuthProviderManager enabled: 0
+[51191:2391643:1114/203229.867268:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/RunningChromeVersion": No such file or directory (2)
+[51191:2391589:1114/203229.869874:VERBOSE1:components/policy/core/common/cloud/user_cloud_policy_store.cc:146] [policy_type=google/chrome/user] Initiating immediate policy load from disk
+[51191:2391589:1114/203229.869899:VERBOSE1:components/policy/core/common/cloud/user_cloud_policy_store.cc:249] [policy_type=google/chrome/user] No policy found on disk
+[51191:2391589:1114/203229.869905:VERBOSE1:components/policy/core/common/cloud/user_cloud_policy_store.cc:146] [policy_type=google/extension-install-cloud-policy/chrome/user] Initiating immediate policy load from disk
+[51191:2391589:1114/203229.869912:VERBOSE1:components/policy/core/common/cloud/user_cloud_policy_store.cc:249] [policy_type=google/extension-install-cloud-policy/chrome/user] No policy found on disk
+[51191:2391589:1114/203229.870077:VERBOSE1:components/policy/core/common/policy_service_impl.cc:632] Taking initial snapshot of POLICY_DOMAIN_CHROME policies
+[51199:2391652:1114/203229.878734:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for gpu-process/global.
+[51200:2391653:1114/203229.884451:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.net..workService/global.
+[51200:2391653:1114/203229.884631:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.netwo..etworkService/*.
+[51200:2391653:1114/203229.884782:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.netw..tworkService/main.
+[51191:2391636:1114/203229.906421:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Web Applications/Logs": No such file or directory (2)
+[51191:2391589:1114/203229.907932:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:355] MutablePO2TS::MutablePO2TS
+[51191:2391589:1114/203229.908030:VERBOSE1:components/proxy_config/pref_proxy_config_tracker_impl.cc:510] 0x124005c30c0: set chrome proxy config service to 0x124004550a0
+[51191:2391645:1114/203229.911550:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Code Cache/js": No such file or directory (2)
+[51191:2391645:1114/203229.911571:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Code Cache/webui_js": No such file or directory (2)
+[51191:2391645:1114/203229.911582:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Code Cache/wasm": No such file or directory (2)
+[51200:2391675:1114/203229.912757:VERBOSE1:net/disk_cache/simple/simple_index_file.cc:624] Simple Cache Index is being restored from disk.
+[51200:2391675:1114/203229.912817:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Shared Dictionary/cache/index-dir/the-real-index": No such file or directory (2)
+[51191:2391589:1114/203229.913683:VERBOSE1:chrome/browser/permissions/prediction_service/prediction_model_handler_provider_factory.cc:62] [PermissionsAI]: PredictionModelHandlerProviderFactory::BuildServiceInstanceForBrowserContext
+[51191:2391589:1114/203229.913754:VERBOSE1:chrome/browser/permissions/prediction_service/prediction_model_handler_provider_factory.cc:90] [PermissionsAI]: PassageEmbeddingsServiceController available, passage_embedder setup.true
+[51191:2391589:1114/203229.913763:VERBOSE1:chrome/browser/permissions/prediction_service/prediction_model_handler_provider.cc:55] [PermissionsAI] PredictionModelHandlerProvider ctor passage_embedder available: true
+[51191:2391589:1114/203229.913771:VERBOSE1:chrome/browser/permissions/prediction_service/prediction_model_handler_provider.cc:58] [PermissionsAI] PredictionModelHandlerProvider ctor optimization_guide available: true
+[51191:2391589:1114/203229.914025:VERBOSE1:chrome/browser/permissions/prediction_service/prediction_model_handler_provider.cc:100] [PermissionsAI] PredictionModelHandlerProvider init AIv4
+[51191:2391589:1114/203229.915269:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.917624:VERBOSE1:components/proxy_config/pref_proxy_config_tracker_impl.cc:510] 0x124005c3c00: set chrome proxy config service to 0x12400456ea0
+[51191:2391589:1114/203229.917757:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51200:2391667:1114/203229.919537:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Cache/No_Vary_Search/snapshot-new.baf": No such file or directory (2)
+[51200:2391667:1114/203229.919747:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Cache/No_Vary_Search/journal.baj": No such file or directory (2)
+[51191:2391589:1114/203229.922108:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922125:VERBOSE1:components/actor/core/aggregated_journal.cc:145] [ActorTool]: GlicActorPolicyChecker::ComputeActOnWebCapability: outcome=kNo reasons=kAccountCapabilityIneligible
+[51191:2391589:1114/203229.922133:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922138:VERBOSE1:components/actor/core/aggregated_journal.cc:145] [ActorTool]: GlicActorPolicyChecker::ComputeActOnWebCapability: outcome=kNo reasons=kAccountCapabilityIneligible
+[51191:2391589:1114/203229.922172:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922206:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922229:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922236:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922242:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922266:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922272:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922277:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.922280:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.927765:VERBOSE1:google_apis/gaia/gaia_auth_util.cc:53] Canonicalized @gmail.com to @gmail.com
+[51191:2391589:1114/203229.927785:VERBOSE1:google_apis/gaia/gaia_auth_util.cc:53] Canonicalized @gmail.com to @gmail.com
+[51191:2391589:1114/203229.927831:VERBOSE1:components/signin/core/browser/account_reconcilor.cc:145] AccountReconcilor::AccountReconcilor
+[51191:2391589:1114/203229.927839:VERBOSE1:components/signin/core/browser/account_reconcilor.cc:168] AccountReconcilor::Initialize
+[51191:2391589:1114/203229.927843:VERBOSE1:components/signin/core/browser/account_reconcilor.cc:221] AccountReconcilor::RegisterWithContentSettings
+[51191:2391589:1114/203229.927849:VERBOSE1:components/signin/core/browser/account_reconcilor.cc:244] AccountReconcilor::RegisterWithIdentityManager
+[51191:2391589:1114/203229.928123:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.928979:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.929577:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51199:2391652:1114/203229.935088:VERBOSE1:components/viz/service/main/viz_main_impl.cc:87] VizNullHypothesis is disabled (not a warning)
+[51191:2391589:1114/203229.935432:VERBOSE1:extensions/browser/extension_registrar.cc:584] AddComponentExtension Chromium PDF Viewer
+[51191:2391589:1114/203229.935455:VERBOSE1:extensions/browser/extension_registrar.cc:586] Component extension Chromium PDF Viewer (mhjfbmdgcfjbbpaeojofohoefgiehjai) installing/upgrading from '' to 1
+[51191:2391589:1114/203229.938409:VERBOSE1:extensions/browser/extension_registrar.cc:584] AddComponentExtension Google Hangouts
+[51191:2391589:1114/203229.938464:VERBOSE1:extensions/browser/extension_registrar.cc:586] Component extension Google Hangouts (nkeimhogjdpnpccoofpliimaahmaaome) installing/upgrading from '' to 1.4.5
+[51202:2391691:1114/203229.940335:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.mac..ionProvider/global.
+[51202:2391691:1114/203229.940653:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.mac_n..ationProvider/*.
+[51202:2391691:1114/203229.940864:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.mac_..tionProvider/main.
+[51191:2391589:1114/203229.946841:VERBOSE1:extensions/browser/extension_registrar.cc:584] AddComponentExtension Contextual Tasks
+[51191:2391589:1114/203229.946870:VERBOSE1:extensions/browser/extension_registrar.cc:586] Component extension Contextual Tasks (glbjnfimcajjenihimblfaponejbkoph) installing/upgrading from '' to 1.0
+[51191:2391589:1114/203229.948291:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/extension/_metadata/verified_contents.json": No such file or directory (2)
+[51191:2391589:1114/203229.948306:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/extension/_metadata/computed_hashes.json": No such file or directory (2)
+[51191:2391589:1114/203229.948313:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/extension/_metadata/generated_indexed_rulesets": No such file or directory (2)
+[51191:2391589:1114/203229.948322:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/extension/_metadata": No such file or directory (2)
+[51201:2391690:1114/203229.948335:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.sto..rageService/global.
+[51201:2391690:1114/203229.948509:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.stora..torageService/*.
+[51201:2391690:1114/203229.948779:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for utility.stor..orageService/main.
+[51191:2391589:1114/203229.953934:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.954154:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.954167:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391643:1114/203229.954494:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Policy/User Policy": No such file or directory (2)
+[51191:2391643:1114/203229.954513:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Policy/Signing Key": No such file or directory (2)
+[51191:2391643:1114/203229.954523:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Policy/User Extension Install Policy": No such file or directory (2)
+[51191:2391643:1114/203229.954532:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Policy/User Extension Install Signing Key": No such file or directory (2)
+[51191:2391636:1114/203229.955378:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Widevine Content Decryption Module
+[51191:2391643:1114/203229.955393:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Subresource Filter Rules
+[51191:2391589:1114/203229.955764:VERBOSE1:components/component_updater/installer_policies/on_device_head_suggest_component_installer.cc:59] On Device Head Component will fetch model for locale: ENUS500000
+[51191:2391644:1114/203229.956280:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for OnDeviceHeadSuggest
+[51191:2391589:1114/203229.956301:VERBOSE1:chrome/browser/component_updater/trust_token_key_commitments_component_installer.cc:22] Registering Trust Token Key Commitments component.
+[51191:2391645:1114/203229.956306:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Optimization Hints
+[51191:2391646:1114/203229.956333:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Trust Token Key Commitments
+[51191:2391589:1114/203229.956349:VERBOSE1:chrome/browser/component_updater/first_party_sets_component_installer.cc:40] Registering Related Website Sets component.
+[51191:2391589:1114/203229.956386:VERBOSE1:chrome/browser/component_updater/privacy_sandbox_attestations_component_installer.cc:181] Registering Privacy Sandbox Attestations component
+[51191:2391589:1114/203229.956405:VERBOSE1:components/component_updater/installer_policies/actor_safety_lists_component_installer.cc:140] Registering Actor Safety Lists Component.
+[51191:2391647:1114/203229.956504:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Related Website Sets
+[51191:2391648:1114/203229.956522:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Privacy Sandbox Attestations
+[51191:2391725:1114/203229.956607:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Actor Safety Lists
+[51191:2391643:1114/203229.956713:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for History Search
+[51191:2391589:1114/203229.956717:VERBOSE1:chrome/browser/component_updater/indigo_component_installer.cc:131] Registering Indigo component.
+[51191:2391644:1114/203229.956723:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Certificate Error Assistant
+[51191:2391589:1114/203229.956746:VERBOSE1:chrome/browser/component_updater/file_type_policies_component_installer.cc:126] Registering File Type Policies component.
+[51191:2391645:1114/203229.956818:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Indigo
+[51191:2391589:1114/203229.956865:VERBOSE1:chrome/browser/component_updater/dictation_connector_component_installer.cc:185] Registering Dictation Connector component.
+[51191:2391727:1114/203229.956865:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for CRLSet
+[51191:2391726:1114/203229.956886:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for File Type Policies
+[51191:2391731:1114/203229.956937:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for PKI Metadata
+[51191:2391729:1114/203229.956941:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Safety Tips
+[51191:2391644:1114/203229.956973:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Crowd Deny
+[51191:2391732:1114/203229.956976:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Dictation Connector
+[51191:2391730:1114/203229.956991:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Zxcvbn Data Dictionaries
+[51191:2391646:1114/203229.956891:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for MEI Preload
+[51191:2391589:1114/203229.957377:VERBOSE1:chrome/browser/component_updater/translate_kit_component_installer.cc:211] Registering TranslateKit component.
+[51191:2391589:1114/203229.957517:VERBOSE1:chrome/browser/component_updater/wasm_tts_engine_component_installer.cc:306] Registering WASM TTS Engine component.
+[51191:2391726:1114/203229.957525:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Amount Extraction Heuristic Regexes
+[51191:2391644:1114/203229.957536:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for WASM TTS Engine
+[51191:2391589:1114/203229.957534:VERBOSE1:chrome/browser/component_updater/captcha_provider_component_installer.cc:174] Registering Captcha Provider component.
+[51191:2391728:1114/203229.956874:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Origin Trials
+[51191:2391648:1114/203229.956890:VERBOSE1:components/component_updater/component_installer.cc:333] Preinstalled component found for Privacy Sandbox Attestations at /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/PrivacySandboxAttestationsPreloaded with version 2025.7.18.0.
+[51191:2391643:1114/203229.957586:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for Captcha Providers
+[51191:2391589:1114/203229.957770:VERBOSE1:chrome/browser/component_updater/aim_eligibility_component_installer.cc:177] Uninstalling AIM Eligibility component.
+[51191:2391646:1114/203229.957777:VERBOSE1:components/component_updater/component_installer.cc:333] Preinstalled component found for MEI Preload at /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/MEIPreload with version 1.0.7.1652906823.
+[51191:2391636:1114/203229.958360:VERBOSE1:components/component_updater/component_installer.cc:333] Preinstalled component found for Widevine Content Decryption Module at /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/WidevineCdm with version 4.10.3112.0.
+[51191:2391643:1114/203229.958937:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for SODA Library
+[51191:2391643:1114/203229.959245:VERBOSE1:components/component_updater/component_installer.cc:514] StartRegistration for SODA en-US Models
+[51191:2391589:1114/203229.963323:VERBOSE1:chrome/browser/profiles/profile_manager.cc:1400] AddKeepAlive(Default, kBrowserWindow). keep_alives=[kWaitingForFirstBrowserWindow (1), kBrowserWindow (1)]
+[51191:2391589:1114/203229.963590:VERBOSE1:chrome/browser/profiles/profile_manager.cc:1482] ClearFirstBrowserWindowKeepAlive(Default). keep_alives=[kBrowserWindow (1)]
+[51191:2391589:1114/203229.967581:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.967592:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.973910:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.973927:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.973971:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.973988:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974029:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974034:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974039:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974043:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974343:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974349:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974359:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.974363:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.986668:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203229.986692:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.112713:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.120451:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.128583:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.128611:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51204:2391753:1114/203230.128602:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51204:2391753:1114/203230.128798:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51204:2391753:1114/203230.130122:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51191:2391589:1114/203230.142763:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.142789:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.142810:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.142820:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.142841:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.142850:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391589:1114/203230.145426:VERBOSE1:chrome/browser/enterprise/data_protection/data_protection_navigation_observer.cc:270] enterprise.data_protection: same document navigation: 0
+[51191:2391589:1114/203230.145443:VERBOSE1:chrome/browser/enterprise/data_protection/data_protection_navigation_observer.cc:272] enterprise.data_protection: URL to scan: http://127.0.0.1:59706/fixture
+[51191:2391589:1114/203230.146306:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51200:2391671:1114/203230.146632:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: http://127.0.0.1:59706/fixture
+[51191:2391589:1114/203230.149837:VERBOSE1:chrome/browser/ui/views/omnibox/omnibox_popup_closer.cc:73] Closing omnibox popup with reason: kRevertAll
+[51191:2391589:1114/203230.159728:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51191:2391636:1114/203230.174361:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/SessionStorage-journal": No such file or directory (2)
+[51191:2391636:1114/203230.174466:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/SessionStorage-wal": No such file or directory (2)
+[51191:2391636:1114/203230.174574:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/SessionStorage": No such file or directory (2)
+[51204:2391753:1114/203230.176352:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  0x11c020315e8
+  URL:
+  context_type:           WEBUI
+  effective extension id: (none)
+  effective context type: WEBUI
+[51204:2391753:1114/203230.176745:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  (nil)
+  URL:
+  context_type:           UNSPECIFIED
+  effective extension id: (none)
+  effective context type: UNSPECIFIED
+[51204:2391753:1114/203230.177318:VERBOSE1:extensions/renderer/dispatcher.cc:487] Num tracked contexts: 1
+[51207:2391769:1114/203230.177210:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51207:2391769:1114/203230.177438:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51206:2391768:1114/203230.177330:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51206:2391768:1114/203230.177597:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51207:2391769:1114/203230.178433:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51206:2391768:1114/203230.179378:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51204:2391753:1114/203230.208002:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/lit/v3_0/lit.rollup.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208256:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/load_time_data.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208271:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/cr.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208279:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208304:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://webui-toolbar.top-chrome/strings.m.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208948:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/assert.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208963:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/promise_resolver.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.208990:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/assert.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.209085:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/load_time_data.js\" skips prefix match because of non-special URL scheme"
+[51191:2391589:1114/203230.222526:VERBOSE1:chrome/browser/profiles/profile_manager.cc:1400] AddKeepAlive(Default, kHistoryMenuBridge). keep_alives=[kBrowserWindow (1), kHistoryMenuBridge (1)]
+[51191:2391589:1114/203230.222548:VERBOSE1:chrome/browser/profiles/profile_manager.cc:1400] AddKeepAlive(Default, kHistoryMenuBridge). keep_alives=[kBrowserWindow (1), kHistoryMenuBridge (2)]
+[51200:2391671:1114/203230.269201:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: http://clients2.google.com/time/1/current?cup2key=10:CtufSeqFAyvucKfhWHNf7RbTMJ8YLMn94TmpqVHLTus&cup2hreq=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+[51191:2391589:1114/203230.271739:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Optimization Guide On DeviceModels Manifest
+[51191:2391589:1114/203230.271776:VERBOSE1:components/component_updater/component_updater_service.cc:177] CrxUpdateService starting up. First update attempt will take place in 60 s seconds. Next update attempt will take place in 18000 s seconds.
+[51200:2391671:1114/203230.272183:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard&laf=b64bin
+[51191:2391589:1114/203230.321576:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Subresource Filter Rules
+[51191:2391589:1114/203230.321621:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Optimization Hints
+[51191:2391589:1114/203230.321635:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for OnDeviceHeadSuggest
+[51191:2391589:1114/203230.321644:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Trust Token Key Commitments
+[51191:2391589:1114/203230.321658:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Certificate Error Assistant
+[51191:2391589:1114/203230.321666:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Related Website Sets
+[51191:2391589:1114/203230.321676:VERBOSE1:chrome/browser/component_updater/first_party_sets_component_installer.cc:45] Received Related Website Sets
+[51191:2391589:1114/203230.321720:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for History Search
+[51191:2391589:1114/203230.321731:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Actor Safety Lists
+[51191:2391589:1114/203230.321740:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for PKI Metadata
+[51191:2391589:1114/203230.321747:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for CRLSet
+[51191:2391589:1114/203230.321766:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Indigo
+[51191:2391589:1114/203230.321775:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for File Type Policies
+[51191:2391589:1114/203230.321781:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Crowd Deny
+[51191:2391589:1114/203230.321787:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Dictation Connector
+[51191:2391589:1114/203230.321795:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Safety Tips
+[51191:2391589:1114/203230.321801:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Zxcvbn Data Dictionaries
+[51191:2391589:1114/203230.321810:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Amount Extraction Heuristic Regexes
+[51191:2391589:1114/203230.321820:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for WASM TTS Engine
+[51191:2391589:1114/203230.321826:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Origin Trials
+[51191:2391589:1114/203230.321832:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Privacy Sandbox Attestations
+[51191:2391589:1114/203230.321838:VERBOSE1:components/component_updater/component_installer.cc:623] Component ready, version 2025.7.18.0 in /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/PrivacySandboxAttestationsPreloaded
+[51191:2391589:1114/203230.321863:VERBOSE1:chrome/browser/component_updater/privacy_sandbox_attestations_component_installer.cc:112] Privacy Sandbox Attestations Component ready, version 2025.7.18.0 in /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/PrivacySandboxAttestationsPreloaded
+[51191:2391589:1114/203230.321871:VERBOSE1:chrome/browser/component_updater/privacy_sandbox_attestations_component_installer.cc:188] Received privacy sandbox attestations file
+[51191:2391589:1114/203230.321891:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Captcha Providers
+[51191:2391589:1114/203230.321899:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for MEI Preload
+[51191:2391589:1114/203230.321904:VERBOSE1:components/component_updater/component_installer.cc:623] Component ready, version 1.0.7.1652906823 in /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/MEIPreload
+[51191:2391589:1114/203230.321914:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for Widevine Content Decryption Module
+[51191:2391589:1114/203230.321919:VERBOSE1:components/component_updater/component_installer.cc:623] Component ready, version 4.10.3112.0 in /Users/corrin/Library/Caches/ms-playwright/chromium-1247/chrome-mac-arm64/Google Chrome for Testing.app/Contents/Frameworks/Google Chrome for Testing Framework.framework/Versions/155.0.8059.12/Libraries/WidevineCdm
+[51191:2391589:1114/203230.321930:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for SODA Library
+[51191:2391589:1114/203230.321939:VERBOSE1:components/component_updater/component_installer.cc:585] FinishRegistration for SODA en-US Models
+[51202:2391691:1114/203230.326583:VERBOSE1:base/metrics/statistics_recorder.cc:631] Collections of all histograms
+Histogram: ChildProcess.BindHostReceiver.BatchSize recorded 1 samples, mean = 5.0 (flags = 0x41)
+0  ...
+5  -O                                                                        (1 = 100.0%) {0.0%}
+6  ...
+
+Histogram: HeapProfiling.InProcess.Enabled recorded 1 samples, mean = 0.0 (flags = 0x41)
+0  -O                                                                        (1 = 100.0%)
+1  ...
+
+Histogram: HeapProfiling.InProcess.Enabled.Utility recorded 1 samples, mean = 0.0 (flags = 0x41)
+0  -O                                                                        (1 = 100.0%)
+1  ...
+
+Histogram: Memory.PartitionAlloc.PartitionRoot.ExtrasSize recorded 1 samples, mean = 8.0 (flags = 0x41)
+0  ...
+8  -O                                                                        (1 = 100.0%) {0.0%}
+9  ...
+
+Histogram: Mojo.EndToEndLatencyUs.ChildIOThread recorded 0 samples (flags = 0x41)
+0 ...
+
+Histogram: Security.GwpAsan.Activated.Malloc.Utility recorded 1 samples, mean = 0.0 (flags = 0x41)
+0  -O                                                                        (1 = 100.0%)
+1  ...
+
+Histogram: Security.GwpAsan.Activated.PartitionAlloc.Utility recorded 1 samples, mean = 0.0 (flags = 0x41)
+0  -O                                                                        (1 = 100.0%)
+1  ...
+
+Histogram: Startup.LoadTime.RecordedProcessCreation recorded 1 samples, mean = 1.0 (flags = 0x1)
+0  O                                                                         (0 = 0.0%)
+1  -O                                                                        (1 = 100.0%) {0.0%}
+2  O                                                                         (0 = 0.0%) {100.0%}
+
+Histogram: Tracing.Init.InitTracing recorded 1 samples, mean = 0.0 (flags = 0x41)
+0  -O                                                                        (1 = 100.0%)
+1  ...
+
+Histogram: Tracing.Init.Perfetto.Initialize recorded 1 samples, mean = 0.0 (flags = 0x41)
+0  -O                                                                        (1 = 100.0%)
+1  ...
+
+Histogram: UMA.ChildProcess.Ping.SharedMemorySetUp recorded 1 samples, mean = 1.0 (flags = 0x41)
+0  O                                                                         (0 = 0.0%)
+1  -O                                                                        (1 = 100.0%) {0.0%}
+2  ...
+
+Histogram: UMA.PersistentAllocator.EarlyHistograms.UtilityMetrics recorded 1 samples, mean = 1.0 (flags = 0x41)
+0  O                                                                         (0 = 0.0%)
+1  -O                                                                        (1 = 100.0%) {0.0%}
+2  ...
+
+Histogram: UMA.PersistentAllocator.UtilityMetrics.UsedPct recorded 0 samples (flags = 0x41)
+0 ...
+
+Histogram: Variations.FeatureAccess recorded 50 samples (flags = 0x41)
+-2117579521 -O                                                                        (1 = 2.0%)
+-1906867679 -O                                                                        (1 = 2.0%)
+-1905886587 -O                                                                        (1 = 2.0%)
+-1728976901 -O                                                                        (1 = 2.0%)
+-1711317086 -O                                                                        (1 = 2.0%)
+-1668170836 -O                                                                        (1 = 2.0%)
+-1650293885 -O                                                                        (1 = 2.0%)
+-1288419188 -O                                                                        (1 = 2.0%)
+-1195638501 -O                                                                        (1 = 2.0%)
+-1116876432 -O                                                                        (1 = 2.0%)
+-1049192801 -O                                                                        (1 = 2.0%)
+-956553049  -O                                                                        (1 = 2.0%)
+-723866759  -O                                                                        (1 = 2.0%)
+-717224835  -O                                                                        (1 = 2.0%)
+-710519982  -O                                                                        (1 = 2.0%)
+-706609917  -O                                                                        (1 = 2.0%)
+-632734404  -O                                                                        (1 = 2.0%)
+-614860742  -O                                                                        (1 = 2.0%)
+-516599012  -O                                                                        (1 = 2.0%)
+-494086340  -O                                                                        (1 = 2.0%)
+-456403257  -O                                                                        (1 = 2.0%)
+-406115708  -O                                                                        (1 = 2.0%)
+-382056976  -O                                                                        (1 = 2.0%)
+-356022092  -O                                                                        (1 = 2.0%)
+-203688515  -O                                                                        (1 = 2.0%)
+-202553235  -O                                                                        (1 = 2.0%)
+-151665342  -O                                                                        (1 = 2.0%)
+-108627637  -O                                                                        (1 = 2.0%)
+41534857    -O                                                                        (1 = 2.0%)
+170464012   -O                                                                        (1 = 2.0%)
+492662271   -O                                                                        (1 = 2.0%)
+621831742   -O                                                                        (1 = 2.0%)
+679544893   -O                                                                        (1 = 2.0%)
+912328508   -O                                                                        (1 = 2.0%)
+970795042   -O                                                                        (1 = 2.0%)
+1078028982  -O                                                                        (1 = 2.0%)
+1210942874  -O                                                                        (1 = 2.0%)
+1265242671  -O                                                                        (1 = 2.0%)
+1322026317  -O                                                                        (1 = 2.0%)
+1411018442  -O                                                                        (1 = 2.0%)
+1428160704  -O                                                                        (1 = 2.0%)
+1495121320  -O                                                                        (1 = 2.0%)
+1506130378  -O                                                                        (1 = 2.0%)
+1676607800  -O                                                                        (1 = 2.0%)
+1684658042  -O                                                                        (1 = 2.0%)
+1691859835  -O                                                                        (1 = 2.0%)
+1924857150  -O                                                                        (1 = 2.0%)
+1977291722  -O                                                                        (1 = 2.0%)
+2014181330  -O                                                                        (1 = 2.0%)
+2040130620  -O                                                                        (1 = 2.0%)
+
+Histogram: Variations.Limits.VariationKeySize.Default recorded 3 samples, mean = 2.0 (flags = 0x41)
+0  ...
+2  ---O                                                                      (3 = 100.0%) {0.0%}
+3  ...
+
+
+[51200:2391671:1114/203230.331502:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://www.google.com/async/folae?async=_fmt:pb&udm=50&client_locale=en-US&client_country=us
+[51191:2391589:1114/203230.332625:VERBOSE1:chrome/browser/profiles/profile_manager.cc:1461] RemoveKeepAlive(Default, kHistoryMenuBridge). keep_alives=[kBrowserWindow (1), kHistoryMenuBridge (1)]
+[51191:2391589:1114/203230.332672:VERBOSE1:chrome/browser/component_updater/widevine_cdm_component_installer.cc:93] Registering Widevine CDM 4.10.3112.0 with Chrome
+[51191:2391589:1114/203230.332859:VERBOSE1:components/privacy_sandbox/privacy_sandbox_attestations/privacy_sandbox_attestations.cc:444] Parsed Privacy Sandbox Attestation list version: 2025.7.18.0
+[51191:2391589:1114/203230.332870:VERBOSE1:components/privacy_sandbox/privacy_sandbox_attestations/privacy_sandbox_attestations.cc:446] Number of attestation entries: 263
+[51204:2391753:1114/203230.335295:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  0x11c02151830
+  URL:
+  context_type:           WEBUI
+  effective extension id: (none)
+  effective context type: WEBUI
+[51204:2391753:1114/203230.338774:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  (nil)
+  URL:
+  context_type:           UNSPECIFIED
+  effective extension id: (none)
+  effective context type: UNSPECIFIED
+[51204:2391753:1114/203230.339479:VERBOSE1:extensions/renderer/dispatcher.cc:487] Num tracked contexts: 2
+[51191:2391589:1114/203230.339600:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:262] Acquiring <PartitionedLockId>{id: 0x31, partition: 0} for SynchronizeInstalledApps@chrome/browser/web_applications/externally_managed_app_manager.cc:186
+[51191:2391644:1114/203230.339618:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Web Applications/Logs": No such file or directory (2)
+[51191:2391589:1114/203230.342605:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:243] All locks acquired for SynchronizeInstalledApps@chrome/browser/web_applications/externally_managed_app_manager.cc:186
+[51191:2391589:1114/203230.344246:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Session.TotalDuration
+[51204:2391753:1114/203230.344358:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  0x11c0215b888
+  URL:
+  context_type:           WEBUI
+  effective extension id: (none)
+  effective context type: WEBUI
+[51191:2391589:1114/203230.346564:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Commerce.PriceDrops.ActiveTabNavigationComplete.IsProductDetailPage
+[51191:2391589:1114/203230.346585:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing Autofill_PolledCreditCardSuggestions
+[51191:2391589:1114/203230.346595:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing IOS.ParcelTracking.Tracked.AutoTrack
+[51191:2391589:1114/203230.346602:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Omnibox.SuggestionUsed.ClientSummarizedResultType
+[51191:2391589:1114/203230.346613:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing MetadataWriter
+[51204:2391753:1114/203230.346630:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  (nil)
+  URL:
+  context_type:           UNSPECIFIED
+  effective extension id: (none)
+  effective context type: UNSPECIFIED
+[51191:2391589:1114/203230.346642:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Blink.FedCm.AccountsDialogShown
+[51191:2391589:1114/203230.346661:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Blink.FedCm.Status.RequestIdToken
+[51191:2391589:1114/203230.346681:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Blink.FedCm.CancelReason
+[51204:2391753:1114/203230.346692:VERBOSE1:extensions/renderer/dispatcher.cc:487] Num tracked contexts: 3
+[51191:2391589:1114/203230.346985:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Blink.FedCm.IsSignInUser
+[51191:2391589:1114/203230.346998:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Sync.DeviceCount2
+[51191:2391589:1114/203230.347005:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Sync.DeviceCount2.Phone
+[51191:2391589:1114/203230.347010:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Sync.DeviceCount2.Desktop
+[51191:2391589:1114/203230.347014:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Sync.DeviceCount2.Tablet
+[51191:2391589:1114/203230.347018:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing MobileBookmarkManagerOpen
+[51191:2391589:1114/203230.347022:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing NewTabPage.MostVisited.Clicked
+[51191:2391589:1114/203230.347026:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing TabGroup.Created.OpenInNewTab
+[51191:2391589:1114/203230.347031:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing Android.HistoryPage.OpenItem
+[51191:2391589:1114/203230.347036:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:54] Segmentation platform started observing MobileMenuRecentTabs
+[51191:2391589:1114/203230.347042:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing PasswordManager.ManagePasswordsReferrer
+[51191:2391589:1114/203230.347046:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing PasswordManager.ProfileStore.TotalAccountsHiRes3.WithScheme.Https
+[51191:2391589:1114/203230.347050:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing PasswordManager.FillingAssistance
+[51191:2391589:1114/203230.347058:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing PasswordManager.SavedPasswordIsGenerated
+[51191:2391589:1114/203230.347064:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing PasswordManager.SaveUIDismissalReason
+[51191:2391589:1114/203230.347069:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing PasswordManager.SaveUIDismissalReason
+[51191:2391589:1114/203230.347073:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing IOS.CredentialExtension.IsEnabled.Startup
+[51191:2391589:1114/203230.347080:VERBOSE1:components/segmentation_platform/internal/signals/signal_filter_processor.cc:61] Segmentation platform started observing Session.TotalDuration
+[51191:2391589:1114/203230.351509:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:286] Releasing <PartitionedLockId>{id: 0x31, partition: 0} requested by SynchronizeInstalledApps@chrome/browser/web_applications/externally_managed_app_manager.cc:186
+[51191:2391589:1114/203230.351538:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:318] Acquiring <PartitionedLockId>{id: 0x31, partition: 0} for ScheduleAllFixes@chrome/browser/web_applications/generated_icon_fix_manager.cc:79
+[51191:2391589:1114/203230.351549:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:243] All locks acquired for ScheduleAllFixes@chrome/browser/web_applications/generated_icon_fix_manager.cc:79
+[51191:2391589:1114/203230.354955:VERBOSE1:components/device_event_log/device_event_log_impl.cc:214] [20:32:30.349] Geolocation: DEBUG: location_provider_manager.cc:103 LocationProviderManager::LocationProviderManager: provider_manager_mode_ is initialized to kHybridPlatform
+[51191:2391589:1114/203230.356732:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:286] Releasing <PartitionedLockId>{id: 0x31, partition: 0} requested by ScheduleAllFixes@chrome/browser/web_applications/generated_icon_fix_manager.cc:79
+[51191:2391589:1114/203230.359608:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:318] Acquiring <PartitionedLockId>{id: 0x31, partition: 0} for OnSyncBridgeReady@chrome/browser/web_applications/web_app_provider.cc:565
+[51191:2391589:1114/203230.359620:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:243] All locks acquired for OnSyncBridgeReady@chrome/browser/web_applications/web_app_provider.cc:565
+[51200:2391671:1114/203230.362733:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:kxXf8PIY0efF5QdSqqEMzvw3iiNVYOvEwq1t-MHjhgE&cup2hreq=6936a7f46d57b9c46c524f81fc8d4b78c5a0abd1f90ee7a2edc7a1518339758d
+[51191:2391589:1114/203230.363947:VERBOSE1:chrome/browser/web_applications/locks/partitioned_lock_manager.cc:286] Releasing <PartitionedLockId>{id: 0x31, partition: 0} requested by OnSyncBridgeReady@chrome/browser/web_applications/web_app_provider.cc:565
+[51204:2391753:1114/203230.363947:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/load_time_data.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364111:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/lit/v3_0/lit.rollup.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364121:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364130:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/string16.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364141:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/time.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364148:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/url/mojom/url.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364155:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/cr.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364160:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://omnibox-popup.top-chrome/strings.m.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.364166:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/cr_components/color_change_listener/color_change_listener.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51191:2391589:1114/203230.364867:VERBOSE1:components/device_event_log/device_event_log_impl.cc:214] [20:32:30.364] Geolocation: DEBUG: geolocation_provider_impl.cc:371 Stop provider.
+[51204:2391753:1114/203230.365066:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/load_time_data.js\" skips prefix match because of non-special URL scheme"
+[51191:2391589:1114/203230.367523:VERBOSE1:components/device_event_log/device_event_log_impl.cc:214] [20:32:30.364] Geolocation: DEBUG: location_provider_manager.cc:184 LocationProviderManager::StopProvider: Resetting provider_manager_mode_ to kHybridPlatform
+[51204:2391753:1114/203230.367538:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/lit/v3_0/lit.rollup.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367552:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367561:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/string16.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367570:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/time.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367577:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/url/mojom/url.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367584:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/cr.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367590:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://omnibox-popup.top-chrome/strings.m.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.367597:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/cr_components/color_change_listener/color_change_listener.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.368488:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/assert.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.368715:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/assert.js\" skips prefix match because of non-special URL scheme"
+[51191:2391589:1114/203230.368871:VERBOSE1:components/update_client/request_sender.cc:338] Request completed from url: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:kxXf8PIY0efF5QdSqqEMzvw3iiNVYOvEwq1t-MHjhgE&cup2hreq=6936a7f46d57b9c46c524f81fc8d4b78c5a0abd1f90ee7a2edc7a1518339758d
+[51204:2391753:1114/203230.372782:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/promise_resolver.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.373382:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.373397:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/big_buffer.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.373416:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/string16.mojom-converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.373424:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/string16_converter.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.373465:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/load_time_data.js\" skips prefix match because of non-special URL scheme"
+[51191:2391589:1114/203230.375484:VERBOSE1:components/update_client/update_checker.cc:300] RequestSender failed -105
+[51204:2391753:1114/203230.377803:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.378280:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/url/mojom/url.mojom-converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.378295:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/url/mojom/url_converter.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.378340:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.378350:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/time.mojom-converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.378357:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/time_converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.378398:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.379507:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.382699:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/big_buffer.mojom-webui.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.382713:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/string16.mojom-converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.382722:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/string16_converter.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.382768:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/assert.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.382994:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383005:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/time.mojom-converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383021:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/mojom/base/time_converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383052:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383064:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/url/mojom/url.mojom-converters.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383072:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/url/mojom/url_converter.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383103:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/assert.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383111:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/promise_resolver.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383139:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/js/load_time_data.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.383169:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51191:2391644:1114/203230.383386:VERBOSE1:net/disk_cache/simple/simple_index_file.cc:624] Simple Cache Index is being restored from disk.
+[51204:2391753:1114/203230.384165:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51191:2391644:1114/203230.386573:VERBOSE1:base/files/file_util_posix.cc:314] Cannot stat "/private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/chromium-profile/Default/Service Worker/ScriptCache/index-dir/the-real-index": No such file or directory (2)
+[51204:2391753:1114/203230.386614:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.386699:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.386753:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51191:2391636:1114/203230.390315:VERBOSE1:content/browser/loader/file_url_loader_factory.cc:477] FileURLLoader::Start: file:///private/var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-ai-browser-17_q2igt/extension/service-worker.js
+[51191:2391589:1114/203230.391374:VERBOSE1:components/component_updater/component_updater_service.cc:507] Update completed with error 5
+[51191:2391589:1114/203230.391407:VERBOSE1:chrome/browser/component_updater/optimization_guide_on_device_model_installer.cc:445] Failed to update on-device model component with error 5
+[51200:2391671:1114/203230.391564:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:FMyCBW1H8MMbWfG6GPa2zPT2xlQLGF-FP-KNDE89EIA&cup2hreq=22bbab030aa754d0ade1a1cab425e72d96b3fe34aa813c1a5d6e0f3f6df46f95
+[51191:2391589:1114/203230.391782:VERBOSE1:components/update_client/request_sender.cc:338] Request completed from url: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:FMyCBW1H8MMbWfG6GPa2zPT2xlQLGF-FP-KNDE89EIA&cup2hreq=22bbab030aa754d0ade1a1cab425e72d96b3fe34aa813c1a5d6e0f3f6df46f95
+[51191:2391589:1114/203230.391807:VERBOSE1:components/update_client/update_checker.cc:300] RequestSender failed -105
+[51191:2391589:1114/203230.392018:VERBOSE1:components/component_updater/component_updater_service.cc:507] Update completed with error 5
+[51191:2391589:1114/203230.392117:ERROR:chrome/browser/component_updater/soda_component_installer.cc:100] On demand update of the SODA component failed with error: 5
+[51200:2391671:1114/203230.392264:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:f39mCTCa3wrEbEIx9sFXAace21WWxSSaFJtx0bL28v4&cup2hreq=5364bbf7793a08b824241b6d3957a279d014d4602e50d544061e99297e53ddeb
+[51191:2391589:1114/203230.392333:VERBOSE1:components/update_client/request_sender.cc:338] Request completed from url: https://update.googleapis.com/service/update2/json?cup2key=ML-DSA-44-16:f39mCTCa3wrEbEIx9sFXAace21WWxSSaFJtx0bL28v4&cup2hreq=5364bbf7793a08b824241b6d3957a279d014d4602e50d544061e99297e53ddeb
+[51191:2391589:1114/203230.392359:VERBOSE1:components/update_client/update_checker.cc:300] RequestSender failed -105
+[51191:2391589:1114/203230.392393:VERBOSE1:components/component_updater/component_updater_service.cc:507] Update completed with error 5
+[51191:2391589:1114/203230.392400:ERROR:chrome/browser/component_updater/soda_language_pack_component_installer.cc:86] On demand update of the SODA language component failed with error: 5
+[51191:2391589:1114/203230.400404:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51208:2391840:1114/203230.414370:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51208:2391840:1114/203230.414592:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51208:2391840:1114/203230.415267:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51204:2391753:1114/203230.419040:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.419469:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.419554:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51204:2391753:1114/203230.419610:VERBOSE1:third_party/blink/renderer/core/script/modulator_impl_base.cc:142] "Import Map: \"chrome://resources/mojo/mojo/public/js/bindings.js\" skips prefix match because of non-special URL scheme"
+[51209:2391841:1114/203230.421957:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51209:2391841:1114/203230.422352:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51210:2391842:1114/203230.422144:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51210:2391842:1114/203230.422392:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51209:2391841:1114/203230.423390:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51210:2391842:1114/203230.423455:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51191:2391589:1114/203230.433225:VERBOSE1:components/signin/internal/identity_manager/mutable_profile_oauth2_token_service_delegate.cc:461] MutablePO2TS::RefreshTokenIsAvailable
+[51208:2391884:1114/203230.439292:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           nkeimhogjdpnpccoofpliimaahmaaome
+  frame:                  (nil)
+  URL:
+  context_type:           BLESSED_EXTENSION
+  effective extension id: nkeimhogjdpnpccoofpliimaahmaaome
+  effective context type: BLESSED_EXTENSION
+[51208:2391884:1114/203230.440457:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  (nil)
+  URL:
+  context_type:           UNSPECIFIED
+  effective extension id: (none)
+  effective context type: UNSPECIFIED
+[51210:2391890:1114/203230.442748:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           gfoncphelbnhancjlplelbogdgbekimj
+  frame:                  (nil)
+  URL:
+  context_type:           BLESSED_EXTENSION
+  effective extension id: gfoncphelbnhancjlplelbogdgbekimj
+  effective context type: BLESSED_EXTENSION
+[51210:2391890:1114/203230.443002:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  (nil)
+  URL:
+  context_type:           UNSPECIFIED
+  effective extension id: (none)
+  effective context type: UNSPECIFIED
+[51209:2391889:1114/203230.444862:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           glbjnfimcajjenihimblfaponejbkoph
+  frame:                  (nil)
+  URL:
+  context_type:           BLESSED_EXTENSION
+  effective extension id: glbjnfimcajjenihimblfaponejbkoph
+  effective context type: BLESSED_EXTENSION
+[51209:2391889:1114/203230.445165:VERBOSE1:extensions/renderer/script_context.cc:150] Created context:
+  extension id:           (none)
+  frame:                  (nil)
+  URL:
+  context_type:           UNSPECIFIED
+  effective extension id: (none)
+  effective context type: UNSPECIFIED
+[51191:2391589:1114/203230.548299:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:136] GetSegmentResult: segment=OPTIMIZATION_TARGET_SEGMENTATION_DEVICE_SWITCHER ignoring DB score, executing model.
+[51191:2391589:1114/203230.548349:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_DEVICE_SWITCHER server segment info not available
+[51191:2391589:1114/203230.548359:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_DEVICE_SWITCHER failed to get database model score, trying default model.
+[51191:2391589:1114/203231.024012:VERBOSE1:chrome/browser/profiles/profile_manager.cc:1461] RemoveKeepAlive(Default, kHistoryMenuBridge). keep_alives=[kBrowserWindow (1)]
+[51200:2391671:1114/203234.898480:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203234.899317:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51251:2392257:1114/203235.183592:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/global.
+[51251:2392257:1114/203235.183936:VERBOSE1:base/allocator/scheduler_loop_quarantine_config.cc:199] No entry found for renderer/*.
+[51251:2392257:1114/203235.184618:INFO:third_party/webrtc/rtc_base/cpu_info.cc:77] Available number of cores: 12
+[51191:2391589:1114/203235.348892:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT does not have a segment info.
+[51191:2391589:1114/203235.348925:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT failed to get score from database, executing server model.
+[51191:2391589:1114/203235.348934:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT server segment info not available
+[51191:2391589:1114/203235.348941:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.348948:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT has expired or unavailable result.
+[51191:2391589:1114/203235.348954:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT failed to get database model score, trying default model.
+[51191:2391589:1114/203235.348961:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:295] ExecuteModelAndGetScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_CHROME_LOW_USER_ENGAGEMENT signal collection not met
+[51191:2391589:1114/203235.348968:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER does not have a segment info.
+[51191:2391589:1114/203235.348974:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER failed to get score from database, executing server model.
+[51191:2391589:1114/203235.348979:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER server segment info not available
+[51191:2391589:1114/203235.348986:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.348992:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER has expired or unavailable result.
+[51191:2391589:1114/203235.348997:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER failed to get database model score, trying default model.
+[51191:2391589:1114/203235.349002:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:295] ExecuteModelAndGetScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SEARCH_USER signal collection not met
+[51191:2391589:1114/203235.349008:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER does not have a segment info.
+[51191:2391589:1114/203235.349012:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER failed to get score from database, executing server model.
+[51191:2391589:1114/203235.349017:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER server segment info not available
+[51191:2391589:1114/203235.349021:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.349025:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER has expired or unavailable result.
+[51191:2391589:1114/203235.349029:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER failed to get database model score, trying default model.
+[51191:2391589:1114/203235.349069:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=CROSS_DEVICE_USER_SEGMENT does not have a segment info.
+[51191:2391589:1114/203235.349081:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=CROSS_DEVICE_USER_SEGMENT failed to get score from database, executing server model.
+[51191:2391589:1114/203235.349085:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=CROSS_DEVICE_USER_SEGMENT server segment info not available
+[51191:2391589:1114/203235.349090:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=CROSS_DEVICE_USER_SEGMENT failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.349094:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=CROSS_DEVICE_USER_SEGMENT has expired or unavailable result.
+[51191:2391589:1114/203235.349098:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=CROSS_DEVICE_USER_SEGMENT failed to get database model score, trying default model.
+[51191:2391589:1114/203235.349105:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:295] ExecuteModelAndGetScore: segment=CROSS_DEVICE_USER_SEGMENT signal collection not met
+[51191:2391589:1114/203235.349113:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=RESUME_HEAVY_USER_SEGMENT does not have a segment info.
+[51191:2391589:1114/203235.349120:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=RESUME_HEAVY_USER_SEGMENT failed to get score from database, executing server model.
+[51191:2391589:1114/203235.349127:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=RESUME_HEAVY_USER_SEGMENT server segment info not available
+[51191:2391589:1114/203235.349131:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=RESUME_HEAVY_USER_SEGMENT failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.349136:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=RESUME_HEAVY_USER_SEGMENT has expired or unavailable result.
+[51191:2391589:1114/203235.349140:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=RESUME_HEAVY_USER_SEGMENT failed to get database model score, trying default model.
+[51191:2391589:1114/203235.349147:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:295] ExecuteModelAndGetScore: segment=RESUME_HEAVY_USER_SEGMENT signal collection not met
+[51191:2391636:1114/203235.349148:VERBOSE1:components/segmentation_platform/internal/database/ukm_database_backend.cc:355] Output from SQL query SELECT IFNULL(COUNT(metric_value),0)FROM uma_metrics WHERE metric_hash='1A94D82447638877' AND profile_id=? AND type=? AND metric_value IN(1)AND event_timestamp BETWEEN ? AND ? Bind values: 0:2409820687 1:2 2:2026-11-08 04:32:35.349038 UTC 3:2026-11-15 04:32:35.349038 UTC  Result: 0.000000,
+[51191:2391589:1114/203235.349166:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=PASSWORD_MANAGER_USER does not have a segment info.
+[51191:2391589:1114/203235.349201:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=PASSWORD_MANAGER_USER failed to get score from database, executing server model.
+[51191:2391589:1114/203235.349211:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=PASSWORD_MANAGER_USER server segment info not available
+[51191:2391589:1114/203235.349217:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=PASSWORD_MANAGER_USER failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.349223:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=PASSWORD_MANAGER_USER has expired or unavailable result.
+[51191:2391589:1114/203235.349231:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=PASSWORD_MANAGER_USER failed to get database model score, trying default model.
+[51191:2391636:1114/203235.349236:VERBOSE1:components/segmentation_platform/internal/database/ukm_database_backend.cc:355] Output from SQL query SELECT IFNULL(COUNT(metric_value),0)FROM uma_metrics WHERE metric_hash='8A5076C9026398BD' AND profile_id=? AND type=? AND event_timestamp BETWEEN ? AND ? Bind values: 0:2409820687 1:1 2:2026-11-08 04:32:35.349038 UTC 3:2026-11-15 04:32:35.349038 UTC  Result: 0.000000,
+[51191:2391589:1114/203235.349240:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:295] ExecuteModelAndGetScore: segment=PASSWORD_MANAGER_USER signal collection not met
+[51191:2391589:1114/203235.349274:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:226] GetCachedModelScore: segment=CHROME_USER_ENGAGEMENT does not have a segment info.
+[51191:2391589:1114/203235.349280:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:172] OnGotModelScore: segment=CHROME_USER_ENGAGEMENT failed to get score from database, executing server model.
+[51191:2391589:1114/203235.349284:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:277] ExecuteModelAndGetScore: segment=CHROME_USER_ENGAGEMENT server segment info not available
+[51191:2391589:1114/203235.349289:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:201] OnGotModelScore: segment=CHROME_USER_ENGAGEMENT failed to get score from executing server model, getting score from default model from db.
+[51191:2391589:1114/203235.349294:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:240] GetCachedModelScore: segment=CHROME_USER_ENGAGEMENT has expired or unavailable result.
+[51191:2391589:1114/203235.349299:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:210] OnGotModelScore: segment=CHROME_USER_ENGAGEMENT failed to get database model score, trying default model.
+[51191:2391636:1114/203235.349303:VERBOSE1:components/segmentation_platform/internal/database/ukm_database_backend.cc:355] Output from SQL query SELECT COALESCE((SELECT metric_value FROM uma_metrics WHERE metric_hash='ED7CFEC70BF9942D' AND profile_id=? AND type=? AND event_timestamp BETWEEN ? AND ? ORDER BY event_timestamp DESC,id DESC LIMIT 1),0.000000) Bind values: 0:2409820687 1:3 2:2026-11-08 04:32:35.349038 UTC 3:2026-11-15 04:32:35.349038 UTC  Result: 0.000000,
+[51191:2391589:1114/203235.349304:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:295] ExecuteModelAndGetScore: segment=CHROME_USER_ENGAGEMENT signal collection not met
+[51191:2391589:1114/203235.349371:VERBOSE1:components/segmentation_platform/internal/execution/model_executor_impl.cc:191] Segmentation model input:  feature 0: 0 feature 1: 0 feature 2: 0 feature 3: 0 for segment OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER
+[51191:2391589:1114/203235.349392:VERBOSE1:components/segmentation_platform/internal/execution/model_executor_impl.cc:220] Segmentation model result:  output 0: 0 for segment OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER
+[51191:2391589:1114/203235.349405:VERBOSE1:components/segmentation_platform/internal/execution/model_executor_impl.cc:278] Model: OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER version: 3 execution status: 0, output size: 1
+[51191:2391589:1114/203235.349418:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:29] ComputeDiscreteMapping: segment=: result=0, rank=0
+[51191:2391589:1114/203235.349423:VERBOSE1:components/segmentation_platform/internal/selection/segment_result_provider.cc:359] OnModelExecuted: Default model executed successfully. Result: PredictionResult: timestamp: 13439190755349416 result 0: 0 for segment OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER
+[51191:2391589:1114/203235.349754:VERBOSE1:components/segmentation_platform/internal/database/segment_info_database.cc:208] SaveSegmentResult: saving: PredictionResult: timestamp: 13439190755349416 result 0: 0 for segment id: OPTIMIZATION_TARGET_SEGMENTATION_SHOPPING_USER
+[51191:2391589:1114/203235.349786:VERBOSE1:components/segmentation_platform/internal/database/cached_result_writer.cc:30] CachedResultWriter updating prefs with new result: PredictionResult: timestamp: 13439190755349416 result 0: 0 for segmentation key: shopping_user
+[51200:2391671:1114/203235.730543:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203235.767537:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203237.109208:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203237.197191:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203239.150860:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203239.292533:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203241.917554:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203242.550845:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203245.988341:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203246.788826:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203253.044317:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51200:2391671:1114/203254.321650:VERBOSE1:net/base/network_delegate.cc:38] NetworkDelegate::NotifyBeforeURLRequest: https://dns.google/dns-query?dns=AAABAAABAAAAAAABA3d3dwdnc3RhdGljA2NvbQAAAQABAAApEAAAAAAAAFQADABQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+[51208:2391884:1114/203300.452870:VERBOSE1:extensions/renderer/script_context.cc:163] Destroyed context for extension
+  extension id: nkeimhogjdpnpccoofpliimaahmaaome
+  effective extension id: nkeimhogjdpnpccoofpliimaahmaaome
+[51208:2391884:1114/203300.452915:VERBOSE1:extensions/renderer/script_context.cc:163] Destroyed context for extension
+  extension id:
+  effective extension id:
+[51209:2391889:1114/203300.454519:VERBOSE1:extensions/renderer/script_context.cc:163] Destroyed context for extension
+  extension id: glbjnfimcajjenihimblfaponejbkoph
+  effective extension id: glbjnfimcajjenihimblfaponejbkoph
+[51209:2391889:1114/203300.454564:VERBOSE1:extensions/renderer/script_context.cc:163] Destroyed context for extension
+  extension id:
+  effective extension id:
+[51191:2391640:1114/203300.976165:VERBOSE1:chrome/browser/shutdown_signal_handlers_posix.cc:143] Handling shutdown for signal 15.
+[51708:2395028:1114/203301.031705:ERROR:base/apple/mach_port_rendezvous_mac.cc:256] bootstrap_look_up com.google.chrome.for.testing.MachPortRendezvousServer.1: Permission denied (1100)
+[51708:2395028:1114/203301.032175:ERROR:base/memory/shared_memory_switch.cc:261] No rendezvous client, terminating process (parent died?)

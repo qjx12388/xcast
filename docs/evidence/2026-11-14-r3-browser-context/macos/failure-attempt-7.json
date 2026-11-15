@@ -1,0 +1,189 @@
+{
+  "ax": [
+    {
+      "actions": [
+        "AXRaise"
+      ],
+      "depth": 0,
+      "focused": false,
+      "frame": [
+        525,
+        347,
+        750,
+        475
+      ],
+      "help": "",
+      "id": "",
+      "label": "",
+      "role": "AXWindow",
+      "selected": false,
+      "subrole": "AXStandardWindow",
+      "title": "XCast",
+      "value": ""
+    },
+    {
+      "actions": [],
+      "depth": 1,
+      "focused": false,
+      "frame": [
+        526,
+        348,
+        748,
+        63
+      ],
+      "help": "",
+      "id": "heading",
+      "label": "Search",
+      "role": "AXStaticText",
+      "selected": false,
+      "selection": [
+        0,
+        0
+      ],
+      "subrole": "",
+      "title": "",
+      "value": ""
+    },
+    {
+      "actions": [
+        "AXPick"
+      ],
+      "depth": 1,
+      "focused": true,
+      "frame": [
+        542,
+        364.5,
+        716,
+        30
+      ],
+      "help": "",
+      "id": "input",
+      "label": "Search",
+      "role": "AXTextField",
+      "selected": false,
+      "selection": [
+        0,
+        0
+      ],
+      "subrole": "",
+      "title": "",
+      "value": ""
+    },
+    {
+      "actions": [
+        "AXPick",
+        "AXPress"
+      ],
+      "depth": 1,
+      "focused": false,
+      "frame": [
+        538,
+        785.5,
+        534,
+        28
+      ],
+      "help": "",
+      "id": "settings",
+      "label": "XCast Settings, Command comma",
+      "role": "AXButton",
+      "selected": false,
+      "selection": [
+        0,
+        0
+      ],
+      "subrole": "",
+      "title": "",
+      "value": ""
+    },
+    {
+      "actions": [
+        "AXPick",
+        "AXPress"
+      ],
+      "depth": 1,
+      "focused": false,
+      "frame": [
+        1080,
+        784.5,
+        73,
+        30
+      ],
+      "help": "",
+      "id": "submit",
+      "label": "Continue or run selected action",
+      "role": "AXButton",
+      "selected": false,
+      "selection": [
+        0,
+        0
+      ],
+      "subrole": "",
+      "title": "",
+      "value": ""
+    },
+    {
+      "actions": [
+        "AXPick",
+        "AXPress"
+      ],
+      "depth": 1,
+      "focused": false,
+      "frame": [
+        0,
+        1169,
+        0,
+        0
+      ],
+      "help": "",
+      "id": "back",
+      "label": "Back or close",
+      "role": "AXButton",
+      "selected": false,
+      "selection": [
+        0,
+        0
+      ],
+      "subrole": "",
+      "title": "",
+      "value": ""
+    },
+    {
+      "actions": [
+        "AXPick",
+        "AXPress"
+      ],
+      "depth": 1,
+      "focused": false,
+      "frame": [
+        1162,
+        785.5,
+        100,
+        28
+      ],
+      "help": "",
+      "id": "actions",
+      "label": "Show or hide actions, Command K",
+      "role": "AXButton",
+      "selected": false,
+      "selection": [
+        0,
+        0
+      ],
+      "subrole": "",
+      "title": "",
+      "value": ""
+    },
+    {
+      "role": "FocusedWindow",
+      "title": "XCast"
+    },
+    {
+      "id": "input",
+      "role": "FocusedUIElement"
+    }
+  ],
+  "requests": [],
+  "errors": [],
+  "fixture_gets": [],
+  "omitted_catalog_rows": 188
+}
