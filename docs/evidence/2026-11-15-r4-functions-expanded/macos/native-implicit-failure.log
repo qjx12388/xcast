@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 271, in <module>
+    save(label, 'entry:calculator:' + query, title)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 261, in save
+    wait(lambda: any(r.get('id') == expected_id and r.get('label') == title for r in entries()), label)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 207, in wait
+    raise AssertionError('timed out: ' + label)
+AssertionError: timed out: expanded-constant-product

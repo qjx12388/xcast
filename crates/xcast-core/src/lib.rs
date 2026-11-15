@@ -1166,6 +1166,8 @@ mod tests {
             ("sin(1e-28)", "0"), ("gcd(1.5,2)", "0.5"),
             ("floor(0x10)", "16"), ("avg(1h,30min)", "0.75 hours"),
             ("$0.004 split 1", "$0.004"), ("1 C as % of 1 F", "-5.8064516129%"),
+            ("asin(1)", "1.5707963268 rad"), ("log2(8)", "3"),
+            ("cbrt(-8)", "-2"), ("phi+0", "1.6180339887"),
             ("1.5e-28+0", "2e-28")];
         for expression in ["79228162514264337593543950335+1", "abs(1e29)", "0^-1"] {
             assert!(store.search(expression, 8).unwrap().iter().all(|entry| entry.kind != EntryKind::Calculator), "{expression}");

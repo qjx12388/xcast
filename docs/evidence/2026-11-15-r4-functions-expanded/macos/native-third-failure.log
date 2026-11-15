@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 253, in <module>
+    save(label, 'entry:calculator:' + query, title)
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 249, in save
+    run(capture, 'capture-owned', gui.pid, backdrop.pid, OUT / (label + '.png'))
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 187, in run
+    raise RuntimeError(f'command failed ({result.returncode}): {args[0]}: {result.stderr.strip()}')
+RuntimeError: command failed (1): /var/folders/sx/sw22hsbn7n1_3v0vcd0l7c600000gn/T/xcast-unit-acceptance-urg6aeyn/capture: 

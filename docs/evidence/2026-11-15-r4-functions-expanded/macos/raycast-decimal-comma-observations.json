@@ -1,0 +1,67 @@
+[
+  {
+    "query": "1,2",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "1,2",
+      "Expression",
+      "1.2",
+      "One Point Two"
+    ]
+  },
+  {
+    "query": "1,2345",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "1,2345",
+      "Expression",
+      "1.2345",
+      "One Point Two Three Four Five"
+    ]
+  },
+  {
+    "query": "0,5",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "0,5",
+      "Expression",
+      "0.5",
+      "Zero Point Five"
+    ]
+  },
+  {
+    "query": "-1,2",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "-1,2",
+      "Expression",
+      "-1.2",
+      "Minus One Point Two"
+    ]
+  },
+  {
+    "query": "1234,567",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "1234,567",
+      "Expression",
+      "1,234.567",
+      "One Thousand Two Hundred Th…-Four Point Five Six Seven"
+    ]
+  },
+  {
+    "query": "=1,234",
+    "verified": true,
+    "calculator_static_text": []
+  },
+  {
+    "query": "=1,234.5",
+    "verified": true,
+    "calculator_static_text": []
+  }
+]

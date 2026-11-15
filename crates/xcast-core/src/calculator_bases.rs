@@ -5,10 +5,10 @@ use num_traits::{Signed, ToPrimitive, Zero};
 /// Convert an explicitly requested integer base without claiming ordinary searches.
 pub(crate) fn calculate(input: &str) -> Option<String> {
     if input.len() > 512 { return None; }
-    if claims(input) { return arithmetic(input); }
+    if claims(input) || input.rsplit_once(" to ").is_some_and(|(expression, _)| crate::calculator_functions::claims(expression)) { return arithmetic(input); }
     let words: Vec<_> = input.split_whitespace().collect();
     let (number, target) = match words.as_slice() {
-        [number, "to", "hex"] => (*number, 16),
+        [number, "to", "hex" | "hexadecimal"] => (*number, 16),
         [number, "to", "binary"] => (*number, 2),
         [number, "to", "octal"] => (*number, 8),
         [number, "to", "decimal"] => (*number, 10),
@@ -65,14 +65,14 @@ pub(crate) fn claims(input: &str) -> bool {
 enum Token { Number(BigRational, Option<u32>), Op(char), Left, Right, Comma, Function(&'static str) }
 
 fn arithmetic(input: &str) -> Option<String> {
-    let (expression, target) = if let Some((left, right)) = input.rsplit_once(" to ") {
+    let (expression, target, convert_degrees) = if let Some((left, right)) = input.rsplit_once(" to ") {
         let target = match right {
-            "hex" => 16, "binary" => 2, "octal" => 8, "decimal" => 10,
+            "hex" | "hexadecimal" => 16, "binary" => 2, "octal" => 8, "decimal" => 10, "deg" => 10,
             _ => right.strip_prefix("base ")?.parse().ok()?,
         };
         if !(2..=36).contains(&target) { return None; }
-        (left, Some(target))
-    } else { (input, None) };
+        (left, Some(target), right == "deg")
+    } else { (input, None, false) };
     let mut tokens = Vec::new();
     let mut i = 0;
     let bytes = expression.as_bytes();
@@ -105,8 +105,13 @@ fn arithmetic(input: &str) -> Option<String> {
         } else if bytes[i..].starts_with(b"xor") { tokens.push(Token::Op('~')); i += 3; }
         else if bytes[i..].starts_with(b"<<") { tokens.push(Token::Op('<')); i += 2; }
         else if bytes[i..].starts_with(b">>") { tokens.push(Token::Op('>')); i += 2; }
-        else if let Some(name) = ["average", "round", "floor", "sqrt", "ceil", "abs", "min", "max", "sum", "sin", "cos", "log", "gcd", "avg", "ln"].into_iter().find(|name| bytes[i..].starts_with(name.as_bytes())) {
+        else if let Some(name) = ["average", "asinh", "acosh", "atanh", "round", "floor", "log10", "log2", "sinh", "cosh", "tanh", "asin", "acos", "atan", "sqrt", "cbrt", "ceil", "abs", "min", "max", "sum", "sin", "cos", "tan", "exp", "log", "gcd", "avg", "ln"].into_iter().find(|name| bytes[i..].starts_with(name.as_bytes())) {
             tokens.push(Token::Function(if name == "avg" { "average" } else { name })); i += name.len();
+        }
+        else if let Some(name) = ["tau", "phi", "pi", "e", "π"].into_iter().find(|name| {
+            bytes[i..].starts_with(name.as_bytes()) && bytes.get(i + name.len()).is_none_or(|next| !next.is_ascii_alphanumeric() && *next != b'_')
+        }) {
+            tokens.push(Token::Number(crate::calculator_functions::constant(if name == "π" { "pi" } else { name })?, None)); i += name.len();
         }
         else {
             tokens.push(match bytes[i] {
@@ -118,11 +123,20 @@ fn arithmetic(input: &str) -> Option<String> {
         if tokens.len() > 256 { return None; }
     }
     let mut parser = BaseParser { tokens, pos: 0 };
-    let (value, base) = parser.expr(0, 0)?;
+    let (value, base, angle) = parser.expr(0, 0)?;
     if parser.pos != parser.tokens.len() { return None; }
     if value.is_integer() { value.to_integer().to_i128()?; }
+    if convert_degrees {
+        if !angle { return None; }
+        let degrees = crate::calculator_functions::in_unit(&value, "rad", "deg")?;
+        return Some(format!("{}°", crate::calculator_money::format_number(&degrees)?));
+    }
+    let explicit_target = target.is_some();
     let target = target.unwrap_or(if value.is_integer() { base.unwrap_or(10) } else { 10 });
-    if target == 10 { return crate::calculator_money::format_number(&crate::calculator_money::decimal_value(value)?); }
+    if target == 10 {
+        let formatted = crate::calculator_money::format_number(&crate::calculator_money::decimal_value(value)?)?;
+        return Some(if angle && !explicit_target { format!("{formatted} rad") } else { formatted });
+    }
     if !value.is_integer() { return None; }
     let value = value.to_integer().to_i128()?;
     let result = BigInt::from(value as u128).to_str_radix(target).to_ascii_uppercase();
@@ -131,31 +145,31 @@ fn arithmetic(input: &str) -> Option<String> {
 
 struct BaseParser { tokens: Vec<Token>, pos: usize }
 impl BaseParser {
-    fn expr(&mut self, min: u8, depth: usize) -> Option<(BigRational, Option<u32>)> {
+    fn expr(&mut self, min: u8, depth: usize) -> Option<(BigRational, Option<u32>, bool)> {
         if depth > 32 { return None; }
         let token = self.tokens.get(self.pos)?.clone(); self.pos += 1;
-        let (mut left, mut base) = match token {
-            Token::Number(n, base) => (n, base),
-            Token::Op(op @ ('+' | '-')) => { let (n, base) = self.expr(25, depth + 1)?; (if op == '-' { -n } else { n }, base) },
+        let (mut left, mut base, mut angle) = match token {
+            Token::Number(n, base) => (n, base, false),
+            Token::Op(op @ ('+' | '-')) => { let (n, base, angle) = self.expr(25, depth + 1)?; (if op == '-' { -n } else { n }, base, angle) },
             Token::Left => {
-                let (n, base) = self.expr(0, depth + 1)?;
+                let (n, base, angle) = self.expr(0, depth + 1)?;
                 if !matches!(self.tokens.get(self.pos), Some(Token::Right)) { return None; } self.pos += 1;
-                (n, base)
+                (n, base, angle)
             }
             Token::Function(name) => {
                 if !matches!(self.tokens.get(self.pos), Some(Token::Left)) { return None; } self.pos += 1;
-                let (n, base) = self.expr(0, depth + 1)?;
+                let (n, base, _) = self.expr(0, depth + 1)?;
                 let mut args = vec![n];
                 while matches!(self.tokens.get(self.pos), Some(Token::Comma)) {
                     self.pos += 1;
-                    let (next, _) = self.expr(0, depth + 1)?;
+                    let (next, _, _) = self.expr(0, depth + 1)?;
                     args.push(next);
                     if args.len() > 64 { return None; }
                 }
                 if !matches!(self.tokens.get(self.pos), Some(Token::Right)) { return None; } self.pos += 1;
                 let result = crate::calculator_functions::call(name, &args)?;
                 let base = if matches!(name, "abs" | "min" | "max" | "sum" | "average" | "gcd" | "round") { base } else { None };
-                (result, base)
+                (result, base, matches!(name, "asin" | "acos" | "atan"))
             }
             _ => return None,
         };
@@ -165,7 +179,8 @@ impl BaseParser {
             if bp < min { break; }
             self.pos += 1;
             if op == '%' && matches!(self.tokens.get(self.pos), Some(Token::Op('+' | '-') | Token::Left)) { return None; }
-            let (right, right_base) = self.expr(if op == '^' { bp } else { bp + 1 }, depth + 1)?;
+            let (right, right_base, right_angle) = self.expr(if op == '^' { bp } else { bp + 1 }, depth + 1)?;
+            angle |= right_angle;
             base = if matches!(op, '/' | '^') || (op == '%' && right_base.is_some()) { None } else { base.or(right_base) };
             crate::calculator_money::decimal_value(left.clone())?;
             crate::calculator_money::decimal_value(right.clone())?;
@@ -194,7 +209,7 @@ impl BaseParser {
             }
             if left.numer().bits() > 4096 || left.denom().bits() > 4096 { return None; }
         }
-        Some((left, base))
+        Some((left, base, angle))
     }
 }
 
@@ -216,7 +231,22 @@ mod tests {
     }
 
     #[test]
+    fn function_and_constant_conversions() {
+        for (input, expected) in [("asin(0x1) to deg", "90°"), ("asin(0x1) to decimal", "1.5707963268"), ("asin(0) to hex", "0x0"), ("asin(0x0)-1 to hex", "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"), ("255 to hexadecimal", "0xFF"), ("0x1+pi", "4.1415926536"), ("sin(0x1+pi)", "-0.8414709848")] {
+            assert_eq!(calculate(input).as_deref(), Some(expected), "{input}");
+        }
+        assert_eq!(calculate("asin(0x1) to hex"), None);
+        assert_eq!(calculate("0x1 to deg"), None);
+        assert_eq!(calculate("asin(0x1) to base 0"), None);
+        assert_eq!(calculate("0x1+π").as_deref(), Some("4.1415926536"));
+    }
+
+    #[test]
     fn arithmetic_with_base_literals() {
+        for (input, expected) in [("asin(0x1)", "1.5707963268 rad"), ("asin(0x1)+1", "2.5707963268 rad"),
+            ("sin(asin(0x1))", "1"), ("exp(0x1)", "2.7182818285"), ("log2(0x8)", "3")] {
+            assert_eq!(calculate(input).as_deref(), Some(expected), "{input}");
+        }
         for (input, expected) in [("0xFF+1", "0x100"), ("0b1010+1", "0b1011"), ("0o10+1", "0o11"), ("1+0xFF", "0x100"), ("0x10+0b10", "0x12"), ("0b10+0x10", "0b10010"), ("0x10/2", "8"), ("0x10/3", "5.3333333333"), ("0x10%3", "0x1"), ("0x2^3", "8"), ("-0xF+1", "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF2"), ("0xF-16", "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"), ("0xF & 0x3", "0x3"), ("0xF | 0x3", "0xF"), ("0xF xor 0x3", "0xC"), ("(0xF+1)*2", "0x20"), ("abs(-0xF)", "0xF"), ("(0xF+1) to decimal", "16"), ("0xF+1 to binary", "0b10000")] {
             assert_eq!(calculate(input).as_deref(), Some(expected), "{input}");
         }

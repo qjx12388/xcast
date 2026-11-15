@@ -5,6 +5,20 @@ use num_traits::{Signed, ToPrimitive, Zero};
 
 type Number = BigRational;
 
+pub(crate) fn constant(name: &str) -> Option<Number> {
+    crate::calculator_money::number(match name {
+        "pi" => "3.1415926535897932384626433833",
+        "e" => "2.7182818284590452353602874714",
+        "tau" => "6.2831853071795864769252867666",
+        "phi" => "1.6180339887498948482045868344",
+        _ => return None,
+    })
+}
+
+fn known_function(name: &str) -> bool {
+    matches!(name, "sqrt" | "cbrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh" | "exp" | "log" | "log10" | "log2" | "ln" | "min" | "max" | "sum" | "average" | "avg" | "gcd")
+}
+
 fn checked(value: Number) -> Option<Number> {
     crate::calculator_money::decimal_value(value)
 }
@@ -55,11 +69,13 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
             } else { 0 };
             round(&args[0], precision)
         }
-        "sqrt" | "sin" | "cos" | "log" | "ln" => {
+        "sqrt" | "cbrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh" | "exp" | "log" | "log10" | "log2" | "ln" => {
             let n = unary()?.to_f64()?;
-            let result = match name { "sqrt" => n.sqrt(), "sin" => n.sin(), "cos" => n.cos(),
-                "log" => n.log10(), "ln" => n.ln(), _ => unreachable!() };
-            if matches!(name, "sin" | "cos") && result.abs() < 1e-14 { Some(Number::zero()) }
+            let result = match name { "sqrt" => n.sqrt(), "cbrt" => n.cbrt(), "sin" => n.sin(), "cos" => n.cos(), "tan" => n.tan(),
+                "asin" => n.asin(), "acos" => n.acos(), "atan" => n.atan(), "sinh" => n.sinh(), "cosh" => n.cosh(), "tanh" => n.tanh(),
+                "asinh" => n.asinh(), "acosh" => n.acosh(), "atanh" => n.atanh(), "exp" => n.exp(),
+                "log" | "log10" => n.log10(), "log2" => n.log2(), "ln" => n.ln(), _ => unreachable!() };
+            if matches!(name, "sin" | "cos" | "tan") && result.abs() < 1e-14 { Some(Number::zero()) }
             else { float(result) }
         }
         "min" | "max" if !args.is_empty() => {
@@ -95,6 +111,8 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
 
 fn exact_tree(input: &str) -> Option<(Node, std::collections::HashMap<String, Number>)> {
     if input.len() > 512 { return None; }
+    let replaced = input.replace('π', "pi");
+    let input = replaced.as_str();
     let mut prefix = "xcastliteral".to_owned();
     while input.contains(&prefix) { prefix.push('x'); }
     let bytes = input.as_bytes();
@@ -138,7 +156,9 @@ fn evaluate(node: &Node, depth: usize, used_function: &mut bool, literals: &std:
     let next = depth + 1;
     let value = match (node.operator(), node.children()) {
         (Operator::Const { value: Value::Int(n) }, []) => Number::from_integer((*n).into()),
-        (Operator::VariableIdentifierRead { identifier }, []) if identifier == "pi" => crate::calculator_money::number("3.1415926535897932384626433833")?,
+        (Operator::VariableIdentifierRead { identifier }, []) if matches!(identifier.as_str(), "pi" | "e" | "tau" | "phi") => {
+            constant(identifier)?
+        },
         (Operator::VariableIdentifierRead { identifier }, []) => literals.get(identifier)?.clone(),
         (Operator::RootNode, [child]) => evaluate(child, next, used_function, literals)?,
         (Operator::Neg, [child]) => -evaluate(child, next, used_function, literals)?,
@@ -184,6 +204,8 @@ fn evaluate(node: &Node, depth: usize, used_function: &mut bool, literals: &std:
 pub(crate) fn claims(expression: &str) -> bool {
     let bytes = expression.as_bytes();
     let mut i = 0;
+    let mut has_constant = false;
+    let mut has_operator = false;
     while i < bytes.len() {
         if bytes[i] == b'"' {
             i += 1;
@@ -198,17 +220,19 @@ pub(crate) fn claims(expression: &str) -> bool {
             let word = &expression[start..i];
             let mut next = i;
             while next < bytes.len() && bytes[next].is_ascii_whitespace() { next += 1; }
-            if bytes.get(next) == Some(&b'(') && matches!(word, "sqrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "log" | "ln" | "min" | "max" | "sum" | "average" | "avg" | "gcd") { return true; }
-        } else { i += 1; }
+            if bytes.get(next) == Some(&b'(') && known_function(word) { return true; }
+            has_constant |= matches!(word, "pi" | "e" | "tau" | "phi");
+        } else if bytes[i..].starts_with("π".as_bytes()) { has_constant = true; i += "π".len(); }
+        else { has_operator |= b"+-*/%^".contains(&bytes[i]); i += 1; }
     }
-    false
+    has_constant && has_operator
 }
 
 pub(crate) fn allows_legacy(expression: &str) -> bool {
     fn has_other_function(node: &Node, depth: usize) -> bool {
         if depth > 32 { return false; }
         if let Operator::FunctionIdentifier { identifier } = node.operator() {
-            if !matches!(identifier.as_str(), "sqrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "log" | "ln" | "min" | "max" | "sum" | "average" | "avg" | "gcd") { return true; }
+            if !known_function(identifier) { return true; }
         }
         node.children().iter().any(|child| has_other_function(child, depth + 1))
     }
@@ -225,10 +249,12 @@ struct Quantity {
 }
 
 fn unit_info(name: &str) -> Option<(u8, Number, Number)> {
+    if name == "rad" { return Some((5, Number::from_integer(1.into()), Number::zero())); }
+    if name == "deg" { return Some((5, constant("pi")? / BigInt::from(180), Number::zero())); }
     crate::conversion::exact_unit(name)
 }
 
-fn in_unit(value: &Number, from: &str, to: &str) -> Option<Number> {
+pub(crate) fn in_unit(value: &Number, from: &str, to: &str) -> Option<Number> {
     let (kind, factor, offset) = unit_info(from)?;
     let (target_kind, target_factor, target_offset) = unit_info(to)?;
     if kind != target_kind { return None; }
@@ -327,6 +353,10 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
             let target = left.unit.as_deref().or(right.unit.as_deref())?;
             let right_value = if let Some(unit) = &right.unit { in_unit(&right.value, unit, target)? } else { right.value.clone() };
             left.value = checked(if byte == b'+' { left.value + right_value } else { left.value - right_value })?;
+            if left.unit.is_none() && right.unit.is_some() {
+                left.unit = right.unit.clone();
+                left.parts = right.parts.clone();
+            }
             if let (Some(left_unit), Some(right_unit)) = (&left.unit, &right.unit) {
                 if unit_info(left_unit)?.0 == 4 && !left.parts.iter().any(|part| part == right_unit) { left.parts.push(right_unit.clone()); }
             }
@@ -342,7 +372,7 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
     }
     if let Some(open) = input.find('(') {
         let name = input[..open].trim();
-        if name.bytes().all(|b| b.is_ascii_alphabetic()) && input.ends_with(')') {
+        if name.bytes().all(|b| b.is_ascii_alphanumeric()) && input.ends_with(')') {
             let body = &input[open + 1..input.len() - 1];
             let mut level = 0usize;
             let mut start = 0;
@@ -362,6 +392,16 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
             if level != 0 { return None; }
             args.push(quantity_expression(&body[start..], depth + 1)?);
             if args.len() > 64 { return None; }
+            let angle = matches!(name, "asin" | "acos" | "atan");
+            let drop_unit = matches!(name, "sin" | "cos" | "tan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh" | "exp" | "log" | "log10" | "log2" | "ln") || angle;
+            if drop_unit && args.len() == 1 {
+                let arg = &args[0];
+                let value = if matches!(name, "sin" | "cos" | "tan") && arg.unit.as_deref() == Some("deg") {
+                    in_unit(&arg.value, "deg", "rad")?
+                } else { arg.value.clone() };
+                let value = call(name, &[value])?;
+                return Some(Quantity { value, unit: angle.then(|| "rad".to_owned()), parts: if angle { vec!["rad".to_owned()] } else { Vec::new() }, has_quantity: true });
+            }
             if let Some(anchor) = args.iter().find_map(|arg| arg.unit.as_deref()) {
                 if !matches!(name, "min" | "max" | "sum" | "average" | "avg" | "gcd" | "abs" | "round" | "floor" | "ceil") { return None; }
                 let target = anchor;
@@ -436,6 +476,7 @@ fn quantity_calculate(expression: &str) -> Option<String> {
     }
     let first = result.unit.as_deref()?;
     if result.parts.len() == 1 {
+        if first == "deg" { return Some(format!("{}°", crate::calculator_money::format_number(&result.value)?)); }
         return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first, result.value.abs() == Number::from_integer(1.into()))));
     }
     let sign = if result.value.is_negative() { "-" } else { "" };
@@ -485,7 +526,7 @@ pub(crate) fn calculate(expression: &str) -> Option<String> {
     let (tree, literals) = exact_tree(expression)?;
     let mut used_function = false;
     let result = evaluate(&tree, 0, &mut used_function, &literals)?;
-    if !used_function { return None; }
+    if !used_function && !claims(expression) { return None; }
     crate::calculator_money::format_number(&result)
 }
 
@@ -524,6 +565,23 @@ mod tests {
             ("round(1.005,2)", "1.01"), ("round(-1.5)", "-2"), ("sin(pi/2)", "1"),
             ("sqrt(4)+2^3^2", "514"), ("sum(1/10,2/10)", "0.3"),
         ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+    }
+
+    #[test]
+    fn measured_functions_constants_and_angles() {
+        for (expression, expected) in [
+            ("tan(1)", "1.5574077247"), ("asin(1)+1", "2.5707963268 rad"),
+            ("sin(asin(1))", "1"), ("asin(1) to deg", "90°"),
+            ("sin(90deg)", "1"), ("cos(180deg)", "-1"), ("tan(45deg)", "1"),
+            ("cosh(1h)", "1.5430806348"), ("log2(8)", "3"), ("cbrt(-8)", "-2"),
+            ("e+0", "2.7182818285"), ("tau+0", "6.2831853072"),
+            ("phi+0", "1.6180339887"), ("π+0", "3.1415926536"),
+            ("e*1e15-2718281828459045", "0.2353602875"),
+        ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+        for expression in ["asin(1.1)", "acosh(0)", "atanh(1)", "exp(1000)", "cbrt(1h)"] {
+            assert!(calculate(expression).is_none(), "{expression}");
+        }
+        for expression in ["e", "tau", "phi", "π", "pine+1", "\"pi\"+1"] { assert!(!claims(expression), "{expression}"); }
     }
 
     #[test]

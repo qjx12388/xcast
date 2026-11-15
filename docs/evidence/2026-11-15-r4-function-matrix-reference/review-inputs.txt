@@ -1,0 +1,19 @@
+1+asin(1)
+asin(1)+1
+0x1+pi
+sin(0x1+pi)
+asin(0x1) to deg
+asin(0x0) to hex
+asin(0x1) to hex
+acos(0x1) to hex
+asin(0) to hex
+asin(1) to hex
+asin(0x0) to hexadecimal
+asin(0x1) to hexadecimal
+acos(0x1) to binary
+atan(0x0) to decimal
+asin(0x1) to decimal
+asin(0x1)+1 to decimal
+asin(0x0)+1 to hex
+asin(0x0)-1 to hex
+asin(0x1) to binary

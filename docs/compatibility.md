@@ -10,6 +10,31 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Expanded functions and constants (partial R4)
+
+The [expanded function slice](evidence/2026-11-15-r4-functions-expanded/README.md)
+adds tangent, inverse trigonometric functions, hyperbolic/inverse hyperbolic
+functions, exponent, `log10`/`log2` and cube root. Inverse trigonometric results
+retain `rad`, including measured base operands, addition in either order and
+degree conversion. Explicit numeric-base conversion removes the angle unit.
+`e`, `tau`, `phi`, `pi` and `π` are supported in explicit compound expressions,
+including mixed-base arithmetic. Function-specific unit acceptance and domain
+rejections follow the measured native cases.
+
+The 92-case expanded corpus retains 57 displayed results and 35 errors from the
+[offline function reference](evidence/2026-11-15-r4-function-matrix-reference/README.md)
+and independent combination review. The earlier 362-case numeric corpus remains
+enabled. Thirteen [native Raycast GUI observations](evidence/2026-11-15-r4-function-matrix-reference/gui-README.md)
+separately establish displayed examples. The linked slice records final build,
+test and macOS GUI validation with source/artifact hashes.
+
+The [next grammar reference](evidence/2026-11-15-r4-grammar-reference/README.md)
+records remaining comma-number/list rules, implicit multiplication and factorial
+(including noninteger and infinity behavior). Bare-constant search ambiguity,
+native copied values, other locales, specialized units and platform acceptance
+remain open. Local calculations need no account. R4 and full-product parity
+remain open; this finite corpus does not establish 100% fidelity.
+
 ### 2026-11-15 — Numeric fidelity follow-up (partial R4)
 
 The [versioned native-engine corpus](evidence/2026-11-15-r4-fidelity/README.md)

@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 249, in <module>
+    search(query)
+    ~~~~~~^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 236, in search
+    wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()), 'input')
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 204, in wait
+    raise AssertionError('timed out: ' + label)
+AssertionError: timed out: input

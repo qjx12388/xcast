@@ -1,0 +1,16 @@
+asin(1)+1
+asin(1)*2
+sin(asin(1))
+asin(1)+asin(1)
+asin(1) to deg
+asin(1h)
+sin(90deg)
+cos(180deg)
+tan(45deg)
+cosh(1h)
+log2(1h)
+cbrt(0x8)
+e*1e15-2718281828459045
+tau*1e15-6283185307179586
+phi*1e15-1618033988749895
+π*1e15-3141592653589790

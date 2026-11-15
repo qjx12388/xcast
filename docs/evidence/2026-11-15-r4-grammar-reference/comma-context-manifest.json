@@ -1,0 +1,13 @@
+{
+  "date": "2026-11-15",
+  "capture": "offline native calculator binding; no GUI or clipboard",
+  "locale": "en-US",
+  "constructor": "Calculator({ locale: \"en-US\" })",
+  "raycast_version": "2.12.1.0",
+  "probe": "../2026-11-15-r4-engine-reference/probe.cjs",
+  "probe_sha256": "ef6120f2da6ed67f61bb827aa5f120d4c855926c0c9df99b83bb4b43eac62dd6",
+  "native_module_sha256": "a29e94e2a3ff793b0ce06882cf58b11b5a8b2285b45831ddb5ed5d3228458d11",
+  "count": 13,
+  "inputs_sha256": "08b45308460e1bf798ba165d83c3eff52fd5f02193f6e7e1786a7016cdf18205",
+  "responses_sha256": "e7a53d3253c075922d8e21ec2affe6b1986152966c596c13c476daba6105b715"
+}

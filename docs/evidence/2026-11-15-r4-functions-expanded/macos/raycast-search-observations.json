@@ -1,0 +1,39 @@
+[
+  {
+    "query": "1,234",
+    "verified": true,
+    "calculator_static_text": []
+  },
+  {
+    "query": "1234,567",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "1234,567",
+      "Expression",
+      "1,234.567",
+      "One Thousand Two Hundred Th…-Four Point Five Six Seven"
+    ]
+  },
+  {
+    "query": "123,456",
+    "verified": true,
+    "calculator_static_text": []
+  },
+  {
+    "query": "1,234.5",
+    "verified": true,
+    "calculator_static_text": []
+  },
+  {
+    "query": "2π",
+    "verified": true,
+    "calculator_static_text": [
+      "Calculator",
+      "2π",
+      "Expression",
+      "6.2831853072",
+      "Six Point Two Eight Three On…t Five Three Zero Seven Two"
+    ]
+  }
+]

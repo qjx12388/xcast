@@ -92,6 +92,32 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('fidelity-temperature-ratio', '1 C as % of 1 F', '-5.8064516129%'),
          ('fidelity-cos-cardinal', 'cos(pi/2)', '0'),
          ('fidelity-sin-tiny', 'sin(1e-14)', '1e-14'),
+         ('expanded-asin-add', '1+asin(1)', '2.5707963268 rad'),
+         ('expanded-base-pi', '0x1+pi', '4.1415926536'),
+         ('expanded-base-pi-sin', 'sin(0x1+pi)', '-0.8414709848'),
+         ('expanded-asin-degrees', 'asin(0x1) to deg', '90°'),
+         ('expanded-asin-decimal', 'asin(0x1) to decimal', '1.5707963268'),
+         ('expanded-asin-hex', 'asin(0) to hex', '0x0'),
+         ('expanded-tan', 'tan(1)', '1.5574077247'),
+         ('expanded-asin', 'asin(1)', '1.5707963268 rad'),
+         ('expanded-acos', 'acos(1)', '0 rad'),
+         ('expanded-atan', 'atan(1)', '0.7853981634 rad'),
+         ('expanded-sinh', 'sinh(1)', '1.1752011936'),
+         ('expanded-cosh', 'cosh(1)', '1.5430806348'),
+         ('expanded-tanh', 'tanh(1)', '0.761594156'),
+         ('expanded-asinh', 'asinh(1)', '0.881373587'),
+         ('expanded-acosh', 'acosh(1)', '0'),
+         ('expanded-atanh', 'atanh(0.5)', '0.5493061443'),
+         ('expanded-exp', 'exp(1)', '2.7182818285'),
+         ('expanded-log2', 'log2(8)', '3'),
+         ('expanded-log10', 'log10(100)', '2'),
+         ('expanded-cbrt', 'cbrt(-8)', '-2'),
+         ('expanded-constant-e', 'e+0', '2.7182818285'),
+         ('expanded-constant-tau', 'tau+0', '6.2831853072'),
+         ('expanded-constant-phi', 'phi+0', '1.6180339887'),
+         ('expanded-constant-pi', 'π+0', '3.1415926536'),
+         ('expanded-constant-product', '2*π', '6.2831853072'),
+         ('expanded-nested-trig', 'sin(cos(1))', '0.5143952585'),
          ('fidelity-ounce-alias', 'max(1ounce,0oz)', '1 oz'),
          ('fidelity-singular-hour', 'max(1h,30min)', '1 hour'),
          ('fidelity-avg', 'avg(1,2,3)', '2'),
@@ -136,6 +162,14 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('unit-sum-mass', 'sum(1kg,500g)', '1.5 kg')]
 
 INVALID_CASES = [
+    ('expanded-invalid-asin', 'asin(1.1)'),
+    ('expanded-invalid-acosh', 'acosh(0)'),
+    ('expanded-invalid-atanh', 'atanh(1)'),
+    ('expanded-invalid-log2', 'log2(0)'),
+    ('expanded-invalid-exp', 'exp(1000)'),
+    ('expanded-invalid-unit', 'cbrt(1h)'),
+    ('expanded-invalid-empty', 'cbrt()'),
+    ('expanded-invalid-arity', 'sin(1, 2)'),
     ('fidelity-avg-single', 'avg(1)'),
     ('fidelity-base-percent', '0x1%-2'),
     ('overflow', '79228162514264337593543950335+1'),
@@ -148,7 +182,10 @@ INVALID_CASES = [
 ]
 
 def run(*args, **kwargs):
-    return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()
+    result = subprocess.run(list(map(str, args)), capture_output=True, text=True, **kwargs)
+    if result.returncode:
+        raise RuntimeError(f'command failed ({result.returncode}): {args[0]}: {result.stderr.strip()}')
+    return result.stdout.strip()
 
 def stop_group(process):
     try: os.killpg(process.pid, signal.SIGTERM)
@@ -185,7 +222,25 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
     try:
         run('swiftc', ROOT / 'scripts/acceptance/native-ax.swift', '-o', ax)
         run(ax, '--check')
-        run('swiftc', ROOT / 'scripts/acceptance/text-expansion-fixture.swift', '-o', capture)
+        capture_source = (ROOT / 'scripts/acceptance/text-expansion-fixture.swift').read_text()
+        capture_source = capture_source.replace(
+            'guard let window = targets.first(where: { $0.windowLayer == 0 }) else { exit(1) }',
+            'guard let window = targets.first(where: { $0.windowLayer == 0 }) else { fputs("capture: no target layer-0 window\\n", stderr); exit(1) }')
+        capture_source = capture_source.replace(
+            '}) else { exit(1) }\n            let owned',
+            '}) else { fputs("capture: no display or backdrop containing target frame\\n", stderr); exit(1) }\n            let owned')
+        capture_source = capture_source.replace(
+            '}) else { exit(1) }\n            // SCDisplay.width',
+            '}) else { fputs("capture: no matching NSScreen\\n", stderr); exit(1) }\n            // SCDisplay.width')
+        capture_source = capture_source.replace(
+            'guard scale.isFinite, scale >= 1, scale <= 4 else { exit(1) }',
+            'guard scale.isFinite, scale >= 1, scale <= 4 else { fputs("capture: invalid display scale\\n", stderr); exit(1) }')
+        capture_source = capture_source.replace(
+            'guard let png = bitmap.representation(using: .png, properties: [:]) else { exit(1) }',
+            'guard let png = bitmap.representation(using: .png, properties: [:]) else { fputs("capture: PNG encoding failed\\n", stderr); exit(1) }')
+        diagnostic_source = base / 'capture-diagnostic.swift'
+        diagnostic_source.write_text(capture_source)
+        run('swiftc', diagnostic_source, '-o', capture)
         env = dict(os.environ, XCAST_DATA_DIR=str(data), XCAST_LANGUAGE='en',
                    XCAST_SAAS_KEYCHAIN_SERVICE='dev.xcast.acceptance.unit.' + uuid.uuid4().hex,
                    TMPDIR=str(base) + '/')
@@ -199,7 +254,7 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
             return json.loads(result.stdout) if result.returncode == 0 else []
         def search(query):
             run(ax, gui.pid, 'set', 'input', query)
-            wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()), 'input')
+            wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()), 'input for ' + repr(query))
         def entries():
             return [r for r in rows() if str(r.get('id', '')).startswith('entry:')]
         def save(label, expected_id, title):

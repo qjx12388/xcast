@@ -455,6 +455,15 @@ not be implied encrypted.
   and launcher 36+62 tests, both release builds and macOS GUI 133 positive/nine
   rejection/two application-name checks. Desktop tests passed 338/339, then the
   timed-out worker OAuth test passed separately; retain that qualification.
+  The [expanded function/constant slice](evidence/2026-11-15-r4-functions-expanded/README.md)
+  adds measured trigonometric/hyperbolic functions, exp/logs/cube root, constant
+  expressions and angle/base combinations, checked by 92 additional native cases
+  (57 displayed results, 35 rejections) and an independent combination review.
+  [Native GUI examples](evidence/2026-11-15-r4-function-matrix-reference/gui-README.md)
+  confirm displayed angle units and constants. The next [grammar matrix](evidence/2026-11-15-r4-grammar-reference/README.md)
+  records comma-number versus list parsing, implicit-multiplication precedence,
+  factorial precision/infinity and bare-constant ambiguity. These remain open
+  before moving to specialized units; final validation is recorded in the slice.
   Continue in this order, closing each matrix against native reference results:
   (1) remaining functions/constants and natural-language expression grammar;
   (2) specialized/compound units, chemistry, pace/data transfer/music;
