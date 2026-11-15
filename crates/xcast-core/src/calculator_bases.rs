@@ -26,6 +26,7 @@ pub(crate) fn calculate(input: &str) -> Option<String> {
         else { (unsigned, 10) };
     if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_hexdigit()) { return None; }
     let magnitude = BigInt::parse_bytes(digits.as_bytes(), source)?;
+    if source == 10 && magnitude.bits() > 96 { return None; }
     let value = if negative { -magnitude } else { magnitude };
     // shortcut: accept signed 128-bit inputs until Raycast's exact limits are measured.
     let bounded = value.to_i128()?;
@@ -80,15 +81,23 @@ fn arithmetic(input: &str) -> Option<String> {
             let base = if bytes[i..].starts_with(b"0x") { Some(16) }
                 else if bytes[i..].starts_with(b"0b") { Some(2) }
                 else if bytes[i..].starts_with(b"0o") { Some(8) } else { None };
-            if base.is_some() { i += 2; }
-            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || (base.is_none() && bytes[i] == b'.')) { i += 1; }
+            if base.is_some() {
+                i += 2;
+                while i < bytes.len() && bytes[i].is_ascii_alphanumeric() { i += 1; }
+            } else {
+                while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') { i += 1; }
+                if i < bytes.len() && matches!(bytes[i], b'e' | b'E') {
+                    i += 1;
+                    if i < bytes.len() && matches!(bytes[i], b'+' | b'-') { i += 1; }
+                    while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+                }
+            }
             let digits = &expression[start + if base.is_some() { 2 } else { 0 }..i];
             let number = if let Some(base) = base {
                 let number = BigInt::parse_bytes(digits.as_bytes(), base)?;
-                // Allow the magnitude of i128::MIN so unary minus can represent it.
-                if number.to_u128()? > (1_u128 << 127) { return None; }
+                if number.bits() > 96 { return None; }
                 BigRational::from_integer(number)
-            } else { crate::calculator_money::number(digits)? };
+            } else { crate::calculator_money::decimal_value(crate::calculator_money::number(digits)?)? };
             tokens.push(Token::Number(number, base));
         } else if bytes[i..].starts_with(b"xor") { tokens.push(Token::Op('~')); i += 3; }
         else if bytes[i..].starts_with(b"<<") { tokens.push(Token::Op('<')); i += 2; }
@@ -110,7 +119,7 @@ fn arithmetic(input: &str) -> Option<String> {
     if parser.pos != parser.tokens.len() { return None; }
     if value.is_integer() { value.to_integer().to_i128()?; }
     let target = target.unwrap_or(base.unwrap_or(10));
-    if target == 10 { return crate::calculator_money::format_number(&value); }
+    if target == 10 { return crate::calculator_money::format_number(&crate::calculator_money::decimal_value(value)?); }
     if !value.is_integer() { return None; }
     let value = value.to_integer().to_i128()?;
     let result = BigInt::from(value as u128).to_str_radix(target).to_ascii_uppercase();
@@ -159,7 +168,7 @@ impl BaseParser {
                 '+' => left + right, '-' => left - right, '*' => left * right,
                 '/' if !right.is_zero() => left / right,
                 '%' if !right.is_zero() => { let q = (&left / &right).to_integer(); left - right * BigRational::from_integer(q) },
-                '^' if right.is_integer() => { let power = right.to_integer().to_i32()?; if power.unsigned_abs() > 64 || (left.is_zero() && power < 0) { return None; } left.pow(power) },
+                '^' if right.is_integer() => crate::calculator_money::integer_power(&left, right.to_integer().to_i32()?)?,
                 '&' | '|' | '~' if left.is_integer() && right.is_integer() => {
                     let a = left.to_integer().to_i128()?; let b = right.to_integer().to_i128()?;
                     BigRational::from_integer(BigInt::from(match op { '&' => a & b, '|' => a | b, _ => a ^ b }))
@@ -173,6 +182,9 @@ impl BaseParser {
                 }
                 _ => return None,
             };
+            if matches!(op, '+' | '-' | '*' | '/' | '%' | '^') {
+                left = crate::calculator_money::decimal_value(left)?;
+            }
             if left.numer().bits() > 4096 || left.denom().bits() > 4096 { return None; }
         }
         Some((left, base))
@@ -192,6 +204,8 @@ mod tests {
             assert_eq!(calculate(input), None, "{input}");
         }
         assert_eq!(calculate(&format!("{} to hex", "9".repeat(513))), None);
+        assert_eq!(calculate("79228162514264337593543950335 to hex").as_deref(), Some("0xFFFFFFFFFFFFFFFFFFFFFFFF"));
+        assert_eq!(calculate("79228162514264337593543950336 to hex"), None);
     }
 
     #[test]
@@ -204,12 +218,19 @@ mod tests {
         }
         assert_eq!(calculate(&format!("{}0x1{}", "(".repeat(33), ")".repeat(33))), None);
         assert!(!super::claims("len(\"0xFF\")"));
-        assert_eq!(calculate("-0x80000000000000000000000000000000 to decimal").as_deref(), Some("-170,141,183,460,469,231,731,687,303,715,884,105,728"));
+        assert_eq!(calculate("0x1000000000000000000000000 to decimal"), None);
+        assert_eq!(calculate("0xFFFFFFFFFFFFFFFFFFFFFFFF+1"), None);
+        assert_eq!(calculate("0x1<<96 to decimal"), None);
         for (input, expected) in [("0x10/2+1", "9"), ("0x10+4/2", "0x12"), ("1+0x10/2", "9"), ("0x2^3+1", "9"), ("0x2^3^2", "512"), ("0x10>>1", "0x8"), ("0x1<<4", "0x10"), ("0xF&0x3+1", "0x4"), ("0x2&0x1+1", "0x2"), ("min(0xF,2)", "0x2"), ("min(2,0xF)", "2"), ("sum(0xF,1)", "0x10"), ("sqrt(0x10)", "4"), ("round(0xF/2)", "8"), ("max(0b10,0x10)", "0b10000")] {
             assert_eq!(calculate(input).as_deref(), Some(expected), "{input}");
         }
         assert_eq!(calculate("0x1<<128"), None);
         assert_eq!(calculate("sum(0x1)"), None);
         assert_eq!(calculate("round(0xF/2,1)").as_deref(), Some("7.5"));
+        assert_eq!(calculate("0x1+1e+1").as_deref(), Some("0xB"));
+        assert_eq!(calculate("0x1+1e-1").as_deref(), None);
+        assert_eq!(calculate("0x1<<126").as_deref(), Some("0x40000000000000000000000000000000"));
+        assert_eq!(calculate("0x1<<127"), None);
+        assert_eq!(calculate("(-0x1)<<127").as_deref(), Some("0x80000000000000000000000000000000"));
     }
 }

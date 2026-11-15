@@ -24,7 +24,25 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('power-negative', '-2^2', '-4'), ('power-reciprocal', '2^-2', '0.25'),
          ('power-fractional', '2^0.5', '1.4142135624'),
          ('decimal-exact', '0.1+0.2', '0.3'),
-         ('integer-exact', '9007199254740993+1', '9,007,199,254,740,994'),
+         ('integer-exact', '9007199254740993+1', '9.0071992547P'),
+         ('precision-intermediate', '(1.0000000000000001-1)*1e16', '1'),
+         ('precision-function', 'abs((1.0000000000000001-1)*1e16)', '1'),
+         ('precision-round-large', 'round(9007199254740993,0)', '9.0071992547P'),
+         ('precision-floor', 'floor(1.99999999999999999)', '2'),
+         ('precision-round-ten-up', 'round(1.23456789015,10)', '1.2345678902'),
+         ('precision-round-ten-down', 'round(1.23456789014,10)', '1.2345678901'),
+         ('precision-scientific', '1/30000000000', '3.3333333333e-11'),
+         ('precision-small-boundary', '1e-28+0', '1e-28'),
+         ('precision-small-underflow', '1e-29+0', '0'),
+         ('precision-large-boundary', '79228162514264337593543950335+0', '7.9228162514e28'),
+         ('precision-scientific-carry', '9.99999999996e-10+0', '1e-9'),
+         ('precision-scientific-no-carry', '9.99999999994e-10+0', '9.9999999999e-10'),
+         ('precision-scientific-carry-next', '9.99999999996e-9+0', '1e-8'),
+         ('precision-suffix-carry', '999999999999999.9999+0', '1P'),
+         ('precision-scientific-large-carry', '999999999999999999.9999+0', '1e18'),
+         ('precision-boundary-round-down', '79228162514264337593543950335+0.4', '7.9228162514e28'),
+         ('precision-trillion', '1e12+0', '1T'),
+         ('precision-quadrillion', '1e15+0', '1P'),
          ('percentage-of', '52% of 900', '468'), ('discount', '20% off 80', '64'),
          ('tip', '15% tip on 80', '92'), ('vat', '20% vat in 120', '20'),
          ('decrease', '15% decrease from 813', '691.05'),
@@ -95,6 +113,16 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('unit-abs-duration', 'abs(-2h)', '2 hours'),
          ('unit-sum-mass', 'sum(1kg,500g)', '1.5 kg')]
 
+INVALID_CASES = [
+    ('overflow', '79228162514264337593543950335+1'),
+    ('overflow-half', '79228162514264337593543950335+0.5'),
+    ('round-negative-boundary', 'round(1,-29)'),
+    ('overflow-cancelled', '(79228162514264337593543950335+1)-1'),
+    ('divide-zero', '1/0'),
+    ('shift-decimal-overflow', '0x1<<96 to decimal'),
+    ('shift-overflow', '0x1<<127'),
+]
+
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()
 
@@ -162,6 +190,14 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
         for label, query, title in CASES:
             search(query)
             save(label, 'entry:calculator:' + query, title)
+        for label, query in INVALID_CASES:
+            search(query)
+            wait(lambda: not any(str(r.get('id', '')).startswith('entry:calculator:') for r in entries()), label)
+            # Allow asynchronous search to settle before asserting absence.
+            time.sleep(2)
+            calculator_rows = [r for r in entries() if str(r.get('id', '')).startswith('entry:calculator:')]
+            assert not calculator_rows, label + ': unexpected calculator result'
+            (OUT / (label + '.json')).write_text('[]\n')
         search('1Password')
         fixture_id = 'entry:app:' + str(fixture)
         wait(lambda: any(r.get('id') == fixture_id for r in entries()), '1Password fixture')
@@ -170,7 +206,7 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
         search(name)
         save('1password-fixture', fixture_id, name)
         (OUT / 'result.json').write_text(json.dumps({'passed': True, 'cases': CASES,
-            'onepassword_exact_query': True, 'fixture_search': True,
+            'invalid_cases': INVALID_CASES, 'onepassword_exact_query': True, 'fixture_search': True,
             'executable_sha256': hashlib.sha256(BINARY.read_bytes()).hexdigest(),
             'catalog': 'normal startup app metadata scan; only owned AX rows retained',
             'screenshots': 'owned window and backdrop, only when every result is the owned expected entry'}, indent=2) + '\n')

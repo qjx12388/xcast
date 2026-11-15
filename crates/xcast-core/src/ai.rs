@@ -421,7 +421,11 @@ mod tests {
             ("0xFF+1", "0x100"), ("0b10+0x10", "0b10010"),
             ("0x10/3", "5.3333333333"),
             ("sum(1h,30min)", "1.5 hours"),
-            ("max(2hours 30min,200min)", "3 hours 20 min")] {
+            ("max(2hours 30min,200min)", "3 hours 20 min"),
+            ("1/30000000000", "3.3333333333e-11"),
+            ("abs((1.0000000000000001-1)*1e16)", "1"),
+            ("9007199254740993+1", "9.0071992547P"),
+            ("1.5e-28+0", "2e-28")] {
             let arguments = json!({"expression":expression}).to_string();
             assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);
             assert!(tool("calculate", &arguments, &[], false).unwrap_err().to_string().contains("permission"));
@@ -445,6 +449,9 @@ mod tests {
             assert!(tool("calculate",&arguments,&[],false).unwrap_err().to_string().contains("permission"));
         }
         assert!(tool("calculate", &json!({"expression":"10%"}).to_string(), &[], true).is_err());
+        for expression in ["79228162514264337593543950335+1", "abs(1e29)", "0^-1"] {
+            assert!(tool("calculate", &json!({"expression":expression}).to_string(), &[], true).is_err(), "{expression}");
+        }
         assert!(tool("shell",r#"{"command":"ls"}"#,&[],true).is_err());
         for (expression, expected) in [("15% tip on $80 split 3", "$30.67"),
             ("$9007199254740993 split 1", "$9,007,199,254,740,993.00")] {

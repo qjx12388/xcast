@@ -183,38 +183,40 @@ fn arithmetic_operand(expression: &str, functions: bool) -> Option<f64> {
 }
 
 fn ratio_percentage(expression: &str) -> Option<String> {
-    use writeable::Writeable;
+    use num_traits::{Signed, Zero};
     if expression.len() > 512 { return None; }
     let expression = expression.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
     let value = if let Some(operand) = expression.strip_suffix(" is what %")
         .or_else(|| expression.strip_suffix(" is what percent"))
         .or_else(|| expression.strip_suffix(" as %"))
         .or_else(|| expression.strip_suffix(" as percent")) {
-        arithmetic_operand(operand, false)?
+        crate::calculator_functions::value(operand)?
     } else {
         let (left, right) = expression.split_once(" is what % of ")
             .or_else(|| expression.split_once(" as % of "))?;
         let (left, right) = if let Some(symbol) = ["$", "€"].into_iter().find(|symbol| left.starts_with(symbol) && right.starts_with(symbol)) {
-            (arithmetic_operand(left.strip_prefix(symbol)?, false)?, arithmetic_operand(right.strip_prefix(symbol)?, false)?)
-        } else if let (Some(left), Some(right)) = (arithmetic_operand(left, false), arithmetic_operand(right, false)) {
+            (crate::calculator_functions::value(left.strip_prefix(symbol)?)?, crate::calculator_functions::value(right.strip_prefix(symbol)?)?)
+        } else if let (Some(left), Some(right)) = (crate::calculator_functions::value(left), crate::calculator_functions::value(right)) {
             (left, right)
         } else {
             let left: Vec<_> = left.split_whitespace().collect();
             let right: Vec<_> = right.split_whitespace().collect();
             let ([amount, unit], [denominator, target_unit]) = (left.as_slice(), right.as_slice()) else { return None; };
-            let (left, _) = crate::convert_units(&format!("{amount} {unit} to {target_unit}"))?;
-            (left, denominator.parse::<f64>().ok()?)
+            let amount = crate::calculator_functions::value(amount)?;
+            let denominator = crate::calculator_functions::value(denominator)?;
+            let (kind, factor, offset) = crate::conversion::exact_unit(unit)?;
+            let (target_kind, target_factor, target_offset) = crate::conversion::exact_unit(target_unit)?;
+            if kind != target_kind { return None; }
+            let base = amount * factor + offset;
+            if kind == 3 && base.is_negative() { return None; }
+            let left = crate::calculator_money::decimal_value((base - target_offset) / target_factor)?;
+            (left, denominator)
         };
-        if !right.is_finite() { return None; }
-        if right == 0. { return None; }
-        left / right
-    } * 100.;
-    if !value.is_finite() { return None; }
-    let text = crate::format_conversion(value);
-    let decimal: icu_decimal::input::Decimal = text.parse().ok()?;
-    // shortcut: en-US ratio display; broaden after calculator locale reference checks.
-    let formatter = icu_decimal::DecimalFormatter::try_new(icu_locale::locale!("en-US").into(), Default::default()).ok()?;
-    Some(format!("{}%", formatter.format(&decimal).write_to_string()))
+        if right.is_zero() { return None; }
+        crate::calculator_money::decimal_value(left / right)?
+    };
+    let value = crate::calculator_money::decimal_value(value * num_bigint::BigInt::from(100))?;
+    Some(format!("{}%", crate::calculator_money::format_number(&value)?))
 }
 
 pub fn calculator_entry(query: &str) -> Option<Entry> {
@@ -225,8 +227,7 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         (result.clone(), result)
     } else if let Some(result) = crate::calculator_money::calculate(expression) {
         (result.clone(), result)
-    } else if let Some((value, unit)) = crate::convert_units(expression) {
-        let target = crate::format_conversion(value);
+    } else if let Some((target, unit)) = crate::conversion::exact_conversion(expression) {
         (target.clone(), format!("{target} {unit}"))
     } else if crate::calculator_bases::claims(expression) {
         let result = crate::calculator_bases::calculate(expression)?;
@@ -246,7 +247,9 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
         if !explicit && (!expression.starts_with(|ch: char| ch.is_ascii_digit() || "(-+.".contains(ch))
             || !expression.chars().any(|ch| "+-*/%^".contains(ch))) { return None; }
         let target = crate::calculator_money::arithmetic(expression).or_else(|| {
-            // Fractional and larger powers use bounded floating-point evaluation.
+            crate::calculator_functions::arithmetic(expression)
+        }).or_else(|| {
+            if !crate::calculator_functions::allows_legacy(expression) { return None; }
             let value = num_rational::BigRational::from_float(arithmetic_operand(expression, true)?)?;
             crate::calculator_money::format_number(&value)
         })?;
@@ -346,7 +349,7 @@ mod tests {
             ("2^(-2)", "0.25"), ("2^3^2/8", "64"),
             ("9^0.5", "3"), ("2^0.5", "1.4142135624"),
             ("0.1+0.2", "0.3"), ("1/3", "0.3333333333"),
-            ("1e3/8", "125"), ("9007199254740993+1", "9,007,199,254,740,994"),
+            ("1e3/8", "125"), ("9007199254740993+1", "9.0071992547P"),
             ("5%2", "1"), ("2^0.5^2", "1.189207115"),
         ] {
             for input in [query.to_owned(), format!("= {query}")] {
@@ -386,6 +389,7 @@ mod tests {
             ("1 us-gal to ml", "3785.411784", "3785.411784 ml"),
             ("32 F to C", "0", "0 C"),
             ("-40 celsius to fahrenheit", "-40", "-40 fahrenheit"),
+            ("-273.1500000001 C to K", "-1e-10", "-1e-10 K"),
             (".5 KM TO M", "500", "500 M"),
         ] {
             let result = calculator_entry(query).expect(query);
@@ -394,7 +398,7 @@ mod tests {
             assert_eq!(result.title, title, "{query}");
         }
         for query in ["1 kg to m", "1 gal to l", "NaN m to km", "inf m to km",
-            "1e308 km to mm", "-1 K to C", "1 m to", "1 mi to km extra"] {
+            "1e308 km to mm", "1 m to", "1 mi to km extra"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
     }
@@ -506,6 +510,7 @@ mod tests {
             ("2 as % of 8", "25%"), ("2 / 8 as percent", "25%"),
             ("2^3^2 is what %", "51,200%"), ("-2^2 is what %", "-400%"),
             ("(2^3)^2 is what %", "6,400%"), ("2^(3^2) is what %", "51,200%"),
+            ("(9007199254740993-9007199254740992)/8 is what %", "12.5%"),
             ("(10%3)/8 is what %", "12.5%"), ("1e2/8 is what %", "1,250%"),
             ("750 m as % of 3 km", "25%"), ("2 kg as % of 8 kg", "25%"),
             ("$2 is what % of $8", "25%"), ("€2 is what % of €8", "25%"),
@@ -520,6 +525,7 @@ mod tests {
             "1/(1/0) is what %", "1e309/8 is what %", "1e308*1e308 is what %",
             "1/(10%0) is what %", "(-1)^0.5 is what %", "2^(1/0) is what %",
             "1/8 is what % please", "1/8 is what", "1/8 as", "is what %",
+            "(79228162514264337593543950335+1-1)/8 is what %",
             "a=2; a/8 is what %", "1;2 is what %", "true is what %",
             "\"1\" is what %", "math::sqrt(4)/8 is what %", "1,2 is what %",
             "1 kg as % of 8 m", "750 m as % of 0 km", "2 kg as % of inf kg",

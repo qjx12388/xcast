@@ -1159,7 +1159,14 @@ mod tests {
             ("0xff to decimal", "255"), ("0xFF+1", "0x100"),
             ("0b10+0x10", "0b10010"), ("0x10/3", "5.3333333333"),
             ("sum(1h,30min)", "1.5 hours"),
-            ("max(2hours 30min,200min)", "3 hours 20 min")];
+            ("max(2hours 30min,200min)", "3 hours 20 min"),
+            ("1/30000000000", "3.3333333333e-11"),
+            ("abs((1.0000000000000001-1)*1e16)", "1"),
+            ("9007199254740993+1", "9.0071992547P"),
+            ("1.5e-28+0", "2e-28")];
+        for expression in ["79228162514264337593543950335+1", "abs(1e29)", "0^-1"] {
+            assert!(store.search(expression, 8).unwrap().iter().all(|entry| entry.kind != EntryKind::Calculator), "{expression}");
+        }
         for (expression, expected) in cases {
             let result = store.search(expression, 8).unwrap().remove(0);
             assert_eq!(result.kind, EntryKind::Calculator, "{expression}");

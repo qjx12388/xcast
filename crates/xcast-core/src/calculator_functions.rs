@@ -6,8 +6,7 @@ use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
 type Number = BigRational;
 
 fn checked(value: Number) -> Option<Number> {
-    (value.numer().bits() <= 4096 && value.denom().bits() <= 4096
-        && value.to_f64()?.is_finite()).then_some(value)
+    crate::calculator_money::decimal_value(value)
 }
 
 fn float(value: f64) -> Option<Number> {
@@ -16,16 +15,14 @@ fn float(value: f64) -> Option<Number> {
 
 fn power(base: Number, exponent: Number) -> Option<Number> {
     if exponent.is_integer() {
-        if let Some(n) = exponent.to_integer().to_i32().filter(|n| n.unsigned_abs() <= 1024) {
-            if n < 0 && base.is_zero() { return None; }
-            return checked(base.pow(n));
-        }
+        return checked(crate::calculator_money::integer_power(&base, exponent.to_integer().to_i32()?)?);
     }
     float(base.to_f64()?.powf(exponent.to_f64()?))
 }
 
 fn round(value: &Number, precision: i32) -> Option<Number> {
-    if !(-308..=308).contains(&precision) { return None; }
+    if precision >= 28 { return checked(value.clone()); }
+    if precision < -28 { return None; }
     let factor = Number::from_integer(BigInt::from(10).pow(precision.unsigned_abs()));
     let scaled = if precision >= 0 { value * &factor } else { value / &factor };
     let mut whole = scaled.to_integer();
@@ -41,8 +38,15 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
     let unary = || (args.len() == 1).then(|| &args[0]);
     match name {
         "abs" => checked(unary()?.abs()),
-        "floor" => checked(Number::from_integer(unary()?.floor().to_integer())),
-        "ceil" => checked(Number::from_integer(unary()?.ceil().to_integer())),
+        "floor" | "ceil" => {
+            let n = unary()?.to_f64()?;
+            let n = if name == "floor" { n.floor() } else { n.ceil() };
+            // shortcut: native floating-to-decimal precision needs a broader reference corpus.
+            let text = format!("{n:.14e}");
+            let value = if let Some(unsigned) = text.strip_prefix('-') { -crate::calculator_money::number(unsigned)? }
+                else { crate::calculator_money::number(&text)? };
+            checked(value)
+        },
         "round" if (1..=2).contains(&args.len()) => {
             let precision = if args.len() == 2 {
                 if !args[1].is_integer() { return None; }
@@ -80,38 +84,77 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
     }
 }
 
-fn evaluate(node: &Node, depth: usize, used_function: &mut bool) -> Option<Number> {
+fn exact_tree(input: &str) -> Option<(Node, std::collections::HashMap<String, Number>)> {
+    if input.len() > 512 { return None; }
+    let mut prefix = "xcastliteral".to_owned();
+    while input.contains(&prefix) { prefix.push('x'); }
+    let bytes = input.as_bytes();
+    let (mut i, mut last) = (0, 0);
+    let mut rewritten = String::new();
+    let mut literals = std::collections::HashMap::new();
+    while i < bytes.len() {
+        if bytes[i] == b'"' {
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' { i = (i + 2).min(bytes.len()); }
+                else if bytes[i] == b'"' { i += 1; break; }
+                else { i += 1; }
+            }
+        } else if bytes[i].is_ascii_alphabetic() || bytes[i] == b'_' {
+            i += 1;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || matches!(bytes[i], b'_' | b':')) { i += 1; }
+        } else if bytes[i].is_ascii_digit() || (bytes[i] == b'.' && bytes.get(i + 1).is_some_and(u8::is_ascii_digit)) {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') { i += 1; }
+            if i < bytes.len() && matches!(bytes[i], b'e' | b'E') {
+                i += 1;
+                if i < bytes.len() && matches!(bytes[i], b'+' | b'-') { i += 1; }
+                while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
+            }
+            let number = checked(crate::calculator_money::number(&input[start..i])?)?;
+            if literals.len() >= 256 { return None; }
+            let name = format!("{prefix}{}", literals.len());
+            rewritten.push_str(&input[last..start]);
+            rewritten.push_str(&name);
+            literals.insert(name, number);
+            last = i;
+        } else { i += 1; }
+    }
+    rewritten.push_str(&input[last..]);
+    Some((evalexpr::build_operator_tree(&rewritten).ok()?, literals))
+}
+
+fn evaluate(node: &Node, depth: usize, used_function: &mut bool, literals: &std::collections::HashMap<String, Number>) -> Option<Number> {
     if depth > 32 { return None; }
     let next = depth + 1;
     let value = match (node.operator(), node.children()) {
         (Operator::Const { value: Value::Int(n) }, []) => Number::from_integer((*n).into()),
-        // shortcut: evalexpr parses decimal literals as f64, so digits beyond its precision are lost; retain source literals when replacing the parser.
-        (Operator::Const { value: Value::Float(n) }, []) => crate::calculator_money::number(&n.to_string())?,
         (Operator::VariableIdentifierRead { identifier }, []) if identifier == "pi" => float(std::f64::consts::PI)?,
-        (Operator::RootNode, [child]) => evaluate(child, next, used_function)?,
-        (Operator::Neg, [child]) => -evaluate(child, next, used_function)?,
+        (Operator::VariableIdentifierRead { identifier }, []) => literals.get(identifier)?.clone(),
+        (Operator::RootNode, [child]) => evaluate(child, next, used_function, literals)?,
+        (Operator::Neg, [child]) => -evaluate(child, next, used_function, literals)?,
         (Operator::FunctionIdentifier { identifier }, [child]) => {
             *used_function = true;
             let child = if matches!(child.operator(), Operator::RootNode) && child.children().len() == 1 { &child.children()[0] } else { child };
             let children = if matches!(child.operator(), Operator::Tuple) { child.children() } else { std::slice::from_ref(child) };
             if children.len() > 64 { return None; }
-            let args = children.iter().map(|child| evaluate(child, next, used_function)).collect::<Option<Vec<_>>>()?;
+            let args = children.iter().map(|child| evaluate(child, next, used_function, literals)).collect::<Option<Vec<_>>>()?;
             call(identifier, &args)?
         }
         (Operator::Exp, [left, right]) => {
-            fn chain(node: &Node, exponent: Number, depth: usize, used: &mut bool) -> Option<Number> {
+            fn chain(node: &Node, exponent: Number, depth: usize, used: &mut bool, literals: &std::collections::HashMap<String, Number>) -> Option<Number> {
                 if depth > 32 { return None; }
                 if let (Operator::Exp, [base, next]) = (node.operator(), node.children()) {
-                    let exponent = power(evaluate(next, depth + 1, used)?, exponent)?;
-                    chain(base, exponent, depth + 1, used)
-                } else { power(evaluate(node, depth + 1, used)?, exponent) }
+                    let exponent = power(evaluate(next, depth + 1, used, literals)?, exponent)?;
+                    chain(base, exponent, depth + 1, used, literals)
+                } else { power(evaluate(node, depth + 1, used, literals)?, exponent) }
             }
-            let exponent = evaluate(right, next, used_function)?;
-            chain(left, exponent, next, used_function)?
+            let exponent = evaluate(right, next, used_function, literals)?;
+            chain(left, exponent, next, used_function, literals)?
         }
         (operator, [left, right]) => {
-            let left = evaluate(left, next, used_function)?;
-            let right = evaluate(right, next, used_function)?;
+            let left = evaluate(left, next, used_function, literals)?;
+            let right = evaluate(right, next, used_function, literals)?;
             match operator {
                 Operator::Add => left + right,
                 Operator::Sub => left - right,
@@ -173,17 +216,7 @@ struct Quantity {
 }
 
 fn unit_info(name: &str) -> Option<(u8, Number, Number)> {
-    let (kind, factor, offset) = crate::conversion::unit(name)?;
-    if kind == 3 {
-        let name = name.to_ascii_lowercase();
-        let factor = if matches!(name.as_str(), "f" | "°f" | "fahrenheit") { Number::new(5.into(), 9.into()) } else { Number::from_integer(1.into()) };
-        let offset = if matches!(name.as_str(), "f" | "°f" | "fahrenheit") {
-            crate::calculator_money::number("273.15")? - &factor * BigInt::from(32)
-        } else if matches!(name.as_str(), "c" | "°c" | "celsius") { crate::calculator_money::number("273.15")? }
-        else { Number::zero() };
-        return Some((kind, factor, offset));
-    }
-    Some((kind, crate::calculator_money::number(&factor.to_string())?, crate::calculator_money::number(&offset.to_string())?))
+    crate::conversion::exact_unit(name)
 }
 
 fn in_unit(value: &Number, from: &str, to: &str) -> Option<Number> {
@@ -336,9 +369,9 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
             }
         }
     }
-    let tree = evalexpr::build_operator_tree(input).ok()?;
+    let (tree, literals) = exact_tree(input)?;
     let mut used = false;
-    Some(Quantity { value: evaluate(&tree, depth, &mut used)?, unit: None, parts: Vec::new(), has_quantity: false })
+    Some(Quantity { value: evaluate(&tree, depth, &mut used, &literals)?, unit: None, parts: Vec::new(), has_quantity: false })
 }
 
 fn template_has_multiple_parts(quantity: &Quantity) -> bool { quantity.parts.len() > 1 }
@@ -388,6 +421,22 @@ fn quantity_calculate(expression: &str) -> Option<String> {
     Some(format!("{sign}{}", output.join(" ")))
 }
 
+fn numeric_value(expression: &str, functions: bool) -> Option<Number> {
+    let (tree, literals) = exact_tree(expression)?;
+    let mut used_function = false;
+    let result = evaluate(&tree, 0, &mut used_function, &literals)?;
+    if !functions && used_function { return None; }
+    Some(result)
+}
+
+pub(crate) fn value(expression: &str) -> Option<Number> {
+    numeric_value(expression, false)
+}
+
+pub(crate) fn arithmetic(expression: &str) -> Option<String> {
+    crate::calculator_money::format_number(&numeric_value(expression, true)?)
+}
+
 pub(crate) fn calculate(expression: &str) -> Option<String> {
     if expression.len() > 512 { return None; }
     let mut nesting = 0usize;
@@ -400,9 +449,9 @@ pub(crate) fn calculate(expression: &str) -> Option<String> {
     }
     if nesting != 0 { return None; }
     if let Some(result) = quantity_calculate(expression) { return Some(result); }
-    let tree = evalexpr::build_operator_tree(expression).ok()?;
+    let (tree, literals) = exact_tree(expression)?;
     let mut used_function = false;
-    let result = evaluate(&tree, 0, &mut used_function)?;
+    let result = evaluate(&tree, 0, &mut used_function, &literals)?;
     if !used_function { return None; }
     crate::calculator_money::format_number(&result)
 }
@@ -441,6 +490,23 @@ mod tests {
             ("round(1.005,2)", "1.01"), ("round(-1.5)", "-2"), ("sin(pi/2)", "1"),
             ("sqrt(4)+2^3^2", "514"), ("sum(1/10,2/10)", "0.3"),
         ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+    }
+
+    #[test]
+    fn numeric_literals_keep_source_precision() {
+        for (expression, expected) in [
+            ("floor(1.99999999999999999)", "2"),
+            ("ceil(1.0000000000000001)", "1"),
+            ("floor(9007199254740993)-9007199254740993", "-3"),
+            ("round(9007199254740993,0)-9007199254740993", "0"),
+            ("round(1,309)", "1"),
+            ("abs((1.0000000000000001-1)*1e16)", "1"),
+            ("sum(.5,1e-1,2E+0)", "2.6"),
+            ("max(sum(0.1,0.2),0.3)", "0.3"),
+        ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+        for expression in ["abs(1e+)", "abs(1.2.3)", "abs(xcastliteral0)", "abs(2^4096)", "abs(1^4096)", "round(1,-29)"] {
+            assert!(calculate(expression).is_none(), "{expression}");
+        }
     }
 
     #[test]

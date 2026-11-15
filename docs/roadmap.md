@@ -420,15 +420,31 @@ not be implied encrypted.
   add 14 function names, nested numeric argument lists, decimal-safe rounding of
   the measured examples and explicit base conversions, against the [new native
   corpus](evidence/2026-11-15-r4-functions-reference/README.md). Decimal literals
-  still pass through f64; base inputs have a conservative signed-128-bit limit.
+  historically passed through f64; the precision slice below supersedes those limits.
   [Prefixed arithmetic and unit-valued lists](evidence/2026-11-15-r4-base-unit/README.md)
   now add mixed bases, bitwise operations/shifts, typed expression display,
   nested compatible quantities, compound durations, affine temperatures and
   conversion suffixes against a [native reference corpus](evidence/2026-11-15-r4-base-unit-reference/README.md).
+  The implemented [precision slice](evidence/2026-11-15-r4-precision/README.md)
+  adds exact literals, 96-bit decimal values with scale-28 ties-to-even
+  normalization per operation, 96-bit base inputs, 128-bit shifts, exact unit
+  metadata and ratios, and measured display formatting. The [native reference](evidence/2026-11-15-r4-precision-reference/README.md)
+  records the observed cases; local 512/32/256/4096 limits remain. Transcendental
+  functions and pi still use f64; `floor`/`ceil` use a documented
+  15-significant-digit approximation. Native copy, locales and Windows validation
+  remain open. Native base propagation through `average`, `gcd`, `floor` and `ceil`
+  is unobserved. The plain conversion path supports the measured negative Kelvin
+  output below absolute zero; the public f64 API and quantity functions retain
+  rejection, with native quantity behavior unobserved. Final validation passed
+  macOS core 206 and desktop 339 tests, Linux core 204 and launcher 36 library
+  plus 62 binary tests, both release builds, and macOS native acceptance (111
+  positive, seven rejections and both 1Password fixture routing checks), with
+  matching executable and harness hashes. Maximum plus `0.4` rounds
+  to the maximum, plus `0.5` is rejected; T/P and scientific displays handle
+  measured carries. Negative round precision below -28 is rejected while positive
+  precision 309 remains supported.
   Next measure and align additional functions/constants and natural-language
   syntax, then specialized units and remaining R4 categories.
-  Native copy, locale, exact base bounds, tiny-value underflow,
-  floating-point precision and Windows validation remain open.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve

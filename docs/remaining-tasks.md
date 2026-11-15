@@ -4,9 +4,21 @@ The [2026-11-15 calculator slice](evidence/2026-11-15-r4-base-unit/README.md)
 adds prefixed-number arithmetic, bitwise operations/shifts, nested unit-valued
 function lists, compound durations and output conversions, following the
 [native reference](evidence/2026-11-15-r4-base-unit-reference/README.md).
-Next R4 work: additional functions/constants and natural-language syntax,
-then specialized units and remaining categories. Decimal precision, exact base
-bounds, native copy, locale and platform acceptance gates remain open.
+The implemented [precision slice](evidence/2026-11-15-r4-precision/README.md)
+adds exact literals, 96-bit decimal values and base inputs, scale-28
+ties-to-even arithmetic, 128-bit shifts, exact unit metadata and ratios against
+a [bounded native corpus](evidence/2026-11-15-r4-precision-reference/README.md).
+Final validation passed macOS core 206 and desktop 339 tests, Linux core 204 and
+launcher 36 library plus 62 binary tests, both release builds, and macOS native
+acceptance (111 positive, seven rejections and both 1Password fixture routing
+checks), with matching executable and harness hashes. Next R4 work: additional functions/constants
+and natural-language syntax, then specialized units and remaining categories.
+Transcendentals and pi use f64; `floor`/`ceil` use a documented 15-significant-
+digit approximation. Local 512/32/256/4096 limits, native copy, locale,
+Windows and unobserved base propagation through `average`, `gcd`, `floor` and
+`ceil` remain open. Plain conversion supports the measured negative Kelvin output
+below absolute zero; the public f64 API and quantity functions retain rejection,
+and native quantity behavior is unobserved.
 
 ## Current planning baseline — 2026-11-14
 

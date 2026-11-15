@@ -10,6 +10,39 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Decimal precision and boundaries (partial R4)
+
+The [native precision corpus](evidence/2026-11-15-r4-precision-reference/README.md)
+records bounded macOS Raycast 2.12.1.0 observations. For example, `1e-28+0`
+displays `1e-28`, `1e-29+0` displays `0`, and `1.5e-28+0` and
+`2.5e-28+0` both display `2e-28`. The maximum 96-bit unsigned value converts
+to hex, while adding one produces no observed calculator match; `0x1<<96`
+still displays a 128-bit shift result. These observations do not identify the
+native implementation or prove general boundaries.
+
+The [precision slice](evidence/2026-11-15-r4-precision/README.md) implements
+exact source decimal literals, a 96-bit decimal maximum, scale-28 ties-to-even
+normalization at each operation, overflow that cannot be cancelled by later
+arithmetic, 96-bit base inputs and 128-bit shifts. At the maximum value, `+0.4`
+rounds to the maximum while `+0.5` is rejected. Formatting covers the measured
+T/P and scientific-notation carry boundaries; negative `round` precision below
+-28 is rejected while positive precision 309 remains supported. Exact unit
+metadata and ratio arithmetic are included. Final validation passed macOS core
+206 and desktop 339 tests, Linux core 204 and launcher 36 library plus 62 binary
+tests, both release builds, and macOS native acceptance (111 positive, seven
+rejections and both 1Password fixture routing checks). Executable and harness
+hashes matched; see the linked evidence for details.
+
+Local resource limits of 512/32/256/4096 remain. `floor` and `ceil` use a
+15-significant-digit approximation with a shortcut comment; transcendental
+functions and pi still use f64. Native copied output, locale differences and
+native Windows validation remain open. Native base propagation through
+`average`, `gcd`, `floor` and `ceil` is unobserved. Plain exact conversion
+supports the measured `-273.1500000001 C to K` → `-1e-10 K`; the public f64
+conversion API and quantity functions retain below-absolute-zero rejection, and
+the native quantity boundary is unobserved. This section supersedes older
+precision statements below, which retain their historical context. R4 remains open.
+
 ### 2026-11-15 — Prefixed arithmetic and unit-valued function lists (partial R4)
 
 Root Search and the opt-in AI calculator now evaluate expressions containing

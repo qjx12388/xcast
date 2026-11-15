@@ -6,7 +6,34 @@ use num_traits::{Signed, ToPrimitive, Zero};
 enum Token { Number(BigRational), Currency(&'static str), Word(String), Op(char), Left, Right }
 
 fn checked(v: BigRational) -> Option<BigRational> {
-    (v.numer().bits() <= 4096 && v.denom().bits() <= 4096).then_some(v)
+    decimal_value(v)
+}
+
+/// Observed decimal domain: a 96-bit coefficient, scale 0–28, ties to even.
+pub(crate) fn decimal_value(value: BigRational) -> Option<BigRational> {
+    if value.numer().bits() > 4096 || value.denom().bits() > 4096 { return None; }
+    if value.is_integer() { return (value.numer().bits() <= 96).then_some(value); }
+    for places in (0..=28).rev() {
+        let scale = BigInt::from(10).pow(places);
+        let scaled = value.abs() * BigRational::from_integer(scale.clone());
+        let mut coefficient = scaled.to_integer();
+        let remainder = scaled.numer() % scaled.denom();
+        let twice = remainder * 2;
+        if twice > *scaled.denom() || (twice == *scaled.denom() && &coefficient % 2 != BigInt::zero()) { coefficient += 1; }
+        if coefficient.bits() <= 96 {
+            if value.is_negative() { coefficient = -coefficient; }
+            return Some(BigRational::new(coefficient, scale));
+        }
+    }
+    None
+}
+
+pub(crate) fn integer_power(base: &BigRational, exponent: i32) -> Option<BigRational> {
+    let magnitude = u64::from(exponent.unsigned_abs());
+    if magnitude > 1024 || (base.is_zero() && exponent < 0)
+        || base.numer().bits().saturating_mul(magnitude) > 4096
+        || base.denom().bits().saturating_mul(magnitude) > 4096 { return None; }
+    Some(base.pow(exponent))
 }
 
 pub(crate) fn number(raw: &str) -> Option<BigRational> {
@@ -27,7 +54,8 @@ pub(crate) fn number(raw: &str) -> Option<BigRational> {
     let n = BigInt::parse_bytes(digits.as_bytes(), 10)?;
     let scale = fraction.len() as i32 - exp;
     let power = BigInt::from(10).pow(scale.unsigned_abs());
-    checked(if scale >= 0 { BigRational::new(n, power) } else { BigRational::from_integer(n * power) })
+    let value = if scale >= 0 { BigRational::new(n, power) } else { BigRational::from_integer(n * power) };
+    (value.numer().bits() <= 4096 && value.denom().bits() <= 4096).then_some(value)
 }
 
 fn lex(input: &str) -> Option<Vec<Token>> {
@@ -44,7 +72,7 @@ fn lex(input: &str) -> Option<Vec<Token>> {
                 if i < input.len() && matches!(input.as_bytes()[i], b'+' | b'-') { i += 1; }
                 while i < input.len() && input.as_bytes()[i].is_ascii_digit() { i += 1; }
             }
-            tokens.push(Token::Number(number(&input[start..i])?));
+            tokens.push(Token::Number(checked(number(&input[start..i])?)?));
         } else if c.is_ascii_alphabetic() {
             let start = i;
             while i < input.len() && input.as_bytes()[i].is_ascii_alphabetic() { i += 1; }
@@ -125,7 +153,7 @@ impl Parser {
                 '+' => left + right, '-' => left - right, '*' | 'o' => left * right,
                 '/' | 's' | 'r' if !right.is_zero() => left / right,
                 '%' if !right.is_zero() => { let q = (&left / &right).to_integer(); left - right * BigRational::from_integer(q) },
-                '^' => { if !right.is_integer() { return None; } let n = right.to_integer().to_i32()?; if n.unsigned_abs() > 64 || (left.is_zero() && n < 0) || left.numer().bits() * u64::from(n.unsigned_abs()) > 4096 || left.denom().bits() * u64::from(n.unsigned_abs()) > 4096 { return None; } left.pow(n) },
+                '^' => { if !right.is_integer() { return None; } integer_power(&left, right.to_integer().to_i32()?)? },
                 _ => return None,
             })?;
         }
@@ -162,11 +190,36 @@ fn calculate_inner(expression: &str, ordinary: bool) -> Option<String> {
 }
 
 pub(crate) fn format_number(value: &BigRational) -> Option<String> {
-    let number = value.to_f64().filter(|n| n.is_finite())?;
-    // shortcut: tiny-value display retains the existing formatter until native precision is measured.
-    let text = if number != 0. && number.abs() < 1e-9 { crate::format_conversion(number) }
-        else { decimal(value, 10).trim_end_matches('0').trim_end_matches('.').to_owned() };
+    let value = decimal_value(value.clone())?;
+    if value.is_zero() { return Some("0".into()); }
+    let abs = value.abs();
+    let mut exponent: i32 = 0;
+    let mut mantissa = abs.clone();
+    let ten = BigRational::from_integer(10.into());
+    let one = BigRational::from_integer(1.into());
+    while mantissa >= ten { mantissa /= &ten; exponent += 1; }
+    while mantissa < one { mantissa *= &ten; exponent -= 1; }
+    if exponent <= -9 || exponent >= 12 {
+        let mut suffix_power = if (12..18).contains(&exponent) { exponent / 3 * 3 } else { exponent };
+        let scale = BigRational::from_integer(BigInt::from(10).pow(suffix_power.unsigned_abs()));
+        let scaled = if suffix_power >= 0 { &value / scale } else { &value * scale };
+        let mut text = trimmed_decimal(&scaled);
+        let carry = if matches!(suffix_power, 12 | 15) { "1000" } else { "10" };
+        if text.trim_start_matches('-') == carry {
+            suffix_power += if matches!(suffix_power, 12 | 15) { 3 } else { 1 };
+            text = if value.is_negative() { "-1" } else { "1" }.into();
+        }
+        return Some(match suffix_power { 12 => format!("{text}T"), 15 => format!("{text}P"), _ => format!("{text}e{suffix_power}") });
+    }
+    let text = trimmed_decimal(&value);
+    // Rounding can cross the abbreviation threshold.
+    if text == "1000000000000" { return Some("1T".into()); }
+    if text == "-1000000000000" { return Some("-1T".into()); }
     grouped(&text)
+}
+
+fn trimmed_decimal(value: &BigRational) -> String {
+    decimal(value, 10).trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
 fn decimal(value: &BigRational, places: u32) -> String {
@@ -212,5 +265,33 @@ mod tests {
         assert!(calculate(&format!("${}1{} split 1", "(".repeat(33), ")".repeat(33))).is_none());
         assert_eq!(calculate("$1,200.5e-1 split 1").as_deref(), Some("$120.05"));
         assert_eq!(calculate("1EUR split 2").as_deref(), Some("€0.50"));
+    }
+
+    #[test]
+    fn observed_decimal_precision_and_display_boundaries() {
+        for (query, expected) in [
+            ("1/3", "0.3333333333"), ("2/3", "0.6666666667"),
+            ("1/30000000000", "3.3333333333e-11"), ("1/70000000000", "1.4285714286e-11"),
+            ("1e-9+0", "1e-9"), ("1e-28+0", "1e-28"), ("1e-29+0", "0"),
+            ("1.5e-28+0", "2e-28"), ("2.5e-28+0", "2e-28"), ("9e-29+0", "1e-28"),
+            ("(1e-28/2)*10", "0"), ("(3e-28/2)*10", "2e-27"),
+            ("(5e-29)*10", "0"), ("(1.0000000000000001-1)*1e16", "1"),
+            ("999999999999+0", "999,999,999,999"), ("1e12+0", "1T"),
+            ("1e15+0", "1P"), ("1e16+0", "10P"), ("1e18+0", "1e18"),
+            ("1.234567890123e12+0", "1.2345678901T"),
+            ("999999999999.99999999999+0", "1T"),
+            ("9.99999999996e-10+0", "1e-9"), ("9.99999999994e-10+0", "9.9999999999e-10"),
+            ("9.99999999996e-9+0", "1e-8"),
+            ("99999999999.99999999999+0", "100,000,000,000"),
+            ("999999999999999.9999+0", "1P"), ("999999999999999999.9999+0", "1e18"),
+            ("79228162514264337593543950335+0", "7.9228162514e28"),
+            ("79228162514264337593543950335+0.4", "7.9228162514e28"),
+            ("79228162514264337593543950335.1+0", "7.9228162514e28"),
+            ("-79228162514264337593543950335-0.1", "-7.9228162514e28"),
+        ] { assert_eq!(super::arithmetic(query).as_deref(), Some(expected), "{query}"); }
+        for query in ["79228162514264337593543950335+1", "79228162514264337593543950335+0.5", "79228162514264337593543950335.5+0", "-79228162514264337593543950335-0.5", "(79228162514264337593543950335+1)-1", "1e29+0", "1e-100*1e100", "0^-1", "2^1024"] {
+            assert!(super::arithmetic(query).is_none(), "{query}");
+        }
+        assert!(super::integer_power(&super::number("9999999999999999999999999999").unwrap(), 1024).is_none());
     }
 }

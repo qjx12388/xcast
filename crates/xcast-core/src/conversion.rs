@@ -1,33 +1,68 @@
-// Factors and offsets convert into metres, kilograms, litres or Kelvin.
-pub(crate) fn unit(name: &str) -> Option<(u8, f64, f64)> {
-    Some(match name.to_lowercase().as_str() {
-        "mm" | "millimeter" | "millimeters" => (0, 0.001, 0.),
-        "cm" | "centimeter" | "centimeters" => (0, 0.01, 0.),
-        "m" | "meter" | "meters" => (0, 1., 0.),
-        "km" | "kilometer" | "kilometers" => (0, 1000., 0.),
-        "in" | "inch" | "inches" => (0, 0.0254, 0.),
-        "ft" | "foot" | "feet" => (0, 0.3048, 0.),
-        "yd" | "yard" | "yards" => (0, 0.9144, 0.),
-        "mi" | "mile" | "miles" => (0, 1609.344, 0.),
-        "mg" | "milligram" | "milligrams" => (1, 0.000001, 0.),
-        "g" | "gram" | "grams" => (1, 0.001, 0.),
-        "kg" | "kilogram" | "kilograms" => (1, 1., 0.),
-        "oz" | "ounce" | "ounces" => (1, 0.028349523125, 0.),
-        "lb" | "lbs" | "pound" | "pounds" => (1, 0.45359237, 0.),
-        "ml" | "milliliter" | "milliliters" => (2, 0.001, 0.),
-        "l" | "liter" | "liters" => (2, 1., 0.),
-        "us-gal" | "us-gallon" | "us-gallons" => (2, 3.785411784, 0.),
-        "imp-gal" | "imperial-gallon" | "imperial-gallons" => (2, 4.54609, 0.),
-        "us-fl-oz" => (2, 0.0295735295625, 0.),
-        "c" | "°c" | "celsius" => (3, 1., 273.15),
-        "f" | "°f" | "fahrenheit" => (3, 5. / 9., 273.15 - 32. * 5. / 9.),
-        "k" | "kelvin" => (3, 1., 0.),
-        "s" | "sec" | "secs" | "second" | "seconds" => (4, 1., 0.),
-        "min" | "mins" | "minute" | "minutes" => (4, 60., 0.),
-        "h" | "hr" | "hrs" | "hour" | "hours" => (4, 3600., 0.),
-        "d" | "day" | "days" => (4, 86400., 0.),
+use num_rational::BigRational;
+use num_traits::ToPrimitive;
+
+// Exact factors and offsets convert into metres, kilograms, litres, Kelvin or seconds.
+pub(crate) fn exact_unit(name: &str) -> Option<(u8, BigRational, BigRational)> {
+    let (kind, factor, offset) = match name.to_lowercase().as_str() {
+        "mm" | "millimeter" | "millimeters" => (0, "0.001", "0"),
+        "cm" | "centimeter" | "centimeters" => (0, "0.01", "0"),
+        "m" | "meter" | "meters" => (0, "1", "0"),
+        "km" | "kilometer" | "kilometers" => (0, "1000", "0"),
+        "in" | "inch" | "inches" => (0, "0.0254", "0"),
+        "ft" | "foot" | "feet" => (0, "0.3048", "0"),
+        "yd" | "yard" | "yards" => (0, "0.9144", "0"),
+        "mi" | "mile" | "miles" => (0, "1609.344", "0"),
+        "mg" | "milligram" | "milligrams" => (1, "0.000001", "0"),
+        "g" | "gram" | "grams" => (1, "0.001", "0"),
+        "kg" | "kilogram" | "kilograms" => (1, "1", "0"),
+        "oz" | "ounce" | "ounces" => (1, "0.028349523125", "0"),
+        "lb" | "lbs" | "pound" | "pounds" => (1, "0.45359237", "0"),
+        "ml" | "milliliter" | "milliliters" => (2, "0.001", "0"),
+        "l" | "liter" | "liters" => (2, "1", "0"),
+        "us-gal" | "us-gallon" | "us-gallons" => (2, "3.785411784", "0"),
+        "imp-gal" | "imperial-gallon" | "imperial-gallons" => (2, "4.54609", "0"),
+        "us-fl-oz" => (2, "0.0295735295625", "0"),
+        "c" | "°c" | "celsius" => (3, "1", "273.15"),
+        "f" | "°f" | "fahrenheit" => (3, "5/9", "45967/180"),
+        "k" | "kelvin" => (3, "1", "0"),
+        "s" | "sec" | "secs" | "second" | "seconds" => (4, "1", "0"),
+        "min" | "mins" | "minute" | "minutes" => (4, "60", "0"),
+        "h" | "hr" | "hrs" | "hour" | "hours" => (4, "3600", "0"),
+        "d" | "day" | "days" => (4, "86400", "0"),
         _ => return None,
-    })
+    };
+    fn rational(value: &str) -> Option<BigRational> {
+        if let Some((numerator, denominator)) = value.split_once('/') {
+            Some(crate::calculator_money::number(numerator)? / crate::calculator_money::number(denominator)?)
+        } else { crate::calculator_money::number(value) }
+    }
+    Some((kind, rational(factor)?, rational(offset)?))
+}
+
+pub(crate) fn unit(name: &str) -> Option<(u8, f64, f64)> {
+    let (kind, factor, offset) = exact_unit(name)?;
+    let factor = factor.to_f64()?;
+    let offset = if matches!(name.to_lowercase().as_str(), "f" | "°f" | "fahrenheit") {
+        273.15 - 32. * factor
+    } else { offset.to_f64()? };
+    Some((kind, factor, offset))
+}
+
+pub(crate) fn exact_conversion(expression: &str) -> Option<(String, String)> {
+    if expression.len() > 512 { return None; }
+    let words: Vec<_> = expression.split_whitespace().collect();
+    if words.len() != 4 || !matches!(words[2].to_lowercase().as_str(), "to" | "in") { return None; }
+    let (negative, number) = if let Some(n) = words[0].strip_prefix('-') { (true, n) }
+        else { (false, words[0].strip_prefix('+').unwrap_or(words[0])) };
+    if number.contains(',') { return None; }
+    let amount = crate::calculator_money::number(number)?;
+    let amount = crate::calculator_money::decimal_value(if negative { -amount } else { amount })?;
+    let (kind, factor, offset) = exact_unit(words[1])?;
+    let (target_kind, target_factor, target_offset) = exact_unit(words[3])?;
+    if kind != target_kind { return None; }
+    let base = amount * factor + offset;
+    let value = crate::calculator_money::decimal_value((base - target_offset) / target_factor)?;
+    Some((crate::calculator_money::format_number(&value)?.replace(',', ""), words[3].to_owned()))
 }
 
 /// Convert `10 km to mi` or `32 F in C`. Bare gallon/ounce volume
@@ -113,5 +148,23 @@ mod tests {
         );
         assert_eq!(format_conversion(1000.), "1000");
         assert_ne!(format_conversion(1e-15), "0");
+    }
+
+    #[test]
+    fn calculator_conversion_preserves_large_values_and_affine_precision() {
+        for (expression, expected, unit) in [
+            ("9007199254740993 m to cm", "900.7199254741P", "cm"),
+            ("212.000000018 F to C", "100.00000001", "C"),
+            ("-459.67 F to K", "0", "K"),
+        ] {
+            assert_eq!(exact_conversion(expression), Some((expected.into(), unit.into())), "{expression}");
+            let result = crate::calculator_entry(expression).unwrap();
+            assert_eq!(result.target, expected, "{expression}");
+            assert_eq!(result.title, format!("{expected} {unit}"), "{expression}");
+        }
+        assert_eq!(exact_conversion("-273.1500000001 C to K"), Some(("-1e-10".into(), "K".into())));
+        assert!(exact_conversion("1,000 m to km").is_none());
+        assert!(exact_conversion("79228162514264337593543950336 m to m").is_none());
+        assert!(exact_conversion("79228162514264337593543950335 km to m").is_none());
     }
 }
