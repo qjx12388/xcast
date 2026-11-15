@@ -9,7 +9,16 @@ ai = ["dep:reqwest", "dep:ring", "dep:base64", "dep:windows-sys", "dep:libc"]
 
 [dependencies]
 anyhow.workspace = true
-chrono = { version = "0.4.45", default-features = false, features = ["std"] }
+chrono = { version = "0.4.45", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
+iana-time-zone = "0.1"
+sys-locale = "0.3"
+icu_calendar = "=2.4.0"
+icu_datetime = "=2.4.0"
+icu_decimal = "=2.4.0"
+icu_locale = "=2.4.0"
+icu_time = "=2.4.0"
+writeable = "0.6"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"], optional = true }
 ring = { version = "0.17.14", optional = true }
 base64 = { version = "0.22", optional = true }

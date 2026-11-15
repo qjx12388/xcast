@@ -1,0 +1,2 @@
+39542000 bytes  macos-arm64/release/xcast-desktop
+26513936 bytes  macos-arm64/release/xcast-launcher

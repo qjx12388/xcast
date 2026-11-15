@@ -1,0 +1,5 @@
+$ cargo build --locked --release -p xcast-core
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `release` profile [optimized] target(s) in 3.42s
+
+exit status: 0

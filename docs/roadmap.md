@@ -290,8 +290,14 @@ and Auto Quit. Local launch/search remains available offline.
   signed minute/hour/day/month/year terms to existing snippet date/time tokens,
   retaining lazy clock acquisition, reference snapshots and literal inputs.
   Sequential wall-calendar arithmetic, month/year clamping and bounds are
-  provisional; native output and time-zone/DST behavior remain gates. Next
-  establish custom date/time formats and locales, then field-specific
+  provisional; native output and time-zone/DST behavior remain gates. The
+  [custom-format slice](evidence/2026-11-14-r3-date-formats/README.md) adds
+  ICU4X-backed format patterns to date/time with captured locale and a resolved named zone;
+  textual quarters and other unsupported pattern fields, locale attributes,
+  regional system preferences and native equivalence
+  remain open. macOS/Linux automated tests and release builds, plus isolated Linux
+  GUI checks, passed. Native macOS interaction and Windows acceptance remain open. Next
+  complete format coverage and locales, then field-specific
   Quicklink/AI reference context and encoding;
   cursor/selection/browser/calculator context and rich content remain open.
   Exact native parsing/encoding and platform comparison are still gates.

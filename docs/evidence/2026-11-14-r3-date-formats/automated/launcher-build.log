@@ -1,0 +1,22 @@
+    Blocking waiting for file lock on build directory
+   Compiling icu_decimal v2.4.0
+   Compiling icu_datetime v2.4.0
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+error[E0308]: mismatched types
+   --> crates/xcast-core/src/date_formats.rs:166:33
+    |
+166 |                         .format(&decimal)
+    |                          ------ ^^^^^^^^ expected `&Signed<UnsignedDecimal>`, found `&UnsignedDecimal`
+    |                          |
+    |                          arguments to this method are incorrect
+    |
+    = note: expected reference `&fixed_decimal::variations::Signed<UnsignedDecimal>`
+               found reference `&UnsignedDecimal`
+note: method defined here
+   --> /Users/corrin/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/icu_decimal-2.4.0/src/decimal_formatter.rs:116:12
+    |
+116 |     pub fn format<'l>(&'l self, value: &'l Decimal) -> FormattedDecimal<'l> {
+    |            ^^^^^^
+
+For more information about this error, try `rustc --explain E0308`.
+error: could not compile `xcast-core` (lib) due to 1 previous error

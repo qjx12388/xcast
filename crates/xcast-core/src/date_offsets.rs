@@ -45,7 +45,15 @@ impl Offset {
     pub(crate) fn apply(&self, date: &str, time: &str, date_output: bool) -> Result<String> {
         let date = NaiveDate::parse_from_str(date, "%Y-%m-%d").context("Invalid clock date")?;
         let time = NaiveTime::parse_from_str(time, "%H:%M:%S").context("Invalid clock time")?;
-        let mut value = NaiveDateTime::new(date, time);
+        let value = self.apply_datetime(NaiveDateTime::new(date, time))?;
+        Ok(if date_output {
+            value.format("%Y-%m-%d").to_string()
+        } else {
+            value.format("%H:%M:%S").to_string()
+        })
+    }
+
+    pub(crate) fn apply_datetime(&self, mut value: NaiveDateTime) -> Result<NaiveDateTime> {
         for &(amount, unit) in &self.0 {
             value = match unit {
                 b'M' | b'y' => {
@@ -78,10 +86,6 @@ impl Offset {
                 }
             };
         }
-        Ok(if date_output {
-            value.format("%Y-%m-%d").to_string()
-        } else {
-            value.format("%H:%M:%S").to_string()
-        })
+        Ok(value)
     }
 }

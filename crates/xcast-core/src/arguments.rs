@@ -115,86 +115,181 @@ fn transform(value: &str, chain: &[Modifier], quicklink: bool) -> Result<String>
     Ok(value)
 }
 
-// Recognized context tokens only; unsupported placeholder types remain literal.
-fn context_token(
-    gap: &str,
-) -> Result<
-    Option<(
-        usize,
-        &str,
-        Vec<Modifier>,
-        Option<crate::date_offsets::Offset>,
-    )>,
-> {
+#[derive(Clone, Debug, Default)]
+struct DateSpec {
+    offset: Option<crate::date_offsets::Offset>,
+    format: Option<crate::date_formats::DateFormat>,
+}
+
+// Recognized context tokens only; unsupported attributes remain literal as a unit.
+fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSpec)>> {
     for name in ["date", "time", "clipboard", "uuid"] {
         let prefix = format!("{{{name}");
-        if let Some(rest) = gap.strip_prefix(&prefix) {
-            if !rest.starts_with('}')
-                && !rest.starts_with('|')
-                && !rest.starts_with(char::is_whitespace)
-            {
-                continue;
-            }
+        let Some(rest) = gap.strip_prefix(&prefix) else {
+            continue;
+        };
+        if !rest.starts_with('}')
+            && !rest.starts_with('|')
+            && !rest.starts_with(char::is_whitespace)
+        {
+            continue;
+        }
+        let mut cursor = prefix.len();
+        let mut offset = None;
+        let mut format = None;
+        loop {
+            let rest = &gap[cursor..];
             let trimmed = rest.trim_start();
-            let mut cursor = gap.len() - trimmed.len();
-            let mut offset = None;
-            if matches!(name, "date" | "time") && trimmed.starts_with("offset") {
-                let after = &trimmed["offset".len()..];
-                if !after.starts_with('=') {
-                    continue;
-                }
-                cursor += "offset=".len();
-                let value = if gap[cursor..].starts_with('"') {
-                    cursor += 1;
-                    let end = gap[cursor..]
-                        .find(['"', '}'])
-                        .context("Unclosed date/time offset")?
-                        + cursor;
-                    if gap.as_bytes()[end] != b'"' {
-                        bail!("Unclosed date/time offset");
-                    }
-                    let value = &gap[cursor..end];
-                    cursor = end + 1;
-                    value
-                } else {
-                    let end = gap[cursor..]
-                        .find(|c: char| c.is_whitespace() || c == '|' || c == '}')
-                        .map(|n| cursor + n)
-                        .unwrap_or(gap.len());
-                    let value = &gap[cursor..end];
-                    cursor = end;
-                    value
+            let separated = rest.len() != trimmed.len();
+            cursor += rest.len() - trimmed.len();
+            if trimmed.starts_with('}') || trimmed.starts_with('|') {
+                let spec = DateSpec {
+                    offset: offset
+                        .as_deref()
+                        .map(crate::date_offsets::Offset::parse)
+                        .transpose()?,
+                    format: format
+                        .as_deref()
+                        .map(crate::date_formats::DateFormat::parse)
+                        .transpose()?,
                 };
-                let tail = gap[cursor..].trim_start();
-                if tail.starts_with("offset=") {
-                    bail!("Duplicate date/time offset");
-                }
-                if !tail.starts_with('}') && !tail.starts_with('|') {
-                    if tail.is_empty() {
-                        bail!("Unclosed date/time offset");
-                    }
-                    continue;
-                }
-                offset = Some(crate::date_offsets::Offset::parse(value)?);
-            } else if !trimmed.starts_with('}') && !trimmed.starts_with('|') {
-                continue;
+                let chain = modifiers(gap, &mut cursor)?;
+                return Ok(Some((cursor, name, chain, spec)));
             }
-            let chain = modifiers(gap, &mut cursor)?;
-            return Ok(Some((cursor, name, chain, offset)));
+            if trimmed.is_empty() {
+                bail!("Unclosed date/time placeholder");
+            }
+            if !matches!(name, "date" | "time") {
+                break;
+            }
+            let key = if trimmed.starts_with("offset=") {
+                "offset"
+            } else if trimmed.starts_with("format=") {
+                "format"
+            } else {
+                break;
+            };
+            if !separated {
+                bail!("Date/time attributes must be separated by whitespace");
+            }
+            cursor += key.len() + 1;
+            let value = if gap[cursor..].starts_with('"') {
+                cursor += 1;
+                let mut value = String::new();
+                let mut literal = false;
+                loop {
+                    let ch = gap[cursor..]
+                        .chars()
+                        .next()
+                        .context("Unclosed date/time attribute")?;
+                    cursor += ch.len_utf8();
+                    match ch {
+                        '"' => break,
+                        '}' if key == "offset" || !literal => bail!("Unclosed date/time attribute"),
+                        '\\' => {
+                            let escaped = gap[cursor..]
+                                .chars()
+                                .next()
+                                .context("Unclosed date/time escape")?;
+                            if !matches!(escaped, '"' | '\\') {
+                                bail!("Unsupported date/time escape");
+                            }
+                            cursor += escaped.len_utf8();
+                            value.push(escaped);
+                        }
+                        c => {
+                            if c == '\'' {
+                                literal = !literal;
+                            }
+                            value.push(c);
+                        }
+                    }
+                }
+                value
+            } else {
+                if key == "format" {
+                    bail!("Date/time formats must use double quotes");
+                }
+                let end = gap[cursor..]
+                    .find(|c: char| c.is_whitespace() || c == '|' || c == '}')
+                    .map(|n| cursor + n)
+                    .unwrap_or(gap.len());
+                let value = gap[cursor..end].to_owned();
+                cursor = end;
+                value
+            };
+            let field = if key == "offset" {
+                &mut offset
+            } else {
+                &mut format
+            };
+            if field.replace(value).is_some() {
+                bail!("Duplicate date/time {key}");
+            }
         }
     }
     Ok(None)
 }
 
+#[derive(Clone, Copy)]
+struct SnippetContext<'a> {
+    date: &'a str,
+    time: &'a str,
+    clock: Option<&'a crate::SnippetClock>,
+}
+
+impl<'a> SnippetContext<'a> {
+    fn legacy(date: &'a str, time: &'a str) -> Self {
+        Self {
+            date,
+            time,
+            clock: None,
+        }
+    }
+    fn captured(clock: &'a crate::SnippetClock) -> Self {
+        Self {
+            date: clock.date(),
+            time: clock.time(),
+            clock: Some(clock),
+        }
+    }
+    fn render_date(self, spec: &DateSpec, date_output: bool) -> Result<String> {
+        if let Some(format) = &spec.format {
+            let fallback;
+            let clock = if let Some(clock) = self.clock {
+                clock
+            } else {
+                fallback = crate::SnippetClock::from_local_strings(self.date, self.time)?;
+                &fallback
+            };
+            format.render(clock, spec.offset.as_ref())
+        } else if let Some(offset) = &spec.offset {
+            offset.apply(self.date, self.time, date_output)
+        } else {
+            Ok(if date_output { self.date } else { self.time }.to_owned())
+        }
+    }
+}
+
 // Read quoted attributes rather than splitting on braces or spaces: both can occur
 // inside a name or placeholder. Ranges remain UTF-8 byte offsets in the original.
-fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
+fn parse(template: &str, snippet: bool) -> Result<(Vec<Argument>, Vec<Token>)> {
     let mut tokens = Vec::new();
     let mut arguments: Vec<Argument> = Vec::new();
     let mut named: HashMap<String, usize> = HashMap::new();
     let mut cursor = 0;
-    while let Some(offset) = template[cursor..].find("{argument") {
+    while let Some(offset) = template[cursor..].find(if snippet { "{" } else { "{argument" }) {
         let start = cursor + offset;
+        if snippet {
+            if let Some((len, _, _, _)) = context_token(&template[start..])? {
+                cursor = start + len;
+                continue;
+            }
+        }
+        cursor = start + 1;
+        if !template[start..].starts_with("{argument") {
+            continue;
+        }
         cursor = start + "{argument".len();
         if template[cursor..]
             .chars()
@@ -315,7 +410,9 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
             modifiers: chain,
         });
     }
-    reject_nested_unsupported_dates(template, &tokens)?;
+    if snippet {
+        reject_nested_unsupported_dates(template, &tokens)?;
+    }
     Ok((arguments, tokens))
 }
 
@@ -338,6 +435,10 @@ fn reject_nested_unsupported_dates(template: &str, tokens: &[Token]) -> Result<(
             continue;
         }
         let rest = &template[cursor..];
+        if let Some((len, _, _, _)) = context_token(rest)? {
+            cursor += len;
+            continue;
+        }
         let candidate = ["{date", "{time"].iter().any(|prefix| {
             rest.strip_prefix(prefix)
                 .is_some_and(|tail| tail.starts_with(char::is_whitespace))
@@ -358,12 +459,12 @@ fn reject_nested_unsupported_dates(template: &str, tokens: &[Token]) -> Result<(
 /// Distinct arguments in first-occurrence order. Repeated names share one input.
 /// Malformed argument tokens are errors; unrelated brace-delimited text is literal.
 pub fn parse_arguments(template: &str) -> Result<Vec<Argument>> {
-    Ok(parse(template)?.0)
+    Ok(parse(template, true)?.0)
 }
 
 /// Parse up to three distinct Quicklink arguments in first-occurrence order.
 pub fn parse_quicklink_arguments(template: &str) -> Result<Vec<Argument>> {
-    let arguments = parse_arguments(template)?;
+    let arguments = parse(template, false)?.0;
     if arguments.len() > 3 {
         bail!("Quicklinks support at most three distinct arguments");
     }
@@ -372,7 +473,7 @@ pub fn parse_quicklink_arguments(template: &str) -> Result<Vec<Argument>> {
 
 /// Substitute original argument tokens, percent-encoding each resolved value as UTF-8.
 pub fn render_quicklink_arguments(template: &str, values: &[String]) -> Result<String> {
-    let (arguments, tokens) = parse(template)?;
+    let (arguments, tokens) = parse(template, false)?;
     if arguments.len() > 3 {
         bail!("Quicklinks support at most three distinct arguments");
     }
@@ -398,7 +499,7 @@ pub fn render_quicklink_arguments(template: &str, values: &[String]) -> Result<S
 /// Replace original tokens once. Values are never interpreted as new templates;
 /// callers must encode values first when substituting into a URL.
 pub fn substitute_arguments(template: &str, values: &[String]) -> Result<String> {
-    let (arguments, tokens) = parse(template)?;
+    let (arguments, tokens) = parse(template, false)?;
     if arguments.len() != values.len() {
         bail!(
             "Expected {} arguments, got {}",
@@ -429,7 +530,7 @@ pub fn snippet_template_uses_clock(template: &str) -> Result<bool> {
 }
 
 fn snippet_template_uses_any(template: &str, needles: &[&str]) -> Result<bool> {
-    let (_, tokens) = parse(template)?;
+    let (_, tokens) = parse(template, true)?;
     let mut cursor = 0;
     for token in tokens
         .iter()
@@ -465,7 +566,13 @@ pub fn render_snippet_template(
     time: &str,
     clipboard: Option<&str>,
 ) -> Result<String> {
-    render_snippet(template, values, date, time, clipboard, true)
+    render_snippet(
+        template,
+        values,
+        SnippetContext::legacy(date, time),
+        clipboard,
+        true,
+    )
 }
 
 /// Render a snippet for copying without the automatic expansion size limit.
@@ -476,18 +583,23 @@ pub fn render_snippet_copy(
     time: &str,
     clipboard: Option<&str>,
 ) -> Result<String> {
-    render_snippet(template, values, date, time, clipboard, false)
+    render_snippet(
+        template,
+        values,
+        SnippetContext::legacy(date, time),
+        clipboard,
+        false,
+    )
 }
 
 fn render_snippet(
     template: &str,
     values: &[String],
-    date: &str,
-    time: &str,
+    context: SnippetContext<'_>,
     clipboard: Option<&str>,
     bounded: bool,
 ) -> Result<String> {
-    let (arguments, tokens) = parse(template)?;
+    let (arguments, tokens) = parse(template, true)?;
     if arguments.len() != values.len() {
         bail!(
             "Expected {} arguments, got {}",
@@ -501,8 +613,7 @@ fn render_snippet(
         render_gap(
             &mut result,
             &template[cursor..token.range.start],
-            date,
-            time,
+            context,
             clipboard,
             bounded,
             false,
@@ -522,8 +633,7 @@ fn render_snippet(
     render_gap(
         &mut result,
         &template[cursor..],
-        date,
-        time,
+        context,
         clipboard,
         bounded,
         false,
@@ -537,8 +647,7 @@ fn render_snippet(
 fn render_gap(
     result: &mut String,
     mut gap: &str,
-    date: &str,
-    time: &str,
+    context: SnippetContext<'_>,
     clipboard: Option<&str>,
     bounded: bool,
     intermediate: bool,
@@ -546,23 +655,20 @@ fn render_gap(
     while let Some(start) = gap.find('{') {
         append_snippet(result, &gap[..start], bounded, intermediate)?;
         gap = &gap[start..];
-        if let Some((len, name, chain, offset)) = context_token(gap)? {
+        if let Some((len, name, chain, spec)) = context_token(gap)? {
             let uuid;
-            let shifted;
-            let value = if let Some(offset) = offset {
-                shifted = offset.apply(date, time, name == "date")?;
-                &shifted
-            } else {
-                match name {
-                    "date" => date,
-                    "time" => time,
-                    "clipboard" => clipboard.context("clipboard text is unavailable")?,
-                    "uuid" => {
-                        uuid = uuid::Uuid::new_v4().to_string().to_uppercase();
-                        &uuid
-                    }
-                    _ => unreachable!(),
+            let formatted;
+            let value = match name {
+                "date" | "time" => {
+                    formatted = context.render_date(&spec, name == "date")?;
+                    &formatted
                 }
+                "clipboard" => clipboard.context("clipboard text is unavailable")?,
+                "uuid" => {
+                    uuid = uuid::Uuid::new_v4().to_string().to_uppercase();
+                    &uuid
+                }
+                _ => unreachable!(),
             };
             append_snippet(
                 result,
@@ -596,12 +702,47 @@ fn append_snippet(
     Ok(())
 }
 
+// Skip argument metadata while masking reference names; its quoted values stay literal.
+fn argument_end(template: &str, start: usize) -> Option<usize> {
+    let tail = template[start..].strip_prefix("{argument")?;
+    if !tail.starts_with('}') && !tail.starts_with('|') && !tail.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let mut quoted = false;
+    let mut escaped = false;
+    for (at, c) in tail.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '}' if !quoted => return Some(start + "{argument".len() + at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
 // Hide braces in quoted reference names from the argument parser while preserving offsets.
 fn argument_tokens(template: &str) -> Result<Vec<Token>> {
     let mut masked = template.as_bytes().to_vec();
     let mut cursor = 0;
-    while let Some(offset) = template[cursor..].find("{snippet") {
+    while let Some(offset) = template[cursor..].find('{') {
         let start = cursor + offset;
+        if let Some(end) = argument_end(template, start) {
+            cursor = end;
+            continue;
+        }
+        if let Some((len, _, _, _)) = context_token(&template[start..])? {
+            cursor = start + len;
+            continue;
+        }
+        cursor = start + 1;
+        if !template[start..].starts_with("{snippet") {
+            continue;
+        }
         cursor = start + "{snippet".len();
         let rest = template[cursor..].trim_start();
         if rest.len() == template[cursor..].len() {
@@ -633,8 +774,9 @@ fn argument_tokens(template: &str) -> Result<Vec<Token>> {
                 _ => at += 1,
             }
         }
+        cursor = (at + 1).min(template.len());
     }
-    Ok(parse(std::str::from_utf8(&masked)?)?.1)
+    Ok(parse(std::str::from_utf8(&masked)?, true)?.1)
 }
 
 // Parse references only outside argument attributes, which are literal metadata.
@@ -642,12 +784,21 @@ fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String, Vec<M
     let arguments = argument_tokens(template)?;
     let mut refs = Vec::new();
     let mut cursor = 0;
-    while let Some(offset) = template[cursor..].find("{snippet") {
+    while let Some(offset) = template[cursor..].find('{') {
         let start = cursor + offset;
-        cursor = start + "{snippet".len();
-        if arguments.iter().any(|a| a.range.contains(&start)) {
+        if let Some(argument) = arguments.iter().find(|a| a.range.contains(&start)) {
+            cursor = argument.range.end;
             continue;
         }
+        if let Some((len, _, _, _)) = context_token(&template[start..])? {
+            cursor = start + len;
+            continue;
+        }
+        cursor = start + 1;
+        if !template[start..].starts_with("{snippet") {
+            continue;
+        }
+        cursor = start + "{snippet".len();
         if template[cursor..]
             .chars()
             .next()
@@ -752,7 +903,7 @@ impl PreparedSnippet {
         time: &str,
         clipboard: Option<&str>,
     ) -> Result<String> {
-        self.render(values, date, time, clipboard, false)
+        self.render(values, SnippetContext::legacy(date, time), clipboard, false)
     }
     pub fn render_expansion(
         &self,
@@ -761,17 +912,34 @@ impl PreparedSnippet {
         time: &str,
         clipboard: Option<&str>,
     ) -> Result<String> {
-        self.render(values, date, time, clipboard, true)
+        self.render(values, SnippetContext::legacy(date, time), clipboard, true)
+    }
+    /// Render with one captured instant, locale, and time zone.
+    pub fn render_copy_with_clock(
+        &self,
+        values: &[String],
+        clock: &crate::SnippetClock,
+        clipboard: Option<&str>,
+    ) -> Result<String> {
+        self.render(values, SnippetContext::captured(clock), clipboard, false)
+    }
+    /// Render automatic expansion with one captured clock and its normal size limit.
+    pub fn render_expansion_with_clock(
+        &self,
+        values: &[String],
+        clock: &crate::SnippetClock,
+        clipboard: Option<&str>,
+    ) -> Result<String> {
+        self.render(values, SnippetContext::captured(clock), clipboard, true)
     }
     fn render(
         &self,
         values: &[String],
-        date: &str,
-        time: &str,
+        context: SnippetContext<'_>,
         clipboard: Option<&str>,
         bounded: bool,
     ) -> Result<String> {
-        let (arguments, tokens) = parse(&self.text)?;
+        let (arguments, tokens) = parse(&self.text, true)?;
         if arguments.len() != values.len() {
             bail!(
                 "Expected {} arguments, got {}",
@@ -789,8 +957,7 @@ impl PreparedSnippet {
                 &arguments,
                 &tokens,
                 values,
-                date,
-                time,
+                context,
                 clipboard,
                 bounded,
                 false,
@@ -803,8 +970,7 @@ impl PreparedSnippet {
                 &arguments,
                 &tokens,
                 values,
-                date,
-                time,
+                context,
                 clipboard,
                 bounded,
                 !reference.modifiers.is_empty(),
@@ -824,8 +990,7 @@ impl PreparedSnippet {
             &arguments,
             &tokens,
             values,
-            date,
-            time,
+            context,
             clipboard,
             bounded,
             false,
@@ -845,8 +1010,7 @@ fn render_prepared_range(
     arguments: &[Argument],
     tokens: &[Token],
     values: &[String],
-    date: &str,
-    time: &str,
+    context: SnippetContext<'_>,
     clipboard: Option<&str>,
     bounded: bool,
     intermediate: bool,
@@ -859,8 +1023,7 @@ fn render_prepared_range(
         render_gap(
             result,
             &text[cursor..token.range.start],
-            date,
-            time,
+            context,
             clipboard,
             bounded,
             intermediate,
@@ -877,8 +1040,7 @@ fn render_prepared_range(
     render_gap(
         result,
         &text[cursor..range.end],
-        date,
-        time,
+        context,
         clipboard,
         bounded,
         intermediate,
@@ -1031,6 +1193,164 @@ mod tests {
     }
 
     #[test]
+    fn quicklinks_do_not_interpret_snippet_format_syntax() {
+        let template =
+            r#"https://example.com/{date format="QQQ"}/{clipboard | unknown}/{argument}"#;
+        assert_eq!(parse_quicklink_arguments(template).unwrap().len(), 1);
+        assert_eq!(
+            render_quicklink_arguments(template, &["a b".into()]).unwrap(),
+            r#"https://example.com/{date format="QQQ"}/{clipboard | unknown}/a%20b"#
+        );
+        assert_eq!(
+            substitute_arguments(template, &["a b".into()]).unwrap(),
+            r#"https://example.com/{date format="QQQ"}/{clipboard | unknown}/a b"#
+        );
+        let literal = r#"https://example.com/{date format="'{argument}'"}"#;
+        assert_eq!(parse_quicklink_arguments(literal).unwrap().len(), 1);
+        assert_eq!(
+            render_quicklink_arguments(literal, &["x".into()]).unwrap(),
+            r#"https://example.com/{date format="'x'"}"#
+        );
+    }
+
+    #[test]
+    fn reference_names_keep_date_format_syntax_literal() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", r#"{date format="QQQ"}"#, "plain");
+        let prepared = store
+            .prepare_snippet(r#"{snippet name="{date format=\"QQQ\"}"}"#)
+            .unwrap();
+        assert_eq!(prepared.render_copy(&[], "D", "T", None).unwrap(), "plain");
+    }
+
+    #[test]
+    fn custom_formats_use_one_context_and_literal_values() {
+        let clock = crate::SnippetClock::from_rfc3339(
+            "2024-01-31T23:45:06.123-08:00",
+            "America/Los_Angeles",
+            "en-US",
+        )
+        .unwrap();
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let template = r#"{date format="yyyy-MM-dd'T'HH:mm:ss.SSS Z" offset="+1M +2h"} {time offset="+1M +2h" format="MMMM d h:mm a" | uppercase} {argument default="{date format=bad}"}"#;
+        let prepared = store.prepare_snippet(template).unwrap();
+        let expected = "2024-03-01T01:45:06.123 -0800 MARCH 1 1:45 AM {date format=bad}";
+        assert!(prepared.uses_clock().unwrap());
+        assert!(!prepared.uses_clipboard().unwrap());
+        assert_eq!(
+            prepared
+                .render_copy_with_clock(&[String::new()], &clock, None)
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            prepared
+                .render_expansion_with_clock(&[String::new()], &clock, None)
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            render_snippet_copy(
+                r#"{date format="yyyy-MM-dd" offset="+1d"}"#,
+                &[],
+                "2024-02-28",
+                "23:00:00",
+                None
+            )
+            .unwrap(),
+            "2024-02-29"
+        );
+    }
+
+    #[test]
+    fn format_literals_are_opaque_to_all_template_scanners() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let clock = crate::SnippetClock::from_local_strings("2024-01-02", "03:04:05").unwrap();
+        let template =
+            r#"{date format="'{clipboard} {argument} {snippet name=\"Missing\"}' yyyy ''"}"#;
+        let prepared = store.prepare_snippet(template).unwrap();
+        assert!(prepared.arguments().unwrap().is_empty());
+        assert!(!prepared.uses_clipboard().unwrap());
+        assert_eq!(
+            prepared.render_copy_with_clock(&[], &clock, None).unwrap(),
+            "{clipboard} {argument} {snippet name=\"Missing\"} 2024 '"
+        );
+        let template = r#"{argument default="{date format=bad} {snippet name=\"Missing\"}"}"#;
+        let prepared = store.prepare_snippet(template).unwrap();
+        assert!(!prepared.uses_clock().unwrap());
+        assert_eq!(
+            prepared
+                .render_copy(&[String::new()], "D", "T", None)
+                .unwrap(),
+            r#"{date format=bad} {snippet name="Missing"}"#
+        );
+    }
+
+    #[test]
+    fn formats_validate_before_context_and_never_partly_apply_unknown_attributes() {
+        for template in [
+            r#"{date format=yyyy}"#,
+            r#"{date format="QQQQ"}"#,
+            r#"{date format="yyyy" format="MM"}"#,
+            r#"{date format="yyyy"offset="+1d"}"#,
+            r#"{date format="yyyy} {date format="MM"}"#,
+            r#"{date format="'unclosed"}"#,
+            r#"{date format="{clipboard}"}"#,
+        ] {
+            assert!(snippet_template_uses_clock(template).is_err(), "{template}");
+            assert!(
+                snippet_template_uses_clipboard(template).is_err(),
+                "{template}"
+            );
+        }
+        let unsupported = r#"{date format="yyyy" locale="en-US"} {time other="x" format="HH"}"#;
+        assert!(!snippet_template_uses_clock(unsupported).unwrap());
+        assert_eq!(
+            render_snippet_copy(unsupported, &[], "D", "T", None).unwrap(),
+            unsupported
+        );
+        let escaped = r#"{date format="'say \"hi\"' yyyy"}"#;
+        assert_eq!(
+            render_snippet_copy(escaped, &[], "2024-01-01", "00:00:00", None).unwrap(),
+            "say \"hi\" 2024"
+        );
+    }
+
+    #[test]
+    fn formatted_references_keep_snapshot_modifiers_and_token_boundaries() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"{date format="MMMM d" offset="+1M"} {argument}"#,
+        );
+        let prepared = store
+            .prepare_snippet(r#"{snippet name="child" | uppercase}"#)
+            .unwrap();
+        let revision = prepared.revision();
+        add_snippet(&store, "1", "child", "changed");
+        let clock = crate::SnippetClock::from_local_strings("2024-01-31", "23:00:00").unwrap();
+        assert_eq!(
+            prepared
+                .render_copy_with_clock(&["{clipboard}".into()], &clock, None)
+                .unwrap(),
+            "FEBRUARY 29 {CLIPBOARD}"
+        );
+        assert_ne!(
+            revision,
+            store
+                .prepare_snippet(r#"{snippet name="child" | uppercase}"#)
+                .unwrap()
+                .revision()
+        );
+        add_snippet(&store, "2", "prefix", "{date");
+        assert!(store
+            .prepare_snippet(r#"{snippet name="prefix"} format="yyyy"}"#)
+            .is_err());
+    }
+
+    #[test]
     fn date_time_offsets_apply_sequentially_and_preserve_literal_values() {
         let template = r#"{date offset="+1M +1y -2d"} {time offset="+3h +30m"} {date offset=-3d} {argument name="x"}"#;
         let value = r#"{date offset="+1d"}"#.to_string();
@@ -1095,7 +1415,7 @@ mod tests {
             None
         )
         .is_err());
-        let unsupported = r#"{date offset="+1d" format="yyyy"} {time locale="en"}"#;
+        let unsupported = r#"{date offset="+1d" locale="en"} {time locale="en"}"#;
         assert_eq!(
             render_snippet_copy(unsupported, &[], "bad", "bad", None).unwrap(),
             unsupported

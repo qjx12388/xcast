@@ -240,19 +240,26 @@ impl Expander {
 }
 
 pub fn render_prepared(template: &xcast_core::PreparedSnippet, values: &[String], copy: bool) -> Result<String> {
-    let (date, time) = if template.uses_clock()? {
-        let clock = Command::new("/bin/date").arg("+%Y-%m-%d\n%H:%M:%S").output()?;
-        if !clock.status.success() { bail!("local date unavailable"); }
-        let clock = std::str::from_utf8(&clock.stdout)?;
-        let mut parts = clock.lines();
-        (parts.next().context("local date unavailable")?.to_owned(), parts.next().context("local time unavailable")?.to_owned())
-    } else { (String::new(), String::new()) };
-    let clipboard = if template.uses_clipboard()? {
-        Some(crate::clipboard::request(&json!({"method":"read_text","respect_privacy":true}))?
+    render_prepared_with_context(template, values, copy, xcast_core::SnippetClock::capture, || {
+        Ok(crate::clipboard::request(&json!({"method":"read_text","respect_privacy":true}))?
             ["text"].as_str().context("clipboard text unavailable")?.to_owned())
+    })
+}
+
+fn render_prepared_with_context(
+    template: &xcast_core::PreparedSnippet, values: &[String], copy: bool,
+    clock: impl FnOnce() -> Result<xcast_core::SnippetClock>, clipboard: impl FnOnce() -> Result<String>,
+) -> Result<String> {
+    let clock = if template.uses_clock()? { Some(clock()?) } else { None };
+    let clipboard = if template.uses_clipboard()? {
+        Some(clipboard()?)
     } else { None };
-    if copy { template.render_copy(values, &date, &time, clipboard.as_deref()) }
-    else { template.render_expansion(values, &date, &time, clipboard.as_deref()) }
+    match (copy, clock.as_ref()) {
+        (true, Some(clock)) => template.render_copy_with_clock(values, clock, clipboard.as_deref()),
+        (false, Some(clock)) => template.render_expansion_with_clock(values, clock, clipboard.as_deref()),
+        (true, None) => template.render_copy(values, "", "", clipboard.as_deref()),
+        (false, None) => template.render_expansion(values, "", "", clipboard.as_deref()),
+    }
 }
 
 impl Drop for Expander {
@@ -281,6 +288,36 @@ mod tests {
         child.target = "changed".into();
         store.upsert(&child).unwrap();
         assert_eq!(render_prepared(&prepared, &[String::new()], true).unwrap(), "{CLIPBOARD}");
+    }
+    #[test]
+    fn prepared_format_clock_is_lazy_and_shared_by_copy_and_keyword() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "clock".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Clock".into(), subtitle: String::new(),
+            target: r#"{date format="yyyy-MM-dd HH:mm:ss.SSS XXX"} {argument default="{clipboard}"}"#.into() };
+        store.upsert(&child).unwrap();
+        let parent = xcast_core::Entry { id: "parent".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Parent".into(), subtitle: String::new(), target: r#"{snippet name="Clock" | json-stringify}"#.into() };
+        store.upsert(&parent).unwrap();
+        store.set_snippet_keyword("parent", ";clock").unwrap();
+        let records = store.snippet_expansions().unwrap();
+        let record = records.iter().find(|record| record.keyword == ";clock").unwrap();
+        let prepared = record.prepared.as_ref().unwrap();
+        assert!(record.requires_render);
+        let fixed = || xcast_core::SnippetClock::from_rfc3339("2024-01-31T23:45:12.345Z", "America/Los_Angeles", "en-US");
+        for copy in [true, false] {
+            assert_eq!(render_prepared_with_context(prepared, &[String::new()], copy, fixed, || panic!("literal clipboard must not be read")).unwrap(),
+                "\"2024-01-31 15:45:12.345 -08:00 {clipboard}\"");
+        }
+        assert!(render_prepared_with_context(prepared, &[String::new()], true, || bail!("clock unavailable"), || panic!("clipboard"))
+            .unwrap_err().to_string().contains("clock unavailable"));
+        let literal = store.prepare_snippet(r#"{argument default="{date format='yyyy'} {clipboard}"}"#).unwrap();
+        assert_eq!(render_prepared_with_context(&literal, &[String::new()], true, || panic!("literal clock"), || panic!("literal clipboard")).unwrap(), "{date format='yyyy'} {clipboard}");
+        child.target = r#"{date format="yyyy"}"#.into();
+        store.upsert(&child).unwrap();
+        assert_ne!(record.revision, store.snippet_expansions().unwrap()[0].revision);
+        assert_eq!(render_prepared_with_context(prepared, &[String::new()], true, fixed, || panic!("clipboard")).unwrap(),
+            "\"2024-01-31 15:45:12.345 -08:00 {clipboard}\"");
     }
     #[test]
     fn keyword_snapshot_preserves_date_offsets_and_reference_modifiers() {

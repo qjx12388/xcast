@@ -6,6 +6,7 @@ pub fn prepare(store: &xcast_core::Store, template: &str) -> Result<(xcast_core:
     Ok((resolved, arguments))
 }
 
+#[cfg(test)]
 pub fn render_with_clock(
     template: &xcast_core::PreparedSnippet,
     values: &[String],
@@ -23,31 +24,23 @@ pub fn render_with_clock(
     template.render_copy(values, &date, &time, None)
 }
 
-#[cfg(unix)]
-pub fn local_clock() -> Result<(String, String)> {
-    let timestamp = unsafe { libc::time(std::ptr::null_mut()) };
-    if timestamp == -1 { bail!("Could not obtain local time"); }
-    let mut local = std::mem::MaybeUninit::<libc::tm>::uninit();
-    if unsafe { libc::localtime_r(&timestamp, local.as_mut_ptr()) }.is_null() {
-        bail!("Could not convert local time");
+pub fn render_with_context(
+    template: &xcast_core::PreparedSnippet,
+    values: &[String],
+    clock: impl FnOnce() -> Result<xcast_core::SnippetClock>,
+) -> Result<String> {
+    if template.uses_clipboard()? {
+        bail!("Clipboard placeholders are not supported in this launcher");
     }
-    let local = unsafe { local.assume_init() };
-    Ok((format!("{:04}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday),
-        format!("{:02}:{:02}:{:02}", local.tm_hour, local.tm_min, local.tm_sec)))
-}
-
-#[cfg(windows)]
-pub fn local_clock() -> Result<(String, String)> {
-    use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
-    let mut local = std::mem::MaybeUninit::<SYSTEMTIME>::uninit();
-    unsafe { GetLocalTime(local.as_mut_ptr()); }
-    let local = unsafe { local.assume_init() };
-    Ok((format!("{:04}-{:02}-{:02}", local.wYear, local.wMonth, local.wDay),
-        format!("{:02}:{:02}:{:02}", local.wHour, local.wMinute, local.wSecond)))
+    if template.uses_clock()? {
+        template.render_copy_with_clock(values, &clock()?, None)
+    } else {
+        template.render_copy(values, "", "", None)
+    }
 }
 
 pub fn render(template: &xcast_core::PreparedSnippet, values: &[String]) -> Result<String> {
-    render_with_clock(template, values, || local_clock().context("Could not render snippet date/time"))
+    render_with_context(template, values, || xcast_core::SnippetClock::capture().context("Could not render snippet date/time"))
 }
 
 #[cfg(test)]
@@ -157,13 +150,34 @@ mod tests {
         assert!(render_template(r#"{date offset="+2y"} {clipboard}"#, &[], || panic!("clipboard must fail before clock")).unwrap_err().to_string().contains("not supported"));
     }
     #[test]
-    fn native_clock_has_valid_calendar_and_time_fields() {
-        let (date, time) = local_clock().unwrap();
-        let date: Vec<_> = date.split('-').map(|part| part.parse::<u32>().unwrap()).collect();
-        let time: Vec<_> = time.split(':').map(|part| part.parse::<u32>().unwrap()).collect();
-        assert_eq!(date.len(), 3);
-        assert!((1..=12).contains(&date[1]) && (1..=31).contains(&date[2]));
-        assert_eq!(time.len(), 3);
-        assert!(time[0] < 24 && time[1] < 60 && time[2] <= 60);
+    fn formatted_tokens_share_one_context_and_reference_snapshot() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "format-child".into(), kind: xcast_core::EntryKind::Snippet, title: "Format child".into(), subtitle: String::new(), target: r#"{date format="yyyy-MM-dd '日'"} {time format="HH:mm:ss.SSS XXX"}"#.into() };
+        store.upsert(&child).unwrap();
+        let (snapshot, _) = prepare(&store, r#"{snippet name="Format child"}"#).unwrap();
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        let mut calls = 0;
+        let result = render_with_context(&snapshot, &[], || {
+            calls += 1;
+            xcast_core::SnippetClock::from_rfc3339("2026-01-31T23:45:12.123Z", "America/Los_Angeles", "en-US")
+        }).unwrap();
+        assert_eq!(result, "2026-01-31 日 15:45:12.123 -08:00");
+        assert_eq!(calls, 1);
+    }
+    #[test]
+    fn formatted_context_is_lazy_and_rejects_invalid_and_clipboard_first() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let literal = r#"{date format="yyyy"}"#;
+        let (snapshot, _) = prepare(&store, "{argument}").unwrap();
+        assert_eq!(render_with_context(&snapshot, &[literal.into()], || panic!("argument is literal")).unwrap(), literal);
+        let (snapshot, _) = prepare(&store, r#"{argument name="x" default="{date format=yyyy}"}"#).unwrap();
+        assert_eq!(render_with_context(&snapshot, &[String::new()], || panic!("default is literal")).unwrap(), "{date format=yyyy}");
+        let invalid = prepare(&store, r#"{date format="QQQQ"}"#).and_then(|(snapshot, _)| {
+            render_with_context(&snapshot, &[], || panic!("invalid format must fail before capture"))
+        });
+        assert!(invalid.is_err());
+        let (snapshot, _) = prepare(&store, r#"{date format="yyyy"} {clipboard}"#).unwrap();
+        assert!(render_with_context(&snapshot, &[], || panic!("clipboard must fail before capture")).unwrap_err().to_string().contains("not supported"));
     }
 }

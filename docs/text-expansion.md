@@ -137,7 +137,8 @@ therefore open.
 | Argument `options` choices | Choice form; native insertion unverified | Choice form; native GUI unverified | Choice form; Linux isolated GUI checked, Windows unverified |
 | Pipe modifiers on arguments and simple date/time/clipboard/UUID tokens | Shared transforms; native insertion unverified | Shared transforms; native GUI unverified | Shared transforms; clipboard still unsupported |
 | `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
-| Date/time `offset` attribute | Shared checked calendar arithmetic; native insertion unverified | Shared arithmetic; native GUI unverified | Shared arithmetic; Linux isolated GUI checked, Windows unverified |
+| Date/time `offset` attribute | Shared checked calendar arithmetic; native insertion unverified | Shared arithmetic; native GUI unverified | Shared arithmetic; Windows unverified |
+| Date/time `format` attribute | Shared renderer tested; native GUI open | Isolated GUI passed | Shared ICU4X formatting; Windows unverified |
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
 | `{snippet name="Name"}` | Resolves a uniquely named leaf before validation | Resolves a uniquely named leaf before prompting/copy | Resolves a uniquely named leaf before prompting/copy |
@@ -173,20 +174,57 @@ XCast accepts quoted whitespace-separated terms or one unquoted term, each a
 sign followed immediately by decimal integer digits and a unit. It applies at
 most 32 terms in textual order, each with magnitude at most 1,000,000. Checked
 local wall-calendar arithmetic carries hours/minutes across midnight and clamps
-month/year changes to the last valid day. It does not resolve time-zone or DST
-transitions; this arithmetic and the limits are provisional XCast policies.
-All tokens in a rendering use the same captured local date/time. Pipe transforms
-run after the offset, and reference transforms run after child rendering.
+month/year changes to the last valid day. When an IANA zone is available,
+production renders re-resolve shifted civil times in that zone; DST gaps and folds
+fail explicitly. Without a resolvable named zone, plain date/time and civil offsets
+use the local clock snapshot. These
+arithmetic and error policies are provisional pending native comparison. All
+tokens in a rendering use one captured instant, locale and optional zone. Pipe transforms
+run after formatting or offset, and reference transforms run after child rendering.
 
-Recognized offset tokens with malformed or empty values, duplicates or overflow
-fail without a copy. Unknown attributes without nested braces, including
-`format`, `locale` and `offset =`,
-keep the unsupported token literal; only `offset=` is recognized. Unsupported
-date/time attributes containing braces fail before clock or clipboard reads.
-XCast does not apply an offset while ignoring another attribute. `{datetime}`,
-`{day}`, custom patterns, locale selection and system-preference default formats
-remain open. Plain `{date}` and `{time}` keep their existing fixed formats.
-See [the official reference and bounded checks](evidence/2026-11-14-r3-date-offsets/README.md).
+Recognized offset or format tokens with malformed values, duplicate attributes or
+overflow fail without a copy. Unknown attributes without nested braces, including
+`locale` and `offset =`, keep the unsupported token literal; unsupported
+attributes containing braces fail before clock or clipboard reads. XCast does not
+apply an offset while ignoring another attribute. `{datetime}`, `{day}`, locale
+selection and system-preference default formats remain open. Plain `{date}` and
+`{time}` keep their existing fixed formats. See the [offset reference](evidence/2026-11-14-r3-date-offsets/README.md).
+
+### Custom date/time formats
+
+`{date format="yyyy-MM-dd" offset="+3M -5d"}` and
+`{time offset=+1h format="HH:mm" | uppercase}` accept a quoted format and an
+offset in either order. Single quotes delimit literal text; doubled single quotes
+produce an apostrophe. Quoted literal braces do not become placeholders. Supported
+case-sensitive pattern letters and widths are:
+
+| Fields | Supported widths |
+| --- | --- |
+| Year | `y`, `u`: 1–6; era `G`: 1–5 |
+| Month | `M`, `L`: 1–5 |
+| Day | `d`: 1–2; `D`: 1–3; `F`: 1; weekday `E`: 1–6 |
+| Hour and period | `H`, `h`, `K`: 1–2; `a`: 1–5 |
+| Minute, second, fractional second | `m`, `s`: 1–2; `S`: 1–9 |
+| Quarter | `Q`, `q`: 1–2; textual quarter widths are unsupported |
+| Time zone | `z`: 1–4; `Z`, `X`, `x`: 1–5; `v`, `O`: 1 or 4; `V`: 1, 3 or 4 |
+
+ICU4X formats fields using the captured locale and zone; numeric quarter and
+fractional-second fields use localized decimal digits. Locale selection uses
+`sys-locale` UI/message language (Windows preferred UI languages; Unix
+`LANGUAGE`/`LC_MESSAGES`), not a verified regional or `LC_TIME` preference.
+Absent, `C` or `POSIX` locale falls back to `en-US`. On Unix, a valid IANA
+`TZ` override is used, including a leading `:`. A valid local `TZ` that cannot
+be resolved to an IANA zone supports plain date/time and civil offsets through
+the local clock snapshot, but custom formatting returns an error. Unsupported letters or widths and invalid quotes fail before context
+acquisition. Patterns are limited
+to 1,024 UTF-8 bytes and formatted output to 1 MiB. The legacy core string API
+uses UTC and `en-US`; production clients capture the local environment. Library locale fallback, regional system preference behavior and native Raycast
+equivalence are unverified. Textual quarters and other unsupported pattern fields
+remain follow-up work; custom format coverage is incomplete.
+Final macOS and Linux automated tests and release builds passed; isolated Linux
+GUI checks passed in UTC and for the POSIX `UTC0` fallback/error paths. Native
+macOS GUI/keyword insertion and Windows remain open. See
+[validation and reference patterns](evidence/2026-11-14-r3-date-formats/README.md).
 
 Arguments and the supported simple snippet context tokens accept `uppercase`,
 `lowercase`, `trim`, `percent-encode`, `json-stringify` and `raw` in pipe chains,

@@ -10,6 +10,34 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Custom date/time formats (partial R3)
+
+Both snippet-copy clients and macOS keyword expansion support quoted `format`
+on `{date}` and `{time}`, combined with signed `offset` in either attribute
+order and pipe modifiers. Production rendering captures an instant, an optional
+local IANA time zone, UI/message locale and fractional seconds once per render. Locale
+selection does not establish regional or `LC_TIME` preferences; absent, `C` or
+`POSIX` falls back to `en-US`. A valid Unix IANA `TZ` override (including a
+leading `:`) is honored. If a valid local `TZ` cannot be resolved to an IANA
+zone, plain date/time and civil offsets use the local clock snapshot, while custom
+formats return an error. With a named zone, shifted civil times that fall in DST
+gaps or folds return an error. This is a provisional XCast policy, not verified Raycast
+behavior. The legacy core string API uses deterministic UTC and `en-US`.
+
+ICU4X supplies localized field formatting. Numeric `Q`/`QQ` are supported;
+textual quarter patterns `QQQ`/`QQQQ` return an error, and other unsupported
+pattern fields and a complete format engine remain open. Numeric quarter and
+fractional-second fields use localized decimal digits. Patterns are limited to 1,024 UTF-8 bytes and their output
+to 1 MiB. Invalid recognized patterns fail before context reads; unknown
+attributes leave the token literal, and quoted format literals are not scanned
+for nested placeholders. Locale attributes, `{day}`, `{datetime}`, default system
+preference formatting, locale fallback and native equivalence remain open.
+Final macOS and Linux automated tests and release builds passed, as did isolated
+Linux GUI checks for UTC custom formats and POSIX `UTC0` fallback/error handling.
+Native macOS GUI/insertion and Windows verification remain open. See
+[validation evidence](evidence/2026-11-14-r3-date-formats/README.md) and the
+[supported pattern table](text-expansion.md#custom-datetime-formats).
+
 ### 2026-11-14 — Date/time offsets (partial R3)
 
 Both snippet-copy clients and macOS keyword expansion support signed `offset`
@@ -23,8 +51,8 @@ clamping month/year changes to valid days. The 32-term / 1,000,000 magnitude
 limits, arithmetic and errors are XCast policies pending native comparison.
 Unknown attributes without nested braces keep the token literal, including
 `offset =`; unsupported attributes containing braces fail before context reads.
-Only `offset=` is recognized. Custom formats/locales and
-`datetime`/`day` remain open, as do system-preference defaults and time-zone/DST
+Custom formats are described above; locale attributes and `datetime`/`day`
+remain open, as do system-preference defaults and native time-zone/DST
 semantics. See [reference and checks](evidence/2026-11-14-r3-date-offsets/README.md).
 Linux isolated GUI checks passed for offset copy and failure preservation.
 Native macOS interaction and Windows verification remain open. Local use is
@@ -75,7 +103,7 @@ These are provisional XCast policies pending native comparison, not established
 Raycast edge behavior. See [reference and checks](evidence/2026-11-14-r3-placeholder-modifiers/README.md).
 
 The subsequent reference-modifier slice above extends snippet workflows.
-Custom date/time formats/locales, other Quicklink dynamic tokens and AI Command modifiers remain open. Local use stays account-free; storage and
+Complete custom date/time format coverage and locale attributes, other Quicklink dynamic tokens and AI Command modifiers remain open. Local use stays account-free; storage and
 extension permissions are unchanged. Native macOS GUI/insertion and Windows
 acceptance remain open; Windows stays open by user choice.
 

@@ -1,0 +1,3 @@
+61ede28d7f13684dc804694a35a44aa227237e71eb553f8c1c5833a22399f4cf  linux-arm64/release/xcast-launcher
+f24b661ae0dec9e76c6b4ae50966ead94a7b8bde5a50b0eb3ef8cc5366b74971  macos-arm64/release/xcast-desktop
+35030c5868fbdfab4c0992b09a3da6c368c4cd4d4cb070977dc70494cec6e713  macos-arm64/release/xcast-launcher
