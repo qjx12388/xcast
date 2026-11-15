@@ -152,7 +152,7 @@ impl Parser {
             left = checked(match op {
                 '+' => left + right, '-' => left - right, '*' | 'o' => left * right,
                 '/' | 's' | 'r' if !right.is_zero() => left / right,
-                '%' if !right.is_zero() => { let q = (&left / &right).to_integer(); left - right * BigRational::from_integer(q) },
+                '%' if !right.is_zero() => { let q = (&left / &right).floor(); left - right * q },
                 '^' => { if !right.is_integer() { return None; } integer_power(&left, right.to_integer().to_i32()?)? },
                 _ => return None,
             })?;
@@ -172,8 +172,6 @@ pub(crate) fn arithmetic(expression: &str) -> Option<String> {
 fn calculate_inner(expression: &str, ordinary: bool) -> Option<String> {
     if expression.len() > 512 { return None; }
     let tokens = lex(expression)?;
-    let unsigned = tokens.iter().position(|token| !matches!(token, Token::Op('+' | '-')))?;
-    if matches!(&tokens[unsigned..], [Token::Number(_), Token::Op('%')]) { return None; }
     let mut parser = Parser { tokens, pos: 0, currency: None, split: false, phrase: false, postfix: false };
     let (value, money, percent) = parser.expr(0, 0)?;
     if parser.pos != parser.tokens.len() || (!ordinary && parser.currency.is_none() && !parser.split && !parser.phrase && !parser.postfix) { return None; }
@@ -183,7 +181,7 @@ fn calculate_inner(expression: &str, ordinary: bool) -> Option<String> {
         let value = if percent { value * BigRational::from_integer(100.into()) } else { value };
         let number = value.to_f64().filter(|n| n.is_finite())?;
         if ordinary || parser.phrase || parser.postfix {
-            let grouped = format_number(&value)?;
+            let grouped = if percent { format_percentage(&value)? } else { format_number(&value)? };
             Some(if percent { format!("{grouped}%") } else { grouped })
         } else { Some(crate::format_conversion(number)) }
     }
@@ -191,6 +189,15 @@ fn calculate_inner(expression: &str, ordinary: bool) -> Option<String> {
 
 pub(crate) fn format_number(value: &BigRational) -> Option<String> {
     let value = decimal_value(value.clone())?;
+    format_number_display(&value, -9)
+}
+
+pub(crate) fn format_percentage(points: &BigRational) -> Option<String> {
+    if decimal_value(points.clone()).is_some() { grouped(&trimmed_decimal(points)) }
+    else { format_number_display(points, -9) }
+}
+
+fn format_number_display(value: &BigRational, scientific_exponent: i32) -> Option<String> {
     if value.is_zero() { return Some("0".into()); }
     let abs = value.abs();
     let mut exponent: i32 = 0;
@@ -199,10 +206,10 @@ pub(crate) fn format_number(value: &BigRational) -> Option<String> {
     let one = BigRational::from_integer(1.into());
     while mantissa >= ten { mantissa /= &ten; exponent += 1; }
     while mantissa < one { mantissa *= &ten; exponent -= 1; }
-    if exponent <= -9 || exponent >= 12 {
+    if exponent <= scientific_exponent || exponent >= 12 {
         let mut suffix_power = if (12..18).contains(&exponent) { exponent / 3 * 3 } else { exponent };
         let scale = BigRational::from_integer(BigInt::from(10).pow(suffix_power.unsigned_abs()));
-        let scaled = if suffix_power >= 0 { &value / scale } else { &value * scale };
+        let scaled = if suffix_power >= 0 { value / scale } else { value * scale };
         let mut text = trimmed_decimal(&scaled);
         let carry = if matches!(suffix_power, 12 | 15) { "1000" } else { "10" };
         if text.trim_start_matches('-') == carry {
@@ -243,7 +250,10 @@ fn grouped(text: &str) -> Option<String> {
 }
 
 fn format_currency(value: &BigRational, symbol: &str) -> Option<String> {
-    let text = grouped(&decimal(value, if symbol == "¥" { 0 } else { 2 }))?;
+    let rounded = decimal(value, if symbol == "¥" { 0 } else { 2 });
+    let text = if !value.is_zero() && matches!(rounded.as_str(), "0" | "0.00") {
+        format_number_display(value, -7)?
+    } else { grouped(&rounded)? };
     Some(if let Some(unsigned) = text.strip_prefix('-') { format!("-{symbol}{unsigned}") } else { format!("{symbol}{text}") })
 }
 

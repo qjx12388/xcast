@@ -10,6 +10,44 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Numeric fidelity follow-up (partial R4)
+
+The [versioned native-engine corpus](evidence/2026-11-15-r4-fidelity/README.md)
+compares XCast descriptions and rejected expressions directly with raw Raycast
+2.12.1.0 results. The [engine probe](evidence/2026-11-15-r4-engine-reference/README.md)
+runs offline with an explicit en-US locale; the [GUI reference](evidence/2026-11-15-r4-fidelity-reference/README.md)
+records separately observed application results. XCast ships no Raycast code.
+
+Floating function results now convert to 15 significant decimal digits;
+`pi` retains the measured 28-place decimal constant. Sine/cosine results with
+absolute magnitude below `1e-14` become zero. `avg` aliases `average`, fractional
+`gcd` is supported, and `floor`/`ceil` drop base/unit display types while `round`
+retains the base. Fractional mixed-base results display in decimal. Negative
+shift counts clamp to zero; a standalone 128-bit shift result cannot become an
+out-of-range decimal operand in a later operation. Modulo follows the measured
+floor-quotient behavior and prefixed-expression grammar.
+
+Bare signed percentages now produce calculator rows. Percentage points retain
+fixed ten-place display through the decimal range, with scientific output beyond
+it. Nonzero tiny currency values survive rounding to currency zero, including
+the measured scientific cutoff. Exact conversions use native canonical labels,
+grouping and value-based singulars. Quantity functions and ratios accept the
+measured negative temperatures; mixed temperature ratios convert the denominator
+to the numerator's unit before dividing. Numeric copy targets for ordinary
+conversion remain ungrouped and unitless; native clipboard fidelity is unverified.
+
+These observations supersede the earlier pi, base propagation, quantity
+absolute-zero and unit-label limits below. Local limits, other locales, complete
+function/grammar/unit coverage and native platform gates remain open; see the
+linked validation and remaining work. R4 and full-product parity remain open.
+
+Final validation passed all 362 native-reference cases, macOS core 207 tests,
+Linux core 205 and launcher 36 library plus 62 binary tests, both release builds,
+and macOS GUI acceptance (133 positive, nine rejected and two application-name
+fixture checks). The desktop suite passed 338/339 with one worker OAuth timeout;
+that test passed its isolated retry. Exact logs and final source/artifact hashes
+are retained in the linked evidence.
+
 ### 2026-11-15 — Decimal precision and boundaries (partial R4)
 
 The [native precision corpus](evidence/2026-11-15-r4-precision-reference/README.md)

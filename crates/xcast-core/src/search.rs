@@ -183,7 +183,7 @@ fn arithmetic_operand(expression: &str, functions: bool) -> Option<f64> {
 }
 
 fn ratio_percentage(expression: &str) -> Option<String> {
-    use num_traits::{Signed, Zero};
+    use num_traits::Zero;
     if expression.len() > 512 { return None; }
     let expression = expression.split_whitespace().collect::<Vec<_>>().join(" ").to_ascii_lowercase();
     let value = if let Some(operand) = expression.strip_suffix(" is what %")
@@ -207,16 +207,15 @@ fn ratio_percentage(expression: &str) -> Option<String> {
             let (kind, factor, offset) = crate::conversion::exact_unit(unit)?;
             let (target_kind, target_factor, target_offset) = crate::conversion::exact_unit(target_unit)?;
             if kind != target_kind { return None; }
-            let base = amount * factor + offset;
-            if kind == 3 && base.is_negative() { return None; }
-            let left = crate::calculator_money::decimal_value((base - target_offset) / target_factor)?;
-            (left, denominator)
+            let base = denominator * target_factor + target_offset;
+            let right = crate::calculator_money::decimal_value((base - offset) / factor)?;
+            (amount, right)
         };
         if right.is_zero() { return None; }
         crate::calculator_money::decimal_value(left / right)?
     };
-    let value = crate::calculator_money::decimal_value(value * num_bigint::BigInt::from(100))?;
-    Some(format!("{}%", crate::calculator_money::format_number(&value)?))
+    let value = value * num_bigint::BigInt::from(100);
+    Some(format!("{}%", crate::calculator_money::format_percentage(&value)?))
 }
 
 pub fn calculator_entry(query: &str) -> Option<Entry> {
@@ -228,7 +227,7 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     } else if let Some(result) = crate::calculator_money::calculate(expression) {
         (result.clone(), result)
     } else if let Some((target, unit)) = crate::conversion::exact_conversion(expression) {
-        (target.clone(), format!("{target} {unit}"))
+        (target.replace(',', ""), format!("{target} {unit}"))
     } else if crate::calculator_bases::claims(expression) {
         let result = crate::calculator_bases::calculate(expression)?;
         (result.clone(), result)
@@ -384,13 +383,13 @@ mod tests {
         for (query, target, title) in [
             ("1 mi to km", "1.609344", "1.609344 km"),
             ("= 1 mi to km", "1.609344", "1.609344 km"),
-            (" 12 inches in ft ", "1", "1 ft"),
+            (" 12 inches in ft ", "1", "1 foot"),
             ("2 lb to kg", "0.90718474", "0.90718474 kg"),
-            ("1 us-gal to ml", "3785.411784", "3785.411784 ml"),
-            ("32 F to C", "0", "0 C"),
-            ("-40 celsius to fahrenheit", "-40", "-40 fahrenheit"),
+            ("1 us-gal to ml", "3785.411784", "3,785.411784 mL"),
+            ("32 F to C", "0", "0 °C"),
+            ("-40 celsius to fahrenheit", "-40", "-40 °F"),
             ("-273.1500000001 C to K", "-1e-10", "-1e-10 K"),
-            (".5 KM TO M", "500", "500 M"),
+            (".5 KM TO M", "500", "500 m"),
         ] {
             let result = calculator_entry(query).expect(query);
             assert_eq!(result.kind, EntryKind::Calculator, "{query}");
@@ -432,7 +431,7 @@ mod tests {
             ("200+10% decrease from 80", "272"),
             ("10%+2%", "12%"), ("(10%)*1", "0.1"), ("(10%)+2", "2.1"),
             ("200+10%/2", "210"), ("200+10%*2%", "200.4"),
-            ("10%%", "10%"), ("200+(10%*2)", "200.2"),
+            ("10%%", "10%"), ("10%", "10%"), ("-10%", "-10%"), ("200+(10%*2)", "200.2"),
             ("200+10% vat in 80", "207.2727272727"),
             ("10%/2", "5%"), ("10%*2%", "0.2%"), ("10%/2%", "5"),
             ("10%-2%", "8%"), ("10%+10%", "20%"),
@@ -453,10 +452,10 @@ mod tests {
         }
         let small: f64 = calculator_entry("10% of 1e-10").unwrap().target.parse().unwrap();
         assert!((small - 1e-11).abs() < 1e-25);
-        for query in ["10%", "10% of", "10% of 200 extra",
+        for query in ["10% of", "10% of 200 extra",
             "NaN% of 80", "20% of inf", "1e309% of 80", "200% of 1e308",
             "-100% vat in 120", "15% Discount", "1Password", "2026",
-            "2*10% tip on 60", "2*10% vat in 60", "2*10% decrease from 60", "-10%"] {
+            "2*10% tip on 60", "2*10% vat in 60", "2*10% decrease from 60"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
         assert!(calculator_entry(&format!("10% of {}1", " ".repeat(512))).is_none());
@@ -513,6 +512,13 @@ mod tests {
             ("(9007199254740993-9007199254740992)/8 is what %", "12.5%"),
             ("(10%3)/8 is what %", "12.5%"), ("1e2/8 is what %", "1,250%"),
             ("750 m as % of 3 km", "25%"), ("2 kg as % of 8 kg", "25%"),
+            ("-1 K as % of 1 K", "-100%"), ("-274 C as % of 1 C", "-27,400%"),
+            ("1 C as % of 1 F", "-5.8064516129%"),
+            ("1 F as % of 1 C", "2.9585798817%"),
+            ("32 F as % of 100 C", "15.0943396226%"),
+            ("1e12 is what %", "100,000,000,000,000%"),
+            ("1e-13 is what %", "0%"), ("5e-13 is what %", "0.0000000001%"),
+            ("1e28 is what %", "1e30%"),
             ("$2 is what % of $8", "25%"), ("€2 is what % of €8", "25%"),
         ] {
             for input in [query.to_owned(), format!("= {query}")] {

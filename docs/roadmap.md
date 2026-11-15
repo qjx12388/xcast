@@ -443,8 +443,26 @@ not be implied encrypted.
   to the maximum, plus `0.5` is rejected; T/P and scientific displays handle
   measured carries. Negative round precision below -28 is rejected while positive
   precision 309 remains supported.
-  Next measure and align additional functions/constants and natural-language
-  syntax, then specialized units and remaining R4 categories.
+  The subsequent [numeric fidelity follow-up](evidence/2026-11-15-r4-fidelity/README.md)
+  supersedes those pi, floating conversion, base propagation and quantity
+  temperature limits. Direct raw-engine comparisons now cover measured function
+  precision, trig zero handling, fractional gcd/avg, base-result propagation,
+  shift operand bounds, negative modulo, percentage range, tiny currency,
+  canonical quantity labels and mixed affine ratios. Retain the [minimal-engine
+  configuration and locale limits](evidence/2026-11-15-r4-engine-reference/README.md);
+  direct-engine observations do not establish all GUI or copied values.
+  Validation passed all 362 reference cases, macOS core 207 tests, Linux core 205
+  and launcher 36+62 tests, both release builds and macOS GUI 133 positive/nine
+  rejection/two application-name checks. Desktop tests passed 338/339, then the
+  timed-out worker OAuth test passed separately; retain that qualification.
+  Continue in this order, closing each matrix against native reference results:
+  (1) remaining functions/constants and natural-language expression grammar;
+  (2) specialized/compound units, chemistry, pace/data transfer/music;
+  (3) dates, workdays, time zones and place-name ambiguity;
+  (4) opt-in currency/weather/flight/travel services with provider contracts.
+  Across every slice, close native copy, locale, client interaction and R1/R8
+  platform gates; Windows remains explicitly open. A finite passing corpus is
+  measured agreement, not 100% calculator or product fidelity.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,
   chemistry, pace/data transfer/music and history on every desktop. Preserve

@@ -1,5 +1,5 @@
 use num_rational::BigRational;
-use num_traits::ToPrimitive;
+use num_traits::{Signed, ToPrimitive};
 
 // Exact factors and offsets convert into metres, kilograms, litres, Kelvin or seconds.
 pub(crate) fn exact_unit(name: &str) -> Option<(u8, BigRational, BigRational)> {
@@ -62,7 +62,33 @@ pub(crate) fn exact_conversion(expression: &str) -> Option<(String, String)> {
     if kind != target_kind { return None; }
     let base = amount * factor + offset;
     let value = crate::calculator_money::decimal_value((base - target_offset) / target_factor)?;
-    Some((crate::calculator_money::format_number(&value)?.replace(',', ""), words[3].to_owned()))
+    let singular = value.abs() == BigRational::from_integer(1.into());
+    let label = match words[3].to_ascii_lowercase().as_str() {
+        "ft" | "foot" | "feet" => if singular { "foot" } else { "feet" },
+        "in" | "inch" | "inches" => if singular { "inch" } else { "inches" },
+        "mm" | "millimeter" | "millimeters" => "mm",
+        "cm" | "centimeter" | "centimeters" => "cm",
+        "m" | "meter" | "meters" => "m",
+        "km" | "kilometer" | "kilometers" => "km",
+        "yd" | "yard" | "yards" => "yd",
+        "mi" | "mile" | "miles" => "mi",
+        "mg" | "milligram" | "milligrams" => "mg",
+        "g" | "gram" | "grams" => "g",
+        "kg" | "kilogram" | "kilograms" => "kg",
+        "oz" | "ounce" | "ounces" => "oz",
+        "lb" | "lbs" | "pound" | "pounds" => "lb",
+        "ml" | "milliliter" | "milliliters" => "mL",
+        "l" | "liter" | "liters" => "L",
+        "c" | "°c" | "celsius" => "°C",
+        "f" | "°f" | "fahrenheit" => "°F",
+        "k" | "kelvin" => "K",
+        "s" | "sec" | "secs" | "second" | "seconds" => "s",
+        "min" | "mins" | "minute" | "minutes" => "min",
+        "h" | "hr" | "hrs" | "hour" | "hours" => if singular { "hour" } else { "hours" },
+        "d" | "day" | "days" => if singular { "day" } else { "days" },
+        _ => words[3],
+    };
+    Some((crate::calculator_money::format_number(&value)?, label.to_owned()))
 }
 
 /// Convert `10 km to mi` or `32 F in C`. Bare gallon/ounce volume
@@ -154,7 +180,7 @@ mod tests {
     fn calculator_conversion_preserves_large_values_and_affine_precision() {
         for (expression, expected, unit) in [
             ("9007199254740993 m to cm", "900.7199254741P", "cm"),
-            ("212.000000018 F to C", "100.00000001", "C"),
+            ("212.000000018 F to C", "100.00000001", "°C"),
             ("-459.67 F to K", "0", "K"),
         ] {
             assert_eq!(exact_conversion(expression), Some((expected.into(), unit.into())), "{expression}");
@@ -166,5 +192,25 @@ mod tests {
         assert!(exact_conversion("1,000 m to km").is_none());
         assert!(exact_conversion("79228162514264337593543950336 m to m").is_none());
         assert!(exact_conversion("79228162514264337593543950335 km to m").is_none());
+    }
+
+    #[test]
+    fn calculator_conversion_uses_observed_labels_and_grouping() {
+        for (query, expected) in [
+            ("1 m to ft", "3.280839895 feet"),
+            ("1 m to foot", "3.280839895 feet"),
+            ("12 inches in ft", "1 foot"),
+            ("-1 inch to inch", "-1 inch"),
+            ("1 ft to inch", "12 inches"),
+            ("1 km to m", "1,000 m"),
+            ("10000 m to ft", "32,808.3989501312 feet"),
+            ("1 kg to g", "1,000 g"),
+            ("1 l to ml", "1,000 mL"),
+            ("1 C to F", "33.8 °F"),
+            ("-274 C to K", "-0.85 K"),
+            ("-1 K to C", "-274.15 °C"),
+        ] {
+            assert_eq!(crate::calculator_entry(query).unwrap().title, expected, "{query}");
+        }
     }
 }

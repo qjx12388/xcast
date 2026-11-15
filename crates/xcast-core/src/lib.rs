@@ -1163,6 +1163,9 @@ mod tests {
             ("1/30000000000", "3.3333333333e-11"),
             ("abs((1.0000000000000001-1)*1e16)", "1"),
             ("9007199254740993+1", "9.0071992547P"),
+            ("sin(1e-28)", "0"), ("gcd(1.5,2)", "0.5"),
+            ("floor(0x10)", "16"), ("avg(1h,30min)", "0.75 hours"),
+            ("$0.004 split 1", "$0.004"), ("1 C as % of 1 F", "-5.8064516129%"),
             ("1.5e-28+0", "2e-28")];
         for expression in ["79228162514264337593543950335+1", "abs(1e29)", "0^-1"] {
             assert!(store.search(expression, 8).unwrap().iter().all(|entry| entry.kind != EntryKind::Calculator), "{expression}");
@@ -1243,7 +1246,7 @@ mod tests {
     }
 
     #[test]
-    fn postfix_percentage_search_fallback_and_explicit_history() {
+    fn postfix_percentage_search_precedence_and_explicit_history() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db");
         let store = Store::open(&path).unwrap();
@@ -1252,13 +1255,13 @@ mod tests {
         }
         for (query, expected) in [("200+10%", "220"), ("200+10%*2", "200.2"),
             ("(200+10%)*2", "440"), ("200+10%+10%", "242"),
-            ("$200+10%", "$220.00"), ("(10%)", "10%")] {
+            ("$200+10%", "$220.00"), ("(10%)", "10%"), ("10%", "10%")] {
             let results = store.search(query, 8).unwrap();
             assert_eq!(results[0].kind, EntryKind::Calculator, "{query}");
             assert_eq!(results[0].target, expected, "{query}");
             assert!(store.search(query, 0).unwrap().is_empty());
         }
-        assert_eq!(store.search("10%", 8).unwrap()[0].kind, EntryKind::Application);
+        assert!(store.list().unwrap().iter().any(|entry| entry.kind == EntryKind::Application && entry.title == "10%"));
         assert!(store.calculator_history().unwrap().is_empty());
         let result = store.search("$200+10%", 8).unwrap().remove(0);
         store.record_calculation(&result).unwrap();

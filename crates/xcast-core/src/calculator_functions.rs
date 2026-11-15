@@ -1,7 +1,7 @@
 use evalexpr::{Node, Operator, Value};
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{FromPrimitive, Signed, ToPrimitive, Zero};
+use num_traits::{Signed, ToPrimitive, Zero};
 
 type Number = BigRational;
 
@@ -9,8 +9,13 @@ fn checked(value: Number) -> Option<Number> {
     crate::calculator_money::decimal_value(value)
 }
 
-fn float(value: f64) -> Option<Number> {
-    checked(Number::from_f64(value)?)
+pub(crate) fn float(value: f64) -> Option<Number> {
+    if !value.is_finite() { return None; }
+    // Native floating results convert to decimal at 15 significant digits.
+    let text = format!("{value:.14e}");
+    let value = if let Some(unsigned) = text.strip_prefix('-') { -crate::calculator_money::number(unsigned)? }
+        else { crate::calculator_money::number(&text)? };
+    checked(value)
 }
 
 fn power(base: Number, exponent: Number) -> Option<Number> {
@@ -41,11 +46,7 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
         "floor" | "ceil" => {
             let n = unary()?.to_f64()?;
             let n = if name == "floor" { n.floor() } else { n.ceil() };
-            // shortcut: native floating-to-decimal precision needs a broader reference corpus.
-            let text = format!("{n:.14e}");
-            let value = if let Some(unsigned) = text.strip_prefix('-') { -crate::calculator_money::number(unsigned)? }
-                else { crate::calculator_money::number(&text)? };
-            checked(value)
+            float(n)
         },
         "round" if (1..=2).contains(&args.len()) => {
             let precision = if args.len() == 2 {
@@ -56,8 +57,10 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
         }
         "sqrt" | "sin" | "cos" | "log" | "ln" => {
             let n = unary()?.to_f64()?;
-            float(match name { "sqrt" => n.sqrt(), "sin" => n.sin(), "cos" => n.cos(),
-                "log" => n.log10(), "ln" => n.ln(), _ => unreachable!() })
+            let result = match name { "sqrt" => n.sqrt(), "sin" => n.sin(), "cos" => n.cos(),
+                "log" => n.log10(), "ln" => n.ln(), _ => unreachable!() };
+            if matches!(name, "sin" | "cos") && result.abs() < 1e-14 { Some(Number::zero()) }
+            else { float(result) }
         }
         "min" | "max" if !args.is_empty() => {
             let mut result = args[0].clone();
@@ -66,19 +69,25 @@ pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
             }
             Some(result)
         }
-        "sum" | "average" if args.len() >= 2 => {
+        "sum" | "average" | "avg" if args.len() >= 2 => {
             let mut result = Number::zero();
             for n in args { result = checked(result + n)?; }
-            if name == "average" { result /= BigInt::from(args.len()); }
+            if name == "average" || name == "avg" { result /= BigInt::from(args.len()); }
             checked(result)
         }
-        "gcd" if args.len() >= 2 && args.iter().all(Number::is_integer) => {
-            let mut a = args[0].to_integer().abs();
+        "gcd" if args.len() >= 2 => {
+            let denominator = args.iter().fold(BigInt::from(1), |d, n| {
+                let mut a = d.clone();
+                let mut b = n.denom().clone();
+                while !b.is_zero() { let r = &a % &b; a = b; b = r; }
+                d / a * n.denom()
+            });
+            let mut a = (args[0].numer() * (&denominator / args[0].denom())).abs();
             for arg in &args[1..] {
-                let mut b = arg.to_integer().abs();
+                let mut b = (arg.numer() * (&denominator / arg.denom())).abs();
                 while !b.is_zero() { let r = &a % &b; a = b; b = r; }
             }
-            checked(Number::from_integer(a))
+            checked(Number::new(a, denominator))
         }
         _ => None,
     }
@@ -129,7 +138,7 @@ fn evaluate(node: &Node, depth: usize, used_function: &mut bool, literals: &std:
     let next = depth + 1;
     let value = match (node.operator(), node.children()) {
         (Operator::Const { value: Value::Int(n) }, []) => Number::from_integer((*n).into()),
-        (Operator::VariableIdentifierRead { identifier }, []) if identifier == "pi" => float(std::f64::consts::PI)?,
+        (Operator::VariableIdentifierRead { identifier }, []) if identifier == "pi" => crate::calculator_money::number("3.1415926535897932384626433833")?,
         (Operator::VariableIdentifierRead { identifier }, []) => literals.get(identifier)?.clone(),
         (Operator::RootNode, [child]) => evaluate(child, next, used_function, literals)?,
         (Operator::Neg, [child]) => -evaluate(child, next, used_function, literals)?,
@@ -161,7 +170,7 @@ fn evaluate(node: &Node, depth: usize, used_function: &mut bool, literals: &std:
                 Operator::Mul => left * right,
                 Operator::Div if !right.is_zero() => left / right,
                 Operator::Mod if !right.is_zero() => {
-                    let quotient = (&left / &right).to_integer();
+                    let quotient = (&left / &right).floor().to_integer();
                     left - right * quotient
                 }
                 _ => return None,
@@ -189,7 +198,7 @@ pub(crate) fn claims(expression: &str) -> bool {
             let word = &expression[start..i];
             let mut next = i;
             while next < bytes.len() && bytes[next].is_ascii_whitespace() { next += 1; }
-            if bytes.get(next) == Some(&b'(') && matches!(word, "sqrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "log" | "ln" | "min" | "max" | "sum" | "average" | "gcd") { return true; }
+            if bytes.get(next) == Some(&b'(') && matches!(word, "sqrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "log" | "ln" | "min" | "max" | "sum" | "average" | "avg" | "gcd") { return true; }
         } else { i += 1; }
     }
     false
@@ -199,7 +208,7 @@ pub(crate) fn allows_legacy(expression: &str) -> bool {
     fn has_other_function(node: &Node, depth: usize) -> bool {
         if depth > 32 { return false; }
         if let Operator::FunctionIdentifier { identifier } = node.operator() {
-            if !matches!(identifier.as_str(), "sqrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "log" | "ln" | "min" | "max" | "sum" | "average" | "gcd") { return true; }
+            if !matches!(identifier.as_str(), "sqrt" | "abs" | "round" | "floor" | "ceil" | "sin" | "cos" | "log" | "ln" | "min" | "max" | "sum" | "average" | "avg" | "gcd") { return true; }
         }
         node.children().iter().any(|child| has_other_function(child, depth + 1))
     }
@@ -246,8 +255,12 @@ fn quantity_literal(input: &str) -> Option<Quantity> {
             .map(|(i, ch)| i + ch.len_utf8()).last().unwrap_or(0);
         if end == 0 { return None; }
         let unit = &rest[..end];
+        if matches!(unit.to_ascii_lowercase().as_str(), "d" | "in" | "us-gal" | "us-gallon" | "us-gallons" | "imp-gal" | "imperial-gallon" | "imperial-gallons" | "us-fl-oz") { return None; }
+        if unit.eq_ignore_ascii_case("k") && units.is_empty() && rest[end..].trim().is_empty() {
+            return Some(Quantity { value: checked(amount * BigInt::from(1000))?, unit: None, parts: Vec::new(), has_quantity: true });
+        }
         let (kind, _, _) = unit_info(unit)?;
-        if kind == 3 && (!units.is_empty() || in_unit(&amount, unit, "K")?.is_negative()) { return None; }
+        if kind == 3 && !units.is_empty() { return None; }
         if !units.is_empty() && unit_info(&units[0])?.0 == 3 { return None; }
         if let Some(first) = units.first() { value += in_unit(&amount, unit, first)?; }
         else { value = amount; }
@@ -303,9 +316,6 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
         if let Some(rest) = input.strip_prefix('-') {
             let mut value = quantity_expression(rest, depth + 1)?;
             value.value = checked(-value.value)?;
-            if let Some(unit) = &value.unit {
-                if unit_info(unit)?.0 == 3 && in_unit(&value.value, unit, "K")?.is_negative() { return None; }
-            }
             return Some(value);
         }
         if let Some(rest) = input.strip_prefix('+') { return quantity_expression(rest, depth + 1); }
@@ -353,7 +363,7 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
             args.push(quantity_expression(&body[start..], depth + 1)?);
             if args.len() > 64 { return None; }
             if let Some(anchor) = args.iter().find_map(|arg| arg.unit.as_deref()) {
-                if !matches!(name, "min" | "max" | "sum" | "average" | "gcd" | "abs" | "round" | "floor" | "ceil") { return None; }
+                if !matches!(name, "min" | "max" | "sum" | "average" | "avg" | "gcd" | "abs" | "round" | "floor" | "ceil") { return None; }
                 let target = anchor;
                 let mut values = Vec::new();
                 for (index, arg) in args.iter().enumerate() {
@@ -365,7 +375,14 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
                     values[0] = in_unit(&values[0], target, last)?;
                     in_unit(&call(name, &values)?, last, target)?
                 } else { call(name, &values)? };
+                if matches!(name, "floor" | "ceil") {
+                    return Some(Quantity { value, unit: None, parts: Vec::new(), has_quantity: true });
+                }
                 return Some(Quantity { value, has_quantity: true, ..args[0].clone() });
+            }
+            if args.iter().any(|arg| arg.has_quantity) {
+                let values = args.iter().map(|arg| arg.value.clone()).collect::<Vec<_>>();
+                return Some(Quantity { value: call(name, &values)?, unit: None, parts: Vec::new(), has_quantity: true });
             }
         }
     }
@@ -376,12 +393,28 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
 
 fn template_has_multiple_parts(quantity: &Quantity) -> bool { quantity.parts.len() > 1 }
 
-fn display_unit(unit: &str) -> &str {
+fn display_unit(unit: &str, singular: bool) -> &str {
     match unit.to_ascii_lowercase().as_str() {
-        "h" | "hr" | "hrs" | "hour" | "hours" => "hours",
-        "s" | "sec" | "secs" | "second" | "seconds" => "sec",
+        "h" | "hr" | "hrs" | "hour" | "hours" => if singular { "hour" } else { "hours" },
+        "ft" | "foot" | "feet" => if singular { "foot" } else { "feet" },
+        "in" | "inch" | "inches" => if singular { "inch" } else { "inches" },
+        "ml" | "milliliter" | "milliliters" => "mL",
+        "l" | "liter" | "liters" => "L",
+        "mm" | "millimeter" | "millimeters" => "mm",
+        "cm" | "centimeter" | "centimeters" => "cm",
+        "m" | "meter" | "meters" => "m",
+        "km" | "kilometer" | "kilometers" => "km",
+        "yd" | "yard" | "yards" => "yd",
+        "mi" | "mile" | "miles" => "mi",
+        "mg" | "milligram" | "milligrams" => "mg",
+        "g" | "gram" | "grams" => "g",
+        "kg" | "kilogram" | "kilograms" => "kg",
+        "oz" | "ounce" | "ounces" => "oz",
+        "lb" | "lbs" | "pound" | "pounds" => "lb",
+        "k" | "kelvin" => "K",
+        "s" | "sec" | "secs" | "second" | "seconds" => "s",
         "min" | "mins" | "minute" | "minutes" => "min",
-        "d" | "day" | "days" => "days",
+        "d" | "day" | "days" => if singular { "day" } else { "days" },
         "c" | "°c" | "celsius" => "°C",
         "f" | "°f" | "fahrenheit" => "°F",
         _ => unit,
@@ -403,7 +436,7 @@ fn quantity_calculate(expression: &str) -> Option<String> {
     }
     let first = result.unit.as_deref()?;
     if result.parts.len() == 1 {
-        return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first)));
+        return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first, result.value.abs() == Number::from_integer(1.into()))));
     }
     let sign = if result.value.is_negative() { "-" } else { "" };
     let mut remaining = result.value.abs();
@@ -413,11 +446,11 @@ fn quantity_calculate(expression: &str) -> Option<String> {
         let part = if index + 1 == result.parts.len() { current } else { current.floor() };
         remaining -= in_unit(&part, unit, first)?;
         if !part.is_zero() {
-            let label = if part == Number::from_integer(1.into()) && display_unit(unit) == "hours" { "hour" } else { display_unit(unit) };
+            let label = display_unit(unit, part == Number::from_integer(1.into()));
             output.push(format!("{} {}", crate::calculator_money::format_number(&part)?, label));
         }
     }
-    if output.is_empty() { output.push(format!("0 {}", display_unit(first))); }
+    if output.is_empty() { output.push(format!("0 {}", display_unit(first, false))); }
     Some(format!("{sign}{}", output.join(" ")))
 }
 
@@ -485,7 +518,8 @@ mod tests {
             ("round(1.5)", "2"), ("floor(1.9)", "1"), ("ceil(1.1)", "2"),
             ("sin(0)", "0"), ("cos(0)", "1"), ("log(100)", "2"), ("ln(1)", "0"),
             ("min(1,2)", "1"), ("max(1,2)", "2"), ("sum(1,2,3)", "6"),
-            ("average(1,2,3)", "2"), ("gcd(12,18)", "6"),
+            ("average(1,2,3)", "2"), ("avg(1,2,3)", "2"), ("sin(pi)", "0"), ("cos(pi/2)", "0"),
+            ("sin(5e-15)", "0"), ("sin(1e-14)", "1e-14"), ("gcd(12,18)", "6"),
             ("round(1234,-2)", "1,200"), ("round(1/8,2)", "0.13"),
             ("round(1.005,2)", "1.01"), ("round(-1.5)", "-2"), ("sin(pi/2)", "1"),
             ("sqrt(4)+2^3^2", "514"), ("sum(1/10,2/10)", "0.3"),
@@ -498,12 +532,20 @@ mod tests {
             ("floor(1.99999999999999999)", "2"),
             ("ceil(1.0000000000000001)", "1"),
             ("floor(9007199254740993)-9007199254740993", "-3"),
+            ("floor(9007199254740995)-9007199254740995", "5"),
+            ("floor(12345678901234567)-12345678901234567", "33"),
+            ("floor(1234567890123456)-1234567890123456", "4"),
+            ("ceil(-9007199254740993)+9007199254740993", "3"),
+            ("floor(9999999999999999)-9999999999999999", "1"),
+            ("sqrt(9007199254740993)-94906265.6242516", "0"),
+            ("sin(1)*1e15-841470984807897", "0"),
             ("round(9007199254740993,0)-9007199254740993", "0"),
             ("round(1,309)", "1"),
             ("abs((1.0000000000000001-1)*1e16)", "1"),
             ("sum(.5,1e-1,2E+0)", "2.6"),
             ("max(sum(0.1,0.2),0.3)", "0.3"),
         ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+        assert_eq!(super::arithmetic("(2^0.5)*1e15-1414213562373100").as_deref(), Some("0"));
         for expression in ["abs(1e+)", "abs(1.2.3)", "abs(xcastliteral0)", "abs(2^4096)", "abs(1^4096)", "round(1,-29)"] {
             assert!(calculate(expression).is_none(), "{expression}");
         }
@@ -512,7 +554,11 @@ mod tests {
     #[test]
     fn unit_lists_convert_to_first_units_and_preserve_compound_format() {
         for (expression, expected) in [
-            ("sum(1h,30min)", "1.5 hours"), ("average(1h,30min)", "0.75 hours"),
+            ("sum(1h,30min)", "1.5 hours"), ("average(1h,30min)", "0.75 hours"), ("avg(1h,30min)", "0.75 hours"),
+            ("sum(-274C,0C)", "-274 °C"), ("avg(-274C,0C)", "-137 °C"),
+            ("max(1day,0day)", "1 day"), ("max(2day,0day)", "2 days"),
+            ("max(1meter,0m)", "1 m"), ("max(1liter,0l)", "1 L"),
+            ("max(1second,0s)", "1 s"), ("max(1k,0k)", "1,000"),
             ("max(30min,1h)", "60 min"), ("sum(30min,1h)", "90 min"),
             ("sum(1h,sum(30min,15min))", "1.75 hours"),
             ("gcd(60min,30min)", "30 min"), ("sum(1h,2)", "3 hours"),
@@ -527,12 +573,13 @@ mod tests {
             ("round(2h30min)", "2 hours 30 min"),
             ("min(-1h30min,0h)", "-1 hour 30 min"),
             ("max(1h,30min)+30min", "1 hour 30 min"),
-            ("max(3h,1h)-1h-1h", "1 hours"),
+            ("max(3h,1h)-1h-1h", "1 hour"),
             ("sum(1h,30min)*2", "3 hours"), ("max(1h,30min)/2", "0.5 hours"),
-            ("(sum(1h,30min)+30min)*2", "4 hours"), ("-max(1h,30min)", "-1 hours"),
+            ("(sum(1h,30min)+30min)*2", "4 hours"), ("-max(1h,30min)", "-1 hour"),
         ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
         for expression in ["max(1h,2kg)", "sum(1m,2s)", "sum(1h,unknown)", "sqrt(4m)", "sum(1h,30min) to kg",
-            "sum(1C2F,3C)", "sum(-274C,0C)", "sum(1h,30min)*2h", "2/sum(1h,30min)", "sum(1h,30min)/0"] {
+            "sum(1C2F,3C)", "sum(1h,30min)*2h", "2/sum(1h,30min)", "sum(1h,30min)/0",
+            "max(1d,0d)", "max(1in,0in)", "sum(1e3m,2m)"] {
             assert!(calculate(expression).is_none(), "{expression}");
         }
     }
@@ -540,7 +587,7 @@ mod tests {
     #[test]
     fn rejects_invalid_calls_and_unsafe_expressions() {
         for expression in ["2+2", "unknown(2)", "sqrt(-1)", "sqrt(1/0)", "sqrt(1,2)",
-            "sum()", "sum(1)", "average(1)", "round(1,1.5)", "gcd(1.5,2)", "sqrt(4) trailing", "sqrt(4); 1",
+            "sum()", "sum(1)", "average(1)", "round(1,1.5)", "sqrt(4) trailing", "sqrt(4); 1",
             "sqrt(1e309)", "sqrt(4", "sqrt(4))"] {
             assert!(calculate(expression).is_none(), "{expression}");
         }
