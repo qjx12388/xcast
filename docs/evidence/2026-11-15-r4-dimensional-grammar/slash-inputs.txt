@@ -1,0 +1,18 @@
+2*3m/s
+2 * 3 m / s
+3m/s*2
+3 m / s * 2
+3m/s/2
+3 m / s / 2
+2*3m / s
+2 * 3m/ s
+2 * 3 m /s
+(3m/s)*2
+sum(3 m/s, 2 m/s)
+avg(3 m/s, 2 m/s)
+min(3 m/s, 2 m/s)
+round(3.2 m/s)
+sum(3 m, 2 m)
+avg(3 m, 2 m)
+min(3 m, 2 m)
+round(3.2 m)

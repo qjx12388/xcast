@@ -297,3 +297,11 @@ inches`, XCast `1 m`. Installed Raycast 2.12.1 displays that result for `1M`
 and `1m`; `1m to ft` displays `3.280839895 feet` ([GUI captures](evidence/2026-11-15-r4-science-semantics/gui-reference/uppercase.json), [lowercase](evidence/2026-11-15-r4-science-semantics/gui-reference/lowercase.json) and [explicit conversion](evidence/2026-11-15-r4-science-semantics/gui-reference/explicit.json)). Unit preference dependence remains unverified.
 General concentration/formula grammar, precision, locales, copy behavior and
 platform acceptance remain open. See the linked slice for validation and scope.
+
+### CALC-02 dimensional grammar follow-up — 2026-11-15
+
+The [dimensional grammar slice](evidence/2026-11-15-r4-dimensional-grammar/README.md) extends
+bounded scalar compounds. The original 92-record corpus improved from 40 to 61
+matches; 31 known native successes remain unsupported and eight native errors
+remain absent as results. All 18 added compact/spaced slash and compound/ordinary
+`sum`, `avg`, `min` and `round` cases match both shared routes. macOS passed 232 core and 8 integration tests and core/desktop release builds; Linux passed 230 core and 8 integration, 36 launcher library and 62 launcher binary tests and the release build. The first full macOS GUI attempt hit an AX input timeout after 241 positive and 14 absence checks; a targeted rerun passed three absence and two app-routing checks. The subsequent full rerun passed 241 positive, 45 absence and two app-routing checks without retries ([validation record](evidence/2026-11-15-r4-dimensional-grammar/validation.json)). Native Windows verification remains open. Remaining dimensional grammar and the `1 M` default-unit discrepancy remain open; these observations do not establish full calculator fidelity.

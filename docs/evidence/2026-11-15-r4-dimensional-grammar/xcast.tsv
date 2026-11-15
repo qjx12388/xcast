@@ -1,0 +1,60 @@
+"2 * 3 m"	Some("6 m")	Some("6 m")
+"3 m * 2"	Some("6 m")	Some("6 m")
+"3 m / 2"	Some("1.5 m")	Some("1.5 m")
+"2 / 3 m"	None	None
+"2 * (3 m)"	Some("6 m")	Some("6 m")
+"(3 m) * 2"	Some("6 m")	Some("6 m")
+"(3 m) / 2"	Some("1.5 m")	Some("1.5 m")
+"2 / (3 m)"	None	None
+"3 m * -2"	Some("-6 m")	Some("-6 m")
+"-2 * 3 m"	Some("-6 m")	Some("-6 m")
+"3 m / -2"	Some("-1.5 m")	Some("-1.5 m")
+"3 m * 0"	Some("0 m")	Some("0 m")
+"3 m / 0"	None	None
+"3 m * 2 * 4"	Some("24 m")	Some("24 m")
+"2 * 3 m * 4"	Some("24 m")	Some("24 m")
+"3 m / 2 / 3"	Some("0.5 m")	Some("0.5 m")
+"3 m * 2 / 3"	Some("2 m")	Some("2 m")
+"3 m + 2 m + 1 m"	Some("6 m")	Some("6 m")
+"3 m - 2 m + 1 m"	Some("2 m")	Some("2 m")
+"3 m + 2 m * 2"	Some("7 m")	Some("7 m")
+"(3 m + 2 m) * 2"	Some("10 m")	Some("10 m")
+"3 m * 2 + 1 m"	Some("7 m")	Some("7 m")
+"1 km + 200 m + 3 cm"	Some("1.20003 km")	Some("1.20003 km")
+"1 m + 2 s + 3 m"	None	None
+"1 m * 2 m"	Some("2 m²")	Some("2 m²")
+"2 m * 3 m * 4 m"	None	None
+"2 m * 3 m / 2 m"	None	None
+"2 m / 3 s / 2 s"	None	None
+"2 m / (3 s * 2 s)"	None	None
+"(2 m / 3 s) * 2 s"	None	None
+"2 m * 3 s / 2 s"	None	None
+"2 m ^ 2"	None	None
+"(2 m) ^ 2"	None	None
+"2 m^2"	Some("2 m²")	Some("2 m²")
+"2 m²"	Some("2 m²")	Some("2 m²")
+"2 m^3"	Some("2 m³")	Some("2 m³")
+"2 m³"	Some("2 m³")	Some("2 m³")
+"2 m^4"	None	None
+"2 m^-1"	None	None
+"2 m^0"	None	None
+"2 m² to cm²"	None	None
+"2 m^2 to cm^2"	None	None
+"2 m³ to L"	Some("2,000 L")	Some("2,000 L")
+"2 m^3 to L"	Some("2,000 L")	Some("2,000 L")
+"2 m/s * 3 s"	None	None
+"2 m/s / 2"	None	None
+"2 * 3 m/s"	None	None
+"2 m/s + 3 m/s + 4 m/s"	None	None
+"2 m/s * 3 s * 4"	None	None
+"2 kg * 3 m / 2 s"	None	None
+"2 kg * 3 m / 2 s^2"	None	None
+"2 m / 2 s + 3 m / 3 s"	None	None
+"1 m / s to km / h"	Some("3.6 km/h")	Some("3.6 km/h")
+"1 kg m / s^2 to N"	None	None
+"1 N * 2 m"	None	None
+"1 W * 2 s"	None	None
+"1 m/s * 1 h to km"	Some("3.6 km")	Some("3.6 km")
+"1 m * 2 m to cm²"	None	None
+"(1 m + 2 m) to cm"	Some("300 cm")	Some("300 cm")
+"1 m + (2 m + 3 m)"	Some("6 m")	Some("6 m")

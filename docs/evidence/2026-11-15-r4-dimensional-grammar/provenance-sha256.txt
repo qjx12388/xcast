@@ -1,0 +1,5 @@
+a745aaaac93041520e99b6d70388ab8600effa017939186252188388756e056a  Cargo.lock
+8f35713f85d2a6764896c5361d090f2f5a4578efdf7b58890f9e51461b4d6c86  crates/xcast-core/Cargo.toml
+c6fd9c4152eaa0fea631824eeb33ea0d5d66260b29b811160eca0d060e8dabec  /tmp/xcast-dimensional-probe-target/debug/libxcast_core.rlib
+ef6120f2da6ed67f61bb827aa5f120d4c855926c0c9df99b83bb4b43eac62dd6  docs/evidence/2026-11-15-r4-engine-reference/probe.cjs
+a29e94e2a3ff793b0ce06882cf58b11b5a8b2285b45831ddb5ed5d3228458d11  /Applications/Raycast.app/Contents/Resources/macos-app_RaycastDesktopApp.bundle/Contents/Resources/backend/calculator-rs.darwin-arm64.node

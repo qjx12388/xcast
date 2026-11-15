@@ -1,0 +1,50 @@
+{
+  "captured": "2026-11-15",
+  "scope": "Bounded scalar compound-unit grammar; finite native corpora",
+  "base_commit": "013c786",
+  "reference_comparison": {
+    "original_records": 92,
+    "before_matches_both_routes": 40,
+    "after_matches_both_routes": 61,
+    "known_native_success_gaps": 31,
+    "native_errors_preserved_as_absence": 8,
+    "added_slash_and_function_records": 18,
+    "added_matches_both_routes": 18
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 232,
+    "core_integration_test_functions": 8,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "becce4b16020785aa1d16e3757f22efe332463e451af8a42ec29ffaf68cc541b",
+    "desktop_suite": "Not repeated for this core-only change. Earlier 338 passes plus one OAuth worker timeout, isolated retry passed; see implicit-reference validation."
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 230,
+    "core_integration_test_functions": 8,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "ff0f17a4842669a2e00fbacaa9251ec71d1e29fccc2b726294ea9c34ffc7b05f"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "source_identity": "22 root-relative frozen source/harness SHA256 records in source.sha256",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "gui": {
+    "status": "passed on full rerun",
+    "positive_cases": 241,
+    "absence_checks": 45,
+    "harness_sha256": "4b68302000792d2f44c26f9712c25e67b968886db54266eb94ec8309211c9255",
+    "application_fixture_checks": 2,
+    "screenshots": 241,
+    "exit_code": 0,
+    "retries_in_successful_rerun": 0,
+    "first_attempt": "AX input timeout for 1/0 after 241 positives and 14 absence checks; cause unproven; owned processes cleaned by harness",
+    "targeted_reproduction": "Three consecutive absence cases and both app fixtures passed",
+    "evidence": "macos/native-attempt-1, macos/targeted-input, macos/native"
+  }
+}

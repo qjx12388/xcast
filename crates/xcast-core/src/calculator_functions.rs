@@ -266,6 +266,7 @@ fn unit_info(name: &str) -> Option<(u8, Number, Number)> {
 }
 
 pub(crate) fn in_unit(value: &Number, from: &str, to: &str) -> Option<Number> {
+    if let Some(result) = crate::calculator_dimensions::convert_specialized(value, from, to) { return checked(result); }
     let (kind, factor, offset) = unit_info(from)?;
     let (target_kind, target_factor, target_offset) = unit_info(to)?;
     if kind != target_kind { return None; }
@@ -273,6 +274,9 @@ pub(crate) fn in_unit(value: &Number, from: &str, to: &str) -> Option<Number> {
 }
 
 fn quantity_literal(input: &str) -> Option<Quantity> {
+    if let Some((value, unit)) = crate::calculator_dimensions::specialized_quantity(input) {
+        return Some(Quantity { value: checked(value)?, unit: Some(unit.clone()), parts: vec![unit], has_quantity: true, percent: false });
+    }
     let mut rest = input.trim();
     let mut value = Number::zero();
     let mut units: Vec<String> = Vec::new();
@@ -325,7 +329,7 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
             b')' => level = level.checked_sub(1)?,
             b'+' | b'-' if level == 0 && i > 0 && !matches!(input.as_bytes()[i - 1], b'e' | b'E')
                 && input[..i].bytes().rev().find(|c| !c.is_ascii_whitespace()).is_some_and(|c| !b"+-*/^(,".contains(&c)) => additive = Some((i, byte)),
-            b'*' | b'/' if level == 0 && i > 0 => multiplicative = Some((i, byte)),
+            b'*' | b'/' if level == 0 && i > 0 && (byte != b'/' || !crate::calculator_dimensions::unit_slash(input, i)) => multiplicative = Some((i, byte)),
             b'%' if level == 0 && i > 0 && i + 1 < input.len() => multiplicative = Some((i, byte)),
             b'^' if level == 0 && i > 0 && exponent.is_none() => exponent = Some(i),
             _ => {}
@@ -516,6 +520,7 @@ pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
     }
     let first = result.unit.as_deref()?;
     if result.parts.len() == 1 {
+        if let Some(label) = crate::calculator_dimensions::specialized_unit(first) { return Some(format!("{} {label}", crate::calculator_money::format_number(&result.value)?)); }
         if first == "deg" { return Some(format!("{}°", crate::calculator_money::format_number(&result.value)?)); }
         return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first, result.value.abs() == Number::from_integer(1.into()))));
     }

@@ -501,6 +501,12 @@ not be implied encrypted.
   Unit preference dependence remains unverified. General
   concentration/formula grammar and this default remain open. Validation is
   recorded in the linked slice.
+  The [dimensional grammar slice](evidence/2026-11-15-r4-dimensional-grammar/README.md) extends
+  bounded scalar compounds: the original 92-record corpus improved from 40 to
+  61 matches, with 31 native successes still unsupported and eight native errors
+  absent as results. All 18 added slash and compound/ordinary list-function
+  cases match both shared routes. macOS passed 232 core and 8 integration tests and core/desktop release builds; Linux passed 230 core and 8 integration, 36 launcher library and 62 launcher binary tests and the release build. The first full macOS GUI attempt hit an AX input timeout after 241 positive and 14 absence checks; a targeted rerun passed three absence and two app-routing checks. The subsequent full rerun passed 241 positive, 45 absence and two app-routing checks without retries ([validation record](evidence/2026-11-15-r4-dimensional-grammar/validation.json)). Native Windows verification remains open. Continue with the remaining dimensional grammar
+  and observed default-unit difference before broader date and online work.
   Continue in this order, closing each matrix against native reference results:
   (1) remaining functions/constants and natural-language expression grammar;
   (2) specialized/compound units, chemistry, pace/data transfer/music;

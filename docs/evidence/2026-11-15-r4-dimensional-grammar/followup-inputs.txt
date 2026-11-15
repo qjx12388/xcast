@@ -1,0 +1,32 @@
+3 m/s * 2
+3 m/s / 2
+2 * 3 m/s
+2 / 3 m/s
+2 / (3 m/s)
+(3 m/s) * 2
+(3 m/s) / 2
+3 m/s * -2
+-2 * 3 m/s
+3 m/s / 0
+3 km/h * 2
+3 mph / 2
+3 m/s * 2 to km/h
+2 * 3 m/s to km/h
+3 m/s / 2 to km/h
+(3 m/s + 2 m/s) * 2
+3 m/s * 2 + 1 m/s
+3 m/s + 2 m/s * 2
+3 m/s * 2 * 4
+3 m/s / 2 / 3
+3 m/s * 2 m
+3 m/s + 2 km/h
+3 m/s + 2 km/h + 1 m/s
+3 m/s + 2 s
+3 m/s * 2 s
+3 m/s / 2 s
+3 kg/m³ * 2
+2 * 3 m²
+3 m² / 2
+3 N * 2
+3 W / 2
+3 m² * 2 to ft²

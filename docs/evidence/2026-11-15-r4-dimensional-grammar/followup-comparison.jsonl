@@ -1,0 +1,32 @@
+{"expression": "3 m/s * 2", "native": "6 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s / 2", "native": "1.5 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 * 3 m/s", "native": "6 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 / 3 m/s", "native": "0.6666666667 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 / (3 m/s)", "native": "0.6666666667 1/m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "(3 m/s) * 2", "native": "6 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "(3 m/s) / 2", "native": "1.5 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s * -2", "native": "-6 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "-2 * 3 m/s", "native": "-6 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s / 0", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "3 km/h * 2", "native": "6 km/h", "plain": null, "explicit": null, "match": false}
+{"expression": "3 mph / 2", "native": "1.5 mph", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s * 2 to km/h", "native": "21.6 km/h", "plain": null, "explicit": null, "match": false}
+{"expression": "2 * 3 m/s to km/h", "native": "21.6 km/h", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s / 2 to km/h", "native": "5.4 km/h", "plain": null, "explicit": null, "match": false}
+{"expression": "(3 m/s + 2 m/s) * 2", "native": "10 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s * 2 + 1 m/s", "native": "7 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s + 2 m/s * 2", "native": "7 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s * 2 * 4", "native": "24 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s / 2 / 3", "native": "0.5 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s * 2 m", "native": "6 m/s·m", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s + 2 km/h", "native": "3.5555555556 m/s", "plain": "3.5555555556 m/s", "explicit": "3.5555555556 m/s", "match": true}
+{"expression": "3 m/s + 2 km/h + 1 m/s", "native": "4.5555555556 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s + 2 s", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "3 m/s * 2 s", "native": "6 m", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m/s / 2 s", "native": "1.5 m/s²", "plain": null, "explicit": null, "match": false}
+{"expression": "3 kg/m³ * 2", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "2 * 3 m²", "native": "6 m²", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m² / 2", "native": "1.5 m²", "plain": null, "explicit": null, "match": false}
+{"expression": "3 N * 2", "native": "6 N", "plain": null, "explicit": null, "match": false}
+{"expression": "3 W / 2", "native": "1.5 W", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m² * 2 to ft²", "native": "64.5834625003 ft²", "plain": null, "explicit": null, "match": false}

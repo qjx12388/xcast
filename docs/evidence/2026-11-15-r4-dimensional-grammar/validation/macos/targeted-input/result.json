@@ -1,0 +1,23 @@
+{
+  "passed": true,
+  "cases": [],
+  "invalid_cases": [
+    [
+      "overflow-cancelled",
+      "(79228162514264337593543950335+1)-1"
+    ],
+    [
+      "divide-zero",
+      "1/0"
+    ],
+    [
+      "shift-decimal-overflow",
+      "0x1<<96 to decimal"
+    ]
+  ],
+  "onepassword_exact_query": true,
+  "fixture_search": true,
+  "executable_sha256": "becce4b16020785aa1d16e3757f22efe332463e451af8a42ec29ffaf68cc541b",
+  "catalog": "normal startup app metadata scan; only owned AX rows retained",
+  "screenshots": "owned window and backdrop, only when every result is the owned expected entry"
+}

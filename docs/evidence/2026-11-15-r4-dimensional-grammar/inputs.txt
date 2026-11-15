@@ -1,0 +1,60 @@
+2 * 3 m
+3 m * 2
+3 m / 2
+2 / 3 m
+2 * (3 m)
+(3 m) * 2
+(3 m) / 2
+2 / (3 m)
+3 m * -2
+-2 * 3 m
+3 m / -2
+3 m * 0
+3 m / 0
+3 m * 2 * 4
+2 * 3 m * 4
+3 m / 2 / 3
+3 m * 2 / 3
+3 m + 2 m + 1 m
+3 m - 2 m + 1 m
+3 m + 2 m * 2
+(3 m + 2 m) * 2
+3 m * 2 + 1 m
+1 km + 200 m + 3 cm
+1 m + 2 s + 3 m
+1 m * 2 m
+2 m * 3 m * 4 m
+2 m * 3 m / 2 m
+2 m / 3 s / 2 s
+2 m / (3 s * 2 s)
+(2 m / 3 s) * 2 s
+2 m * 3 s / 2 s
+2 m ^ 2
+(2 m) ^ 2
+2 m^2
+2 m²
+2 m^3
+2 m³
+2 m^4
+2 m^-1
+2 m^0
+2 m² to cm²
+2 m^2 to cm^2
+2 m³ to L
+2 m^3 to L
+2 m/s * 3 s
+2 m/s / 2
+2 * 3 m/s
+2 m/s + 3 m/s + 4 m/s
+2 m/s * 3 s * 4
+2 kg * 3 m / 2 s
+2 kg * 3 m / 2 s^2
+2 m / 2 s + 3 m / 3 s
+1 m / s to km / h
+1 kg m / s^2 to N
+1 N * 2 m
+1 W * 2 s
+1 m/s * 1 h to km
+1 m * 2 m to cm²
+(1 m + 2 m) to cm
+1 m + (2 m + 3 m)

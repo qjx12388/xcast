@@ -1,0 +1,14 @@
+AX input retry 1 for '1/0'
+AX input retry 2 for '1/0'
+Traceback (most recent call last):
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 394, in <module>
+    search(query)
+    ~~~~~~^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 369, in search
+    wait(lambda: any(r.get('id') == 'input' and r.get('value') == query for r in rows()),
+    ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+         'input for ' + repr(query), timeout=5)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/corrin/codexProjects/xcast/scripts/acceptance/unit-conversion-macos.py", line 317, in wait
+    raise AssertionError('timed out: ' + label)
+AssertionError: timed out: input for '1/0'

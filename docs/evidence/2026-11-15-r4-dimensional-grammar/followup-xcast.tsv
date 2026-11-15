@@ -1,0 +1,32 @@
+"3 m/s * 2"	None	None
+"3 m/s / 2"	None	None
+"2 * 3 m/s"	None	None
+"2 / 3 m/s"	None	None
+"2 / (3 m/s)"	None	None
+"(3 m/s) * 2"	None	None
+"(3 m/s) / 2"	None	None
+"3 m/s * -2"	None	None
+"-2 * 3 m/s"	None	None
+"3 m/s / 0"	None	None
+"3 km/h * 2"	None	None
+"3 mph / 2"	None	None
+"3 m/s * 2 to km/h"	None	None
+"2 * 3 m/s to km/h"	None	None
+"3 m/s / 2 to km/h"	None	None
+"(3 m/s + 2 m/s) * 2"	None	None
+"3 m/s * 2 + 1 m/s"	None	None
+"3 m/s + 2 m/s * 2"	None	None
+"3 m/s * 2 * 4"	None	None
+"3 m/s / 2 / 3"	None	None
+"3 m/s * 2 m"	None	None
+"3 m/s + 2 km/h"	Some("3.5555555556 m/s")	Some("3.5555555556 m/s")
+"3 m/s + 2 km/h + 1 m/s"	None	None
+"3 m/s + 2 s"	None	None
+"3 m/s * 2 s"	None	None
+"3 m/s / 2 s"	None	None
+"3 kg/m³ * 2"	None	None
+"2 * 3 m²"	None	None
+"3 m² / 2"	None	None
+"3 N * 2"	None	None
+"3 W / 2"	None	None
+"3 m² * 2 to ft²"	None	None

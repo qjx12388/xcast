@@ -16,6 +16,7 @@ fn factor(s: &str) -> Option<Number> {
 fn unit(text: &str) -> Option<Unit> {
     let normalized = text.trim().to_lowercase().replace('²', "2").replace('³', "3")
         .replace('^', "").replace(" per ", "/").replace(" / ", "/");
+    let normalized = normalized.split_once('/').map_or_else(|| normalized.clone(), |(a, b)| format!("{}/{}", a.trim(), b.trim()));
     let (dims, ratio, label) = match normalized.as_str() {
         "m/s" | "m/second" | "meter/second" | "meters/second" => ([1,0,-1], "1", "m/s"),
         "km/h" => ([1,0,-1], "5/18", "km/h"),
@@ -72,6 +73,38 @@ fn quantity(text: &str) -> Option<Quantity> {
     let raw = &s[..end];
     let value = if let Some(n) = raw.strip_prefix('-') { -factor(n)? } else { factor(raw.strip_prefix('+').unwrap_or(raw))? };
     Some(Quantity { value: crate::calculator_money::decimal_value(value)?, unit: unit(&s[end..])? })
+}
+
+fn specialized(u: &Unit) -> bool {
+    !matches!(u.dims, [1,0,0] | [0,1,0] | [0,0,1] | [3,0,0]) || u.label == "m³"
+}
+
+pub(crate) fn specialized_quantity(input: &str) -> Option<(Number, String)> {
+    let q = quantity(input)?;
+    matches!(q.unit.label.as_str(), "m/s" | "km/h" | "mph" | "m²" | "N" | "W")
+        .then_some((q.value, q.unit.label))
+}
+
+pub(crate) fn specialized_unit(input: &str) -> Option<String> {
+    let u = unit(input)?;
+    specialized(&u).then_some(u.label)
+}
+
+pub(crate) fn convert_specialized(value: &Number, from: &str, to: &str) -> Option<Number> {
+    let source = unit(from)?;
+    let target = unit(to)?;
+    if source.dims != target.dims || !(specialized(&source) || specialized(&target)) { return None; }
+    Some(value * source.factor / target.factor)
+}
+
+pub(crate) fn unit_slash(input: &str, at: usize) -> bool {
+    let boundary = |c: char| c.is_whitespace() || matches!(c, '(' | ')' | '+' | '-' | '*' | '/');
+    let left = input[..at].trim_end();
+    let start = left.char_indices().rev().find(|(_, c)| boundary(*c)).map_or(0, |(i, c)| i + c.len_utf8());
+    let right = input[at + 1..].trim_start();
+    let end = right.find(boundary).unwrap_or(right.len());
+    let candidate = format!("{}/{}", &left[start..], &right[..end]);
+    specialized_unit(&candidate).is_some() || specialized_quantity(&candidate).is_some()
 }
 
 // A slash can be part of a unit, and signs can be part of a number. Only
@@ -148,6 +181,53 @@ pub(crate) fn calculate(input: &str) -> Option<String> {
 mod tests {
     use super::calculate;
     #[test]
+    fn scalar_compound_native_shared_routes() {
+        let unsupported = [
+            "2 / 3 m", "2 / (3 m)", "2 m * 3 m * 4 m", "2 m * 3 m / 2 m",
+            "2 m / (3 s * 2 s)", "(2 m / 3 s) * 2 s", "2 m * 3 s / 2 s",
+            "2 m ^ 2", "(2 m) ^ 2", "2 m^4", "2 m^-1", "2 m^0",
+            "2 m² to cm²", "2 m^2 to cm^2", "2 m/s * 3 s",
+            "2 m/s + 3 m/s + 4 m/s", "2 m/s * 3 s * 4", "2 kg * 3 m / 2 s",
+            "2 kg * 3 m / 2 s^2", "1 N * 2 m", "1 W * 2 s", "1 m * 2 m to cm²",
+            "2 / 3 m/s", "2 / (3 m/s)", "(3 m/s + 2 m/s) * 2", "3 m/s * 2 + 1 m/s",
+            "3 m/s + 2 m/s * 2", "3 m/s * 2 m", "3 m/s + 2 km/h + 1 m/s",
+            "3 m/s * 2 s", "3 m/s / 2 s",
+        ];
+        let mut count = 0;
+        let mut matches = 0;
+        for data in [include_str!("../../../docs/evidence/2026-11-15-r4-dimensional-grammar/native.jsonl"),
+                     include_str!("../../../docs/evidence/2026-11-15-r4-dimensional-grammar/followup-native.jsonl")] {
+            for line in data.lines() {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                let input = v["expression"].as_str().unwrap();
+                let native = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+                let expected = if unsupported.contains(&input) { assert!(native.is_some()); None } else { matches += 1; native };
+                for query in [input.to_owned(), format!("= {input}")] {
+                    assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), expected, "{query}");
+                }
+                count += 1;
+            }
+        }
+        assert_eq!((count, matches, unsupported.len()), (92, 61, 31));
+        for input in ["3 kg/m³ * 2", "3 m/s / 0", "3 m/s * 2 to kg", "3 m/s * 2 to unknown", "3 m/s * 2 s", "3 MB/s * 2"] {
+            assert!(crate::search::calculator_entry(input).is_none(), "{input}");
+        }
+    }
+    #[test]
+    fn compact_and_spaced_slash_native_shared_routes() {
+        let mut count = 0;
+        for line in include_str!("../../../docs/evidence/2026-11-15-r4-dimensional-grammar/slash-native.jsonl").lines() {
+            let v: serde_json::Value = serde_json::from_str(line).unwrap();
+            let input = v["expression"].as_str().unwrap();
+            let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str()).unwrap();
+            for query in [input.to_owned(), format!("= {input}")] {
+                assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), Some(expected), "{query}");
+            }
+            count += 1;
+        }
+        assert_eq!(count, 18);
+    }
+    #[test]
     fn native_dimensional_fixture() {
         let fixture = include_str!("../../../docs/evidence/2026-11-15-r4-specialized-dimensional-slice/native.jsonl");
         let mut failures = Vec::new();
@@ -213,9 +293,6 @@ mod tests {
 pub(crate) fn claims(input: &str) -> bool {
     if input.len() > 512 { return false; }
     let (expression, target) = input.rsplit_once(" to ").or_else(|| input.rsplit_once(" in ")).map_or((input, None), |(a,b)| (a, Some(b)));
-    fn specialized(u: &Unit) -> bool {
-        !matches!(u.dims, [1,0,0] | [0,1,0] | [0,0,1] | [3,0,0]) || matches!(u.label.as_str(), "m³")
-    }
     // Recognize a valid specialized target followed by invalid trailing words,
     // so malformed conversions cannot fall through to a different parser.
     let target_claimed = target.is_some_and(|text| {

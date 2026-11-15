@@ -1,0 +1,60 @@
+{"expression": "2 * 3 m", "native": "6 m", "plain": "6 m", "explicit": "6 m", "match": true}
+{"expression": "3 m * 2", "native": "6 m", "plain": "6 m", "explicit": "6 m", "match": true}
+{"expression": "3 m / 2", "native": "1.5 m", "plain": "1.5 m", "explicit": "1.5 m", "match": true}
+{"expression": "2 / 3 m", "native": "0.6666666667 m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 * (3 m)", "native": "6 m", "plain": "6 m", "explicit": "6 m", "match": true}
+{"expression": "(3 m) * 2", "native": "6 m", "plain": "6 m", "explicit": "6 m", "match": true}
+{"expression": "(3 m) / 2", "native": "1.5 m", "plain": "1.5 m", "explicit": "1.5 m", "match": true}
+{"expression": "2 / (3 m)", "native": "0.6666666667 1/m", "plain": null, "explicit": null, "match": false}
+{"expression": "3 m * -2", "native": "-6 m", "plain": "-6 m", "explicit": "-6 m", "match": true}
+{"expression": "-2 * 3 m", "native": "-6 m", "plain": "-6 m", "explicit": "-6 m", "match": true}
+{"expression": "3 m / -2", "native": "-1.5 m", "plain": "-1.5 m", "explicit": "-1.5 m", "match": true}
+{"expression": "3 m * 0", "native": "0 m", "plain": "0 m", "explicit": "0 m", "match": true}
+{"expression": "3 m / 0", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "3 m * 2 * 4", "native": "24 m", "plain": "24 m", "explicit": "24 m", "match": true}
+{"expression": "2 * 3 m * 4", "native": "24 m", "plain": "24 m", "explicit": "24 m", "match": true}
+{"expression": "3 m / 2 / 3", "native": "0.5 m", "plain": "0.5 m", "explicit": "0.5 m", "match": true}
+{"expression": "3 m * 2 / 3", "native": "2 m", "plain": "2 m", "explicit": "2 m", "match": true}
+{"expression": "3 m + 2 m + 1 m", "native": "6 m", "plain": "6 m", "explicit": "6 m", "match": true}
+{"expression": "3 m - 2 m + 1 m", "native": "2 m", "plain": "2 m", "explicit": "2 m", "match": true}
+{"expression": "3 m + 2 m * 2", "native": "7 m", "plain": "7 m", "explicit": "7 m", "match": true}
+{"expression": "(3 m + 2 m) * 2", "native": "10 m", "plain": "10 m", "explicit": "10 m", "match": true}
+{"expression": "3 m * 2 + 1 m", "native": "7 m", "plain": "7 m", "explicit": "7 m", "match": true}
+{"expression": "1 km + 200 m + 3 cm", "native": "1.20003 km", "plain": "1.20003 km", "explicit": "1.20003 km", "match": true}
+{"expression": "1 m + 2 s + 3 m", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "1 m * 2 m", "native": "2 m²", "plain": "2 m²", "explicit": "2 m²", "match": true}
+{"expression": "2 m * 3 m * 4 m", "native": "24 m³", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m * 3 m / 2 m", "native": "3 m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m / 3 s / 2 s", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "2 m / (3 s * 2 s)", "native": "0.3333333333 m/s²", "plain": null, "explicit": null, "match": false}
+{"expression": "(2 m / 3 s) * 2 s", "native": "1.3333333333 m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m * 3 s / 2 s", "native": "3 m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m ^ 2", "native": "4 m²", "plain": null, "explicit": null, "match": false}
+{"expression": "(2 m) ^ 2", "native": "4 m²", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m^2", "native": "2 m²", "plain": "2 m²", "explicit": "2 m²", "match": true}
+{"expression": "2 m²", "native": "2 m²", "plain": "2 m²", "explicit": "2 m²", "match": true}
+{"expression": "2 m^3", "native": "2 m³", "plain": "2 m³", "explicit": "2 m³", "match": true}
+{"expression": "2 m³", "native": "2 m³", "plain": "2 m³", "explicit": "2 m³", "match": true}
+{"expression": "2 m^4", "native": "16 m⁴", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m^-1", "native": "0.5 1/m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m^0", "native": "1", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m² to cm²", "native": "20,000 cm²", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m^2 to cm^2", "native": "20,000 cm²", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m³ to L", "native": "2,000 L", "plain": "2,000 L", "explicit": "2,000 L", "match": true}
+{"expression": "2 m^3 to L", "native": "2,000 L", "plain": "2,000 L", "explicit": "2,000 L", "match": true}
+{"expression": "2 m/s * 3 s", "native": "6 m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m/s / 2", "native": "1 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 * 3 m/s", "native": "6 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m/s + 3 m/s + 4 m/s", "native": "9 m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m/s * 3 s * 4", "native": "24 m", "plain": null, "explicit": null, "match": false}
+{"expression": "2 kg * 3 m / 2 s", "native": "3 kg·m/s", "plain": null, "explicit": null, "match": false}
+{"expression": "2 kg * 3 m / 2 s^2", "native": "3 N", "plain": null, "explicit": null, "match": false}
+{"expression": "2 m / 2 s + 3 m / 3 s", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "1 m / s to km / h", "native": "3.6 km/h", "plain": "3.6 km/h", "explicit": "3.6 km/h", "match": true}
+{"expression": "1 kg m / s^2 to N", "native": null, "plain": null, "explicit": null, "match": true}
+{"expression": "1 N * 2 m", "native": "2 J", "plain": null, "explicit": null, "match": false}
+{"expression": "1 W * 2 s", "native": "0.0005555556 Wh", "plain": null, "explicit": null, "match": false}
+{"expression": "1 m/s * 1 h to km", "native": "3.6 km", "plain": "3.6 km", "explicit": "3.6 km", "match": true}
+{"expression": "1 m * 2 m to cm²", "native": "20,000 cm²", "plain": null, "explicit": null, "match": false}
+{"expression": "(1 m + 2 m) to cm", "native": "300 cm", "plain": "300 cm", "explicit": "300 cm", "match": true}
+{"expression": "1 m + (2 m + 3 m)", "native": "6 m", "plain": "6 m", "explicit": "6 m", "match": true}

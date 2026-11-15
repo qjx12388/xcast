@@ -226,7 +226,22 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('concentration-per-to-slash', '1 mol per L to mol/L', '1,000 ᴍ'),
          ('concentration-reverse', '1 mmol/L to mol/L', '1 ᴍ'),
          ('chemistry-mass-prefix', 'molar mass H2O+CO2', '18.015 g/mol'),
-         ('chemistry-mass-hydrate-prefix', 'molar mass CuSO4·5H2O', '159.602 g/mol')]
+         ('chemistry-mass-hydrate-prefix', 'molar mass CuSO4·5H2O', '159.602 g/mol'),
+         ('compound-compact-multiply', '2*3m/s', '6 m/s'),
+         ('compound-spaced-multiply', '3 m / s * 2', '6 m/s'),
+         ('compound-compact-divide', '3m/s/2', '1.5 m/s'),
+         ('compound-spaced-divide', '3 m / s / 2', '1.5 m/s'),
+         ('compound-parentheses', '(3m/s)*2', '6 m/s'),
+         ('compound-negative', '3 m/s * -2', '-6 m/s'),
+         ('compound-convert', '2 * 3 m/s to km/h', '21.6 km/h'),
+         ('compound-chained', '3 m/s / 2 / 3', '0.5 m/s'),
+         ('compound-area', '3 m² / 2', '1.5 m²'),
+         ('compound-force', '3 N * 2', '6 N'),
+         ('compound-power', '3 W / 2', '1.5 W'),
+         ('compound-sum', 'sum(3 m/s, 2 m/s)', '5 m/s'),
+         ('compound-average', 'avg(3 m/s, 2 m/s)', '2.5 m/s'),
+         ('compound-minimum', 'min(3 m/s, 2 m/s)', '2 m/s'),
+         ('compound-round', 'round(3.2 m/s)', '3 m/s')]
 
 INVALID_CASES = [
     ('expanded-invalid-asin', 'asin(1.1)'),
@@ -272,6 +287,8 @@ INVALID_CASES = [
     ('chemistry-invalid-amount-hydrate', '1 mol CuSO4·5H2O to g'),
     ('chemistry-invalid-amount-trailing', '1 mol H2O garbage to g'),
     ('chemistry-invalid-unbalanced', 'molar mass H2O)'),
+    ('compound-divide-zero', '3 m/s / 0'),
+    ('compound-density-rejected', '3 kg/m³ * 2'),
 ]
 
 def run(*args, **kwargs):
