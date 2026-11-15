@@ -19,6 +19,8 @@ def main():
         for name in ("install.sh", "cc.corrin.xcast.desktop"):
             shutil.copy(ROOT / "packaging/linux" / name, package / name)
         shutil.copy(ROOT / "packaging/macos/AppIcon.png", package / "AppIcon.png")
+        notice = ROOT / "crates/xcast-core/data/CLDR-QUARTER-LICENSE.txt"
+        shutil.copy(notice, package)
         (package / "xcast-launcher").write_bytes(b"new executable\n")
         home = root / 'profile $money %u \\literal "quote"'
         data = home / "custom data"
@@ -42,6 +44,11 @@ def main():
         assert binary.read_bytes() == b"previous executable\n"
         assert stat.S_IMODE(binary.stat().st_mode) == 0o751
         (package / "saved-icon.png").rename(icon)
+
+        (package / notice.name).rename(package / "saved-notice")
+        assert install().returncode != 0, "missing Unicode notice must fail"
+        assert binary.read_bytes() == b"previous executable\n"
+        (package / "saved-notice").rename(package / notice.name)
 
         desktop_source = package / "cc.corrin.xcast.desktop"
         source = desktop_source.read_text()
@@ -78,6 +85,7 @@ def main():
         installed_desktop = data / "applications/cc.corrin.xcast.desktop"
         assert "Exec=/usr/bin/env " in installed_desktop.read_text()
         assert (data / "icons/hicolor/1024x1024/apps/cc.corrin.xcast.png").is_file()
+        assert (data / "xcast/licenses/CLDR-QUARTER-LICENSE.txt").read_bytes() == notice.read_bytes()
         if sys.platform.startswith("linux"):
             shutil.copy("/bin/sleep", binary)
             shutil.copy("/bin/sleep", package / "xcast-launcher")

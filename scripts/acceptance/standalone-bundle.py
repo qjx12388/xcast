@@ -33,6 +33,7 @@ def check_app_icon(app):
 def main():
     repo = Path(__file__).resolve().parents[2]
     source = Path(os.environ.get("XCAST_ACCEPTANCE_APP", str(repo / "target/debug/bundle/XCast.app")))
+    assert (source / "Contents/Resources/CLDR-QUARTER-LICENSE.txt").read_bytes() == (repo / "crates/xcast-core/data/CLDR-QUARTER-LICENSE.txt").read_bytes()
     check_app_icon(source)
     with tempfile.TemporaryDirectory(prefix="xcast-standalone-") as temp:
         root = Path(temp).resolve()

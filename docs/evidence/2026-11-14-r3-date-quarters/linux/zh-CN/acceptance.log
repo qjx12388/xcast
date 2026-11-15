@@ -1,0 +1,7 @@
+4786104b0032653a1ca4b0c52c76b6787204ee741fa28598f128856dc3e89d7a  /target/release/xcast-launcher
+environment: TZ=UTC, LC_ALL=C.UTF-8, LANGUAGE=zh-CN
+PASS: all four textual widths, referenced modifier, inert argument default and saved templates
+PASS: +3M crosses quarter in both attribute orders on date and time
+PASS: quoted quarter letters remain literal
+PASS: cancel preserves clipboard and usage
+PASS: unsupported width preserves clipboard and usage

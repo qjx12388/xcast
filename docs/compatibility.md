@@ -10,6 +10,25 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Textual quarter formats (partial R3)
+
+Both snippet-copy clients and the shared macOS keyword renderer now accept
+`QQQ`/`QQQQ` and stand-alone `qqq`/`qqqq` in custom date/time formats. Names come
+from pinned CLDR 49 data for 657 locales, matching the bundled ICU4X data version.
+Lookup canonicalizes the locale, preserves exact locale data before ICU fallback,
+and selects the quarter from the local month after any calendar offset. Modifiers,
+prepared references, literal arguments and lazy context acquisition retain their
+existing behavior. Five-letter quarter widths remain unsupported.
+
+The generator verifies its source archive hash and reproduces the bundled data
+byte-for-byte. Tests cover all bundled names, distinct format/stand-alone names,
+locale fallback and local-quarter boundaries. See the
+[quarter validation evidence](evidence/2026-11-14-r3-date-quarters/README.md).
+This closes the documented quarter-width gap; exact native Raycast output,
+regional preferences, explicit locale attributes, `{day}`/`{datetime}`, native
+macOS interaction and native Windows validation remain open. Local use requires
+no account.
+
 ### 2026-11-14 — Custom date/time formats (partial R3)
 
 Both snippet-copy clients and macOS keyword expansion support quoted `format`
@@ -25,7 +44,7 @@ gaps or folds return an error. This is a provisional XCast policy, not verified 
 behavior. The legacy core string API uses deterministic UTC and `en-US`.
 
 ICU4X supplies localized field formatting. Numeric `Q`/`QQ` are supported;
-textual quarter patterns `QQQ`/`QQQQ` return an error, and other unsupported
+the subsequent textual-quarter slice above adds `QQQ`/`QQQQ`. Other unsupported
 pattern fields and a complete format engine remain open. Numeric quarter and
 fractional-second fields use localized decimal digits. Patterns are limited to 1,024 UTF-8 bytes and their output
 to 1 MiB. Invalid recognized patterns fail before context reads; unknown

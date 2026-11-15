@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn formatted_tokens_share_one_context_and_reference_snapshot() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let mut child = xcast_core::Entry { id: "format-child".into(), kind: xcast_core::EntryKind::Snippet, title: "Format child".into(), subtitle: String::new(), target: r#"{date format="yyyy-MM-dd '日'"} {time format="HH:mm:ss.SSS XXX"}"#.into() };
+        let mut child = xcast_core::Entry { id: "format-child".into(), kind: xcast_core::EntryKind::Snippet, title: "Format child".into(), subtitle: String::new(), target: r#"{date format="yyyy-MM-dd '日'"} {time format="HH:mm:ss.SSS XXX"} {date offset="+3M" format="QQQQ" | uppercase}"#.into() };
         store.upsert(&child).unwrap();
         let (snapshot, _) = prepare(&store, r#"{snippet name="Format child"}"#).unwrap();
         child.target = "changed".into();
@@ -162,7 +162,7 @@ mod tests {
             calls += 1;
             xcast_core::SnippetClock::from_rfc3339("2026-01-31T23:45:12.123Z", "America/Los_Angeles", "en-US")
         }).unwrap();
-        assert_eq!(result, "2026-01-31 日 15:45:12.123 -08:00");
+        assert_eq!(result, "2026-01-31 日 15:45:12.123 -08:00 2ND QUARTER");
         assert_eq!(calls, 1);
     }
     #[test]
@@ -173,7 +173,7 @@ mod tests {
         assert_eq!(render_with_context(&snapshot, &[literal.into()], || panic!("argument is literal")).unwrap(), literal);
         let (snapshot, _) = prepare(&store, r#"{argument name="x" default="{date format=yyyy}"}"#).unwrap();
         assert_eq!(render_with_context(&snapshot, &[String::new()], || panic!("default is literal")).unwrap(), "{date format=yyyy}");
-        let invalid = prepare(&store, r#"{date format="QQQQ"}"#).and_then(|(snapshot, _)| {
+        let invalid = prepare(&store, r#"{date format="QQQQQ"}"#).and_then(|(snapshot, _)| {
             render_with_context(&snapshot, &[], || panic!("invalid format must fail before capture"))
         });
         assert!(invalid.is_err());

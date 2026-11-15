@@ -1,0 +1,4 @@
+d5f21abd9bf024571d47f0336ff4eed8801eae0ac089c6f8e759e9e58ea51b2e  target/release/xcast-launcher
+848cb42717713bd22b0245d0eebddcca655e9147697c54bb6a63c597fb713cff  target/release/xcast-desktop
+6e2ca9e753b57231ba9518dbe85d79191af0a163d5df0e4d30524829d4af1b6c  target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop
+65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804  target/release/bundle/XCast.app/Contents/Resources/CLDR-QUARTER-LICENSE.txt

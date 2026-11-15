@@ -152,7 +152,7 @@ impl DateFormat {
                     'F' => n == 1,
                     'a' => n <= 5,
                     'S' => n <= 9,
-                    'Q' | 'q' => n <= 2,
+                    'Q' | 'q' => n <= 4,
                     'z' => n <= 4,
                     'Z' | 'X' | 'x' => n <= 5,
                     'v' | 'O' => n == 1 || n == 4,
@@ -199,6 +199,15 @@ impl DateFormat {
         for part in &self.0 {
             match part {
                 Part::Literal(s) => result.push_str(s),
+                Part::Field(c @ ('Q' | 'q'), n) if *n >= 3 => {
+                    use chrono::Datelike;
+                    result.push_str(crate::quarter_names::quarter_name(
+                        &clock.locale,
+                        naive.month0() / 3 + 1,
+                        *c == 'q',
+                        *n == 4,
+                    )?);
+                }
                 Part::Field('S' | 'Q' | 'q', n) => {
                     use chrono::Datelike;
                     let value = match part {
@@ -372,6 +381,33 @@ mod tests {
         );
     }
     #[test]
+    fn textual_quarters_follow_local_month_and_calendar_offset() {
+        for (instant, quarter, ordinal) in [
+            ("2024-03-31T23:30:00-07:00", 1, "1st"),
+            ("2024-04-01T00:30:00-07:00", 2, "2nd"),
+            ("2024-07-01T00:30:00-07:00", 3, "3rd"),
+            ("2024-10-01T00:30:00-07:00", 4, "4th"),
+        ] {
+            let c = clock(instant);
+            assert_eq!(
+                format("Q QQ QQQ QQQQ qqq qqqq", &c),
+                format!("{quarter} {quarter:02} Q{quarter} {ordinal} quarter Q{quarter} {ordinal} quarter")
+            );
+        }
+        let c = clock("2024-12-31T23:30:00-08:00");
+        assert_eq!(
+            DateFormat::parse("QQQ QQQQ yyyy-MM-dd")
+                .unwrap()
+                .render(&c, Some(&Offset::parse("+1d").unwrap()))
+                .unwrap(),
+            "Q1 1st quarter 2025-01-01"
+        );
+        assert_eq!(
+            format("'QQQQ' QQQQ MMMM EEEE", &c),
+            "QQQQ 4th quarter December Tuesday"
+        );
+    }
+    #[test]
     fn zones_offsets_and_validation() {
         let winter = clock("2024-03-05T17:06:07-08:00");
         let summer = clock("2024-07-05T17:06:07-07:00");
@@ -395,7 +431,7 @@ mod tests {
             .unwrap()
             .render(&before_fold, Some(&Offset::parse("+1h").unwrap()))
             .is_err());
-        for bad in ["QQQ", "w", "e", "'unclosed", &"a".repeat(1025)] {
+        for bad in ["QQQQQ", "qqqqq", "w", "e", "'unclosed", &"a".repeat(1025)] {
             assert!(DateFormat::parse(bad).is_err(), "{bad}");
         }
         assert!(SnippetClock::from_rfc3339("bad", "UTC", "en-US").is_err());

@@ -84,6 +84,8 @@ The Windows folder includes `install.ps1`: run it in PowerShell to copy the
 executable into `%LOCALAPPDATA%\Programs\XCast` and create a per-user Start menu
 shortcut. Follow the machine's PowerShell execution policy; no administrator
 access is needed. There is no Authenticode signature or automatic updater.
+Packages containing CLDR quarter data include `CLDR-QUARTER-LICENSE.txt`; keep it
+beside the installer. Installation retains the notice in the program folder.
 The installer stages the new executable and then replaces the old file; failed
 copying or refused replacement retains the previous executable. It does not
 stop a running app. Shortcut creation is separate from binary replacement.
@@ -95,11 +97,14 @@ to install into `~/.local/bin` and the XDG application/icon directories. This
 does not need root. Uninstall by deleting the installed binary, desktop entry
 and icon; user data is retained. Windows uninstall likewise removes the installed
 program folder and Start menu shortcut, keeping user data.
+Packages containing CLDR quarter data also require `CLDR-QUARTER-LICENSE.txt`
+beside the installer; installation retains it in `$XDG_DATA_HOME/xcast/licenses`
+(normally `~/.local/share/xcast/licenses`).
 
 Linux upgrades stage package files and replace the executable last. Missing or
 invalid package files and failed executable replacement preserve the previous
-executable. Replacement also works while it is running. The three installed
-files are not a single transaction: a late failure can leave newer icon/desktop
+executable. Replacement also works while it is running. The installed
+files are not a single transaction: a late failure can leave newer notice/icon/desktop
 metadata alongside the old executable. No automatic rollback or updater is implied.
 
 ## Search and controls

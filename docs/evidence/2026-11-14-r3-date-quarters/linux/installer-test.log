@@ -1,0 +1,1 @@
+PASS: failed upgrades preserve launcher/mode and data; successful upgrade replaces symlink safely

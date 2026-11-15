@@ -588,6 +588,7 @@ with tempfile.TemporaryDirectory(prefix="xcast-linux-acceptance-") as temporary:
     for name in ["install.sh", "cc.corrin.xcast.desktop"]:
         shutil.copy(REPO / "packaging/linux" / name, package)
     shutil.copy(REPO / "packaging/macos/AppIcon.png", package)
+    shutil.copy(REPO / "crates/xcast-core/data/CLDR-QUARTER-LICENSE.txt", package)
     marker = root / "launched.json"
     (package / "xcast-launcher").write_text(
         "#!/usr/bin/python3\nimport json,sys\n"

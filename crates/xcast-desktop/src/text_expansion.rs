@@ -294,7 +294,7 @@ mod tests {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let mut child = xcast_core::Entry { id: "clock".into(), kind: xcast_core::EntryKind::Snippet,
             title: "Clock".into(), subtitle: String::new(),
-            target: r#"{date format="yyyy-MM-dd HH:mm:ss.SSS XXX"} {argument default="{clipboard}"}"#.into() };
+            target: r#"{date format="yyyy-MM-dd HH:mm:ss.SSS XXX"} {time format="qqqq" offset="+3M"} {argument default="{clipboard}"}"#.into() };
         store.upsert(&child).unwrap();
         let parent = xcast_core::Entry { id: "parent".into(), kind: xcast_core::EntryKind::Snippet,
             title: "Parent".into(), subtitle: String::new(), target: r#"{snippet name="Clock" | json-stringify}"#.into() };
@@ -307,7 +307,7 @@ mod tests {
         let fixed = || xcast_core::SnippetClock::from_rfc3339("2024-01-31T23:45:12.345Z", "America/Los_Angeles", "en-US");
         for copy in [true, false] {
             assert_eq!(render_prepared_with_context(prepared, &[String::new()], copy, fixed, || panic!("literal clipboard must not be read")).unwrap(),
-                "\"2024-01-31 15:45:12.345 -08:00 {clipboard}\"");
+                "\"2024-01-31 15:45:12.345 -08:00 2nd quarter {clipboard}\"");
         }
         assert!(render_prepared_with_context(prepared, &[String::new()], true, || bail!("clock unavailable"), || panic!("clipboard"))
             .unwrap_err().to_string().contains("clock unavailable"));
@@ -317,7 +317,7 @@ mod tests {
         store.upsert(&child).unwrap();
         assert_ne!(record.revision, store.snippet_expansions().unwrap()[0].revision);
         assert_eq!(render_prepared_with_context(prepared, &[String::new()], true, fixed, || panic!("clipboard")).unwrap(),
-            "\"2024-01-31 15:45:12.345 -08:00 {clipboard}\"");
+            "\"2024-01-31 15:45:12.345 -08:00 2nd quarter {clipboard}\"");
     }
     #[test]
     fn keyword_snapshot_preserves_date_offsets_and_reference_modifiers() {

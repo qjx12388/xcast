@@ -1216,9 +1216,9 @@ mod tests {
     #[test]
     fn reference_names_keep_date_format_syntax_literal() {
         let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
-        add_snippet(&store, "1", r#"{date format="QQQ"}"#, "plain");
+        add_snippet(&store, "1", r#"{date format="QQQQQ"}"#, "plain");
         let prepared = store
-            .prepare_snippet(r#"{snippet name="{date format=\"QQQ\"}"}"#)
+            .prepare_snippet(r#"{snippet name="{date format=\"QQQQQ\"}"}"#)
             .unwrap();
         assert_eq!(prepared.render_copy(&[], "D", "T", None).unwrap(), "plain");
     }
@@ -1232,9 +1232,9 @@ mod tests {
         )
         .unwrap();
         let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
-        let template = r#"{date format="yyyy-MM-dd'T'HH:mm:ss.SSS Z" offset="+1M +2h"} {time offset="+1M +2h" format="MMMM d h:mm a" | uppercase} {argument default="{date format=bad}"}"#;
+        let template = r#"{date format="yyyy-MM-dd'T'HH:mm:ss.SSS Z" offset="+1M +2h"} {time offset="+1M +2h" format="MMMM d h:mm a" | uppercase} {date format="QQQQ" offset="+3M" | uppercase} {argument default="{date format=bad}"}"#;
         let prepared = store.prepare_snippet(template).unwrap();
-        let expected = "2024-03-01T01:45:06.123 -0800 MARCH 1 1:45 AM {date format=bad}";
+        let expected = "2024-03-01T01:45:06.123 -0800 MARCH 1 1:45 AM 2ND QUARTER {date format=bad}";
         assert!(prepared.uses_clock().unwrap());
         assert!(!prepared.uses_clipboard().unwrap());
         assert_eq!(
@@ -1290,7 +1290,7 @@ mod tests {
     fn formats_validate_before_context_and_never_partly_apply_unknown_attributes() {
         for template in [
             r#"{date format=yyyy}"#,
-            r#"{date format="QQQQ"}"#,
+            r#"{date format="QQQQQ"}"#,
             r#"{date format="yyyy" format="MM"}"#,
             r#"{date format="yyyy"offset="+1d"}"#,
             r#"{date format="yyyy} {date format="MM"}"#,

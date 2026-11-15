@@ -1,0 +1,5 @@
+PASS: development bundle Unicode notice matches source
+PASS: codesign --verify --deep --strict
+Notice SHA-256: 65eb33419e22a297550a811b5b535f5e532f9a7e0114b516c0ea18afd53c3804
+PASS: release development bundle Unicode notice matches source
+PASS: release codesign --verify --deep --strict

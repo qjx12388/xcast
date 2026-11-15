@@ -16,3 +16,9 @@ Sources: [Unicode Emoji 17.0 emoji-test.txt](https://www.unicode.org/Public/17.0
 | `common/annotationsDerived/ja.xml` | `40d8eedb99359c05606458a1ee91d2ea0a544148b9647786823efd873f2b8033` |
 
 Rebuild with `python3 scripts/generate-emoji-symbols.py` (downloads and verifies pinned SHA-256 hashes), or pass `--source-dir` containing `emoji-test.txt`, `UnicodeData.txt`, and `common-annotations-<locale>.xml` and `common-annotationsDerived-<locale>.xml` for each of `en`, `zh`, `zh_Hant`, and `ja`. The application uses bundled data and does not access the network for search. See [localization source evidence and generator tests](../../../docs/evidence/2026-11-14-r2-emoji-localization/README.md).
+
+# Offline quarter names
+
+`quarter-names.json` contains the four Gregorian quarter names in format and stand-alone contexts, with abbreviated and wide widths, for all 657 locales in Unicode's [CLDR `cldr-dates-full` 49.0.0 package](https://registry.npmjs.org/cldr-dates-full/-/cldr-dates-full-49.0.0.tgz). This matches the CLDR version bundled with the project's ICU4X 2.4 data. The source archive SHA-256 is `3e194fae3317cfceb1548a223f849407d4f97c827015c1280ddd981eca4214a6`; the generated JSON SHA-256 is `2d0a67af4145fbda8c39e0793136b597fa16cdf0b887f2baa4dbc1d1c4e8d920`. The data is distributed under the accompanying [Unicode license](CLDR-QUARTER-LICENSE.txt).
+
+Download the pinned archive and run `python3 scripts/generate-quarter-names.py cldr-dates-full-49.0.0.tgz crates/xcast-core/data/quarter-names.json` to regenerate the file. The generator checks the archive hash and locale inventory. At runtime the bundled data works offline: canonical locale IDs are checked first, then ICU locale fallback is used down to `und`. See the [quarter-format reference](../../../docs/evidence/2026-11-14-r3-date-quarters/reference.md) for the scope of the comparison with Raycast.

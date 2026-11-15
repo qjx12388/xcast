@@ -205,11 +205,15 @@ case-sensitive pattern letters and widths are:
 | Day | `d`: 1–2; `D`: 1–3; `F`: 1; weekday `E`: 1–6 |
 | Hour and period | `H`, `h`, `K`: 1–2; `a`: 1–5 |
 | Minute, second, fractional second | `m`, `s`: 1–2; `S`: 1–9 |
-| Quarter | `Q`, `q`: 1–2; textual quarter widths are unsupported |
+| Quarter | `Q`, `q`: 1–4; numeric, padded numeric, abbreviated and wide names |
 | Time zone | `z`: 1–4; `Z`, `X`, `x`: 1–5; `v`, `O`: 1 or 4; `V`: 1, 3 or 4 |
 
 ICU4X formats fields using the captured locale and zone; numeric quarter and
-fractional-second fields use localized decimal digits. Locale selection uses
+fractional-second fields use localized decimal digits. Textual quarters use bundled
+CLDR 49 Gregorian names for 657 locales, matching ICU4X's data version. `Q` uses
+format names and `q` uses stand-alone names. Exact canonical locale names take
+precedence over ICU4X fallback; Unicode extensions do not change the quarter-name
+lookup. These remain Gregorian quarters. See the [source and generator](../crates/xcast-core/data/README.md). Locale selection uses
 `sys-locale` UI/message language (Windows preferred UI languages; Unix
 `LANGUAGE`/`LC_MESSAGES`), not a verified regional or `LC_TIME` preference.
 Absent, `C` or `POSIX` locale falls back to `en-US`. On Unix, a valid IANA
@@ -219,8 +223,10 @@ the local clock snapshot, but custom formatting returns an error. Unsupported le
 acquisition. Patterns are limited
 to 1,024 UTF-8 bytes and formatted output to 1 MiB. The legacy core string API
 uses UTC and `en-US`; production clients capture the local environment. Library locale fallback, regional system preference behavior and native Raycast
-equivalence are unverified. Textual quarters and other unsupported pattern fields
-remain follow-up work; custom format coverage is incomplete.
+equivalence are unverified. Every letter/width in the manual's documented table
+is now accepted, including `QQQ` and `QQQQ`; accepting the table does not establish
+identical output. Other unsupported pattern fields remain open. See the
+[textual-quarter evidence](evidence/2026-11-14-r3-date-quarters/README.md).
 Final macOS and Linux automated tests and release builds passed; isolated Linux
 GUI checks passed in UTC and for the POSIX `UTC0` fallback/error paths. Native
 macOS GUI/keyword insertion and Windows remain open. See

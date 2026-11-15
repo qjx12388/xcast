@@ -20,6 +20,7 @@ function AssertClean {
 try {
     New-Item -ItemType Directory -Force $Package, $Destination, $Programs, (Split-Path $Data) | Out-Null
     Copy-Item (Join-Path $Root 'packaging/windows/install.ps1') $Installer
+    Copy-Item (Join-Path $Root 'crates/xcast-core/data/CLDR-QUARTER-LICENSE.txt') $Package
     [IO.File]::WriteAllText($Data, 'user data')
     Copy-Item "$env:SystemRoot\System32\cmd.exe" $Executable
     $OldHash = Hash $Executable
@@ -32,6 +33,14 @@ try {
 
     Copy-Item (Join-Path $Root 'target/release/xcast-launcher.exe') $Source
     $NewHash = Hash $Source
+    $Notice = Join-Path $Package 'CLDR-QUARTER-LICENSE.txt'
+    Move-Item $Notice (Join-Path $Package 'saved-notice')
+    $Failed = $false
+    try { Install } catch { $Failed = $true }
+    Assert $Failed 'Missing Unicode notice must fail'
+    Assert ((Hash $Executable) -eq $OldHash) 'Missing notice damaged previous installation'
+    AssertClean
+    Move-Item (Join-Path $Package 'saved-notice') $Notice
     $Lock = [IO.File]::Open($Source, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::None)
     try {
         $Failed = $false
@@ -52,6 +61,7 @@ try {
 
     Install
     Assert ((Hash $Executable) -eq $NewHash) 'Upgrade did not install new executable'
+    Assert ((Hash (Join-Path $Destination 'CLDR-QUARTER-LICENSE.txt')) -eq (Hash (Join-Path $Package 'CLDR-QUARTER-LICENSE.txt'))) 'Installed Unicode notice differs from package'
     Assert (Test-Path (Join-Path $Programs 'XCast.lnk')) 'Start menu shortcut missing'
     AssertClean
 

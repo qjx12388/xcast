@@ -293,11 +293,14 @@ and Auto Quit. Local launch/search remains available offline.
   provisional; native output and time-zone/DST behavior remain gates. The
   [custom-format slice](evidence/2026-11-14-r3-date-formats/README.md) adds
   ICU4X-backed format patterns to date/time with captured locale and a resolved named zone;
-  textual quarters and other unsupported pattern fields, locale attributes,
-  regional system preferences and native equivalence
-  remain open. macOS/Linux automated tests and release builds, plus isolated Linux
+  the subsequent [textual-quarter slice](evidence/2026-11-14-r3-date-quarters/README.md)
+  adds the remaining documented widths `QQQ`/`QQQQ`, plus stand-alone `qqq`/`qqqq`,
+  from bundled CLDR 49 data with canonical locale lookup and fallback. All
+  documented widths are accepted; other unsupported fields, locale attributes,
+  regional system preferences and native output equivalence remain open. macOS/Linux automated tests and release builds, plus isolated Linux
   GUI checks, passed. Native macOS interaction and Windows acceptance remain open. Next
-  complete format coverage and locales, then field-specific
+  implement documented locale attributes and `{day}`/`{datetime}` with explicit
+  calendar/hour-cycle behavior and invalid-locale policy, then field-specific
   Quicklink/AI reference context and encoding;
   cursor/selection/browser/calculator context and rich content remain open.
   Exact native parsing/encoding and platform comparison are still gates.
