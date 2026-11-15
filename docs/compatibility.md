@@ -10,6 +10,33 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Money percentages and split bills (partial R4)
+
+Both Root Search clients and the opt-in AI calculate tool now accept monetary
+percentage-of, discount, tip total, included VAT and decrease expressions, plus
+`split` bills. `$`, `€`, `£`, `¥` and USD/EUR/GBP/JPY markers work offline without
+an account. Decimal input and intermediate arithmetic use bounded exact rational
+values. Money rounds once at the end, with half ties away from zero, two decimal
+places for USD/EUR/GBP and none for JPY. ICU en-US grouping preserves values above
+floating-point integer precision: `$9007199254740993 split 1` displays
+`$9,007,199,254,740,993.00`. Numeric split results use the existing number formatter.
+
+The [native Raycast 2.12.1.0 reference](evidence/2026-11-14-r4-money-reference/README.md)
+measures display, rounding and asymmetric precedence. For example,
+`10+5% tip on $80` → `$94.00`, `$60 split 1+2` → `$62.00`, and
+`25% off $60 split 3+2` → `$16.50`. XCast retains the formatted currency string
+in copy/tool targets and explicitly recorded history. Native copied output is
+unverified. Currency-valued rates/divisors, money multiplied by money and mixed
+currencies are rejected. Cross-currency rates, postfix percentages and unresolved
+mixed grammar (including `2 * 10% off $60`) remain open. Pure numeric percentage
+phrases keep their preceding bounded grammar; ordinary arithmetic is unchanged.
+
+Input, token, nesting, exponent and rational-size bounds reject excessive work.
+Existing application search and malformed-expression fallback remain available.
+See [validation and open gates](evidence/2026-11-14-r4-money/README.md).
+Native Windows validation remains open at the user's choice. This slice does not
+close R4; local account requirements and extension permission boundaries are unchanged.
+
 ### 2026-11-14 — Ratio percentages (partial R4)
 
 Root Search and the opt-in AI calculate tool now accept `1/8 is what %` →

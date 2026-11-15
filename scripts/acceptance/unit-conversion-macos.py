@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,10 +26,28 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('ratio-expression', '(1+1)/8 is what %', '25%'),
          ('ratio-unit', '750 m as % of 3 km', '25%'),
          ('ratio-currency', '$2 is what % of $8', '25%'),
-         ('ratio-grouping', '1e2/8 is what %', '1,250%')]
+         ('ratio-grouping', '1e2/8 is what %', '1,250%'),
+         ('money-tip-split', '15% tip on $80 split 3', '$30.67'),
+         ('money-half', '$1.005 split 1', '$1.01'),
+         ('money-final-round', '5% tip on $0.10 split 2', '$0.05'),
+         ('money-negative', '-$1 split 8', '-$0.13'),
+         ('money-exact', '$9007199254740993 split 1', '$9,007,199,254,740,993.00'),
+         ('money-jpy', '100 JPY split 3', '¥33'),
+         ('money-precedence', '10+5% tip on $80', '$94.00'),
+         ('money-split-precedence', '25% off $60 split 3+2', '$16.50')]
 
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()
+
+def stop_group(process):
+    try: os.killpg(process.pid, signal.SIGTERM)
+    except ProcessLookupError: pass
+    try: process.wait(timeout=2)
+    except subprocess.TimeoutExpired: pass
+    # Icon helpers can outlive the launcher and keep writing into its temporary directory.
+    try: os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError: pass
+    process.wait()
 
 def wait(test, label, timeout=30):
     deadline = time.monotonic() + timeout
@@ -61,9 +80,9 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
                    TMPDIR=str(base) + '/')
         for key in ('XCAST_DEV_LAUNCH', 'XCAST_SYNC_URL', 'XCAST_SYNC_TOKEN', 'XCAST_FILE_SEARCH_ROOTS'):
             env.pop(key, None)
-        backdrop = subprocess.Popen([str(capture), 'backdrop'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        backdrop = subprocess.Popen([str(capture), 'backdrop'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         time.sleep(.5)
-        gui = subprocess.Popen([str(BINARY)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        gui = subprocess.Popen([str(BINARY)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         def rows():
             result = subprocess.run([str(ax), str(gui.pid)], capture_output=True, text=True)
             return json.loads(result.stdout) if result.returncode == 0 else []
@@ -98,8 +117,6 @@ with tempfile.TemporaryDirectory(prefix='xcast-unit-acceptance-') as tmp:
             'screenshots': 'owned window and backdrop, only when every result is the owned expected entry'}, indent=2) + '\n')
     finally:
         for process in (gui, backdrop):
-            if process and process.poll() is None:
-                process.terminate()
-                try: process.wait(timeout=10)
-                except subprocess.TimeoutExpired: process.kill(); process.wait()
+            if process:
+                stop_group(process)
         shutil.rmtree(fixture)

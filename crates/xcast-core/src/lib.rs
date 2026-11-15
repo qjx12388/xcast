@@ -35,6 +35,7 @@ mod launcher;
 mod launcher_sync;
 pub use launcher_sync::{LauncherSettings, LauncherSettingsChange};
 mod calculator_history;
+mod calculator_money;
 pub use launcher::{LauncherPreference, LauncherUsage};
 mod search;
 pub use search::{calculator_entry, SearchIndex};
@@ -1216,6 +1217,24 @@ mod tests {
             assert!(store.search(query, 0).unwrap().is_empty());
         }
         assert_eq!(store.search("1/0 is what %", 8).unwrap()[0].kind, EntryKind::Application);
+        assert_eq!(store.list().unwrap().len(), 2);
+        assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
+    }
+
+    #[test]
+    fn money_search_precedes_apps_and_invalid_split_falls_back() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        for title in ["$1 split 8", "$1 split 0"] {
+            store.upsert(&Entry { id: title.into(), kind: EntryKind::Application, title: title.into(), subtitle: String::new(), target: title.into() }).unwrap();
+        }
+        for query in ["$1 split 8", "= $1 split 8"] {
+            let results = store.search(query, 8).unwrap();
+            assert_eq!(results[0].kind, EntryKind::Calculator);
+            assert_eq!(results[0].title, "$0.13");
+            assert_eq!(results[0].target, "$0.13");
+            assert!(store.search(query, 0).unwrap().is_empty());
+        }
+        assert_eq!(store.search("$1 split 0", 8).unwrap()[0].kind, EntryKind::Application);
         assert_eq!(store.list().unwrap().len(), 2);
         assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
     }

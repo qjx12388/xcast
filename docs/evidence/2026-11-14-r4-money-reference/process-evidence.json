@@ -1,0 +1,2436 @@
+{
+  "evidence_id": "ev_b9d957683fc422a32c9b4fc33974387fef38526a476ccee2f7b9e47586c779da",
+  "subject": null,
+  "provider": {
+    "id": "rea-process",
+    "name": "REA process capture",
+    "version": "3"
+  },
+  "analysis_profile": null,
+  "predicate_type": "rea.process-capture",
+  "operation": "capture_process_scenario",
+  "parameters": {
+    "executable_name": "python3",
+    "argument_count": 1,
+    "event_count": 0,
+    "filesystem_observation_path_count": 0,
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    }
+  },
+  "raw_result": null,
+  "normalized_result": {
+    "manifest": {
+      "rea_version": "6.8.0",
+      "provider_version": "3",
+      "platform": "darwin",
+      "architecture": "arm64",
+      "pty_backend": "node-pty",
+      "started_at": "2026-11-15T05:48:37.742Z",
+      "completed_at": "2026-11-15T05:49:02.004Z",
+      "scenario": {
+        "executable": "/usr/bin/python3",
+        "arguments": [
+          "/Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-money-reference/capture.py"
+        ],
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 30,
+          "scrollback": 35
+        },
+        "events": [],
+        "timeout_ms": 40000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 80000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd"
+      },
+      "comparison_contract": {
+        "working_directory": "/Users/corrin/codexProjects/xcast",
+        "environment": {},
+        "ambient_environment": "unknown",
+        "filesystem_observation_paths": [],
+        "terminal": {
+          "columns": 160,
+          "rows": 30,
+          "scrollback": 35
+        },
+        "events": [],
+        "timeout_ms": 40000,
+        "idle_timeout_ms": 30000,
+        "settle_ms": 100,
+        "limits": {
+          "output_bytes": 80000,
+          "files": 10000,
+          "file_bytes": 10000000,
+          "processes": 1000,
+          "filesystem_depth": 16
+        },
+        "normalization": {
+          "paths": false,
+          "pids": true,
+          "ports": true,
+          "time_bucket_ms": 10,
+          "patterns": []
+        },
+        "terminal_observation_version": "deferred-rendered-journal-v1",
+        "pid_normalization_version": "sampled-identifiers-v2",
+        "port_normalization_version": "contextual-endpoints-v3",
+        "rendered_line_format": "trailing-spaces-trimmed-v1"
+      },
+      "full_scenario_sha256": "b70250e0ce840029cc6544b1741d606e62431bb4ec6cb327af036fca1431f0f8",
+      "comparison_contract_sha256": "c3be8f7f3409828ac2c8b6526a8056c483a457d995e8bd20dd62407504435ccb",
+      "selected_executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_sha256": "ed6f5284033aa2aae6a58427c25ba3ab119947b40365627b24e5d51a4b70a1cd",
+      "executable_identity": {
+        "state": "path_metadata_unchanged",
+        "reason": null
+      },
+      "normalization_sha256": "5c58aa1aa890197f15f9c59ef755d01120e6e07f356fa1ef2f20787e63b6fa87"
+    },
+    "normalization": {
+      "paths": false,
+      "pids": true,
+      "ports": true,
+      "time_bucket_ms": 10,
+      "patterns": []
+    },
+    "frames": [
+      {
+        "sequence": 0,
+        "at_ms": 980,
+        "data": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1910,
+        "data": "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2830,
+        "data": "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3750,
+        "data": "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4670,
+        "data": "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5590,
+        "data": "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6510,
+        "data": "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 7420,
+        "data": "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 8340,
+        "data": "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 9260,
+        "data": "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 10180,
+        "data": "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 11120,
+        "data": "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 12030,
+        "data": "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 12960,
+        "data": "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 13870,
+        "data": "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14810,
+        "data": "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 15720,
+        "data": "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 16640,
+        "data": "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 18,
+        "at_ms": 17560,
+        "data": "'$60 split 0' no calculator match observed\r\n"
+      },
+      {
+        "sequence": 19,
+        "at_ms": 18490,
+        "data": "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 20,
+        "at_ms": 19420,
+        "data": "'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 21,
+        "at_ms": 20340,
+        "data": "'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 22,
+        "at_ms": 21260,
+        "data": "'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 23,
+        "at_ms": 22190,
+        "data": "'25% off 60 USD' ['Calculator', '25% off 60 USD', 'Expression', '$45.00', 'US Dollar']\r\n"
+      },
+      {
+        "sequence": 24,
+        "at_ms": 23130,
+        "data": "'25% off ($40 + $20)' ['Calculator', '25% off ($40 + $20)', 'Expression', '$45.00', 'US Dollar']\r\n"
+      }
+    ],
+    "rendered_frames": [
+      {
+        "sequence": 0,
+        "at_ms": 980,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 1,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\u001b[1B\u001b[78D"
+      },
+      {
+        "sequence": 1,
+        "at_ms": 1910,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 2,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\u001b[1B\u001b[73D"
+      },
+      {
+        "sequence": 2,
+        "at_ms": 2830,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 3,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\u001b[1B\u001b[80D"
+      },
+      {
+        "sequence": 3,
+        "at_ms": 3750,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 4,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\u001b[1B\u001b[75D"
+      },
+      {
+        "sequence": 4,
+        "at_ms": 4670,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 5,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\u001b[1B\u001b[86D"
+      },
+      {
+        "sequence": 5,
+        "at_ms": 5590,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 6,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\u001b[1B\u001b[81D"
+      },
+      {
+        "sequence": 6,
+        "at_ms": 6510,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 7,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\u001b[1B\u001b[88D"
+      },
+      {
+        "sequence": 7,
+        "at_ms": 7420,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 8,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\u001b[1B\u001b[83D"
+      },
+      {
+        "sequence": 8,
+        "at_ms": 8340,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 9,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\u001b[1B\u001b[100D"
+      },
+      {
+        "sequence": 9,
+        "at_ms": 9260,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 10,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\u001b[1B\u001b[95D"
+      },
+      {
+        "sequence": 10,
+        "at_ms": 10180,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 11,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\u001b[1B\u001b[96D"
+      },
+      {
+        "sequence": 11,
+        "at_ms": 11120,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 12,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\u001b[1B\u001b[102D"
+      },
+      {
+        "sequence": 12,
+        "at_ms": 12030,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 13,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\u001b[1B\u001b[80D"
+      },
+      {
+        "sequence": 13,
+        "at_ms": 12960,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 14,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\u001b[1B\u001b[71D"
+      },
+      {
+        "sequence": 14,
+        "at_ms": 13870,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 15,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\u001b[1B\u001b[83D"
+      },
+      {
+        "sequence": 15,
+        "at_ms": 14810,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 16,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\u001b[1B\u001b[77D"
+      },
+      {
+        "sequence": 16,
+        "at_ms": 15720,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 17,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\u001b[1B\u001b[89D"
+      },
+      {
+        "sequence": 17,
+        "at_ms": 16640,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 18,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\u001b[1B\u001b[84D"
+      },
+      {
+        "sequence": 18,
+        "at_ms": 17560,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 19,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\u001b[1B\u001b[42D"
+      },
+      {
+        "sequence": 19,
+        "at_ms": 18490,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 20,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\r\n'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\u001b[1B\u001b[83D"
+      },
+      {
+        "sequence": 20,
+        "at_ms": 19420,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 21,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']",
+          "'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\r\n'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\r\n'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']\u001b[1B\u001b[84D"
+      },
+      {
+        "sequence": 21,
+        "at_ms": 20340,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 22,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']",
+          "'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']",
+          "'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\r\n'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\r\n'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']\r\n'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']\u001b[1B\u001b[91D"
+      },
+      {
+        "sequence": 22,
+        "at_ms": 21260,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 23,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']",
+          "'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']",
+          "'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']",
+          "'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\r\n'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\r\n'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']\r\n'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']\r\n'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']\u001b[1B\u001b[87D"
+      },
+      {
+        "sequence": 23,
+        "at_ms": 22190,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 24,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']",
+          "'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']",
+          "'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']",
+          "'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']",
+          "'25% off 60 USD' ['Calculator', '25% off 60 USD', 'Expression', '$45.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\r\n'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\r\n'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']\r\n'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']\r\n'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']\r\n'25% off 60 USD' ['Calculator', '25% off 60 USD', 'Expression', '$45.00', 'US Dollar']\u001b[1B\u001b[86D"
+      },
+      {
+        "sequence": 24,
+        "at_ms": 23130,
+        "columns": 160,
+        "rows": 30,
+        "cursor_x": 0,
+        "cursor_y": 25,
+        "active_buffer": "normal",
+        "lines": [
+          "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']",
+          "'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']",
+          "'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']",
+          "'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']",
+          "'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']",
+          "'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']",
+          "'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']",
+          "'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']",
+          "'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']",
+          "'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']",
+          "'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']",
+          "'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']",
+          "'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']",
+          "'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']",
+          "'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']",
+          "'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']",
+          "'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']",
+          "'$60 split 0' no calculator match observed",
+          "'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']",
+          "'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']",
+          "'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']",
+          "'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']",
+          "'25% off 60 USD' ['Calculator', '25% off 60 USD', 'Expression', '$45.00', 'US Dollar']",
+          "'25% off ($40 + $20)' ['Calculator', '25% off ($40 + $20)', 'Expression', '$45.00', 'US Dollar']",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ],
+        "serialized_state": "'25% of $60' ['Calculator', '25% of $60', 'Expression', '$15.00', 'US Dollar']\r\n'25% of €60' ['Calculator', '25% of €60', 'Expression', '€15.00', 'Euro']\r\n'25% off $60' ['Calculator', '25% off $60', 'Expression', '$45.00', 'US Dollar']\r\n'25% off €60' ['Calculator', '25% off €60', 'Expression', '€45.00', 'Euro']\r\n'15% tip on $80' ['Calculator', '15% tip on $80', 'Expression', '$92.00', 'US Dollar']\r\n'15% tip on €80' ['Calculator', '15% tip on €80', 'Expression', '€92.00', 'Euro']\r\n'20% vat in $120' ['Calculator', '20% vat in $120', 'Expression', '$20.00', 'US Dollar']\r\n'20% vat in €120' ['Calculator', '20% vat in €120', 'Expression', '€20.00', 'Euro']\r\n'15% decrease from $80' ['Calculator', '15% decrease from $80', 'Expression', '$68.00', 'US Dollar']\r\n'15% decrease from €80' ['Calculator', '15% decrease from €80', 'Expression', '€68.00', 'Euro']\r\n'25% off $60 split 3' ['Calculator', '25% off $60 split 3', 'Expression', '$15.00', 'US Dollar']\r\n'15% tip on $80 split 3' ['Calculator', '15% tip on $80 split 3', 'Expression', '$30.67', 'US Dollar']\r\n'$60 split 3' ['Calculator', '$60 split 3', 'Expression', '$20.00', 'US Dollar']\r\n'60 split 3' ['Calculator', '60 split 3', 'Expression', '20', 'Twenty']\r\n'$0.10 split 3' ['Calculator', '$0.10 split 3', 'Expression', '$0.03', 'US Dollar']\r\n'$1 split 8' ['Calculator', '$1 split 8', 'Expression', '$0.13', 'US Dollar']\r\n'15% tip on $0.10' ['Calculator', '15% tip on $0.10', 'Expression', '$0.12', 'US Dollar']\r\n'$60 split 2.5' ['Calculator', '$60 split 2.5', 'Expression', '$24.00', 'US Dollar']\r\n'$60 split 0' no calculator match observed\r\n'$60 split -3' ['Calculator', '$60 split −3', 'Expression', '-$20.00', 'US Dollar']\r\n'0% tip on $80' ['Calculator', '0% tip on $80', 'Expression', '$80.00', 'US Dollar']\r\n'-20% vat in $120' ['Calculator', '-20% vat in $120', 'Expression', '-$30.00', 'US Dollar']\r\n'25% OFF $1,200' ['Calculator', '25% OFF $1,200', 'Expression', '$900.00', 'US Dollar']\r\n'25% off 60 USD' ['Calculator', '25% off 60 USD', 'Expression', '$45.00', 'US Dollar']\r\n'25% off ($40 + $20)' ['Calculator', '25% off ($40 + $20)', 'Expression', '$45.00', 'US Dollar']\u001b[1B\u001b[96D"
+      }
+    ],
+    "interaction_events": [],
+    "exit": {
+      "code": 0,
+      "signal": 0,
+      "reason": "exited"
+    },
+    "settlement": {
+      "state": "quiesced",
+      "elapsed_ms": 132,
+      "cleanup_outcome": "not_required"
+    },
+    "process_samples": [
+      {
+        "at_ms": 110,
+        "pid": 1,
+        "parent_pid": 2,
+        "command": "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python /Users/corrin/codexProjects/xcast/docs/evidence/2026-11-14-r4-money-reference/capture.py",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 110,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% of $60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 970,
+        "pid": 3,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1020,
+        "pid": 4,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% of €60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 1930,
+        "pid": 5,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off $60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 2840,
+        "pid": 6,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off €60",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 3750,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 15% tip on $80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4670,
+        "pid": 7,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 4720,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 15% tip on €80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5570,
+        "pid": 8,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 5630,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 20% vat in $120",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6490,
+        "pid": 9,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 6540,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 20% vat in €120",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7400,
+        "pid": 10,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 7450,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 15% decrease from $80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8310,
+        "pid": 11,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 8360,
+        "pid": 12,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 15% decrease from €80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 9270,
+        "pid": 13,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off $60 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 10190,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 15% tip on $80 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11100,
+        "pid": 14,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 11150,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $60 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12020,
+        "pid": 15,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12070,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 60 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12930,
+        "pid": 16,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 12980,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $0.10 split 3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13850,
+        "pid": 17,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 13900,
+        "pid": 18,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $1 split 8",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 14810,
+        "pid": 19,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 15% tip on $0.10",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 15720,
+        "pid": 20,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $60 split 2.5",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 16640,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $60 split 0",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17550,
+        "pid": 21,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 17600,
+        "pid": 22,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent $60 split -3",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 18460,
+        "pid": 22,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 18510,
+        "pid": 23,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 0% tip on $80",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 19400,
+        "pid": 23,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 19450,
+        "pid": 24,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent -20% vat in $120",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 20320,
+        "pid": 24,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 20370,
+        "pid": 25,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% OFF $1,200",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 21230,
+        "pid": 25,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 21280,
+        "pid": 26,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off 60 USD",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 22190,
+        "pid": 27,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent 25% off ($40 + $20)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 23100,
+        "pid": 27,
+        "parent_pid": 1,
+        "command": "(xcast-percent)",
+        "process_group_id": 1,
+        "session_id": null
+      },
+      {
+        "at_ms": 23150,
+        "pid": 28,
+        "parent_pid": 1,
+        "command": "/tmp/xcast-percent",
+        "process_group_id": 1,
+        "session_id": null
+      }
+    ],
+    "filesystem_checkpoints": [
+      {
+        "name": "before",
+        "at_ms": 0,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      },
+      {
+        "name": "after_settlement",
+        "at_ms": 24263,
+        "files": [],
+        "effects": [],
+        "truncated": false
+      }
+    ],
+    "event_journal": [
+      {
+        "capture_order": 0,
+        "collection": "filesystem_checkpoints",
+        "index": 0
+      },
+      {
+        "capture_order": 1,
+        "collection": "process_samples",
+        "index": 0
+      },
+      {
+        "capture_order": 2,
+        "collection": "process_samples",
+        "index": 1
+      },
+      {
+        "capture_order": 3,
+        "collection": "frames",
+        "index": 0
+      },
+      {
+        "capture_order": 4,
+        "collection": "process_samples",
+        "index": 2
+      },
+      {
+        "capture_order": 5,
+        "collection": "process_samples",
+        "index": 3
+      },
+      {
+        "capture_order": 6,
+        "collection": "frames",
+        "index": 1
+      },
+      {
+        "capture_order": 7,
+        "collection": "process_samples",
+        "index": 4
+      },
+      {
+        "capture_order": 8,
+        "collection": "frames",
+        "index": 2
+      },
+      {
+        "capture_order": 9,
+        "collection": "process_samples",
+        "index": 5
+      },
+      {
+        "capture_order": 10,
+        "collection": "frames",
+        "index": 3
+      },
+      {
+        "capture_order": 11,
+        "collection": "process_samples",
+        "index": 6
+      },
+      {
+        "capture_order": 12,
+        "collection": "frames",
+        "index": 4
+      },
+      {
+        "capture_order": 13,
+        "collection": "process_samples",
+        "index": 7
+      },
+      {
+        "capture_order": 14,
+        "collection": "process_samples",
+        "index": 8
+      },
+      {
+        "capture_order": 15,
+        "collection": "frames",
+        "index": 5
+      },
+      {
+        "capture_order": 16,
+        "collection": "process_samples",
+        "index": 9
+      },
+      {
+        "capture_order": 17,
+        "collection": "process_samples",
+        "index": 10
+      },
+      {
+        "capture_order": 18,
+        "collection": "frames",
+        "index": 6
+      },
+      {
+        "capture_order": 19,
+        "collection": "process_samples",
+        "index": 11
+      },
+      {
+        "capture_order": 20,
+        "collection": "process_samples",
+        "index": 12
+      },
+      {
+        "capture_order": 21,
+        "collection": "frames",
+        "index": 7
+      },
+      {
+        "capture_order": 22,
+        "collection": "process_samples",
+        "index": 13
+      },
+      {
+        "capture_order": 23,
+        "collection": "process_samples",
+        "index": 14
+      },
+      {
+        "capture_order": 24,
+        "collection": "frames",
+        "index": 8
+      },
+      {
+        "capture_order": 25,
+        "collection": "process_samples",
+        "index": 15
+      },
+      {
+        "capture_order": 26,
+        "collection": "process_samples",
+        "index": 16
+      },
+      {
+        "capture_order": 27,
+        "collection": "frames",
+        "index": 9
+      },
+      {
+        "capture_order": 28,
+        "collection": "process_samples",
+        "index": 17
+      },
+      {
+        "capture_order": 29,
+        "collection": "frames",
+        "index": 10
+      },
+      {
+        "capture_order": 30,
+        "collection": "process_samples",
+        "index": 18
+      },
+      {
+        "capture_order": 31,
+        "collection": "frames",
+        "index": 11
+      },
+      {
+        "capture_order": 32,
+        "collection": "process_samples",
+        "index": 19
+      },
+      {
+        "capture_order": 33,
+        "collection": "process_samples",
+        "index": 20
+      },
+      {
+        "capture_order": 34,
+        "collection": "frames",
+        "index": 12
+      },
+      {
+        "capture_order": 35,
+        "collection": "process_samples",
+        "index": 21
+      },
+      {
+        "capture_order": 36,
+        "collection": "process_samples",
+        "index": 22
+      },
+      {
+        "capture_order": 37,
+        "collection": "frames",
+        "index": 13
+      },
+      {
+        "capture_order": 38,
+        "collection": "process_samples",
+        "index": 23
+      },
+      {
+        "capture_order": 39,
+        "collection": "process_samples",
+        "index": 24
+      },
+      {
+        "capture_order": 40,
+        "collection": "frames",
+        "index": 14
+      },
+      {
+        "capture_order": 41,
+        "collection": "process_samples",
+        "index": 25
+      },
+      {
+        "capture_order": 42,
+        "collection": "process_samples",
+        "index": 26
+      },
+      {
+        "capture_order": 43,
+        "collection": "frames",
+        "index": 15
+      },
+      {
+        "capture_order": 44,
+        "collection": "process_samples",
+        "index": 27
+      },
+      {
+        "capture_order": 45,
+        "collection": "frames",
+        "index": 16
+      },
+      {
+        "capture_order": 46,
+        "collection": "process_samples",
+        "index": 28
+      },
+      {
+        "capture_order": 47,
+        "collection": "frames",
+        "index": 17
+      },
+      {
+        "capture_order": 48,
+        "collection": "process_samples",
+        "index": 29
+      },
+      {
+        "capture_order": 49,
+        "collection": "frames",
+        "index": 18
+      },
+      {
+        "capture_order": 50,
+        "collection": "process_samples",
+        "index": 30
+      },
+      {
+        "capture_order": 51,
+        "collection": "process_samples",
+        "index": 31
+      },
+      {
+        "capture_order": 52,
+        "collection": "process_samples",
+        "index": 32
+      },
+      {
+        "capture_order": 53,
+        "collection": "frames",
+        "index": 19
+      },
+      {
+        "capture_order": 54,
+        "collection": "process_samples",
+        "index": 33
+      },
+      {
+        "capture_order": 55,
+        "collection": "frames",
+        "index": 20
+      },
+      {
+        "capture_order": 56,
+        "collection": "process_samples",
+        "index": 34
+      },
+      {
+        "capture_order": 57,
+        "collection": "process_samples",
+        "index": 35
+      },
+      {
+        "capture_order": 58,
+        "collection": "frames",
+        "index": 21
+      },
+      {
+        "capture_order": 59,
+        "collection": "process_samples",
+        "index": 36
+      },
+      {
+        "capture_order": 60,
+        "collection": "process_samples",
+        "index": 37
+      },
+      {
+        "capture_order": 61,
+        "collection": "process_samples",
+        "index": 38
+      },
+      {
+        "capture_order": 62,
+        "collection": "frames",
+        "index": 22
+      },
+      {
+        "capture_order": 63,
+        "collection": "process_samples",
+        "index": 39
+      },
+      {
+        "capture_order": 64,
+        "collection": "frames",
+        "index": 23
+      },
+      {
+        "capture_order": 65,
+        "collection": "process_samples",
+        "index": 40
+      },
+      {
+        "capture_order": 66,
+        "collection": "frames",
+        "index": 24
+      },
+      {
+        "capture_order": 67,
+        "collection": "process_samples",
+        "index": 41
+      },
+      {
+        "capture_order": 68,
+        "collection": "process_samples",
+        "index": 42
+      },
+      {
+        "capture_order": 69,
+        "collection": "lifecycle",
+        "index": 0
+      },
+      {
+        "capture_order": 70,
+        "collection": "lifecycle",
+        "index": 1
+      },
+      {
+        "capture_order": 71,
+        "collection": "filesystem_checkpoints",
+        "index": 1
+      },
+      {
+        "capture_order": 72,
+        "collection": "rendered_frames",
+        "index": 0
+      },
+      {
+        "capture_order": 73,
+        "collection": "rendered_frames",
+        "index": 1
+      },
+      {
+        "capture_order": 74,
+        "collection": "rendered_frames",
+        "index": 2
+      },
+      {
+        "capture_order": 75,
+        "collection": "rendered_frames",
+        "index": 3
+      },
+      {
+        "capture_order": 76,
+        "collection": "rendered_frames",
+        "index": 4
+      },
+      {
+        "capture_order": 77,
+        "collection": "rendered_frames",
+        "index": 5
+      },
+      {
+        "capture_order": 78,
+        "collection": "rendered_frames",
+        "index": 6
+      },
+      {
+        "capture_order": 79,
+        "collection": "rendered_frames",
+        "index": 7
+      },
+      {
+        "capture_order": 80,
+        "collection": "rendered_frames",
+        "index": 8
+      },
+      {
+        "capture_order": 81,
+        "collection": "rendered_frames",
+        "index": 9
+      },
+      {
+        "capture_order": 82,
+        "collection": "rendered_frames",
+        "index": 10
+      },
+      {
+        "capture_order": 83,
+        "collection": "rendered_frames",
+        "index": 11
+      },
+      {
+        "capture_order": 84,
+        "collection": "rendered_frames",
+        "index": 12
+      },
+      {
+        "capture_order": 85,
+        "collection": "rendered_frames",
+        "index": 13
+      },
+      {
+        "capture_order": 86,
+        "collection": "rendered_frames",
+        "index": 14
+      },
+      {
+        "capture_order": 87,
+        "collection": "rendered_frames",
+        "index": 15
+      },
+      {
+        "capture_order": 88,
+        "collection": "rendered_frames",
+        "index": 16
+      },
+      {
+        "capture_order": 89,
+        "collection": "rendered_frames",
+        "index": 17
+      },
+      {
+        "capture_order": 90,
+        "collection": "rendered_frames",
+        "index": 18
+      },
+      {
+        "capture_order": 91,
+        "collection": "rendered_frames",
+        "index": 19
+      },
+      {
+        "capture_order": 92,
+        "collection": "rendered_frames",
+        "index": 20
+      },
+      {
+        "capture_order": 93,
+        "collection": "rendered_frames",
+        "index": 21
+      },
+      {
+        "capture_order": 94,
+        "collection": "rendered_frames",
+        "index": 22
+      },
+      {
+        "capture_order": 95,
+        "collection": "rendered_frames",
+        "index": 23
+      },
+      {
+        "capture_order": 96,
+        "collection": "rendered_frames",
+        "index": 24
+      }
+    ],
+    "files_before": [],
+    "files_after": [],
+    "filesystem_effects": [],
+    "truncated": true,
+    "truncation_details": {
+      "raw_terminal": {
+        "budget_bytes": 80000,
+        "observed_bytes": 2172,
+        "retained_bytes": 2172,
+        "observed_frames": 25,
+        "retained_frames": 25
+      },
+      "rendered_terminal": {
+        "budget_bytes": 80000,
+        "observed_bytes": 56101,
+        "retained_bytes": 56101,
+        "observed_frames": 25,
+        "retained_frames": 25
+      },
+      "normalized_terminal": {
+        "budget_bytes": 80000,
+        "retained_bytes": 2172,
+        "omitted_frames": 0
+      },
+      "filesystem_before": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "filesystem_after": {
+        "files_limit": 10000,
+        "depth_limit": 16,
+        "enumeration_truncated": false,
+        "enumeration_reasons": [],
+        "enumeration_omissions": [],
+        "unobserved_subtrees": [],
+        "hash_budget_bytes": 10000000,
+        "hashed_bytes": 0,
+        "hash_omissions": []
+      },
+      "process": {
+        "sample_limit": 1000,
+        "sampling_partial": true,
+        "retained_samples": 43,
+        "sample_limit_reached": false,
+        "sampling_failures": 1,
+        "first_sampling_failure": "Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown",
+        "coverage": "sampled"
+      }
+    },
+    "limitations": [
+      "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+      "Process trees are sampled and may omit short-lived descendants.",
+      "Process-tree sampling ended with an incomplete observation.",
+      "Filesystem observations are before/after snapshots, not syscall traces.",
+      "Inherited host environment variables are not recorded and may affect results.",
+      "No filesystem observation paths were selected; filesystem effects remain unknown.",
+      "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+    ],
+    "residual_unknowns": [
+      {
+        "scope": "process",
+        "reason": "Process trees are sampled and may omit short-lived descendants."
+      },
+      {
+        "scope": "process",
+        "reason": "The executable digest is a prelaunch file sample; operating-system image binding is not atomically observed."
+      },
+      {
+        "scope": "environment",
+        "reason": "Inherited host environment variables are not recorded."
+      },
+      {
+        "scope": "network",
+        "reason": "Network activity is not observed by this capture."
+      },
+      {
+        "scope": "filesystem",
+        "reason": "No filesystem observation paths were selected; filesystem effects remain unknown."
+      },
+      {
+        "scope": "process",
+        "reason": "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 15774 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 15929 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 15930 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 15931 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 16065 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 16199 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 16332 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 16797 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 16842 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 16888 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 17111 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 17429 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 17496 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 19728 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 22519 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 24345 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 24434 could not be verified; it was left untouched: restricted_process_environment_withheld"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 24723 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 24769 could not be verified; it was left untouched: sysctl_failed_22"
+      },
+      {
+        "scope": "process",
+        "reason": "Ownership of unrelated process 24770 could not be verified; it was left untouched: platform_binary_environment_withheld"
+      }
+    ],
+    "cleanup": {
+      "owned_process_group": "verified",
+      "temporary_root": "removed",
+      "unverified_processes": [
+        {
+          "pid": 15774,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 15929,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 15930,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 15931,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 16065,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 16199,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 16332,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 16797,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 16842,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 16888,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 17111,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 17429,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 17496,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 19728,
+          "reason": "platform_binary_environment_withheld"
+        },
+        {
+          "pid": 22519,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 24345,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 24434,
+          "reason": "restricted_process_environment_withheld"
+        },
+        {
+          "pid": 24723,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 24769,
+          "reason": "sysctl_failed_22"
+        },
+        {
+          "pid": 24770,
+          "reason": "platform_binary_environment_withheld"
+        }
+      ]
+    }
+  },
+  "confidence": "observed",
+  "authority": "controlled-replay",
+  "environment": {
+    "id": "darwin-arm64",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "isolation": "process"
+  },
+  "limitations": [
+    "Artifact identity is unavailable for this observation.",
+    "The executable digest is a prelaunch file sample; matching path metadata immediately after spawn does not prove an atomic operating-system image binding.",
+    "Process trees are sampled and may omit short-lived descendants.",
+    "Process-tree sampling ended with an incomplete observation.",
+    "Filesystem observations are before/after snapshots, not syscall traces.",
+    "Inherited host environment variables are not recorded and may affect results.",
+    "No filesystem observation paths were selected; filesystem effects remain unknown.",
+    "Process sampling has incomplete observations: Sampler shutdown interrupted an unfinished process observation; unexamined processes remain unknown. See truncation_details.process."
+  ],
+  "relationship_coverage": null,
+  "locations": [],
+  "evidence_links": []
+}

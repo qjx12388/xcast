@@ -1,0 +1,230 @@
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.34s
+     Running unittests src/lib.rs (target/debug/deps/xcast_core-f75bbde5dac727e8)
+
+running 191 tests
+test ai::tests::overall_deadline_bounds_each_new_request ... ok
+test ai_history::tests::key_failure_blocks_history_without_replacing_the_loaded_file ... ok
+test ai_attach::tests::symlink_is_not_a_picker_grant ... ok
+test ai_history::tests::corrupt_history_is_preserved_instead_of_overwritten ... ok
+test ai::tests::anthropic_request_converts_parallel_tool_results ... ok
+test ai::tests::endpoint_validation_and_secret_free_ui ... ok
+test ai_attach::tests::grants_are_text_limited_and_identity_checked ... ok
+test ai_key::tests::encryption_authenticates_and_rejects_tampering ... ok
+test ai_key::tests::history_v1_known_answer_still_decrypts ... ok
+test ai::tests::tools_are_read_only_opt_in_and_attachments_are_bounded ... ok
+test ai::tests::both_streams_tool_fragments_errors_and_cancellation ... ok
+test arguments::tests::argument_options_parse_and_validate_across_renderers ... ok
+test ai::tests::local_http_auth_paths_and_tool_roundtrip_for_both_protocols ... ok
+test arguments::tests::date_time_offset_validation_and_unknown_attributes ... ok
+test arguments::tests::date_time_offsets_apply_sequentially_and_preserve_literal_values ... ok
+test arguments::tests::ai_browser_context_is_validated_and_rendered_once ... ok
+test arguments::tests::ai_fields_quote_once_and_keep_snippet_selection_literal ... ok
+test arguments::tests::ai_browser_metadata_is_opaque_and_bounded ... ok
+test ai_history::tests::conversation_keeps_context_and_bounds_private_history ... ok
+test ai_history::tests::provider_history_keeps_attachments_but_never_credentials ... ok
+test arguments::tests::formats_validate_before_context_and_never_partly_apply_unknown_attributes ... ok
+test arguments::tests::malformed_and_conflicting_argument_options_are_rejected ... ok
+test arguments::tests::malformed_arguments_fail_without_partial_substitution ... ok
+test ai_history::tests::encrypted_migration_tamper_and_private_mode_preserve_data ... ok
+test ai_history::tests::private_marker_is_honored_with_an_injected_key ... ok
+test arguments::tests::modifier_order_raw_unicode_and_quoted_attributes ... ok
+test arguments::tests::modifiers_apply_in_order_per_occurrence_without_recursive_rendering ... ok
+test arguments::tests::locale_attributes_validate_before_context_and_preserve_other_syntax ... ok
+test arguments::tests::ai_preflight_checks_arguments_seams_and_limits ... ok
+test arguments::tests::ai_reference_snapshot_and_raw_transform_boundaries ... ok
+test arguments::tests::custom_formats_use_one_context_and_literal_values ... ok
+test arguments::tests::quicklink_arguments_encode_values_and_defaults_once ... ok
+test arguments::tests::quicklink_arguments_validate_count_required_values_and_limit ... ok
+test arguments::tests::date_offset_reference_modifiers_and_seams ... ok
+test arguments::tests::quicklink_probe_is_static_and_validates_syntax ... ok
+test arguments::tests::modifiers_reject_invalid_chains_and_validate_before_transform ... ok
+test arguments::tests::quicklinks_do_not_interpret_snippet_format_syntax ... ok
+test arguments::tests::quoted_attributes_support_unicode_delimiters_and_escapes ... ok
+test arguments::tests::formatted_references_keep_snapshot_modifiers_and_token_boundaries ... ok
+test arguments::tests::locale_day_and_datetime_render_references_without_reinterpreting_values ... ok
+test arguments::tests::leaf_references_resolve_and_preserve_dynamic_tokens ... ok
+test arguments::tests::prepared_quicklink_encodes_references_once_and_keeps_snapshot ... ok
+test arguments::tests::format_literals_are_opaque_to_all_template_scanners ... ok
+test arguments::tests::repeated_arguments_share_input_and_keep_first_occurrence_order ... ok
+test arguments::tests::snippet_clock_detection_only_checks_original_tokens ... ok
+test arguments::tests::snippet_copy_is_unbounded_and_inserted_values_are_literal ... ok
+test arguments::tests::snippet_clipboard_detection_ignores_argument_attributes_and_enforces_limits ... ok
+test arguments::tests::modified_context_tokens_cannot_form_across_reference_seams ... ok
+test arguments::tests::prepared_references_render_children_before_per_occurrence_modifiers ... ok
+test arguments::tests::prepared_quicklink_validates_context_arguments_and_boundaries ... ok
+test arguments::tests::snippet_templates_render_original_tokens_once ... ok
+test arguments::tests::prepared_reference_intermediate_limit_and_revision ... ok
+test arguments::tests::substituted_values_are_literal_and_whitespace_is_preserved ... ok
+test arguments::tests::snippet_uuid_tokens_are_unique_and_values_stay_literal ... ok
+test arguments::tests::unnamed_arguments_are_distinct_and_defaults_make_empty_values_optional ... ok
+test arguments::tests::reference_name_can_contain_argument_syntax ... ok
+test arguments::tests::quicklink_preflight_rejects_values_before_context ... ok
+test arguments::tests::reference_names_and_argument_defaults_remain_opaque ... ok
+test arguments::tests::reference_names_keep_date_format_syntax_literal ... ok
+test calculator_money::tests::money_and_split_exact_arithmetic ... ok
+test calculator_money::tests::rejects_oversized_and_malformed_inputs ... ok
+test arguments::tests::quicklink_selection_supports_references_and_opaque_values ... ok
+test arguments::tests::snippet_cursor_boundaries_and_opaque_clipboard ... ok
+test arguments::tests::snippet_cursor_is_structural_and_counts_utf16 ... ok
+test arguments::tests::snippet_cursor_rejects_duplicates_and_reference_transforms_before_context ... ok
+test arguments::tests::substitution_cannot_form_tokens_across_boundaries ... ok
+test content::tests::codec_is_strict_and_preserves_legacy_wire ... ok
+test arguments::tests::references_reject_missing_ambiguous_nested_and_limits ... ok
+test arguments::tests::unsupported_date_attributes_cannot_expose_nested_context ... ok
+test clipboard::tests::capture_is_opt_in_deduplicated_and_never_synced ... ok
+test clipboard::tests::image_files_and_exclusions_round_trip ... ok
+test clipboard::tests::legacy_history_migrates_without_losing_pins ... ok
+test content::tests::conflicts_preserve_same_keyword_without_stealing_registration ... ok
+test clipboard::tests::recopy_reorders_within_a_second_and_preserves_pin ... ok
+test calculator_history::tests::money_results_survive_reopen_as_formatted_strings ... ok
+test content::tests::validates_limits_and_kinds ... ok
+test conversion::tests::incompatible_ambiguous_and_nonfinite_conversions_are_rejected ... ok
+test conversion::tests::length_mass_volume_and_affine_temperature ... ok
+test content::tests::disabled_state_survives_remote_deferral_and_reactivation ... ok
+test date_formats::date_defaults_macos::tests::rejects_unknown_time_zone ... ok
+test content::tests::disabled_state_survives_remote_tombstone_conflict_copy ... ok
+test calculator_history::tests::percentage_result_survives_reopen ... ok
+test date_formats::tests::localized_defaults_and_locale_validation ... ok
+test date_formats::tests::localized_digits_and_long_field_widths ... ok
+test date_formats::tests::localized_offsets_validate_zone_and_work_without_one ... ok
+test date_formats::tests::documented_formats_and_repeated_widths ... ok
+test date_formats::tests::system_locale_and_zone_normalization ... ok
+test clipboard::tests::retention_pins_clear_and_offsets ... ok
+test date_formats::tests::textual_quarters_follow_local_month_and_calendar_offset ... ok
+test date_formats::tests::unresolved_zone_keeps_plain_time_and_rejects_custom_format ... ok
+test emoji_ai::tests::clear_discards_pending_responses_and_requests_validate_before_network ... ok
+test date_formats::tests::zones_offsets_and_validation ... ok
+
+running 1 test
+test content::tests::invalid_legacy_body_fails_safely_and_keyword_removal_recovers ... ok
+test emoji_ai::tests::parser_accepts_only_bounded_exact_catalog_values ... ok
+test content::tests::local_metadata_is_atomic_pending_and_survives_legacy_upserts ... ok
+test content::tests::sharing_revocation_preserves_metadata_customizations ... ok
+test content::tests::shared_duplicate_retains_requested_keyword_and_revocation_snapshot ... ok
+test content::tests::old_database_keywords_queue_once_and_survive_legacy_remote_conflict ... ok
+test calculator_history::tests::history_is_bounded_persisted_and_separate_from_private_sync ... ok
+test emoji_symbols::tests::grid_preferences_migrate_and_reject_invalid_values_without_overwriting ... ok
+test arguments::tests::snippet_render_rejects_oversized_repeated_and_single_values ... ok
+test emoji_symbols::tests::inline_tokens_respect_cursor_and_boundaries ... ok
+test emoji_symbols::tests::inline_usage_persists_locally_without_sync ... ok
+test emoji_symbols::tests::exact_sequences_keep_unicode_case ... ok
+test emoji_symbols::tests::ai_keywords_are_opt_in_append_only_and_bounded ... ok
+test emoji_symbols::tests::catalog_includes_sequences_and_symbols_without_duplicates ... ok
+test emoji_symbols::tests::categories_filter_before_pin_mapping_and_limit ... ok
+test emoji_symbols::tests::preferences_round_trip_and_reject_corrupt_data_without_overwriting ... ok
+test emoji_symbols::tests::inline_suggestions_rank_before_limit_and_apply_preferences ... ok
+test emoji_symbols::tests::unicode_codepoints_preserve_every_scalar_without_padding ... ok
+test emoji_symbols::tests::preferences_choose_real_variants_and_pin_before_limit ... ok
+test extension_store::tests::accepts_rfc8032_empty_message_vector ... ok
+test extension_store::tests::bounds_decompressed_pax_metadata_and_accepts_small_pax ... ok
+test extension_store::tests::container_catalog_requires_a_slug_and_immutable_image ... ok
+test emoji_symbols::tests::custom_keywords_persist_search_and_validate ... ok
+test extension_store::tests::rejects_ambiguous_or_external_tarball_paths ... ok
+test extension_store::tests::rejects_invalid_manifest_metadata ... ok
+test extension_store::tests::rejects_malformed_crypto_inputs_without_panicking ... ok
+test extension_store::tests::rejects_weak_identity_key_forgery ... ok
+test extension_store::tests::required_fields_and_typed_values ... ok
+test extension_store::tests::extracts_built_package_and_rejects_links_duplicates_and_missing_code ... ok
+test extension_store::tests::wrapper_manifest_round_trip ... ok
+test extension_store::tests::verifies_exact_bytes_and_rejects_tampering_and_wrong_key ... ok
+test launcher::tests::aliases_are_local_persisted_and_unique_with_safe_updates ... ok
+test launcher::tests::favorites_and_usage_survive_reopening_without_becoming_sync_items ... ok
+test paths::tests::native_directories_and_explicit_override ... ok
+test launcher_sync::tests::settings_merge_fields_keep_concurrent_edits_and_device_shortcuts ... ok
+test quarter_names::tests::localized_names_and_cldr_fallback ... ok
+test quicklink_json::tests::database_failure_rolls_back_entries_metadata_and_sync ... ok
+test quicklink_json::tests::duplicate_import_preserves_original_and_syncs_new_entries ... ok
+test quicklink_json::tests::export_accepts_subtitle_derived_from_target ... ok
+test emoji_symbols::tests::variants_cover_known_families_without_fabricating_sequences ... ok
+test quicklink_json::tests::export_rejects_fields_the_format_cannot_preserve ... ok
+test quicklink_json::tests::parse_literal_and_optional_fields ... ok
+test quicklink_json::tests::reject_invalid_and_oversized_input ... ok
+test search::tests::arithmetic_without_prefix_preserves_application_names_and_invalid_inputs ... ok
+test search::tests::chinese_initials_aliases_and_usage_share_one_ranking_without_hiding_exact_matches ... ok
+test quarter_names::tests::every_bundled_locale_resolves_its_source_names ... ok
+test search::tests::monetary_results_reach_search_without_losing_precision_or_rounding_early ... ok
+test emoji_symbols::tests::search_supports_names_categories_and_bounds ... ok
+test search::tests::numeric_percentage_phrases_match_the_reference_without_rewriting_modulo ... ok
+test search::tests::unit_conversions_do_not_require_an_arithmetic_operator_or_prefix ... ok
+test search::tests::ratio_percentages_keep_real_division_and_percent_results ... ok
+test sharing::tests::sharing_rejects_executable_kinds_urls_and_oversized_items ... ok
+test sharing::tests::revocation_removes_only_unchanged_imports_in_the_matching_scope ... ok
+test snippet_json::tests::database_failure_rolls_back_every_import ... ok
+test snippet_json::tests::duplicates_import_as_distinct_entries_with_requested_keyword ... ok
+test sharing::tests::tracked_imports_persist_and_preserve_quicklink_customizations ... ok
+test snippet_json::tests::parse_unicode_multiline_literals_and_optional_keyword ... ok
+test snippet_json::tests::reject_invalid_documents_before_import ... ok
+test snippet_json::tests::tagged_content_cannot_be_exported ... ok
+test tests::calculator_returns_finite_result_without_persisting_it ... ok
+test emoji_ai::tests::slow_cancelled_request_coalesces_pending_work ... ok
+test tests::conversion_search_is_ephemeral_and_respects_limit ... ok
+test tests::deleting_local_entry_clears_preferences_and_syncs_alias_atomically ... ok
+test tests::encryption_rebase_preserves_edits_and_does_not_duplicate_identical_records ... ok
+test tests::legacy_sync_binding_only_promotes_with_matching_token_and_stays_account_bound ... ok
+test tests::local_edits_and_deletion_keep_sync_revision ... ok
+test tests::money_search_precedes_apps_and_invalid_split_falls_back ... ok
+test tests::notes_keep_identity_sync_and_search_body ... ok
+test tests::oversized_note_is_rejected ... ok
+test tests::percentage_ratio_search_precedes_apps_and_is_ephemeral ... ok
+test tests::percentage_search_takes_precedence_without_persisting_results ... ok
+test tests::quicklink_metadata_and_snippet_keyword_persist_with_entries ... ok
+test tests::remote_changes_do_not_become_pending ... ok
+test tests::remote_tombstone_clears_local_metadata_but_preserves_pending_alias_and_conflict ... ok
+test tests::search_orders_exact_before_prefix_and_contains ... ok
+test tests::sync_binding_rejects_another_account ... ok
+test tests::sync_conflicts_and_cursor_commit_together_without_replaying_copies ... ok
+test tests::sync_echo_keeps_a_newer_local_edit_pending ... ok
+test tests::concurrent_sync_merge_never_loses_a_local_edit ... ok
+test tests::upload_ack_does_not_clear_a_newer_local_edit ... ok
+test tests::sync_settings_persist_without_enabling_on_first_open ... ok
+test text_expansion::tests::expansion_resolves_leaf_references_and_skips_missing ... ok
+test text_expansion::tests::expansion_settings_are_opt_in_and_persist ... ok
+test text_expansion::tests::keyword_records_preserve_reference_modifier_identity ... ok
+test text_expansion::tests::keywords_are_unique_local_and_cleaned_up ... ok
+test text_expansion::tests::snippet_and_keyword_save_rolls_back_together ... ok
+test text_expansion::tests::snippet_enable_is_local_and_survives_keyword_edits ... ok
+test text_expansion::tests::unsafe_or_ambiguous_expansions_are_rejected ... ok
+test text_expansion::tests::keyword_limit_counts_valid_expansions_without_hiding_later_records ... ok
+test snippet_json::tests::file_roundtrip_is_private_and_never_overwrites ... ok
+test quicklink_json::tests::file_roundtrip_is_private_bounded_and_never_overwrites ... ok
+test emoji_symbols::tests::localized_search_retains_exact_preference_category_and_frecency ... ok
+test emoji_symbols::tests::localized_catalog_search_keeps_english_fallback_and_normalizes_text ... ok
+test search::tests::large_catalog_ranks_words_typos_unicode_and_deduplicates_targets ... ok
+test emoji_symbols::tests::additional_letters_and_punctuation_are_distinct_searchable_sequences ... ok
+test date_formats::tests::posix_time_zones_work_in_fresh_processes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 190 filtered out; finished in 2.31s
+
+
+running 1 test
+test date_formats::date_defaults_macos::tests::captured_timezone_changes_the_day ... ok
+test date_formats::tests::native_defaults_preserve_unresolved_wall_time ... ok
+test date_formats::tests::posix_time_zones_work_in_fresh_processes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 190 filtered out; finished in 2.20s
+
+
+running 1 test
+test emoji_symbols::tests::observed_symbols_are_searchable_by_exact_value_and_name ... ok
+test date_formats::tests::posix_time_zones_work_in_fresh_processes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 190 filtered out; finished in 1.25s
+
+
+running 1 test
+test date_formats::tests::posix_time_zones_work_in_fresh_processes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 190 filtered out; finished in 1.27s
+
+test date_formats::tests::posix_time_zones_work_in_fresh_processes ... ok
+
+test result: ok. 191 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.20s
+
+   Doc-tests xcast_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.14s

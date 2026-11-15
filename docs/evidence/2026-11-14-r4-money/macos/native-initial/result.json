@@ -1,0 +1,125 @@
+{
+  "passed": true,
+  "cases": [
+    [
+      "length",
+      "1 mi to km",
+      "1.609344 km"
+    ],
+    [
+      "mass",
+      "2 lb to kg",
+      "0.90718474 kg"
+    ],
+    [
+      "volume",
+      "1 us-gal to ml",
+      "3785.411784 ml"
+    ],
+    [
+      "temperature",
+      "32 F to C",
+      "0 C"
+    ],
+    [
+      "arithmetic",
+      "2 + 3 * 4",
+      "14"
+    ],
+    [
+      "percentage-of",
+      "52% of 900",
+      "468"
+    ],
+    [
+      "discount",
+      "20% off 80",
+      "64"
+    ],
+    [
+      "tip",
+      "15% tip on 80",
+      "92"
+    ],
+    [
+      "vat",
+      "20% vat in 120",
+      "20"
+    ],
+    [
+      "decrease",
+      "15% decrease from 813",
+      "691.05"
+    ],
+    [
+      "ratio",
+      "1/8 is what %",
+      "12.5%"
+    ],
+    [
+      "ratio-expression",
+      "(1+1)/8 is what %",
+      "25%"
+    ],
+    [
+      "ratio-unit",
+      "750 m as % of 3 km",
+      "25%"
+    ],
+    [
+      "ratio-currency",
+      "$2 is what % of $8",
+      "25%"
+    ],
+    [
+      "ratio-grouping",
+      "1e2/8 is what %",
+      "1,250%"
+    ],
+    [
+      "money-tip-split",
+      "15% tip on $80 split 3",
+      "$30.67"
+    ],
+    [
+      "money-half",
+      "$1.005 split 1",
+      "$1.01"
+    ],
+    [
+      "money-final-round",
+      "5% tip on $0.10 split 2",
+      "$0.05"
+    ],
+    [
+      "money-negative",
+      "-$1 split 8",
+      "-$0.13"
+    ],
+    [
+      "money-exact",
+      "$9007199254740993 split 1",
+      "$9,007,199,254,740,993.00"
+    ],
+    [
+      "money-jpy",
+      "100 JPY split 3",
+      "\u00a533"
+    ],
+    [
+      "money-precedence",
+      "10+5% tip on $80",
+      "$94.00"
+    ],
+    [
+      "money-split-precedence",
+      "25% off $60 split 3+2",
+      "$16.50"
+    ]
+  ],
+  "onepassword_exact_query": true,
+  "fixture_search": true,
+  "executable_sha256": "84308388f4739840bf9035e5b0f8b7e30ddd782492a953fcb4485d150a5874c8",
+  "catalog": "normal startup app metadata scan; only owned AX rows retained",
+  "screenshots": "owned window and backdrop, only when every result is the owned expected entry"
+}

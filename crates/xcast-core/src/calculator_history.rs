@@ -51,6 +51,24 @@ mod tests {
     }
 
     #[test]
+    fn money_results_survive_reopen_as_formatted_strings() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db");
+        let store = Store::open(&path).unwrap();
+        for query in ["$1 split 8", "$9007199254740993 split 1"] {
+            store.record_calculation(&crate::calculator_entry(query).unwrap()).unwrap();
+        }
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let history = store.calculator_history().unwrap();
+        assert_eq!(history[0].target, "$9,007,199,254,740,993.00");
+        assert_eq!(history[1].target, "$0.13");
+        assert_eq!(history[1].title, "$0.13");
+        assert_eq!(history[1].subtitle, "$1 split 8");
+        assert!(store.pending(EntryKind::Calculator).unwrap().is_empty());
+    }
+
+    #[test]
     fn history_is_bounded_persisted_and_separate_from_private_sync() {
         let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("db");
         let store = Store::open(&path).unwrap();

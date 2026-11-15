@@ -423,6 +423,12 @@ mod tests {
         assert_eq!(tool("calculate",&ratio,&[],true).unwrap()["result"],"12.5%");
         assert!(tool("calculate",&ratio,&[],false).unwrap_err().to_string().contains("permission"));
         assert!(tool("shell",r#"{"command":"ls"}"#,&[],true).is_err());
+        for (expression, expected) in [("15% tip on $80 split 3", "$30.67"),
+            ("$9007199254740993 split 1", "$9,007,199,254,740,993.00")] {
+            let arguments = json!({"expression":expression}).to_string();
+            assert_eq!(tool("calculate",&arguments,&[],true).unwrap()["result"], expected);
+            assert!(tool("calculate",&arguments,&[],false).unwrap_err().to_string().contains("permission"));
+        }
         assert!(tool("calculate",r#"{"expression":"2+2","path":"/etc/passwd"}"#,&[],true).is_err());
         let docs = vec![Document{name:"note.md".into(),text:"first\nneedle evidence\nlast".into()}];
         assert_eq!(retrieve(&docs,"needle")[0]["source"],"D1:L1-L3");

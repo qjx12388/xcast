@@ -204,6 +204,8 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     let expression = query.strip_prefix('=').unwrap_or(query).trim();
     let (target, title) = if let Some(result) = ratio_percentage(expression) {
         (result.clone(), result)
+    } else if let Some(result) = crate::calculator_money::calculate(expression) {
+        (result.clone(), result)
     } else if let Some((value, unit)) = crate::convert_units(expression) {
         let target = crate::format_conversion(value);
         (target.clone(), format!("{target} {unit}"))
@@ -303,11 +305,45 @@ mod tests {
         for query in ["10%", "10% of", "10% of 200 extra", "10% of 2+3",
             "NaN% of 80", "20% of inf", "1e309% of 80", "200% of 1e308",
             "-100% vat in 120", "15% Discount", "1Password", "2026",
-            "15% tip on $80", "25% off $60 split 3",
             "200 + 10%", "200 - 10%", "200 * 10%"] {
             assert!(calculator_entry(query).is_none(), "{query}");
         }
         assert!(percentage_value(&format!("10% of {}1", " ".repeat(512))).is_none());
+    }
+
+    #[test]
+    fn monetary_results_reach_search_without_losing_precision_or_rounding_early() {
+        for (query, expected) in [
+            ("25% off $60", "$45.00"), ("20% vat in €120", "€20.00"),
+            ("15% tip on $80 split 3", "$30.67"), ("25% off $60 split 3", "$15.00"),
+            ("$0.10 split 3", "$0.03"), ("$1 split 8", "$0.13"),
+            ("$-1 split 8", "-$0.13"), ("-$1 split 8", "-$0.13"),
+            ("$1.005 split 1", "$1.01"), ("$2.675 split 1", "$2.68"),
+            ("0% of $-0.01", "$0.00"), ("20% off -$80", "-$64.00"),
+            ("5% tip on $0.10 split 2", "$0.05"), ("25% OFF $1,200", "$900.00"),
+            ("25% off 60 USD", "$45.00"), ("25% off (£40 + £20)", "£45.00"),
+            ("100 JPY split 3", "¥33"), ("$60 split 2.5", "$24.00"),
+            ("$60 split -3", "-$20.00"), ("60 split 3", "20"),
+            ("0% off $9007199254740993", "$9,007,199,254,740,993.00"),
+            ("10+5% tip on $80", "$94.00"), ("(10+5)% tip on $80", "$92.00"),
+            ("$60 split 1+2", "$62.00"), ("$60 split (1+2)", "$20.00"),
+            ("25% off $60 split 3+2", "$16.50"), ("$60 split 2*3", "$10.00"),
+            ("2+3 split 5", "1"), ("($60 split 2)*3", "$90.00"),
+            ("20% off $40*2", "$64.00"), ("15% tip on $80 split 2+1", "$47.15"),
+            ("10% of $2 + 3", "$0.50"),
+        ] {
+            for input in [query.to_owned(), format!("= {query}")] {
+                let entry = calculator_entry(&input).expect(&input);
+                assert_eq!(entry.kind, EntryKind::Calculator);
+                assert_eq!(entry.title, expected, "{input}");
+                assert_eq!(entry.target, expected, "{input}");
+            }
+        }
+        for query in ["$60 split 0", "$60 split", "$60 split 3 extra", "$1,20 split 2",
+            "$40+€20", "$2*$3", "$2/$3", "$2 split $3", "$20% of 80",
+            "2 * 10% off $60", "$1e9999 split 1", "1Password", "2026"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
     }
 
     #[test]

@@ -1,0 +1,1 @@
+84308388f4739840bf9035e5b0f8b7e30ddd782492a953fcb4485d150a5874c8  target/release/xcast-desktop

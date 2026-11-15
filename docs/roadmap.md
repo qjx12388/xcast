@@ -394,9 +394,16 @@ not be implied encrypted.
   establish these displayed forms and right-associated ratio exponent chains.
   Percent strings survive AI/copy/history in XCast; native copied output is
   unverified. Cross-currency ratios remain a known gap requiring rates.
-  Next extend the reference corpus and grammar to monetary percentage phrases,
-  split bills and postfix percentages, with explicit mixed-expression precedence and output
-  precision/copy policies. `200 + 10% * 2` and `(200 + 10%) * 2` have different
+  [Money percentages and split bills](evidence/2026-11-14-r4-money/README.md)
+  add bounded exact rational arithmetic, final half-away-from-zero currency
+  rounding, USD/EUR/GBP/JPY symbols/codes and en-US grouping. The
+  [native monetary corpus](evidence/2026-11-14-r4-money-reference/README.md)
+  records asymmetric amount/rate/split precedence and large exact values.
+  Formatted strings survive XCast AI/copy/history; native copy remains open.
+  Cross-currency expressions and ambiguous monetary dimensions are rejected.
+  Next resolve postfix and mixed percentage grammar, including the native
+  `2 * 10% off $60` anomaly, and unify numeric percentage precedence against the
+  corpus. Preserve explicit precision/copy policies. `200 + 10% * 2` and `(200 + 10%) * 2` have different
   observed semantics; a global `%` substitution is insufficient. General
   numeric/locale behavior and native Windows acceptance remain open. Ordinary
   arithmetic still uses evalexpr's integer division and left-associated exponent
