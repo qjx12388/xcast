@@ -10,6 +10,34 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-15 — Prefixed arithmetic and unit-valued function lists (partial R4)
+
+Root Search and the opt-in AI calculator now evaluate expressions containing
+hexadecimal, binary and octal literals, mixed bases, parentheses, arithmetic,
+bitwise operations, shifts and numeric functions. Result types follow the
+[native macOS corpus](evidence/2026-11-15-r4-base-unit-reference/README.md):
+`0xFF+1` → `0x100`, `0b10+0x10` → `0b10010`, `0x10+4/2` → `0x12`,
+but `0x10/2+1` → `9`. Explicit conversion suffixes override the result base;
+noninteger values cannot be converted to an integer base. Negative nondecimal
+outputs retain the existing 128-bit two's-complement representation.
+
+Compatible unit-valued `min`, `max`, `sum`, `average`, `gcd`, `abs`, `round`,
+`floor` and `ceil` calls support nested lists, compound durations and output
+conversions. `sum(1h,30min)` → `1.5 hours`, `sum(30min,1h)` → `90 min`,
+`max(2hours 30min,200min)` → `3 hours 20 min`, and
+`max(1h,30min) to min` → `60 min`. Unit-bearing arguments are converted to
+the first quantity's unit; the first argument determines the displayed type,
+including the measured scalar-first `sum(2,1h)` → `3`. C/F/K conversions use
+exact rational affine factors. Incompatible dimensions and malformed calls are
+rejected. The shared vocabulary adds seconds, minutes, hours and days.
+
+Formatted results survive XCast search, copy targets, recorded history and the
+permission-gated AI tool. Local calculation remains offline and account-free;
+extension permissions are unchanged. See [checks and numeric limits](evidence/2026-11-15-r4-base-unit/README.md).
+The measured positive-result examples are supported; R4 remains open. Native
+boundary no-match differences, copied output, other locales, broader unit vocabulary
+and grammar, Linux GUI and native Windows acceptance remain open.
+
 ### 2026-11-15 — Numeric functions, argument lists and bases (partial R4)
 
 Root Search and the opt-in AI calculator now accept numeric `sqrt`, `abs`,

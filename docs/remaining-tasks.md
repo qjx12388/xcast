@@ -1,9 +1,11 @@
 # Remaining work for the independent XCast launcher
 
-The [2026-11-15 calculator slice](evidence/2026-11-15-r4-functions/README.md)
-adds measured numeric functions, argument lists and explicit base conversions.
-Next R4 work: prefixed-number arithmetic, unit-valued lists, additional
-functions/constants and natural-language syntax. Decimal precision, exact base
+The [2026-11-15 calculator slice](evidence/2026-11-15-r4-base-unit/README.md)
+adds prefixed-number arithmetic, bitwise operations/shifts, nested unit-valued
+function lists, compound durations and output conversions, following the
+[native reference](evidence/2026-11-15-r4-base-unit-reference/README.md).
+Next R4 work: additional functions/constants and natural-language syntax,
+then specialized units and remaining categories. Decimal precision, exact base
 bounds, native copy, locale and platform acceptance gates remain open.
 
 ## Current planning baseline — 2026-11-14

@@ -37,7 +37,7 @@ fn round(value: &Number, precision: i32) -> Option<Number> {
         else { Number::from_integer(whole) * factor })
 }
 
-fn call(name: &str, args: &[Number]) -> Option<Number> {
+pub(crate) fn call(name: &str, args: &[Number]) -> Option<Number> {
     let unary = || (args.len() == 1).then(|| &args[0]);
     match name {
         "abs" => checked(unary()?.abs()),
@@ -164,6 +164,230 @@ pub(crate) fn allows_legacy(expression: &str) -> bool {
         .is_some_and(|node| has_other_function(&node, 0))
 }
 
+#[derive(Clone)]
+struct Quantity {
+    value: Number,
+    unit: Option<String>,
+    parts: Vec<String>,
+    has_quantity: bool,
+}
+
+fn unit_info(name: &str) -> Option<(u8, Number, Number)> {
+    let (kind, factor, offset) = crate::conversion::unit(name)?;
+    if kind == 3 {
+        let name = name.to_ascii_lowercase();
+        let factor = if matches!(name.as_str(), "f" | "°f" | "fahrenheit") { Number::new(5.into(), 9.into()) } else { Number::from_integer(1.into()) };
+        let offset = if matches!(name.as_str(), "f" | "°f" | "fahrenheit") {
+            crate::calculator_money::number("273.15")? - &factor * BigInt::from(32)
+        } else if matches!(name.as_str(), "c" | "°c" | "celsius") { crate::calculator_money::number("273.15")? }
+        else { Number::zero() };
+        return Some((kind, factor, offset));
+    }
+    Some((kind, crate::calculator_money::number(&factor.to_string())?, crate::calculator_money::number(&offset.to_string())?))
+}
+
+fn in_unit(value: &Number, from: &str, to: &str) -> Option<Number> {
+    let (kind, factor, offset) = unit_info(from)?;
+    let (target_kind, target_factor, target_offset) = unit_info(to)?;
+    if kind != target_kind { return None; }
+    checked((value * factor + offset - target_offset) / target_factor)
+}
+
+fn quantity_literal(input: &str) -> Option<Quantity> {
+    let mut rest = input.trim();
+    let mut value = Number::zero();
+    let mut units: Vec<String> = Vec::new();
+    let negative_compound = rest.starts_with('-');
+    while !rest.is_empty() {
+        let bytes = rest.as_bytes();
+        let mut end = usize::from(matches!(bytes.first(), Some(b'-' | b'+')));
+        let start = end;
+        while end < bytes.len() && (bytes[end].is_ascii_digit() || bytes[end] == b'.') { end += 1; }
+        if end == start { return None; }
+        let negative = bytes[0] == b'-';
+        let raw = rest[start..end].to_owned();
+        let mut amount = crate::calculator_money::number(&raw)?;
+        if negative || (negative_compound && !units.is_empty()) { amount = -amount; }
+        rest = rest[end..].trim_start();
+        let end = rest.char_indices().take_while(|(_, ch)| ch.is_ascii_alphabetic() || *ch == '-' || *ch == '°')
+            .map(|(i, ch)| i + ch.len_utf8()).last().unwrap_or(0);
+        if end == 0 { return None; }
+        let unit = &rest[..end];
+        let (kind, _, _) = unit_info(unit)?;
+        if kind == 3 && (!units.is_empty() || in_unit(&amount, unit, "K")?.is_negative()) { return None; }
+        if !units.is_empty() && unit_info(&units[0])?.0 == 3 { return None; }
+        if let Some(first) = units.first() { value += in_unit(&amount, unit, first)?; }
+        else { value = amount; }
+        units.push(unit.to_owned());
+        if units.len() > 8 { return None; }
+        rest = rest[end..].trim_start();
+    }
+    let unit = units.first()?.clone();
+    checked(value.clone())?;
+    Some(Quantity { value, unit: Some(unit), parts: units, has_quantity: true })
+}
+
+fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
+    if depth > 32 { return None; }
+    let input = input.trim();
+    if let Some(value) = quantity_literal(input) { return Some(value); }
+    let mut level = 0usize;
+    let mut additive = None;
+    let mut multiplicative = None;
+    for (i, byte) in input.bytes().enumerate() {
+        match byte {
+            b'(' => level += 1,
+            b')' => level = level.checked_sub(1)?,
+            b'+' | b'-' if level == 0 && i > 0 && !matches!(input.as_bytes()[i - 1], b'e' | b'E')
+                && input[..i].bytes().rev().find(|c| !c.is_ascii_whitespace()).is_some_and(|c| !b"+-*/^(,".contains(&c)) => additive = Some((i, byte)),
+            b'*' | b'/' if level == 0 && i > 0 => multiplicative = Some((i, byte)),
+            _ => {}
+        }
+    }
+    if additive.is_none() {
+        if let Some((i, byte)) = multiplicative {
+            let left = quantity_expression(&input[..i], depth + 1)?;
+            let right = quantity_expression(&input[i + 1..], depth + 1)?;
+            if left.unit.is_some() && right.unit.is_some() { return None; }
+            if byte == b'/' && (right.unit.is_some() || right.value.is_zero()) { return None; }
+            if left.has_quantity || right.has_quantity {
+                let value = checked(if byte == b'*' { &left.value * &right.value } else { &left.value / &right.value })?;
+                let template = if left.unit.is_some() { left } else { right };
+                return Some(Quantity { value, ..template });
+            }
+        }
+        if input.starts_with('(') && input.ends_with(')') {
+            let mut nesting = 0usize;
+            let mut whole = true;
+            for (i, byte) in input.bytes().enumerate() {
+                match byte { b'(' => nesting += 1, b')' => {
+                    nesting = nesting.checked_sub(1)?;
+                    if nesting == 0 && i + 1 != input.len() { whole = false; break; }
+                }, _ => {} }
+            }
+            if whole && nesting == 0 { return quantity_expression(&input[1..input.len() - 1], depth + 1); }
+        }
+        if let Some(rest) = input.strip_prefix('-') {
+            let mut value = quantity_expression(rest, depth + 1)?;
+            value.value = checked(-value.value)?;
+            if let Some(unit) = &value.unit {
+                if unit_info(unit)?.0 == 3 && in_unit(&value.value, unit, "K")?.is_negative() { return None; }
+            }
+            return Some(value);
+        }
+        if let Some(rest) = input.strip_prefix('+') { return quantity_expression(rest, depth + 1); }
+    }
+    if let Some((i, byte)) = additive {
+        let mut left = quantity_expression(&input[..i], depth + 1)?;
+        let right = quantity_expression(&input[i + 1..], depth + 1)?;
+        if left.unit.is_some() || right.unit.is_some() {
+            let target = left.unit.as_deref().or(right.unit.as_deref())?;
+            let right_value = if let Some(unit) = &right.unit { in_unit(&right.value, unit, target)? } else { right.value.clone() };
+            left.value = checked(if byte == b'+' { left.value + right_value } else { left.value - right_value })?;
+            if let (Some(left_unit), Some(right_unit)) = (&left.unit, &right.unit) {
+                if unit_info(left_unit)?.0 == 4 && !left.parts.iter().any(|part| part == right_unit) { left.parts.push(right_unit.clone()); }
+            }
+            left.has_quantity = true;
+            return Some(left);
+        }
+    }
+    if let Some(percent) = input.strip_suffix('%') {
+        let mut result = quantity_expression(percent, depth + 1)?;
+        if result.has_quantity { return None; }
+        result.value /= BigInt::from(100);
+        return Some(result);
+    }
+    if let Some(open) = input.find('(') {
+        let name = input[..open].trim();
+        if name.bytes().all(|b| b.is_ascii_alphabetic()) && input.ends_with(')') {
+            let body = &input[open + 1..input.len() - 1];
+            let mut level = 0usize;
+            let mut start = 0;
+            let mut args = Vec::new();
+            for (i, byte) in body.bytes().enumerate() {
+                match byte {
+                    b'(' => { level += 1; if level > 32 { return None; } }
+                    b')' => level = level.checked_sub(1)?,
+                    b',' if level == 0 => {
+                        args.push(quantity_expression(&body[start..i], depth + 1)?);
+                        if args.len() > 64 { return None; }
+                        start = i + 1;
+                    }
+                    _ => {}
+                }
+            }
+            if level != 0 { return None; }
+            args.push(quantity_expression(&body[start..], depth + 1)?);
+            if args.len() > 64 { return None; }
+            if let Some(anchor) = args.iter().find_map(|arg| arg.unit.as_deref()) {
+                if !matches!(name, "min" | "max" | "sum" | "average" | "gcd" | "abs" | "round" | "floor" | "ceil") { return None; }
+                let target = anchor;
+                let mut values = Vec::new();
+                for (index, arg) in args.iter().enumerate() {
+                    if name == "round" && index == 1 && arg.unit.is_some() { return None; }
+                    values.push(if let Some(unit) = &arg.unit { in_unit(&arg.value, unit, target)? } else { arg.value.clone() });
+                }
+                let value = if name == "round" && template_has_multiple_parts(&args[0]) {
+                    let last = args[0].parts.last()?;
+                    values[0] = in_unit(&values[0], target, last)?;
+                    in_unit(&call(name, &values)?, last, target)?
+                } else { call(name, &values)? };
+                return Some(Quantity { value, has_quantity: true, ..args[0].clone() });
+            }
+        }
+    }
+    let tree = evalexpr::build_operator_tree(input).ok()?;
+    let mut used = false;
+    Some(Quantity { value: evaluate(&tree, depth, &mut used)?, unit: None, parts: Vec::new(), has_quantity: false })
+}
+
+fn template_has_multiple_parts(quantity: &Quantity) -> bool { quantity.parts.len() > 1 }
+
+fn display_unit(unit: &str) -> &str {
+    match unit.to_ascii_lowercase().as_str() {
+        "h" | "hr" | "hrs" | "hour" | "hours" => "hours",
+        "s" | "sec" | "secs" | "second" | "seconds" => "sec",
+        "min" | "mins" | "minute" | "minutes" => "min",
+        "d" | "day" | "days" => "days",
+        "c" | "°c" | "celsius" => "°C",
+        "f" | "°f" | "fahrenheit" => "°F",
+        _ => unit,
+    }
+}
+
+fn quantity_calculate(expression: &str) -> Option<String> {
+    let (body, destination) = if let Some((body, dest)) = expression.rsplit_once(" to ") {
+        (body, Some(dest.trim()))
+    } else { (expression, None) };
+    let mut result = quantity_expression(body, 0)?;
+    if !result.has_quantity { return None; }
+    if result.unit.is_none() && destination.is_none() { return crate::calculator_money::format_number(&result.value); }
+    let source = result.unit.as_ref()?.clone();
+    if let Some(dest) = destination {
+        result.value = in_unit(&result.value, &source, dest)?;
+        result.parts = vec![dest.to_owned()];
+        result.unit = Some(dest.to_owned());
+    }
+    let first = result.unit.as_deref()?;
+    if result.parts.len() == 1 {
+        return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first)));
+    }
+    let sign = if result.value.is_negative() { "-" } else { "" };
+    let mut remaining = result.value.abs();
+    let mut output = Vec::new();
+    for (index, unit) in result.parts.iter().enumerate() {
+        let current = in_unit(&remaining, first, unit)?;
+        let part = if index + 1 == result.parts.len() { current } else { current.floor() };
+        remaining -= in_unit(&part, unit, first)?;
+        if !part.is_zero() {
+            let label = if part == Number::from_integer(1.into()) && display_unit(unit) == "hours" { "hour" } else { display_unit(unit) };
+            output.push(format!("{} {}", crate::calculator_money::format_number(&part)?, label));
+        }
+    }
+    if output.is_empty() { output.push(format!("0 {}", display_unit(first))); }
+    Some(format!("{sign}{}", output.join(" ")))
+}
+
 pub(crate) fn calculate(expression: &str) -> Option<String> {
     if expression.len() > 512 { return None; }
     let mut nesting = 0usize;
@@ -175,6 +399,7 @@ pub(crate) fn calculate(expression: &str) -> Option<String> {
         }
     }
     if nesting != 0 { return None; }
+    if let Some(result) = quantity_calculate(expression) { return Some(result); }
     let tree = evalexpr::build_operator_tree(expression).ok()?;
     let mut used_function = false;
     let result = evaluate(&tree, 0, &mut used_function)?;
@@ -216,6 +441,34 @@ mod tests {
             ("round(1.005,2)", "1.01"), ("round(-1.5)", "-2"), ("sin(pi/2)", "1"),
             ("sqrt(4)+2^3^2", "514"), ("sum(1/10,2/10)", "0.3"),
         ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+    }
+
+    #[test]
+    fn unit_lists_convert_to_first_units_and_preserve_compound_format() {
+        for (expression, expected) in [
+            ("sum(1h,30min)", "1.5 hours"), ("average(1h,30min)", "0.75 hours"),
+            ("max(30min,1h)", "60 min"), ("sum(30min,1h)", "90 min"),
+            ("sum(1h,sum(30min,15min))", "1.75 hours"),
+            ("gcd(60min,30min)", "30 min"), ("sum(1h,2)", "3 hours"),
+            ("sum(2,1h)", "3"), ("sum(1h,2,30min)", "3.5 hours"),
+            ("sum(1kg,500g)", "1.5 kg"), ("min(1km,500m)", "0.5 km"),
+            ("round(1.25h,1)", "1.3 hours"), ("abs(-2h)", "2 hours"),
+            ("max(2hours 30min,200min)", "3 hours 20 min"),
+            ("sum(2h30min,40min)", "3 hours 10 min"),
+            ("max(1h,30min) to min", "60 min"), ("sum(0C,32F)", "0 °C"),
+            ("max(0C,40F)", "4.4444444444 °C"),
+            ("average(0°C,100°C)", "50 °C"), ("sum(1h,10%)", "1.1 hours"),
+            ("round(2h30min)", "2 hours 30 min"),
+            ("min(-1h30min,0h)", "-1 hour 30 min"),
+            ("max(1h,30min)+30min", "1 hour 30 min"),
+            ("max(3h,1h)-1h-1h", "1 hours"),
+            ("sum(1h,30min)*2", "3 hours"), ("max(1h,30min)/2", "0.5 hours"),
+            ("(sum(1h,30min)+30min)*2", "4 hours"), ("-max(1h,30min)", "-1 hours"),
+        ] { assert_eq!(calculate(expression).as_deref(), Some(expected), "{expression}"); }
+        for expression in ["max(1h,2kg)", "sum(1m,2s)", "sum(1h,unknown)", "sqrt(4m)", "sum(1h,30min) to kg",
+            "sum(1C2F,3C)", "sum(-274C,0C)", "sum(1h,30min)*2h", "2/sum(1h,30min)", "sum(1h,30min)/0"] {
+            assert!(calculate(expression).is_none(), "{expression}");
+        }
     }
 
     #[test]

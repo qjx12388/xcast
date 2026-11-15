@@ -1156,7 +1156,10 @@ mod tests {
         let store = Store::open(&path).unwrap();
         let cases = [("1/8", "0.125"), ("2^3^2", "512"), ("(2^3)^2", "64"),
             ("sqrt(1/4)", "0.5"), ("sum(1,2,3)", "6"), ("255 to hex", "0xFF"),
-            ("0xff to decimal", "255")];
+            ("0xff to decimal", "255"), ("0xFF+1", "0x100"),
+            ("0b10+0x10", "0b10010"), ("0x10/3", "5.3333333333"),
+            ("sum(1h,30min)", "1.5 hours"),
+            ("max(2hours 30min,200min)", "3 hours 20 min")];
         for (expression, expected) in cases {
             let result = store.search(expression, 8).unwrap().remove(0);
             assert_eq!(result.kind, EntryKind::Calculator, "{expression}");

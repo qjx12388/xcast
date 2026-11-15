@@ -70,7 +70,30 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('function-round-negative-places', 'round(123.456,-1)', '120'),
          ('function-sum-expression', 'sum(1,2,3)*2', '12'),
          ('function-sin-radians', 'sin(90)', '0.8939966636'),
-         ('function-gcd', 'gcd(48,18)', '6')]
+         ('function-gcd', 'gcd(48,18)', '6'),
+         ('base-hex-add', '0xFF+1', '0x100'),
+         ('base-binary-add', '0b1010+1', '0b1011'),
+         ('base-division', '0x10/2', '8'),
+         ('base-fraction', '0x10/3', '5.3333333333'),
+         ('base-modulo', '0x10%3', '0x1'),
+         ('base-reversed', '1+0xFF', '0x100'),
+         ('base-mixed', '0b10+0x10', '0b10010'),
+         ('base-bitwise', '0xF & 0x3', '0x3'),
+         ('base-suffix', '(0xF+1) to decimal', '16'),
+         ('base-function', 'abs(-0xF)', '0xF'),
+         ('unit-sum-duration', 'sum(1h,30min)', '1.5 hours'),
+         ('unit-max-minutes', 'max(30min,1h)', '60 min'),
+         ('unit-nested-duration', 'sum(1h,sum(30min,15min))', '1.75 hours'),
+         ('unit-max-convert', 'max(1h,30min) to min', '60 min'),
+         ('unit-round', 'round(1.25h,1)', '1.3 hours'),
+         ('unit-min-length', 'min(1km,500m)', '0.5 km'),
+         ('unit-max-compound', 'max(2hours 30min,200min)', '3 hours 20 min'),
+         ('unit-min-compound', 'min(2hours 30min,200min)', '2 hours 30 min'),
+         ('unit-average-duration', 'average(1h,30min)', '0.75 hours'),
+         ('unit-gcd-duration', 'gcd(60min,30min)', '30 min'),
+         ('unit-sum-minutes', 'sum(30min,1h)', '90 min'),
+         ('unit-abs-duration', 'abs(-2h)', '2 hours'),
+         ('unit-sum-mass', 'sum(1kg,500g)', '1.5 kg')]
 
 def run(*args, **kwargs):
     return subprocess.run(list(map(str, args)), check=True, capture_output=True, text=True, **kwargs).stdout.strip()

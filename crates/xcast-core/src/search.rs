@@ -228,6 +228,9 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     } else if let Some((value, unit)) = crate::convert_units(expression) {
         let target = crate::format_conversion(value);
         (target.clone(), format!("{target} {unit}"))
+    } else if crate::calculator_bases::claims(expression) {
+        let result = crate::calculator_bases::calculate(expression)?;
+        (result.clone(), result)
     } else if let Some(result) = crate::calculator_bases::calculate(expression) {
         (result.clone(), result)
     } else if crate::calculator_functions::claims(expression) {
@@ -303,6 +306,35 @@ mod tests {
         assert_eq!(calculator_entry("=max(len(\"abc\"),2)").unwrap().target, "3");
         assert_eq!(calculator_entry("=max(math::sqrt(4),2)").unwrap().target, "2");
         assert_eq!(calculator_entry("2+max(len(\"abc\"),2)").unwrap().target, "5");
+    }
+
+    #[test]
+    fn prefixed_arithmetic_and_unit_lists_share_search_copy_targets() {
+        for (query, expected) in [
+            ("0xFF+1", "0x100"), ("0b10+0x10", "0b10010"),
+            ("0x10/3", "5.3333333333"), ("0xF xor 0x3", "0xC"),
+            ("(0xF+1) to decimal", "16"),
+            ("max(2hours 30min,200min)", "3 hours 20 min"),
+            ("sum(1h,30min)", "1.5 hours"),
+            ("sum(30min,1h)", "90 min"),
+            ("sum(1h,sum(30min,15min))", "1.75 hours"),
+            ("max(1h,30min) to min", "60 min"),
+            ("round(1.25h,1)", "1.3 hours"),
+            ("sum(1kg,500g)", "1.5 kg"),
+        ] {
+            for input in [query.to_owned(), format!("= {query}")] {
+                let entry = calculator_entry(&input).expect(&input);
+                assert_eq!(entry.kind, EntryKind::Calculator);
+                assert_eq!(entry.title, expected, "{input}");
+                assert_eq!(entry.target, expected, "{input}");
+            }
+        }
+        for query in ["0xG+1", "0b2+1", "0xF/0", "0xF+1 trailing",
+            "max(1h,2kg)", "sum(1m,2s)", "sum(1h,30min) trailing",
+            "1Password", "0xTools", "Max Hours", "Sum App"] {
+            assert!(calculator_entry(query).is_none(), "{query}");
+        }
+        assert_eq!(calculator_entry("=len(\"0xFF\")").unwrap().target, "4");
     }
 
     #[test]

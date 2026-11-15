@@ -1,5 +1,5 @@
 // Factors and offsets convert into metres, kilograms, litres or Kelvin.
-fn unit(name: &str) -> Option<(u8, f64, f64)> {
+pub(crate) fn unit(name: &str) -> Option<(u8, f64, f64)> {
     Some(match name.to_lowercase().as_str() {
         "mm" | "millimeter" | "millimeters" => (0, 0.001, 0.),
         "cm" | "centimeter" | "centimeters" => (0, 0.01, 0.),
@@ -22,6 +22,10 @@ fn unit(name: &str) -> Option<(u8, f64, f64)> {
         "c" | "°c" | "celsius" => (3, 1., 273.15),
         "f" | "°f" | "fahrenheit" => (3, 5. / 9., 273.15 - 32. * 5. / 9.),
         "k" | "kelvin" => (3, 1., 0.),
+        "s" | "sec" | "secs" | "second" | "seconds" => (4, 1., 0.),
+        "min" | "mins" | "minute" | "minutes" => (4, 60., 0.),
+        "h" | "hr" | "hrs" | "hour" | "hours" => (4, 3600., 0.),
+        "d" | "day" | "days" => (4, 86400., 0.),
         _ => return None,
     })
 }

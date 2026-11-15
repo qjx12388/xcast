@@ -421,9 +421,13 @@ not be implied encrypted.
   the measured examples and explicit base conversions, against the [new native
   corpus](evidence/2026-11-15-r4-functions-reference/README.md). Decimal literals
   still pass through f64; base inputs have a conservative signed-128-bit limit.
-  Next measure and align prefixed-number arithmetic, unit-valued function lists,
-  additional functions/constants and natural-language syntax, then specialized
-  units and remaining R4 categories. Native copy, locale, tiny-value underflow,
+  [Prefixed arithmetic and unit-valued lists](evidence/2026-11-15-r4-base-unit/README.md)
+  now add mixed bases, bitwise operations/shifts, typed expression display,
+  nested compatible quantities, compound durations, affine temperatures and
+  conversion suffixes against a [native reference corpus](evidence/2026-11-15-r4-base-unit-reference/README.md).
+  Next measure and align additional functions/constants and natural-language
+  syntax, then specialized units and remaining R4 categories.
+  Native copy, locale, exact base bounds, tiny-value underflow,
   floating-point precision and Windows validation remain open.
 - Offline: deterministic natural-language expressions, percentages/tips/tax,
   lists/functions, fractions/bases, compound/specialized units, constants,

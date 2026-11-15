@@ -417,7 +417,11 @@ mod tests {
             assert!(tool("calculate", &arguments, &[], false).unwrap_err().to_string().contains("permission"));
         }
         for (expression, expected) in [("sqrt(1/4)", "0.5"), ("sum(1,2,3)", "6"),
-            ("255 to hex", "0xFF"), ("0xff to decimal", "255")] {
+            ("255 to hex", "0xFF"), ("0xff to decimal", "255"),
+            ("0xFF+1", "0x100"), ("0b10+0x10", "0b10010"),
+            ("0x10/3", "5.3333333333"),
+            ("sum(1h,30min)", "1.5 hours"),
+            ("max(2hours 30min,200min)", "3 hours 20 min")] {
             let arguments = json!({"expression":expression}).to_string();
             assert_eq!(tool("calculate", &arguments, &[], true).unwrap()["result"], expected);
             assert!(tool("calculate", &arguments, &[], false).unwrap_err().to_string().contains("permission"));
