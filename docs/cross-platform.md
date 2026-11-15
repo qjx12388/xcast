@@ -14,6 +14,7 @@ Mobile and tablet clients follow the desktop work and are not implemented.
 | Command aliases and hotkeys | Preferences | Per-result Alias/Global Shortcut editors; shortcuts on Windows/X11 |
 | Quicklinks, snippets, notes | Yes | Local create/edit/delete; browser launch or clipboard copy |
 | Plain snippet JSON import/export | File review/confirmation and unencrypted export | Same shared format; [scope and limits](snippet-json.md) |
+| Quicklink JSON import/export | File review/confirmation, literal metadata preservation and unencrypted export | Same shared format; imported preferred applications fail visibly on launch; [limits](quicklink-json.md) |
 | Calculator | Yes, with history | Results and copy; no history screen |
 | English / 简体中文 / 繁體中文 / 日本語 / system | Yes | Yes |
 | System/light/dark appearance | Yes | Yes |

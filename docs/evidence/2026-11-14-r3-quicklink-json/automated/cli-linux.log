@@ -1,0 +1,13 @@
+PASS xcast-launcher: empty-profile export initializes no content
+PASS xcast-launcher: Unicode, literal templates, paths, deeplinks and optional metadata import atomically
+PASS xcast-launcher: plain export retains metadata and literal values with private Unix permissions
+PASS xcast-launcher: same name/link duplicates skip without replacing original metadata or sync state
+PASS xcast-launcher: in-batch duplicate keeps the first metadata
+PASS xcast-launcher: existing export destination is never overwritten
+PASS xcast-launcher: invalid input and unsupported fields mutate nothing
+PASS xcast-launcher: oversized file fails before any content changes
+PASS xcast-launcher: late database failure rolls back entries, icon/application metadata and pending sync
+PASS xcast-launcher: normal target-derived subtitle does not prevent export
+PASS xcast-launcher: tagged export fails without writing a lossy file
+PASS xcast-launcher: subtitled export fails without discarding local content
+12 CLI integration checks passed.

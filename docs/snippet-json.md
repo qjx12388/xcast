@@ -65,6 +65,6 @@ behavior, not established Raycast equivalence.
 
 The public manual establishes the import example and review workflow; it does
 not establish a complete Raycast export schema. Rich snippets, tag-bearing
-files, encrypted `.rayconfig` backups, Quicklink files, exact native reference
+files, encrypted `.rayconfig` backups, exact native reference
 validation and merge semantics remain open. See the
 [evidence and platform gates](evidence/2026-11-14-r3-snippet-json/README.md).

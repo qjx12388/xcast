@@ -10,6 +10,22 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Quicklink JSON interchange (partial R3)
+
+Both clients add Import Quicklinks with file review and explicit confirmation,
+plus unencrypted export to a new file. Import preserves literal targets and
+optional icon/application strings, skips exact name/target duplicates and saves
+new entries, metadata and pending sync changes atomically. Export refuses tagged
+entries or custom subtitles. Portable launch reports unsupported preferred
+applications instead of silently ignoring them; its HTTP(S) launch restrictions
+remain. Import never opens links or fetches icons.
+
+See the [format, local metadata boundaries and launch limits](quicklink-json.md)
+and [evidence](evidence/2026-11-14-r3-quicklink-json/README.md).
+Exact native matching/validation, export serialization, library presets and
+active-tab autofill remain open. Native Windows verification stays open by user
+choice. This adds no account requirement or extension permission.
+
 ### 2026-11-14 — Plain snippet JSON interchange (partial R3)
 
 Both clients add Import Snippets with file selection, review and explicit

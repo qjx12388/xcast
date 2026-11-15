@@ -38,6 +38,7 @@ mod extension_store;
 mod sharing;
 mod content;
 pub mod snippet_json;
+pub mod quicklink_json;
 pub use content::{ContentDocument, ContentMetadata, PendingContentChange, encode_content_document, decode_content_document};
 pub use extension_store::{StoreSafety, StoreRestriction,
     extract_store_package, verify_store_index, ContainerPackageManifest, StoreIndex, StorePackageManifest,

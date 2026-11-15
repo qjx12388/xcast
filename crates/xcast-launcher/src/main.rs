@@ -102,12 +102,16 @@ struct SnippetArguments {
     entry: Entry,
     fields: Vec<(xcast_core::Argument, Entity<TextInput>)>,
 }
+#[derive(Clone, Copy)]
+enum TransferKind { Snippets, Quicklinks }
+#[derive(Clone)]
+enum TransferItems { Snippets(Vec<xcast_core::snippet_json::SnippetJson>), Quicklinks(Vec<xcast_core::quicklink_json::QuicklinkJson>) }
 enum SnippetTransfer {
     ChoosingImport(u64),
     Loading(u64),
-    Review(Vec<xcast_core::snippet_json::SnippetJson>),
+    Review(TransferItems),
     Importing(u64),
-    ExportDisclosure,
+    ExportDisclosure(TransferKind),
     ChoosingExport(u64),
     Exporting(u64),
 }
@@ -326,6 +330,8 @@ impl Launcher {
             for (id, title, subtitle) in [
                 ("xcast:import-snippets", "Import Snippets", "Review snippets from a JSON file"),
                 ("xcast:export-snippets", "Export Snippets", "Export snippets as plaintext JSON"),
+                ("xcast:import-quicklinks", "Import Quicklinks", "Review quicklinks from a JSON file"),
+                ("xcast:export-quicklinks", "Export Quicklinks", "Export quicklinks as plaintext JSON"),
             ] {
                 entries.push(Entry { id: id.into(), kind: EntryKind::Command, title: title.into(), subtitle: subtitle.into(), target: String::new() });
             }
@@ -522,15 +528,15 @@ impl Launcher {
     }
 
     fn run_entry(&mut self, entry: Entry, window: &mut Window, cx: &mut Context<Self>) {
-        if entry.id == "xcast:import-snippets" {
+        if matches!(entry.id.as_str(), "xcast:import-snippets" | "xcast:import-quicklinks") {
             window.focus(&self.snippet_transfer_focus);
-            self.choose_snippet_import(window, cx);
+            self.choose_snippet_import(if entry.id == "xcast:import-snippets" { TransferKind::Snippets } else { TransferKind::Quicklinks }, window, cx);
             return;
         }
-        if entry.id == "xcast:export-snippets" {
+        if matches!(entry.id.as_str(), "xcast:export-snippets" | "xcast:export-quicklinks") {
             window.focus(&self.snippet_transfer_focus);
             self.status.clear();
-            self.snippet_transfer = Some(SnippetTransfer::ExportDisclosure);
+            self.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(if entry.id == "xcast:export-snippets" { TransferKind::Snippets } else { TransferKind::Quicklinks }));
             cx.notify();
             return;
         }
@@ -609,6 +615,9 @@ impl Launcher {
             cx.notify();
             return;
         }
+        if let Err(error) = check_quicklink_application(&self.store, &entry) {
+            self.status = error.to_string(); cx.notify(); return;
+        }
         if self.launching {
             return;
         }
@@ -669,12 +678,12 @@ impl Launcher {
         self.refresh(cx);
     }
 
-    fn choose_snippet_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose_snippet_import(&mut self, kind: TransferKind, window: &mut Window, cx: &mut Context<Self>) {
         self.snippet_transfer_generation += 1;
         let generation = self.snippet_transfer_generation;
         self.snippet_transfer = Some(SnippetTransfer::ChoosingImport(generation));
         self.status.clear();
-        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Choose Snippets JSON".into()) });
+        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(match kind { TransferKind::Snippets => "Choose Snippets JSON", TransferKind::Quicklinks => "Choose Quicklinks JSON" }.into()) });
         cx.spawn_in(window, async move |this, cx| {
             let path = match receiver.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
@@ -702,7 +711,7 @@ impl Launcher {
                 } else { false }
             }).unwrap_or(false);
             if !valid { return; }
-            let task = cx.background_executor().spawn(async move { xcast_core::snippet_json::read(&path) });
+            let task = cx.background_executor().spawn(async move { match kind { TransferKind::Snippets => xcast_core::snippet_json::read(&path).map(TransferItems::Snippets), TransferKind::Quicklinks => xcast_core::quicklink_json::read(&path).map(TransferItems::Quicklinks) } });
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if matches!(this.snippet_transfer, Some(SnippetTransfer::Loading(g)) if g == generation) {
@@ -717,36 +726,37 @@ impl Launcher {
         cx.notify();
     }
 
-    fn choose_snippet_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn choose_snippet_export(&mut self, kind: TransferKind, window: &mut Window, cx: &mut Context<Self>) {
         self.snippet_transfer_generation += 1;
         let generation = self.snippet_transfer_generation;
         self.snippet_transfer = Some(SnippetTransfer::ChoosingExport(generation));
         let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-        let receiver = cx.prompt_for_new_path(&directory, Some("snippets.json"));
+        let receiver = cx.prompt_for_new_path(&directory, Some(match kind { TransferKind::Snippets => "snippets.json", TransferKind::Quicklinks => "quicklinks.json" }));
         cx.spawn_in(window, async move |this, cx| {
             let result = receiver.await;
             let path = this.update_in(cx, |this, _, cx| {
                 if !matches!(this.snippet_transfer, Some(SnippetTransfer::ChoosingExport(g)) if g == generation) { return None; }
                 let path = match result {
                     Ok(Ok(Some(path))) => { this.snippet_transfer = Some(SnippetTransfer::Exporting(generation)); Some(path) }
-                    Ok(Ok(None)) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure); None }
-                    error => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure); this.status = format!("File picker failed: {error:?}"); None }
+                    Ok(Ok(None)) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(kind)); None }
+                    error => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(kind)); this.status = format!("File picker failed: {error:?}"); None }
                 };
                 cx.notify(); path
             }).ok().flatten();
             let Some(path) = path else { return; };
             let task = cx.background_executor().spawn(async move {
                 let store = Store::open(&default_db_path())?;
-                let items = store.export_snippets()?;
-                xcast_core::snippet_json::write(&path, &items)?;
-                Ok::<_, anyhow::Error>(items.len())
+                match kind {
+                    TransferKind::Snippets => { let items = store.export_snippets()?; xcast_core::snippet_json::write(&path, &items)?; Ok::<_, anyhow::Error>(items.len()) }
+                    TransferKind::Quicklinks => { let items = store.export_quicklinks()?; xcast_core::quicklink_json::write(&path, &items)?; Ok(items.len()) }
+                }
             });
             let result = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if !matches!(this.snippet_transfer, Some(SnippetTransfer::Exporting(g)) if g == generation) { return; }
                 match result {
-                    Ok(count) => { this.snippet_transfer = None; this.status = format!("Exported {count} snippets"); window.focus(&this.input.focus_handle(cx)); }
-                    Err(error) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure); this.status = format!("Export failed: {error:#}"); }
+                    Ok(count) => { this.snippet_transfer = None; this.status = format!("Exported {count} {}", match kind { TransferKind::Snippets => "snippets", TransferKind::Quicklinks => "quicklinks" }); window.focus(&this.input.focus_handle(cx)); }
+                    Err(error) => { this.snippet_transfer = Some(SnippetTransfer::ExportDisclosure(kind)); this.status = format!("Export failed: {error:#}"); }
                 }
                 cx.notify();
             });
@@ -762,7 +772,10 @@ impl Launcher {
         self.snippet_transfer = Some(SnippetTransfer::Importing(generation));
         self.status.clear();
         let task = cx.background_executor().spawn(async move {
-            let result = Store::open(&default_db_path()).and_then(|store| store.import_snippets(&items));
+            let result = Store::open(&default_db_path()).and_then(|store| match &items {
+                TransferItems::Snippets(items) => store.import_snippets(items).map(|r| format!("Imported {} snippets · {} keywords inactive because they are already in use", r.imported, r.inactive_keywords)),
+                TransferItems::Quicklinks(items) => store.import_quicklinks(items).map(|r| format!("Imported {} quicklinks · {} duplicates skipped", r.imported, r.skipped_duplicates)),
+            });
             (items, result)
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -770,7 +783,7 @@ impl Launcher {
             let _ = this.update_in(cx, |this, window, cx| {
                 if !matches!(this.snippet_transfer, Some(SnippetTransfer::Importing(g)) if g == generation) { return; }
                 match result {
-                    Ok(result) => { this.snippet_transfer = None; this.status = format!("Imported {} snippets · {} keywords inactive because they are already in use", result.imported, result.inactive_keywords); this.refresh(cx); window.focus(&this.input.focus_handle(cx)); }
+                    Ok(result) => { this.snippet_transfer = None; this.status = result; this.refresh(cx); window.focus(&this.input.focus_handle(cx)); }
                     Err(error) => { this.snippet_transfer = Some(SnippetTransfer::Review(items)); this.status = format!("Import failed: {error:#}"); }
                 }
                 cx.notify();
@@ -829,7 +842,7 @@ impl Launcher {
                     self.confirm_snippet_import(window, cx);
                 }
                 Action::ChooseSnippetExport => {
-                    if matches!(self.snippet_transfer, Some(SnippetTransfer::ExportDisclosure)) { self.choose_snippet_export(window, cx); }
+                    if let Some(SnippetTransfer::ExportDisclosure(kind)) = self.snippet_transfer { self.choose_snippet_export(kind, window, cx); }
                 }
                 Action::EmojiSaveSnippet => {
                     if let Some(entry) = self.results.get(self.selected).cloned() {
@@ -1168,7 +1181,7 @@ impl Launcher {
             if key.key == "escape" { self.action(Action::Cancel, window, cx); cx.stop_propagation(); }
             else if key.key == "enter" && (key.modifiers.control || key.modifiers.platform) {
                 if matches!(self.snippet_transfer, Some(SnippetTransfer::Review(_))) { self.action(Action::ConfirmSnippetImport, window, cx); }
-                else if matches!(self.snippet_transfer, Some(SnippetTransfer::ExportDisclosure)) { self.action(Action::ChooseSnippetExport, window, cx); }
+                else if matches!(self.snippet_transfer, Some(SnippetTransfer::ExportDisclosure(_))) { self.action(Action::ChooseSnippetExport, window, cx); }
                 cx.stop_propagation();
             }
             return;
@@ -1458,14 +1471,20 @@ impl Render for Launcher {
             let mut view = div().id("snippet-json-transfer").track_focus(&self.snippet_transfer_focus).flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3();
             match transfer {
                 SnippetTransfer::Review(items) => {
-                    view = view.child(format!("Review {} snippets", items.len()));
-                    for item in items {
-                        view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or(""))));
+                    match items {
+                        TransferItems::Snippets(items) => {
+                            view = view.child(format!("Review {} snippets", items.len()));
+                            for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or("")))); }
+                        }
+                        TransferItems::Quicklinks(items) => {
+                            view = view.child(format!("Review {} quicklinks", items.len())).child("Only HTTP(S) URLs can be opened here. Dynamic placeholders and Open With are not supported by this launcher; icon and application metadata are retained.");
+                            for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Link: {}", item.link)).child(format!("Icon: {}", item.icon_name.as_deref().unwrap_or(""))).child(format!("Open With: {}", item.open_with.as_deref().unwrap_or("")))); }
+                        }
                     }
                     view = view.child(div().flex().gap_2().child(self.button("Confirm Import", Action::ConfirmSnippetImport, cx)).child(self.button("Cancel", Action::Cancel, cx)));
                 }
-                SnippetTransfer::ExportDisclosure => {
-                    view = view.child("Exports plaintext JSON containing snippet names, content and keywords. This is not a full backup; local expansion settings are excluded. Tagged snippets cannot be exported in this format.")
+                SnippetTransfer::ExportDisclosure(kind) => {
+                    view = view.child(match kind { TransferKind::Snippets => "Exports plaintext JSON containing snippet names, content and keywords. This is not a full backup; local expansion settings are excluded. Tagged snippets cannot be exported in this format.", TransferKind::Quicklinks => "Exports unencrypted plaintext JSON containing quicklink names, links, icons and Open With settings. This is not a full backup. Quicklinks with tags or custom subtitles cannot be exported in this format." })
                         .child(div().flex().gap_2().child(self.button("Choose Export File", Action::ChooseSnippetExport, cx)).child(self.button("Cancel", Action::Cancel, cx)));
                 }
                 SnippetTransfer::Importing(_) | SnippetTransfer::Exporting(_) => { view = view.child("Working…"); }
@@ -2079,6 +2098,15 @@ fn run_ai_cli(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn check_quicklink_application(store: &Store, entry: &Entry) -> Result<()> {
+    if entry.kind == EntryKind::Quicklink {
+        if let Some((_, Some(app))) = store.quicklink_metadata(&entry.id).context("Could not check Quicklink settings")? {
+            anyhow::ensure!(app.is_empty(), "Open With is not supported in this launcher: {app}");
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -2097,6 +2125,21 @@ fn main() -> Result<()> {
         .is_some_and(|argument| argument == "ai-provider")
     {
         return run_ai_cli(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "quicklinks") {
+        anyhow::ensure!(args.len() == 3 && matches!(args[1].as_str(), "import" | "export"), "Usage: xcast-launcher quicklinks import FILE | export NEW_FILE");
+        let path = Path::new(&args[2]);
+        let store = Store::open(&default_db_path())?;
+        if args[1] == "import" {
+            let items = xcast_core::quicklink_json::read(path)?;
+            let result = store.import_quicklinks(&items)?;
+            println!("Imported {} quicklinks; {} duplicates skipped", result.imported, result.skipped_duplicates);
+        } else {
+            let items = store.export_quicklinks()?;
+            xcast_core::quicklink_json::write(path, &items)?;
+            println!("Exported {} quicklinks", items.len());
+        }
+        return Ok(());
     }
     if args.first().is_some_and(|arg| arg == "snippets") {
         anyhow::ensure!(args.len() == 3 && matches!(args[1].as_str(), "import" | "export"), "Usage: xcast-launcher snippets import FILE | export NEW_FILE");
@@ -2242,6 +2285,16 @@ fn main() -> Result<()> {
 
 #[cfg(test)]
 mod ai_cli_tests {
+    #[test]
+    fn quicklink_open_with_is_never_silently_ignored() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let entry = xcast_core::Entry { id: "link:test".into(), kind: xcast_core::EntryKind::Quicklink, title: "Test".into(), subtitle: String::new(), target: "https://example.com".into() };
+        store.upsert(&entry).unwrap();
+        assert!(super::check_quicklink_application(&store, &entry).is_ok());
+        store.set_quicklink_metadata(&entry.id, Some("star"), Some("Safari")).unwrap();
+        assert!(super::check_quicklink_application(&store, &entry).unwrap_err().to_string().contains("Safari"));
+    }
+
     use super::*;
 
     #[test]

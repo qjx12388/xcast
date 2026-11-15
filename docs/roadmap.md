@@ -253,6 +253,15 @@ and Auto Quit. Local launch/search remains available offline.
   and tagged exports. Establish native reference validation/merge/export details
   before closing import fidelity; rich/tag-bearing files and encrypted full
   backups remain open. See [evidence](evidence/2026-11-14-r3-snippet-json/README.md).
+  [Quicklink JSON interchange](quicklink-json.md) now adds reviewed import and
+  unencrypted export in both clients, with exact name/target duplicate skipping,
+  atomic new entries/metadata and preservation of literal targets and optional
+  icon/application strings. Tagged entries and custom subtitles refuse lossy
+  export. Metadata remains device-local; portable launch rejects preferred
+  applications visibly and retains its HTTP(S) restrictions. See the
+  [reference, checks and platform limits](evidence/2026-11-14-r3-quicklink-json/README.md).
+  Native matching/validation, export serialization, library presets and active-tab
+  autofill remain open; import acceptance does not prove target launch support.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled
   backups and migration previews. Version schemas before sync; exclude credentials
   and provide recoverable import errors.

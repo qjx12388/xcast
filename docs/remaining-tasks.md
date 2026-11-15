@@ -65,8 +65,12 @@ downgrades are unsupported, and a content backlog over the 64 MiB staging cap
 cannot currently progress. Native Windows validation remains open by user choice.
 [Plain snippet JSON interchange](snippet-json.md) adds the documented import
 shape with review/confirmation, atomic saves and new identities, plus an explicitly
-limited unencrypted export. Rich/tag-bearing files, `.rayconfig`, Quicklink
-imports and exact reference validation/merge/export behavior remain open.
+limited unencrypted export. [Quicklink JSON interchange](quicklink-json.md) now
+adds reviewed atomic import with exact name/target duplicate skipping and
+unencrypted export retaining device-local icon/application metadata. Tagged
+entries and custom subtitles fail export; imported targets may exceed each
+client's launch support. Rich/tag-bearing files, `.rayconfig`, Quicklink library
+presets/autofill and exact reference validation/merge/export behavior remain open.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 
