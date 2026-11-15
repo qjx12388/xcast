@@ -1,3 +1,4 @@
+mod date_offsets;
 pub mod emoji_symbols;
 use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};

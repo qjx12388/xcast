@@ -1,0 +1,10 @@
+9d14d95f2b71e5e75b7f75e891c9a2981252b3d9a6995a2e2f0762f3bc18e338  /target/release/xcast-launcher
+PASS: child offset and reference modifier with literal argument default; template unchanged
+PASS: sequential month/year offsets, multi-term time and unquoted day offset against UTC clock
+PASS: unsupported date attribute remains literal
+PASS: Fixture Malformed leaves clipboard and usage unchanged
+PASS: Fixture Duplicate leaves clipboard and usage unchanged
+PASS: Fixture Overflow leaves clipboard and usage unchanged
+PASS: Fixture Cross leaves clipboard and usage unchanged
+PASS: Fixture Hidden leaves clipboard and usage unchanged
+PASS: Fixture Clipboard leaves clipboard and usage unchanged

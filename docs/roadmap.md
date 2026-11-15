@@ -285,8 +285,14 @@ and Auto Quit. Local launch/search remains available offline.
   snippet-copy clients and macOS keyword expansion. Forms retain prepared
   snapshots; helper requests identify the keyword and structural revision,
   including deferred dynamic-keyword dispatch. Native transform order, child
-  UUID semantics and interaction remain gates. Next establish richer date/time
-  attributes, then field-specific Quicklink/AI reference context and encoding;
+  UUID semantics and interaction remain gates. The subsequent
+  [date/time offset slice](evidence/2026-11-14-r3-date-offsets/README.md) adds
+  signed minute/hour/day/month/year terms to existing snippet date/time tokens,
+  retaining lazy clock acquisition, reference snapshots and literal inputs.
+  Sequential wall-calendar arithmetic, month/year clamping and bounds are
+  provisional; native output and time-zone/DST behavior remain gates. Next
+  establish custom date/time formats and locales, then field-specific
+  Quicklink/AI reference context and encoding;
   cursor/selection/browser/calculator context and rich content remain open.
   Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab

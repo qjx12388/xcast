@@ -1,0 +1,8 @@
+   Compiling xcast-core v0.0.1 (/Users/corrin/codexProjects/xcast/crates/xcast-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.34s
+     Running unittests src/lib.rs (target/debug/deps/xcast_core-109c93b3fbdcdfed)
+
+running 1 test
+test arguments::tests::unsupported_date_attributes_cannot_expose_nested_context ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 125 filtered out; finished in 0.01s

@@ -116,7 +116,16 @@ fn transform(value: &str, chain: &[Modifier], quicklink: bool) -> Result<String>
 }
 
 // Recognized context tokens only; unsupported placeholder types remain literal.
-fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>)>> {
+fn context_token(
+    gap: &str,
+) -> Result<
+    Option<(
+        usize,
+        &str,
+        Vec<Modifier>,
+        Option<crate::date_offsets::Offset>,
+    )>,
+> {
     for name in ["date", "time", "clipboard", "uuid"] {
         let prefix = format!("{{{name}");
         if let Some(rest) = gap.strip_prefix(&prefix) {
@@ -127,12 +136,51 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>)>> {
                 continue;
             }
             let trimmed = rest.trim_start();
-            if !trimmed.starts_with('}') && !trimmed.starts_with('|') {
+            let mut cursor = gap.len() - trimmed.len();
+            let mut offset = None;
+            if matches!(name, "date" | "time") && trimmed.starts_with("offset") {
+                let after = &trimmed["offset".len()..];
+                if !after.starts_with('=') {
+                    continue;
+                }
+                cursor += "offset=".len();
+                let value = if gap[cursor..].starts_with('"') {
+                    cursor += 1;
+                    let end = gap[cursor..]
+                        .find(['"', '}'])
+                        .context("Unclosed date/time offset")?
+                        + cursor;
+                    if gap.as_bytes()[end] != b'"' {
+                        bail!("Unclosed date/time offset");
+                    }
+                    let value = &gap[cursor..end];
+                    cursor = end + 1;
+                    value
+                } else {
+                    let end = gap[cursor..]
+                        .find(|c: char| c.is_whitespace() || c == '|' || c == '}')
+                        .map(|n| cursor + n)
+                        .unwrap_or(gap.len());
+                    let value = &gap[cursor..end];
+                    cursor = end;
+                    value
+                };
+                let tail = gap[cursor..].trim_start();
+                if tail.starts_with("offset=") {
+                    bail!("Duplicate date/time offset");
+                }
+                if !tail.starts_with('}') && !tail.starts_with('|') {
+                    if tail.is_empty() {
+                        bail!("Unclosed date/time offset");
+                    }
+                    continue;
+                }
+                offset = Some(crate::date_offsets::Offset::parse(value)?);
+            } else if !trimmed.starts_with('}') && !trimmed.starts_with('|') {
                 continue;
             }
-            let mut cursor = prefix.len();
             let chain = modifiers(gap, &mut cursor)?;
-            return Ok(Some((cursor, name, chain)));
+            return Ok(Some((cursor, name, chain, offset)));
         }
     }
     Ok(None)
@@ -267,7 +315,44 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
             modifiers: chain,
         });
     }
+    reject_nested_unsupported_dates(template, &tokens)?;
     Ok((arguments, tokens))
+}
+
+// Unsupported date attributes remain literal. Reject nested braces rather than
+// allowing their contents to acquire clipboard or clock context as separate tokens.
+fn reject_nested_unsupported_dates(template: &str, tokens: &[Token]) -> Result<()> {
+    let mut cursor = 0;
+    let mut token_index = 0;
+    while let Some(relative) = template[cursor..].find('{') {
+        cursor += relative;
+        while token_index < tokens.len() && tokens[token_index].range.start < cursor {
+            token_index += 1;
+        }
+        if let Some(token) = tokens
+            .get(token_index)
+            .filter(|token| token.range.start == cursor)
+        {
+            cursor = token.range.end;
+            token_index += 1;
+            continue;
+        }
+        let rest = &template[cursor..];
+        let candidate = ["{date", "{time"].iter().any(|prefix| {
+            rest.strip_prefix(prefix)
+                .is_some_and(|tail| tail.starts_with(char::is_whitespace))
+        });
+        if candidate && context_token(rest)?.is_none() {
+            if rest[1..]
+                .find(['{', '}'])
+                .is_some_and(|end| rest.as_bytes()[end + 1] == b'{')
+            {
+                bail!("Nested placeholders in unsupported date/time attributes are not supported");
+            }
+        }
+        cursor += 1;
+    }
+    Ok(())
 }
 
 /// Distinct arguments in first-occurrence order. Repeated names share one input.
@@ -355,7 +440,7 @@ fn snippet_template_uses_any(template: &str, needles: &[&str]) -> Result<bool> {
         let mut at = 0;
         while let Some(offset) = gap[at..].find('{') {
             at += offset;
-            if let Some((len, name, _)) = context_token(&gap[at..])? {
+            if let Some((len, name, _, _)) = context_token(&gap[at..])? {
                 if needles
                     .iter()
                     .any(|needle| *needle == format!("{{{name}}}"))
@@ -461,17 +546,23 @@ fn render_gap(
     while let Some(start) = gap.find('{') {
         append_snippet(result, &gap[..start], bounded, intermediate)?;
         gap = &gap[start..];
-        if let Some((len, name, chain)) = context_token(gap)? {
+        if let Some((len, name, chain, offset)) = context_token(gap)? {
             let uuid;
-            let value = match name {
-                "date" => date,
-                "time" => time,
-                "clipboard" => clipboard.context("clipboard text is unavailable")?,
-                "uuid" => {
-                    uuid = uuid::Uuid::new_v4().to_string().to_uppercase();
-                    &uuid
+            let shifted;
+            let value = if let Some(offset) = offset {
+                shifted = offset.apply(date, time, name == "date")?;
+                &shifted
+            } else {
+                match name {
+                    "date" => date,
+                    "time" => time,
+                    "clipboard" => clipboard.context("clipboard text is unavailable")?,
+                    "uuid" => {
+                        uuid = uuid::Uuid::new_v4().to_string().to_uppercase();
+                        &uuid
+                    }
+                    _ => unreachable!(),
                 }
-                _ => unreachable!(),
             };
             append_snippet(
                 result,
@@ -907,7 +998,7 @@ impl crate::Store {
                 at = argument.range.end;
                 continue;
             }
-            if let Some((len, _, _)) = context_token(&result[at..])? {
+            if let Some((len, _, _, _)) = context_token(&result[at..])? {
                 if crosses(&(at..at + len)) {
                     bail!("Snippet substitution formed a template token across a boundary");
                 }
@@ -937,6 +1028,145 @@ mod tests {
                 target: body.into(),
             })
             .unwrap();
+    }
+
+    #[test]
+    fn date_time_offsets_apply_sequentially_and_preserve_literal_values() {
+        let template = r#"{date offset="+1M +1y -2d"} {time offset="+3h +30m"} {date offset=-3d} {argument name="x"}"#;
+        let value = r#"{date offset="+1d"}"#.to_string();
+        assert_eq!(
+            render_snippet_copy(template, &[value.clone()], "2024-01-31", "22:45:00", None)
+                .unwrap(),
+            format!("2025-02-26 02:15:00 2024-01-28 {value}")
+        );
+        assert_eq!(
+            render_snippet_copy(
+                r#"{date offset="+1y"}"#,
+                &[],
+                "2024-02-29",
+                "00:00:00",
+                None
+            )
+            .unwrap(),
+            "2025-02-28"
+        );
+        assert_eq!(
+            render_snippet_copy(
+                r#"{date offset="-1m"} {time offset="-1m"}"#,
+                &[],
+                "2024-01-01",
+                "00:00:00",
+                None
+            )
+            .unwrap(),
+            "2023-12-31 23:59:00"
+        );
+        assert_eq!(
+            render_snippet_copy("{date} {time}", &[], "fake date", "fake time", None).unwrap(),
+            "fake date fake time"
+        );
+    }
+
+    #[test]
+    fn date_time_offset_validation_and_unknown_attributes() {
+        for bad in [
+            r#"{date offset=""}"#,
+            r#"{date offset="1d"}"#,
+            r#"{date offset="+1D"}"#,
+            r#"{date offset="+1s"}"#,
+            r#"{date offset="+1d" offset="+2d"}"#,
+            r#"{date offset="+1d}"#,
+            "{date offset=+1d",
+            r#"{time offset="+999999999999999999999999999999h"}"#,
+            r#"{date offset="+1000001d"}"#,
+        ] {
+            assert!(
+                render_snippet_copy(bad, &[], "2024-01-01", "00:00:00", None).is_err(),
+                "{bad}"
+            );
+        }
+        let too_many = format!("{{date offset=\"{}\"}}", vec!["+1d"; 33].join(" "));
+        assert!(render_snippet_copy(&too_many, &[], "2024-01-01", "00:00:00", None).is_err());
+        assert!(render_snippet_copy(
+            r#"{date offset="+1000000y"}"#,
+            &[],
+            "2024-01-01",
+            "00:00:00",
+            None
+        )
+        .is_err());
+        let unsupported = r#"{date offset="+1d" format="yyyy"} {time locale="en"}"#;
+        assert_eq!(
+            render_snippet_copy(unsupported, &[], "bad", "bad", None).unwrap(),
+            unsupported
+        );
+        assert!(!snippet_template_uses_clock(unsupported).unwrap());
+        assert!(snippet_template_uses_clock(r#"{date offset="+1d"}"#).unwrap());
+        assert!(
+            !snippet_template_uses_clock(r#"{argument default="{date offset=\"+1d\"}"}"#).unwrap()
+        );
+    }
+
+    #[test]
+    fn unsupported_date_attributes_cannot_expose_nested_context() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for template in [
+            r#"{date format="{clipboard}"}"#,
+            r#"{date offset="+1d" format="{clipboard}"}"#,
+            r#"{time format="{argument name=\"x\"}"}"#,
+        ] {
+            assert!(
+                snippet_template_uses_clipboard(template).is_err(),
+                "{template}"
+            );
+            assert!(snippet_template_uses_clock(template).is_err(), "{template}");
+            assert!(
+                render_snippet_copy(template, &[], "2024-01-01", "00:00:00", None).is_err(),
+                "{template}"
+            );
+            let prepared = store.prepare_snippet(template).unwrap();
+            assert!(prepared.uses_clipboard().is_err(), "{template}");
+            assert!(
+                prepared
+                    .render_copy(&[], "2024-01-01", "00:00:00", None)
+                    .is_err(),
+                "{template}"
+            );
+        }
+        let malformed = r#"{date offset="+1d} {date offset="+2d"}"#;
+        assert!(snippet_template_uses_clock(malformed).is_err());
+        assert!(render_snippet_copy(malformed, &[], "2024-01-01", "00:00:00", None).is_err());
+        let spaced = "{date offset =+1d}";
+        assert_eq!(
+            render_snippet_copy(spaced, &[], "bad", "bad", None).unwrap(),
+            spaced
+        );
+        add_snippet(&store, "1", "child", r#"{date format="{clipboard}"}"#);
+        assert!(store.prepare_snippet(r#"{snippet name="child"}"#).is_err());
+    }
+
+    #[test]
+    fn date_offset_reference_modifiers_and_seams() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(
+            &store,
+            "1",
+            "child",
+            r#"{date offset="+1M" | json-stringify}"#,
+        );
+        let p = store
+            .prepare_snippet(r#"{snippet name="child" | uppercase}"#)
+            .unwrap();
+        assert!(p.uses_clock().unwrap());
+        assert_eq!(
+            p.render_expansion(&[], "2024-01-31", "00:00:00", None)
+                .unwrap(),
+            "\"2024-02-29\""
+        );
+        add_snippet(&store, "2", "part", "te offset=+1d}");
+        assert!(store
+            .prepare_snippet(r#"{da{snippet name="part"}"#)
+            .is_err());
     }
 
     #[test]

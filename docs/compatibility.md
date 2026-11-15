@@ -10,6 +10,26 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Date/time offsets (partial R3)
+
+Both snippet-copy clients and macOS keyword expansion support signed `offset`
+attributes on existing date/time tokens, including referenced children and pipe
+modifiers. Units are `m`, `h`, `d`, `M`, `y`; quoted multiple terms and unquoted
+single terms are supported. A render uses one local clock snapshot. Inserted
+arguments and defaults remain literal, with existing clipboard privacy gates.
+
+Arithmetic is checked and applies terms in order to the local wall calendar,
+clamping month/year changes to valid days. The 32-term / 1,000,000 magnitude
+limits, arithmetic and errors are XCast policies pending native comparison.
+Unknown attributes without nested braces keep the token literal, including
+`offset =`; unsupported attributes containing braces fail before context reads.
+Only `offset=` is recognized. Custom formats/locales and
+`datetime`/`day` remain open, as do system-preference defaults and time-zone/DST
+semantics. See [reference and checks](evidence/2026-11-14-r3-date-offsets/README.md).
+Linux isolated GUI checks passed for offset copy and failure preservation.
+Native macOS interaction and Windows verification remain open. Local use is
+account-free.
+
 ### 2026-11-14 — Referenced snippet modifiers (partial R3)
 
 Both snippet-copy clients and macOS keyword expansion now support chains such as
@@ -55,7 +75,7 @@ These are provisional XCast policies pending native comparison, not established
 Raycast edge behavior. See [reference and checks](evidence/2026-11-14-r3-placeholder-modifiers/README.md).
 
 The subsequent reference-modifier slice above extends snippet workflows.
-Date/time attributes, other Quicklink dynamic tokens and AI Command modifiers remain open. Local use stays account-free; storage and
+Custom date/time formats/locales, other Quicklink dynamic tokens and AI Command modifiers remain open. Local use stays account-free; storage and
 extension permissions are unchanged. Native macOS GUI/insertion and Windows
 acceptance remain open; Windows stays open by user choice.
 

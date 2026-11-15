@@ -127,6 +127,36 @@ mod tests {
             .unwrap_err().to_string().contains("not supported"));
     }
     #[test]
+    fn offsets_share_one_clock_and_apply_sequential_calendar_math() {
+        let mut calls = 0;
+        let result = render_template(
+            r#"{date offset="+2y +5M"} {time offset="+3h +30m"} {date offset=-3d}"#,
+            &[],
+            || { calls += 1; Ok(("2026-01-31".into(), "23:45:00".into())) },
+        ).unwrap();
+        assert_eq!(result, "2028-06-30 03:15:00 2026-01-28");
+        assert_eq!(calls, 1);
+    }
+    #[test]
+    fn referenced_offsets_use_the_prepared_snapshot_and_outer_modifier() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "offset-child".into(), kind: xcast_core::EntryKind::Snippet, title: "Offset child".into(), subtitle: String::new(), target: r#"day {date offset=-3d}"#.into() };
+        store.upsert(&child).unwrap();
+        let (snapshot, _) = prepare(&store, r#"{snippet name="Offset child" | uppercase}"#).unwrap();
+        child.target = "changed".into();
+        store.upsert(&child).unwrap();
+        assert_eq!(render_with_clock(&snapshot, &[], || Ok(("2026-01-31".into(), "00:00:00".into()))).unwrap(), "DAY 2026-01-28");
+    }
+    #[test]
+    fn offset_tokens_in_arguments_are_literal_and_errors_produce_no_output() {
+        let literal = r#"{date offset="+2y"}"#;
+        let template = r#"{argument name="x" default="{date offset=+2y}"}"#;
+        assert_eq!(render_template(template, &[String::new()], || panic!("default is literal")).unwrap(), "{date offset=+2y}");
+        assert_eq!(render_template("{argument}", &[literal.into()], || panic!("argument is literal")).unwrap(), literal);
+        assert!(render_template(r#"before {date offset="+2q"} after"#, &[], || panic!("invalid offset must fail before clock")).is_err());
+        assert!(render_template(r#"{date offset="+2y"} {clipboard}"#, &[], || panic!("clipboard must fail before clock")).unwrap_err().to_string().contains("not supported"));
+    }
+    #[test]
     fn native_clock_has_valid_calendar_and_time_fields() {
         let (date, time) = local_clock().unwrap();
         let date: Vec<_> = date.split('-').map(|part| part.parse::<u32>().unwrap()).collect();

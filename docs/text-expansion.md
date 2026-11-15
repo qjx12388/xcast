@@ -137,6 +137,7 @@ therefore open.
 | Argument `options` choices | Choice form; native insertion unverified | Choice form; native GUI unverified | Choice form; Linux isolated GUI checked, Windows unverified |
 | Pipe modifiers on arguments and simple date/time/clipboard/UUID tokens | Shared transforms; native insertion unverified | Shared transforms; native GUI unverified | Shared transforms; clipboard still unsupported |
 | `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
+| Date/time `offset` attribute | Shared checked calendar arithmetic; native insertion unverified | Shared arithmetic; native GUI unverified | Shared arithmetic; Linux isolated GUI checked, Windows unverified |
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
 | `{snippet name="Name"}` | Resolves a uniquely named leaf before validation | Resolves a uniquely named leaf before prompting/copy | Resolves a uniquely named leaf before prompting/copy |
@@ -164,6 +165,28 @@ saving a template, then strictly validates the final HTTP(S) URL before opening;
 its preferred-application restriction remains. See [Quicklink argument checks](evidence/2026-11-14-r3-quicklink-arguments/README.md).
 Placeholder support is restricted to the listed body/target paths; snippet names
 and keywords are not templates.
+
+Date/time tokens also accept a signed `offset`, for example
+`{date offset="+2y +5M"}` or `{time offset=+3h}`. Supported units are
+case-sensitive: `m` minutes, `h` hours, `d` days, `M` months and `y` years.
+XCast accepts quoted whitespace-separated terms or one unquoted term, each a
+sign followed immediately by decimal integer digits and a unit. It applies at
+most 32 terms in textual order, each with magnitude at most 1,000,000. Checked
+local wall-calendar arithmetic carries hours/minutes across midnight and clamps
+month/year changes to the last valid day. It does not resolve time-zone or DST
+transitions; this arithmetic and the limits are provisional XCast policies.
+All tokens in a rendering use the same captured local date/time. Pipe transforms
+run after the offset, and reference transforms run after child rendering.
+
+Recognized offset tokens with malformed or empty values, duplicates or overflow
+fail without a copy. Unknown attributes without nested braces, including
+`format`, `locale` and `offset =`,
+keep the unsupported token literal; only `offset=` is recognized. Unsupported
+date/time attributes containing braces fail before clock or clipboard reads.
+XCast does not apply an offset while ignoring another attribute. `{datetime}`,
+`{day}`, custom patterns, locale selection and system-preference default formats
+remain open. Plain `{date}` and `{time}` keep their existing fixed formats.
+See [the official reference and bounded checks](evidence/2026-11-14-r3-date-offsets/README.md).
 
 Arguments and the supported simple snippet context tokens accept `uppercase`,
 `lowercase`, `trim`, `percent-encode`, `json-stringify` and `raw` in pipe chains,

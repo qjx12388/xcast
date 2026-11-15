@@ -283,6 +283,31 @@ mod tests {
         assert_eq!(render_prepared(&prepared, &[String::new()], true).unwrap(), "{CLIPBOARD}");
     }
     #[test]
+    fn keyword_snapshot_preserves_date_offsets_and_reference_modifiers() {
+        let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
+        let mut child = xcast_core::Entry { id: "clock".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Clock".into(), subtitle: String::new(),
+            target: r#"{date offset="+1M"} {time offset="+30m"}"#.into() };
+        store.upsert(&child).unwrap();
+        let parent = xcast_core::Entry { id: "parent".into(), kind: xcast_core::EntryKind::Snippet,
+            title: "Parent".into(), subtitle: String::new(),
+            target: r#"{snippet name="Clock" | json-stringify}"#.into() };
+        store.upsert(&parent).unwrap();
+        store.set_snippet_keyword("parent", ";clock").unwrap();
+        let records = store.snippet_expansions().unwrap();
+        let record = records.iter().find(|record| record.keyword == ";clock").unwrap();
+        assert!(record.requires_render);
+        let prepared = record.prepared.as_ref().unwrap();
+        assert!(prepared.uses_clock().unwrap());
+        assert!(!prepared.uses_clipboard().unwrap());
+        assert_eq!(prepared.render_expansion(&[], "2024-01-31", "23:45:00", None).unwrap(), "\"2024-02-29 00:15:00\"");
+        child.target = r#"{date offset="+2M"} {time offset="+30m"}"#.into();
+        store.upsert(&child).unwrap();
+        let updated = store.snippet_expansions().unwrap();
+        assert_ne!(record.revision, updated[0].revision);
+        assert_eq!(prepared.render_expansion(&[], "2024-01-31", "23:45:00", None).unwrap(), "\"2024-02-29 00:15:00\"");
+    }
+    #[test]
     fn interactive_requests_are_not_lost_and_replies_are_framed() {
         let (sender, events) = mpsc::channel();
         let mut expander = Expander::default();
