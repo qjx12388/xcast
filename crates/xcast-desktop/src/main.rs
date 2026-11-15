@@ -743,30 +743,14 @@ fn argument_target(entry: &Entry, values: &[String]) -> Result<String> {
     if entry.kind == EntryKind::Snippet {
         return text_expansion::render_copy(&entry.target, values);
     }
+    if entry.kind == EntryKind::Quicklink {
+        return xcast_core::render_quicklink_arguments(&entry.target, values);
+    }
     let fields = parse_arguments(&entry.target)?;
     if fields.len() != values.len() {
         bail!("Argument count mismatch");
     }
-    let values = if entry.kind == EntryKind::Quicklink {
-        const COMPONENT: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
-            .remove(b'-')
-            .remove(b'.')
-            .remove(b'_')
-            .remove(b'~');
-        values
-            .iter()
-            .zip(&fields)
-            .map(|(value, field)| {
-                Ok(
-                    percent_encoding::utf8_percent_encode(field.resolved_value(value)?, COMPONENT)
-                        .to_string(),
-                )
-            })
-            .collect::<Result<Vec<_>>>()?
-    } else {
-        values.to_vec()
-    };
-    substitute_arguments(&entry.target, &values)
+    substitute_arguments(&entry.target, values)
 }
 
 /// Convert Raycast command argument declarations into the launcher's existing
@@ -2406,6 +2390,21 @@ mod action_tests {
         assert_eq!(entry.target, original);
         assert!(super::argument_target(&entry, &["".into(), "".into()]).is_err());
         assert!(super::argument_target(&entry, &[]).is_err());
+    }
+
+    #[test]
+    fn quicklink_arguments_limit_distinct_names_but_allow_repeats() {
+        let mut entry = xcast_core::Entry {
+            id: "link:test".into(), kind: xcast_core::EntryKind::Quicklink,
+            title: "Test".into(), subtitle: String::new(),
+            target: r#"https://example.com/{argument name="a"}/{argument name="b"}/{argument name="c"}/{argument name="a"}"#.into(),
+        };
+        assert_eq!(xcast_core::parse_quicklink_arguments(&entry.target).unwrap().len(), 3);
+        assert_eq!(super::argument_target(&entry, &["one".into(), "two".into(), "three".into()]).unwrap(),
+            "https://example.com/one/two/three/one");
+        entry.target.push_str(r#"/{argument name="d"}"#);
+        assert!(xcast_core::parse_quicklink_arguments(&entry.target).is_err());
+        assert!(super::argument_target(&entry, &["one".into(), "two".into(), "three".into(), "four".into()]).is_err());
     }
 
     #[test]
@@ -9073,6 +9072,9 @@ impl Launcher {
                 {
                     bail!("Quicklink URL must start with https:// or http://");
                 }
+                if *kind == EntryKind::Quicklink {
+                    xcast_core::parse_quicklink_arguments(&value)?;
+                }
                 let kind = *kind;
                 let name = name.clone();
                 let id = id.clone().unwrap_or_else(|| {
@@ -9453,6 +9455,8 @@ impl Launcher {
         ) {
             let fields = if entry.kind == EntryKind::ScriptCommand {
                 script_commands::load(&self.store, &entry)?.fields
+            } else if entry.kind == EntryKind::Quicklink {
+                xcast_core::parse_quicklink_arguments(&entry.target)?
             } else {
                 parse_arguments(&entry.target)?
             };
@@ -12764,6 +12768,7 @@ fn main() -> Result<()> {
                 if !(target.starts_with("https://") || target.starts_with("http://")) {
                     bail!("quicklink must start with https:// or http://");
                 }
+                xcast_core::parse_quicklink_arguments(target)?;
                 store.upsert(&Entry {
                     id: format!("link:{}", args[1]),
                     kind: EntryKind::Quicklink,

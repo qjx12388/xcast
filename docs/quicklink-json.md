@@ -45,8 +45,9 @@ an unsupported-application error rather than opening in a different application.
 
 Import accepts literal paths, deeplinks and template text for preservation.
 **Import success does not establish launch support.** Current portable launch
-supports validated HTTP(S) URLs, not filesystem paths, deeplinks or full dynamic
-placeholders. macOS supports its existing named argument substitutions and
+supports validated HTTP(S) URLs with [ordinary argument prompts](evidence/2026-11-14-r3-quicklink-arguments/README.md), not filesystem paths, deeplinks or full dynamic
+placeholders. Both clients support required/default/repeated arguments and URL
+component encoding; choice options and modifiers remain open. macOS supports
 preferred application dispatch; paths, other placeholders and application
 resolution are not verified by these transfer checks. The review warns about
 these limitations. The preset Quicklink library and active-tab autofill remain

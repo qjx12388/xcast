@@ -10,6 +10,22 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Ordinary Quicklink arguments (partial R3)
+
+Both clients share argument parsing and one-pass RFC 3986 component encoding
+for required values, defaults and repeated named inputs, with at most three
+distinct arguments. Portable launch now collects values in an Open/Cancel form;
+render/open errors retain inputs, and only successful open records usage.
+Editing validates template syntax; portable editing validates a rendered probe
+while final opening validates the rendered HTTP(S) URL separately. Stored targets
+remain unchanged, inserted values remain literal and Open With stays unsupported
+in the portable client. No account or extension permission change is required.
+
+See [reference, checks and platform gates](evidence/2026-11-14-r3-quicklink-arguments/README.md).
+The default encoding character set and exact native parsing remain unverified.
+Choice options, modifiers, selected-text hotkeys and non-argument dynamic tokens
+remain open, as do native macOS/Windows acceptance for this slice.
+
 ### 2026-11-14 — Leaf snippet references (partial R3)
 
 Both clients resolve `{snippet name="Name"}` before snippet argument prompts

@@ -145,6 +145,58 @@ pub fn parse_arguments(template: &str) -> Result<Vec<Argument>> {
     Ok(parse(template)?.0)
 }
 
+/// Parse up to three distinct Quicklink arguments in first-occurrence order.
+pub fn parse_quicklink_arguments(template: &str) -> Result<Vec<Argument>> {
+    let arguments = parse_arguments(template)?;
+    if arguments.len() > 3 {
+        bail!("Quicklinks support at most three distinct arguments");
+    }
+    Ok(arguments)
+}
+
+/// Substitute original argument tokens, percent-encoding each resolved value as UTF-8.
+pub fn render_quicklink_arguments(template: &str, values: &[String]) -> Result<String> {
+    let (arguments, tokens) = parse(template)?;
+    if arguments.len() > 3 {
+        bail!("Quicklinks support at most three distinct arguments");
+    }
+    if arguments.len() != values.len() {
+        bail!(
+            "Expected {} arguments, got {}",
+            arguments.len(),
+            values.len()
+        );
+    }
+    let encoded = arguments
+        .iter()
+        .zip(values)
+        .map(|(argument, value)| {
+            let value = argument.resolved_value(value)?;
+            let mut result = String::new();
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            for byte in value.bytes() {
+                if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+                    result.push(byte as char);
+                } else {
+                    result.push('%');
+                    result.push(HEX[(byte >> 4) as usize] as char);
+                    result.push(HEX[(byte & 15) as usize] as char);
+                }
+            }
+            Ok(result)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut result = String::new();
+    let mut cursor = 0;
+    for token in tokens {
+        result.push_str(&template[cursor..token.range.start]);
+        result.push_str(&encoded[token.index]);
+        cursor = token.range.end;
+    }
+    result.push_str(&template[cursor..]);
+    Ok(result)
+}
+
 /// Replace original tokens once. Values are never interpreted as new templates;
 /// callers must encode values first when substituting into a URL.
 pub fn substitute_arguments(template: &str, values: &[String]) -> Result<String> {
@@ -610,6 +662,43 @@ mod tests {
         ] {
             assert!(store.resolve_snippet_references(input).is_err(), "{input}");
         }
+    }
+
+    #[test]
+    fn quicklink_arguments_encode_values_and_defaults_once() {
+        let template = r#"https://example.com/%2F?q={argument name="q"}&again={argument name="q"}&d={argument name="d" default="{date} & %"}"#;
+        assert_eq!(parse_quicklink_arguments(template).unwrap().len(), 2);
+        assert_eq!(render_quicklink_arguments(template, &["京都 /?%~{argument}".into(), "".into()]).unwrap(),
+            "https://example.com/%2F?q=%E4%BA%AC%E9%83%BD%20%2F%3F%25~%7Bargument%7D&again=%E4%BA%AC%E9%83%BD%20%2F%3F%25~%7Bargument%7D&d=%7Bdate%7D%20%26%20%25");
+        assert_eq!(
+            render_quicklink_arguments("x-{argument}", &["AZaz09-._~".into()]).unwrap(),
+            "x-AZaz09-._~"
+        );
+    }
+
+    #[test]
+    fn quicklink_arguments_validate_count_required_values_and_limit() {
+        assert!(render_quicklink_arguments("{argument}", &[]).is_err());
+        assert!(render_quicklink_arguments("{argument}", &["".into()]).is_err());
+        assert!(parse_quicklink_arguments("{argument name=unquoted}").is_err());
+        assert!(render_quicklink_arguments("{argument name=unquoted}", &[]).is_err());
+        let three = "{argument}{argument}{argument}";
+        assert_eq!(parse_quicklink_arguments(three).unwrap().len(), 3);
+        assert_eq!(
+            render_quicklink_arguments(three, &["1".into(), "2".into(), "3".into()]).unwrap(),
+            "123"
+        );
+        let four = "{argument}{argument}{argument}{argument}";
+        assert!(parse_quicklink_arguments(four).is_err());
+        assert!(render_quicklink_arguments(
+            four,
+            &["1".into(), "2".into(), "3".into(), "4".into()]
+        )
+        .is_err());
+        assert_eq!(
+            render_quicklink_arguments("literal {date} %20", &[]).unwrap(),
+            "literal {date} %20"
+        );
     }
 
     #[test]

@@ -266,6 +266,12 @@ and Auto Quit. Local launch/search remains available offline.
   export. Metadata remains device-local; portable launch rejects preferred
   applications visibly and retains its HTTP(S) restrictions. See the
   [reference, checks and platform limits](evidence/2026-11-14-r3-quicklink-json/README.md).
+  The [ordinary Quicklink argument slice](evidence/2026-11-14-r3-quicklink-arguments/README.md)
+  shares value encoding across both clients, with up to three distinct inputs,
+  defaults and repeated names. Portable launch now prompts instead of forwarding
+  literal argument tokens, preserves entered values after failure, and validates
+  the final HTTP(S) URL. Choice options, modifiers and other dynamic tokens remain
+  open. Exact native parsing/encoding and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled

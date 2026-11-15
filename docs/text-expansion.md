@@ -140,10 +140,16 @@ therefore open.
 | Cursor, selection, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
 
-Quicklinks on macOS substitute named arguments with URL-component encoding;
-the other placeholders above are not evaluated there. Preview Quicklinks do not
-evaluate templates. Placeholder support is restricted to the listed body/target
-paths; snippet names and keywords are not templates.
+Both Quicklink clients prompt for up to three distinct arguments, resolve required
+values/defaults and share repeated named inputs. Each inserted value is encoded
+once as an RFC 3986 component (UTF-8 bytes, unreserved `A-Z a-z 0-9 -._~`
+retained); literal URL text is preserved. Input/default text containing tokens
+stays literal. Other dynamic placeholders, choice options and modifiers are not
+evaluated in Quicklinks. The portable client validates a rendered probe when
+saving a template, then strictly validates the final HTTP(S) URL before opening;
+its preferred-application restriction remains. See [Quicklink argument checks](evidence/2026-11-14-r3-quicklink-arguments/README.md).
+Placeholder support is restricted to the listed body/target paths; snippet names
+and keywords are not templates.
 
 The cross-platform preview (including on macOS) renders original date/time/UUID
 and argument tokens during ordinary copy, with the same literal insertion rules.

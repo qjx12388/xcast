@@ -16,27 +16,23 @@ pub fn validate_local_entry(entry: &Entry) -> Result<()> {
     ensure!(entry.target.len() <= 1024 * 1024, "Content exceeds 1 MiB");
     match entry.kind {
         EntryKind::Quicklink => {
-            ensure!(
-                entry
-                    .target
-                    .split_once("://")
-                    .is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with('/')),
-                "URL requires an authority"
-            );
-            let url = url::Url::parse(&entry.target).context("Invalid URL")?;
-            ensure!(
-                matches!(url.scheme(), "http" | "https")
-                    && url.host_str().is_some()
-                    && !entry
-                        .target
-                        .chars()
-                        .any(|c| c.is_whitespace() || c.is_control()),
-                "Quicklinks require an http:// or https:// URL without whitespace"
-            );
+            let fields = xcast_core::parse_quicklink_arguments(&entry.target)?;
+            let probe = xcast_core::render_quicklink_arguments(&entry.target, &vec!["probe".to_string(); fields.len()])?;
+            validate_quicklink_url(&probe)?;
         }
         EntryKind::Note | EntryKind::Snippet => {}
         _ => bail!("Unsupported local entry kind"),
     }
+    Ok(())
+}
+
+fn validate_quicklink_url(target: &str) -> Result<()> {
+    ensure!(target.len() <= 1024 * 1024, "Content exceeds 1 MiB");
+    ensure!(target.split_once("://").is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with('/')), "URL requires an authority");
+    let url = url::Url::parse(target).context("Invalid URL")?;
+    ensure!(matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
+        && !target.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "Quicklinks require an http:// or https:// URL without whitespace");
     Ok(())
 }
 
@@ -93,7 +89,9 @@ pub fn launch_application(entry: &Entry) -> Result<()> {
 
 pub fn open_quicklink(entry: &Entry) -> Result<()> {
     ensure!(entry.kind == EntryKind::Quicklink, "Not a quicklink");
-    validate_local_entry(entry)?;
+    ensure!(!entry.title.trim().is_empty(), "Title is required");
+    ensure!(entry.title.len() <= 1024, "Title is too long");
+    validate_quicklink_url(&entry.target)?;
     #[cfg(target_os = "windows")]
     {
         shell_open(&entry.target)
@@ -170,6 +168,21 @@ pub fn open_ai_configuration() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn quicklink_templates_and_final_targets_have_separate_validation() {
+        let mut entry = Entry { id: "q".into(), kind: EntryKind::Quicklink, title: "Search".into(), subtitle: String::new(), target: r#"https://example.test/?q={argument name="Query" default="tea & 🍵"}"#.into() };
+        assert!(validate_local_entry(&entry).is_ok());
+        assert!(validate_quicklink_url(&entry.target).is_err());
+        let rendered = xcast_core::render_quicklink_arguments(&entry.target, &[String::new()]).unwrap();
+        assert_eq!(rendered, "https://example.test/?q=tea%20%26%20%F0%9F%8D%B5");
+        assert!(validate_quicklink_url(&rendered).is_ok());
+        for invalid in [r#"https://example.test/{argument name="x""#, "https://example.test/a b", r#"javascript:{argument name="x"}"#] {
+            entry.target = invalid.into();
+            assert!(validate_local_entry(&entry).is_err(), "{invalid}");
+        }
+        assert!(validate_quicklink_url("file:///tmp/test").is_err());
+        assert!(validate_quicklink_url(&format!("https://example.test/{}", "x".repeat(1024 * 1024))).is_err());
+    }
     #[test]
     fn local_forms_reject_executable_urls_and_invalid_content() {
         let mut entry = Entry {

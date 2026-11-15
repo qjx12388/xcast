@@ -1,0 +1,7 @@
+e1e9c5cf8255c9f680445dd15d723945beced5f9d9b2bc203fae8155b0d11307  /target/release/xcast-launcher
+PASS: required validation; encoded repeated input and Unicode default; failed opener retains fields; retry records one use and template unchanged
+PASS: cancel does not open or record usage
+PASS: Fixture Four does not open or record usage
+PASS: Fixture Malformed does not open or record usage
+PASS: Fixture Bad URL does not open or record usage
+PASS: Fixture Application does not open or record usage

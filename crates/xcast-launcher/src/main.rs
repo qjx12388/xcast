@@ -616,52 +616,34 @@ impl Launcher {
             cx.notify();
             return;
         }
-        if let Err(error) = check_quicklink_application(&self.store, &entry) {
-            self.status = error.to_string(); cx.notify(); return;
-        }
-        if self.launching {
-            return;
-        }
-        if matches!(entry.kind, EntryKind::Application | EntryKind::Quicklink) {
-            self.launching = true;
-            let task_entry = entry.clone();
-            let task = cx.background_executor().spawn(async move {
-                if task_entry.kind == EntryKind::Application {
-                    xcast_launcher::launch_application(&task_entry)
-                } else {
-                    xcast_launcher::open_quicklink(&task_entry)
-                }
-            });
-            cx.spawn_in(window, async move |this, cx| {
-                let result = task.await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    this.launching = false;
-                    match result {
-                        Ok(()) => {
-                            if let Err(error) = this.store.record_launcher_use(&entry.id) {
-                                this.status = error.to_string();
-                            }
-                            window.minimize_window();
-                        }
-                        Err(error) => this.status = error.to_string(),
-                    }
-                    this.refresh(cx);
-                });
-            })
-            .detach();
-        } else if entry.kind == EntryKind::Snippet {
+        if self.launching { return; }
+        if entry.kind == EntryKind::Application {
+            self.launch_entry(entry, false, window, cx);
+        } else if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
             self.status.clear();
-            match snippet::prepare(&self.store, &entry.target) {
+            let prepared = if entry.kind == EntryKind::Quicklink {
+                check_quicklink_application(&self.store, &entry).and_then(|_| {
+                    xcast_core::parse_quicklink_arguments(&entry.target).map(|fields| (entry.target.clone(), fields))
+                })
+            } else { snippet::prepare(&self.store, &entry.target) };
+            match prepared {
                 Ok((resolved_target, arguments)) if arguments.is_empty() => {
-                    match snippet::render(&resolved_target, &[]) {
-                        Ok(value) => self.copy_snippet(&entry, value, cx),
-                        Err(error) => self.status = error.to_string(),
+                    if entry.kind == EntryKind::Quicklink {
+                        match xcast_core::render_quicklink_arguments(&resolved_target, &[]) {
+                            Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, false, window, cx); }
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    } else {
+                        match snippet::render(&resolved_target, &[]) {
+                            Ok(value) => self.copy_snippet(&entry, value, cx),
+                            Err(error) => self.status = error.to_string(),
+                        }
                     }
                 }
                 Ok((resolved_target, arguments)) => {
                     let fields: Vec<_> = arguments.into_iter().map(|argument| {
                         let input = cx.new(TextInput::new);
-                        input.update(cx, |input, cx| input.set_placeholder(&argument.placeholder, cx));
+                        input.update(cx, |input, cx| input.set_placeholder(if argument.placeholder.is_empty() { &argument.name } else { &argument.placeholder }, cx));
                         (argument, input)
                     }).collect();
                     if let Some((_, input)) = fields.first() { window.focus(&input.focus_handle(cx)); }
@@ -677,6 +659,34 @@ impl Launcher {
             }
         }
         self.refresh(cx);
+    }
+
+    fn launch_entry(&mut self, entry: Entry, from_form: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.launching { return; }
+        if let Err(error) = check_quicklink_application(&self.store, &entry) {
+            self.status = error.to_string(); cx.notify(); return;
+        }
+        self.launching = true;
+        let task_entry = entry.clone();
+        let task = cx.background_executor().spawn(async move {
+            if task_entry.kind == EntryKind::Application { xcast_launcher::launch_application(&task_entry) }
+            else { xcast_launcher::open_quicklink(&task_entry) }
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.launching = false;
+                match result {
+                    Ok(()) => {
+                        if from_form { this.snippet_arguments = None; window.focus(&this.input.focus_handle(cx)); }
+                        if let Err(error) = this.store.record_launcher_use(&entry.id) { this.status = error.to_string(); }
+                        window.minimize_window();
+                    }
+                    Err(error) => this.status = error.to_string(),
+                }
+                this.refresh(cx);
+            });
+        }).detach();
     }
 
     fn choose_snippet_import(&mut self, kind: TransferKind, window: &mut Window, cx: &mut Context<Self>) {
@@ -831,6 +841,7 @@ impl Launcher {
     }
 
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if self.launching && self.snippet_arguments.is_some() { return; }
         let snippet_selection = if matches!(action, Action::Cancel) { self.snippet_arguments.as_ref().map(|form| form.entry.id.clone()) } else { None };
         let selected_ai = self.emoji_picker && self.emoji_ai_showing && self.selected >= self.emoji_local_count;
         let pinned_id = if matches!(action, Action::EmojiPin) || (matches!(action, Action::Save | Action::Cancel) && self.emoji_keyword_editor.is_some()) {
@@ -1025,11 +1036,16 @@ impl Launcher {
                 Action::Save => {
                     if let Some(form) = &self.snippet_arguments {
                         let values: Vec<_> = form.fields.iter().map(|(_, input)| input.read(cx).text().to_owned()).collect();
-                        let value = snippet::render(&form.resolved_target, &values)?;
-                        let entry = form.entry.clone();
-                        self.copy_snippet(&entry, value, cx);
-                        self.snippet_arguments = None;
-                        window.focus(&self.input.focus_handle(cx));
+                        let mut entry = form.entry.clone();
+                        if entry.kind == EntryKind::Quicklink {
+                            entry.target = xcast_core::render_quicklink_arguments(&form.resolved_target, &values)?;
+                            self.launch_entry(entry, true, window, cx);
+                        } else {
+                            let value = snippet::render(&form.resolved_target, &values)?;
+                            self.copy_snippet(&entry, value, cx);
+                            self.snippet_arguments = None;
+                            window.focus(&self.input.focus_handle(cx));
+                        }
                     } else if let Some(editor) = &self.emoji_keyword_editor {
                         let mut preferences = self.store.emoji_preferences()?;
                         let value = editor.input.read(cx).text().trim();
@@ -1478,7 +1494,7 @@ impl Render for Launcher {
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or("")))); }
                         }
                         TransferItems::Quicklinks(items) => {
-                            view = view.child(format!("Review {} quicklinks", items.len())).child("Only HTTP(S) URLs can be opened here. Dynamic placeholders and Open With are not supported by this launcher; icon and application metadata are retained.");
+                            view = view.child(format!("Review {} quicklinks", items.len())).child("Only HTTP(S) URLs can be opened here. Argument placeholders are supported; other dynamic placeholders and Open With are not supported by this launcher. Icon and application metadata are retained.");
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Link: {}", item.link)).child(format!("Icon: {}", item.icon_name.as_deref().unwrap_or(""))).child(format!("Open With: {}", item.open_with.as_deref().unwrap_or("")))); }
                         }
                     }
@@ -1502,7 +1518,7 @@ impl Render for Launcher {
                 };
                 view = view.child(label).child(input.clone());
             }
-            content = content.child(view.child(div().flex().gap_2().child(self.button("Copy", Action::Save, cx)).child(self.button("Cancel", Action::Cancel, cx))));
+            content = content.child(view.child(div().flex().gap_2().child(self.button(if form.entry.kind == EntryKind::Quicklink { "Open" } else { "Copy" }, Action::Save, cx)).child(self.button("Cancel", Action::Cancel, cx))));
         } else if let Some(editor) = &self.emoji_keyword_editor {
             content = content.child(div().id("emoji-keyword-editor").flex_1().p_4().flex().flex_col().gap_3()
                 .child(format!("{}: {}", i18n::text("Custom Keywords"), editor.title))
@@ -1849,7 +1865,7 @@ impl Render for Launcher {
                 } else if self.snippet_transfer.is_some() {
                     "Ctrl+Enter · Continue   Esc · Cancel".to_string()
                 } else if self.snippet_arguments.is_some() {
-                    format!("Tab / Shift+Tab   Enter · {}   Esc · {}", i18n::text("Copy"), i18n::text("Cancel"))
+                    format!("Tab / Shift+Tab   Enter · {}   Esc · {}", i18n::text(if self.snippet_arguments.as_ref().is_some_and(|form| form.entry.kind == EntryKind::Quicklink) { "Open" } else { "Copy" }), i18n::text("Cancel"))
                 } else if self.emoji_picker {
                     format!("{}\n{}\n{} · {}   {} · {}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"), if cfg!(target_os = "macos") { "Ctrl+Cmd+C" } else { "Ctrl+Shift+C" }, i18n::text("Copy All Emojis from Section"), if cfg!(target_os = "macos") { "Cmd+S" } else { "Ctrl+S" }, i18n::text("Save as Snippet"))
                 } else { format!(
