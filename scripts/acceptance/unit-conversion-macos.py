@@ -241,7 +241,19 @@ CASES = [('length', '1 mi to km', '1.609344 km'), ('mass', '2 lb to kg', '0.9071
          ('compound-sum', 'sum(3 m/s, 2 m/s)', '5 m/s'),
          ('compound-average', 'avg(3 m/s, 2 m/s)', '2.5 m/s'),
          ('compound-minimum', 'min(3 m/s, 2 m/s)', '2 m/s'),
-         ('compound-round', 'round(3.2 m/s)', '3 m/s')]
+         ('compound-round', 'round(3.2 m/s)', '3 m/s'),
+         ('compound-add-chain', '1 m/s + 2 m/s + 3 m/s', '6 m/s'),
+         ('compound-add-mixed', '1 m/s + 2 km/h + 3 mph', '2.8966755556 m/s'),
+         ('compound-add-precedence', '1 m/s + 2 m/s * 3', '7 m/s'),
+         ('compound-add-parentheses', '(1 m/s + 2 m/s) * 3', '9 m/s'),
+         ('compound-add-sum', 'sum(1 m/s, 2 km/h, 3 mph)', '2.8966755556 m/s'),
+         ('compound-small-scientific', '0.0000001 m/s to km/h', '3.6e-7 km/h'),
+         ('compound-tera', '1000000000000 m/s', '1T m/s'),
+         ('compound-peta', '1000000000000000 m/s', '1P m/s'),
+         ('compound-cutoff-exact', '100000000000000000 m/s', '100P m/s'),
+         ('compound-cutoff-above', '100000000000000000.1 m/s', '1e17 m/s'),
+         ('compound-cutoff-negative', '-100000000000000001 m/s', '-1e17 m/s'),
+         ('compound-horsepower-regression', '100000000000000000000 watt to horsepower', '1.3410220896e17 hp')]
 
 INVALID_CASES = [
     ('expanded-invalid-asin', 'asin(1.1)'),
@@ -289,6 +301,9 @@ INVALID_CASES = [
     ('chemistry-invalid-unbalanced', 'molar mass H2O)'),
     ('compound-divide-zero', '3 m/s / 0'),
     ('compound-density-rejected', '3 kg/m³ * 2'),
+    ('compound-add-incompatible', '1 m/s + 2 m'),
+    ('compound-add-divide-zero', '1 m/s + 2 m/s / 0'),
+    ('compound-add-density-rejected', '1 kg/m³ + 2 kg/m³ + 3 kg/m³'),
 ]
 
 def run(*args, **kwargs):

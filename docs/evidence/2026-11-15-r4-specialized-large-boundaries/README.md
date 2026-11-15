@@ -1,0 +1,5 @@
+# Specialized unit large-value boundaries
+
+Captured offline on 2026-11-15 using Raycast 2.12.1.0 macOS arm64, `Calculator({locale: "en-US"})`, and the local engine probe in `../2026-11-15-r4-engine-reference/probe.cjs`. These are engine observations, not GUI or clipboard validation. Input files and raw JSONL output are paired by prefix.
+
+The sampled output values use P suffixes through exactly 100P, and scientific notation above that: `100000000000000000 m/s` gives `100P m/s`; `100000000000000000.1 m/s` gives `1e17 m/s`. A value just below the cutoff can round to `100P`; the cutoff therefore precedes display rounding. The same boundary appears for signs, speed, horsepower and watt conversions. A 1e20 input divided to 1e17 displays `100P`, showing that output magnitude, not input magnitude, governs these sampled cases. The previous native conversion fixture `1e20 watt to horsepower` stays scientific. The supported initial and cutoff captures are regression-tested through both shared routes; the additional and precision captures provide supporting observations. This finite capture does not prove all unit categories or boundaries.

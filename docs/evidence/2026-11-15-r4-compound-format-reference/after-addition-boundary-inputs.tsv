@@ -1,0 +1,20 @@
+"2 ft² * 2"	None	None
+"2 ft/s * 2"	None	None
+"2 kg/m³ * 2"	None	None
+"1 ft² + 2 m² + 3 ft²"	None	None
+"1 ft/s + 2 m/s + 3 ft/s"	None	None
+"1 km/hour + 2 m/s + 3 km/hour"	None	None
+"1 m/s + 1 km/h + 1 km/h"	Some("1.5555555556 m/s")	Some("1.5555555556 m/s")
+"1 m/s + 0.000000001 m/s + 0.000000001 m/s"	Some("1.000000002 m/s")	Some("1.000000002 m/s")
+"0.000000001 m/s + 0.000000001 m/s + 0.000000001 m/s"	Some("3e-9 m/s")	Some("3e-9 m/s")
+"1000000000000 m/s + 1 m/s + 1 m/s"	Some("1T m/s")	Some("1T m/s")
+"1 m/s + 2 m/s + 3 m/s to ft/s"	Some("19.6850393701 ft/s")	Some("19.6850393701 ft/s")
+"1 m/s + 2 m/s + 3 m/s to kg"	None	None
+"1 m² + 2 ft² + 3 m² to ft²"	None	None
+"1 m/s + 2 m/s + 3 m/s nonsense"	None	None
+"1 m/s + 2 m/s +"	None	None
+"1 m/s + (2 m/s + 3 m/s"	None	None
+"1 m/s + 2 m/s + 3 km/h / 0"	None	None
+"1 m/s + 2 m/s + 3 km/h + 4 mph"	Some("5.6214933333 m/s")	Some("5.6214933333 m/s")
+"1 m/s + 2 m/s + 3 m/s - 2 m/s"	Some("4 m/s")	Some("4 m/s")
+"1 m/s + -2 m/s + 3 m/s"	Some("2 m/s")	Some("2 m/s")

@@ -166,7 +166,9 @@ pub(crate) fn calculate(input: &str) -> Option<String> {
         Quantity { value: result.value * result.unit.factor / &unit.factor, unit }
     } else { result };
     let value = crate::calculator_money::decimal_value(result.value)?;
-    let formatted = if !value.is_zero() && (value.abs() < factor("0.000001")? || value.abs() >= factor("1000000000000")?) {
+    let formatted = if specialized(&result.unit) {
+        crate::calculator_money::format_specialized_unit(&value)?
+    } else if !value.is_zero() && (value.abs() < factor("0.000001")? || value.abs() >= factor("1000000000000")?) {
         let mut scaled = value.clone();
         let mut exponent = 0;
         while scaled.abs() < factor("1")? { scaled *= factor("10")?; exponent -= 1; }
@@ -187,11 +189,9 @@ mod tests {
             "2 m / (3 s * 2 s)", "(2 m / 3 s) * 2 s", "2 m * 3 s / 2 s",
             "2 m ^ 2", "(2 m) ^ 2", "2 m^4", "2 m^-1", "2 m^0",
             "2 m² to cm²", "2 m^2 to cm^2", "2 m/s * 3 s",
-            "2 m/s + 3 m/s + 4 m/s", "2 m/s * 3 s * 4", "2 kg * 3 m / 2 s",
+            "2 m/s * 3 s * 4", "2 kg * 3 m / 2 s",
             "2 kg * 3 m / 2 s^2", "1 N * 2 m", "1 W * 2 s", "1 m * 2 m to cm²",
-            "2 / 3 m/s", "2 / (3 m/s)", "(3 m/s + 2 m/s) * 2", "3 m/s * 2 + 1 m/s",
-            "3 m/s + 2 m/s * 2", "3 m/s * 2 m", "3 m/s + 2 km/h + 1 m/s",
-            "3 m/s * 2 s", "3 m/s / 2 s",
+            "2 / 3 m/s", "2 / (3 m/s)", "3 m/s * 2 m", "3 m/s * 2 s", "3 m/s / 2 s",
         ];
         let mut count = 0;
         let mut matches = 0;
@@ -208,9 +208,69 @@ mod tests {
                 count += 1;
             }
         }
-        assert_eq!((count, matches, unsupported.len()), (92, 61, 31));
+        assert_eq!((count, matches, unsupported.len()), (92, 66, 26));
         for input in ["3 kg/m³ * 2", "3 m/s / 0", "3 m/s * 2 to kg", "3 m/s * 2 to unknown", "3 m/s * 2 s", "3 MB/s * 2"] {
             assert!(crate::search::calculator_entry(input).is_none(), "{input}");
+        }
+    }
+    #[test]
+    fn native_compound_addition_shared_routes() {
+        let unsupported = ["1 m² + 2 ft² + 3 m²", "1 m/s + 1 ft/s + 1 km/h", "2 ft² * 2", "2 ft/s * 2",
+            "1 ft² + 2 m² + 3 ft²", "1 ft/s + 2 m/s + 3 ft/s", "1 km/hour + 2 m/s + 3 km/hour",
+            "1 m² + 2 ft² + 3 m² to ft²", "1 m/s + 2 m/s +"];
+        let mut count = 0;
+        let mut matched = 0;
+        for data in [include_str!("../../../docs/evidence/2026-11-15-r4-compound-addition-reference/native.jsonl"),
+                     include_str!("../../../docs/evidence/2026-11-15-r4-compound-addition-reference/boundary-native.jsonl")] {
+            for line in data.lines() {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                let input = v["expression"].as_str().unwrap();
+                let native = v.pointer("/response/evaluation/description").and_then(|v| v.as_str());
+                let expected = if unsupported.contains(&input) { assert!(native.is_some()); None } else { matched += 1; native };
+                for query in [input.to_owned(), format!("= {input}")] {
+                    assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), expected, "{query}");
+                }
+                count += 1;
+            }
+        }
+        assert_eq!((count, matched, unsupported.len()), (64, 55, 9));
+    }
+    #[test]
+    fn specialized_formatting_native_shared_routes() {
+        let unsupported = ["0.0000001 ft² * 2", "0.000000001 ft² * 2", "1000000000000 ft² * 2",
+            "2 ft² * 2", "2 ft/s * 2", "2 km/hour * 2", "2 km/hour / 2", "2 * 3 km/hour",
+            "1 km/hour + 2 m/s + 3 km/hour", "(1 km/hour + 2 m/s) * 2", "1 km/hour * 2 to km/h"];
+        let mut count = 0;
+        let mut matched = 0;
+        for data in [include_str!("../../../docs/evidence/2026-11-15-r4-compound-format-reference/native.jsonl"),
+                     include_str!("../../../docs/evidence/2026-11-15-r4-compound-format-reference/boundary-native.jsonl")] {
+            for line in data.lines() {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                let input = v["expression"].as_str().unwrap();
+                let native = v.pointer("/response/evaluation/description").and_then(|v| v.as_str()).unwrap();
+                let expected = if unsupported.contains(&input) { None } else if input == "1 km/hour + 2 m/s" {
+                    Some("8.2 km/hour")
+                } else if input == "0.0000001 m * 1" { Some("0.0000001 m") } else { matched += 1; Some(native) };
+                for query in [input.to_owned(), format!("= {input}")] {
+                    assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), expected, "{query}");
+                }
+                count += 1;
+            }
+        }
+        assert_eq!((count, matched, unsupported.len()), (62, 49, 11));
+    }
+    #[test]
+    fn specialized_large_format_boundaries_match_native() {
+        for data in [include_str!("../../../docs/evidence/2026-11-15-r4-specialized-large-boundaries/native.jsonl"),
+                     include_str!("../../../docs/evidence/2026-11-15-r4-specialized-large-boundaries/cutoff-native.jsonl")] {
+            for line in data.lines() {
+                let v: serde_json::Value = serde_json::from_str(line).unwrap();
+                let input = v["expression"].as_str().unwrap();
+                let expected = v.pointer("/response/evaluation/description").and_then(|v| v.as_str()).unwrap();
+                for query in [input.to_owned(), format!("= {input}")] {
+                    assert_eq!(crate::search::calculator_entry(&query).map(|entry| entry.title).as_deref(), Some(expected), "{query}");
+                }
+            }
         }
     }
     #[test]

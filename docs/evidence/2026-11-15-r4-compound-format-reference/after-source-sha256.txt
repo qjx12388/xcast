@@ -1,0 +1,4 @@
+3e84e12056e20bd126ee770eacadb80ac9a323bce651bbdb6f6a09fa3c944c15  crates/xcast-core/src/calculator_money.rs
+0626e021403480cd0b9365f106c6f3ccc79afe70514fa35db638e5a24bb7e2c7  crates/xcast-core/src/calculator_functions.rs
+f54f023dd73829bf01632d2f4e05c640bfe55ff4dbd15e92de563758f6e9bf2d  crates/xcast-core/src/calculator_dimensions.rs
+ea5a69f421bfb4a3d58595f58488f165cc5ff4bc651208c4d2ea1c81a838d385  crates/xcast-core/src/search.rs

@@ -1,0 +1,56 @@
+{
+  "captured": "2026-11-15",
+  "scope": "Measured compound addition and specialized-unit numeric formatting; finite native corpora",
+  "base_commit": "c7adaaf",
+  "reference_comparison": {
+    "original_grammar_records": 92,
+    "original_grammar_matches_both_routes": 66,
+    "original_grammar_unsupported_native_successes": 26,
+    "slash_function_records": 18,
+    "slash_function_matches_both_routes": 18,
+    "addition_records": 64,
+    "addition_matches_both_routes": 55,
+    "addition_unsupported_native_successes": 9,
+    "addition_native_errors_absent": 11,
+    "format_records": 62,
+    "format_matches_both_routes": 49,
+    "format_unsupported_native_successes": 11,
+    "format_output_mismatches": 2,
+    "large_boundary_records": 32,
+    "large_boundary_matches_both_routes": 32
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 235,
+    "core_integration_test_functions": 8,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "1e297c8ae1618da5194a19549b055c3c7dc5e8f2bb44b35213aaaee9f5c9ddc6",
+    "desktop_suite": "Not repeated for this core-only change. Earlier 338 passes plus one OAuth worker timeout, isolated retry passed; see implicit-reference validation."
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 233,
+    "core_integration_test_functions": 8,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "d9677239b8408250fedbd660143677a8ecfdffa307c865d0be5dc403383df87c"
+  },
+  "windows": "Native verification open by user choice after GitHub Actions billing blocked it",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "source_identity": "22 root-relative frozen source/harness SHA256 records in source.sha256",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "gui": {
+    "status": "passed",
+    "positive_cases": 253,
+    "absence_checks": 48,
+    "application_fixture_checks": 2,
+    "screenshots": 253,
+    "exit_code": 0,
+    "retries": 0,
+    "harness_sha256": "64b5e36306c434ef5d82aa0a13e526cf873c739ee02bef4e1545204b90897168",
+    "evidence": "macos/native"
+  }
+}

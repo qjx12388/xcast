@@ -1,0 +1,32 @@
+"3 m/s * 2"	Some("6 m/s")	Some("6 m/s")
+"3 m/s / 2"	Some("1.5 m/s")	Some("1.5 m/s")
+"2 * 3 m/s"	Some("6 m/s")	Some("6 m/s")
+"2 / 3 m/s"	None	None
+"2 / (3 m/s)"	None	None
+"(3 m/s) * 2"	Some("6 m/s")	Some("6 m/s")
+"(3 m/s) / 2"	Some("1.5 m/s")	Some("1.5 m/s")
+"3 m/s * -2"	Some("-6 m/s")	Some("-6 m/s")
+"-2 * 3 m/s"	Some("-6 m/s")	Some("-6 m/s")
+"3 m/s / 0"	None	None
+"3 km/h * 2"	Some("6 km/h")	Some("6 km/h")
+"3 mph / 2"	Some("1.5 mph")	Some("1.5 mph")
+"3 m/s * 2 to km/h"	Some("21.6 km/h")	Some("21.6 km/h")
+"2 * 3 m/s to km/h"	Some("21.6 km/h")	Some("21.6 km/h")
+"3 m/s / 2 to km/h"	Some("5.4 km/h")	Some("5.4 km/h")
+"(3 m/s + 2 m/s) * 2"	Some("10 m/s")	Some("10 m/s")
+"3 m/s * 2 + 1 m/s"	Some("7 m/s")	Some("7 m/s")
+"3 m/s + 2 m/s * 2"	Some("7 m/s")	Some("7 m/s")
+"3 m/s * 2 * 4"	Some("24 m/s")	Some("24 m/s")
+"3 m/s / 2 / 3"	Some("0.5 m/s")	Some("0.5 m/s")
+"3 m/s * 2 m"	None	None
+"3 m/s + 2 km/h"	Some("3.5555555556 m/s")	Some("3.5555555556 m/s")
+"3 m/s + 2 km/h + 1 m/s"	Some("4.5555555556 m/s")	Some("4.5555555556 m/s")
+"3 m/s + 2 s"	None	None
+"3 m/s * 2 s"	None	None
+"3 m/s / 2 s"	None	None
+"3 kg/m³ * 2"	None	None
+"2 * 3 m²"	Some("6 m²")	Some("6 m²")
+"3 m² / 2"	Some("1.5 m²")	Some("1.5 m²")
+"3 N * 2"	Some("6 N")	Some("6 N")
+"3 W / 2"	Some("1.5 W")	Some("1.5 W")
+"3 m² * 2 to ft²"	Some("64.5834625003 ft²")	Some("64.5834625003 ft²")

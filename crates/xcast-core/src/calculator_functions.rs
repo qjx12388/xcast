@@ -394,7 +394,7 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
                 left.parts = right.parts.clone();
             }
             if let (Some(left_unit), Some(right_unit)) = (&left.unit, &right.unit) {
-                if unit_info(left_unit)?.0 == 4 && !left.parts.iter().any(|part| part == right_unit) { left.parts.push(right_unit.clone()); }
+                if unit_info(left_unit).is_some_and(|info| info.0 == 4) && !left.parts.iter().any(|part| part == right_unit) { left.parts.push(right_unit.clone()); }
             }
             left.has_quantity = true;
             return Some(left);
@@ -520,7 +520,7 @@ pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
     }
     let first = result.unit.as_deref()?;
     if result.parts.len() == 1 {
-        if let Some(label) = crate::calculator_dimensions::specialized_unit(first) { return Some(format!("{} {label}", crate::calculator_money::format_number(&result.value)?)); }
+        if let Some(label) = crate::calculator_dimensions::specialized_unit(first) { return Some(format!("{} {label}", crate::calculator_money::format_specialized_unit(&result.value)?)); }
         if first == "deg" { return Some(format!("{}°", crate::calculator_money::format_number(&result.value)?)); }
         return Some(format!("{} {}", crate::calculator_money::format_number(&result.value)?, display_unit(first, result.value.abs() == Number::from_integer(1.into()))));
     }

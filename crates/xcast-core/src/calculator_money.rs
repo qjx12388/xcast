@@ -192,6 +192,24 @@ pub(crate) fn format_number(value: &BigRational) -> Option<String> {
     format_number_display(&value, -9)
 }
 
+pub(crate) fn format_specialized_unit(value: &BigRational) -> Option<String> {
+    let value = decimal_value(value.clone())?;
+    // Native abbreviates through 100P inclusive, then uses scientific notation based on the output value.
+    if value.abs() > BigRational::from_integer(BigInt::from(10).pow(17)) {
+        let ten = BigRational::from_integer(10.into());
+        let mut scaled = value.clone();
+        let mut exponent = 0;
+        while scaled.abs() >= ten { scaled /= &ten; exponent += 1; }
+        let mut text = trimmed_decimal(&scaled);
+        if text.trim_start_matches('-') == "10" {
+            exponent += 1;
+            text = if value.is_negative() { "-1" } else { "1" }.into();
+        }
+        return Some(format!("{text}e{exponent}"));
+    }
+    format_number_display(&value, -7)
+}
+
 pub(crate) fn format_percentage(points: &BigRational) -> Option<String> {
     if decimal_value(points.clone()).is_some() { grouped(&trimmed_decimal(points)) }
     else { format_number_display(points, -9) }

@@ -1,0 +1,20 @@
+2 ft² * 2
+2 ft/s * 2
+2 kg/m³ * 2
+1 ft² + 2 m² + 3 ft²
+1 ft/s + 2 m/s + 3 ft/s
+1 km/hour + 2 m/s + 3 km/hour
+1 m/s + 1 km/h + 1 km/h
+1 m/s + 0.000000001 m/s + 0.000000001 m/s
+0.000000001 m/s + 0.000000001 m/s + 0.000000001 m/s
+1000000000000 m/s + 1 m/s + 1 m/s
+1 m/s + 2 m/s + 3 m/s to ft/s
+1 m/s + 2 m/s + 3 m/s to kg
+1 m² + 2 ft² + 3 m² to ft²
+1 m/s + 2 m/s + 3 m/s nonsense
+1 m/s + 2 m/s +
+1 m/s + (2 m/s + 3 m/s
+1 m/s + 2 m/s + 3 km/h / 0
+1 m/s + 2 m/s + 3 km/h + 4 mph
+1 m/s + 2 m/s + 3 m/s - 2 m/s
+1 m/s + -2 m/s + 3 m/s

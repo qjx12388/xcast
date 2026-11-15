@@ -304,4 +304,18 @@ The [dimensional grammar slice](evidence/2026-11-15-r4-dimensional-grammar/READM
 bounded scalar compounds. The original 92-record corpus improved from 40 to 61
 matches; 31 known native successes remain unsupported and eight native errors
 remain absent as results. All 18 added compact/spaced slash and compound/ordinary
-`sum`, `avg`, `min` and `round` cases match both shared routes. macOS passed 232 core and 8 integration tests and core/desktop release builds; Linux passed 230 core and 8 integration, 36 launcher library and 62 launcher binary tests and the release build. The first full macOS GUI attempt hit an AX input timeout after 241 positive and 14 absence checks; a targeted rerun passed three absence and two app-routing checks. The subsequent full rerun passed 241 positive, 45 absence and two app-routing checks without retries ([validation record](evidence/2026-11-15-r4-dimensional-grammar/validation.json)). Native Windows verification remains open. Remaining dimensional grammar and the `1 M` default-unit discrepancy remain open; these observations do not establish full calculator fidelity.
+`sum`, `avg`, `min` and `round` cases match both shared routes. macOS passed 232 core and 8 integration tests and core/desktop release builds; Linux passed 230 core and 8 integration, 36 launcher library and 62 launcher binary tests and the release build. The first full macOS GUI attempt hit an AX input timeout after 241 positive and 14 absence checks; a targeted rerun passed three absence and two app-routing checks. The subsequent full rerun passed 241 positive, 45 absence and two app-routing checks without retries ([validation record](evidence/2026-11-15-r4-dimensional-grammar/validation/validation.json)). Native Windows verification remains open. Remaining dimensional grammar and the `1 M` default-unit discrepancy remain open; these observations do not establish full calculator fidelity.
+
+### CALC-02 compound addition and formatting — 2026-11-15
+
+The compound addition and formatter follow-up ([addition](evidence/2026-11-15-r4-compound-addition-reference/README.md), [format](evidence/2026-11-15-r4-compound-format-reference/README.md), and [large boundaries](evidence/2026-11-15-r4-specialized-large-boundaries/README.md)) adjusts
+ordinary-time lookup so it no longer rejects valid compound sums. The original 92-record corpus
+now has 66 matches and 26 unsupported cases; all 18 added slash and list-function
+cases match. The 64-record addition corpus has 55 matches and nine unsupported
+cases, including 11 native errors represented as absence. The 62-record format
+corpus has 49 matches, 11 unsupported cases and two known differences: the
+`km/hour` label and ordinary `m` formatting. All 32 specialized large-boundary
+records match. Specialized values below `1e-6` use scientific notation; T/P
+formatting covers through 100P (absolute `1e17`, inclusive), with larger output
+using scientific notation. Ordinary money formatting is unchanged. macOS passed 235 core unit and eight integration tests; Linux passed 233 core unit, eight integration, 36 launcher library and 62 launcher binary tests. Core tests and release builds passed. macOS GUI acceptance passed 253 positive, 48 absence and two app-routing checks with 253 screenshots, no retries and an exact binary hash; see [validation](evidence/2026-11-15-r4-compound-format-reference/validation/validation.json). The `1 M` default discrepancy and native Windows gate
+remain open; these bounded results do not establish complete fidelity.
