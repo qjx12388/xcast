@@ -27,6 +27,113 @@ impl Argument {
 struct Token {
     range: Range<usize>,
     index: usize,
+    modifiers: Vec<Modifier>,
+}
+
+#[derive(Clone, Copy)]
+enum Modifier {
+    Uppercase,
+    Lowercase,
+    Trim,
+    PercentEncode,
+    JsonStringify,
+    Raw,
+}
+
+fn modifiers(template: &str, cursor: &mut usize) -> Result<Vec<Modifier>> {
+    let mut result = Vec::new();
+    loop {
+        let rest = template[*cursor..].trim_start();
+        *cursor = template.len() - rest.len();
+        if rest.starts_with('}') {
+            *cursor += 1;
+            return Ok(result);
+        }
+        let rest = rest
+            .strip_prefix('|')
+            .context("Expected modifier or closing brace")?;
+        let end = rest
+            .find(['|', '}'])
+            .context("Unclosed placeholder modifier")?;
+        let modifier = match rest[..end].trim() {
+            "uppercase" => Modifier::Uppercase,
+            "lowercase" => Modifier::Lowercase,
+            "trim" => Modifier::Trim,
+            "percent-encode" => Modifier::PercentEncode,
+            "json-stringify" => Modifier::JsonStringify,
+            "raw" => Modifier::Raw,
+            name => bail!("Unsupported placeholder modifier: {name}"),
+        };
+        result.push(modifier);
+        *cursor = template.len() - rest.len() + end;
+    }
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut result = String::new();
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            result.push(byte as char);
+        } else {
+            result.push('%');
+            result.push(HEX[(byte >> 4) as usize] as char);
+            result.push(HEX[(byte & 15) as usize] as char);
+        }
+    }
+    result
+}
+
+fn transform(value: &str, chain: &[Modifier], quicklink: bool) -> Result<String> {
+    const MAX_MODIFIED_BYTES: usize = 1024 * 1024;
+    if !chain.is_empty() && value.len() > MAX_MODIFIED_BYTES {
+        bail!("Modified placeholder exceeds 1 MiB");
+    }
+    let mut value = value.to_owned();
+    let mut raw = false;
+    for modifier in chain {
+        value = match modifier {
+            Modifier::Uppercase => value.to_uppercase(),
+            Modifier::Lowercase => value.to_lowercase(),
+            Modifier::Trim => value.trim().to_owned(),
+            Modifier::PercentEncode => percent_encode(&value),
+            Modifier::JsonStringify => serde_json::to_string(&value)?,
+            Modifier::Raw => {
+                raw = true;
+                value
+            }
+        };
+        if value.len() > MAX_MODIFIED_BYTES {
+            bail!("Modified placeholder exceeds 1 MiB");
+        }
+    }
+    if quicklink && !raw {
+        value = percent_encode(&value);
+    }
+    Ok(value)
+}
+
+// Recognized context tokens only; unsupported placeholder types remain literal.
+fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>)>> {
+    for name in ["date", "time", "clipboard", "uuid"] {
+        let prefix = format!("{{{name}");
+        if let Some(rest) = gap.strip_prefix(&prefix) {
+            if !rest.starts_with('}')
+                && !rest.starts_with('|')
+                && !rest.starts_with(char::is_whitespace)
+            {
+                continue;
+            }
+            let trimmed = rest.trim_start();
+            if !trimmed.starts_with('}') && !trimmed.starts_with('|') {
+                continue;
+            }
+            let mut cursor = prefix.len();
+            let chain = modifiers(gap, &mut cursor)?;
+            return Ok(Some((cursor, name, chain)));
+        }
+    }
+    Ok(None)
 }
 
 // Read quoted attributes rather than splitting on braces or spaces: both can occur
@@ -42,7 +149,7 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
         if template[cursor..]
             .chars()
             .next()
-            .is_some_and(|ch| ch != '}' && !ch.is_whitespace())
+            .is_some_and(|ch| ch != '}' && ch != '|' && !ch.is_whitespace())
         {
             continue;
         }
@@ -50,13 +157,14 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
         let mut placeholder = None;
         let mut default = None;
         let mut options = None;
+        let chain;
         loop {
             let rest = &template[cursor..];
             let trimmed = rest.trim_start();
             let separated = rest.len() != trimmed.len();
             cursor += rest.len() - trimmed.len();
-            if trimmed.starts_with('}') {
-                cursor += 1;
+            if trimmed.starts_with('}') || trimmed.starts_with('|') {
+                chain = modifiers(template, &mut cursor)?;
                 break;
             }
             if trimmed.is_empty() {
@@ -154,6 +262,7 @@ fn parse(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
         tokens.push(Token {
             range: start..cursor,
             index,
+            modifiers: chain,
         });
     }
     Ok((arguments, tokens))
@@ -187,30 +296,12 @@ pub fn render_quicklink_arguments(template: &str, values: &[String]) -> Result<S
             values.len()
         );
     }
-    let encoded = arguments
-        .iter()
-        .zip(values)
-        .map(|(argument, value)| {
-            let value = argument.resolved_value(value)?;
-            let mut result = String::new();
-            const HEX: &[u8; 16] = b"0123456789ABCDEF";
-            for byte in value.bytes() {
-                if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-                    result.push(byte as char);
-                } else {
-                    result.push('%');
-                    result.push(HEX[(byte >> 4) as usize] as char);
-                    result.push(HEX[(byte & 15) as usize] as char);
-                }
-            }
-            Ok(result)
-        })
-        .collect::<Result<Vec<_>>>()?;
     let mut result = String::new();
     let mut cursor = 0;
     for token in tokens {
         result.push_str(&template[cursor..token.range.start]);
-        result.push_str(&encoded[token.index]);
+        let value = arguments[token.index].resolved_value(&values[token.index])?;
+        result.push_str(&transform(value, &token.modifiers, true)?);
         cursor = token.range.end;
     }
     result.push_str(&template[cursor..]);
@@ -232,7 +323,8 @@ pub fn substitute_arguments(template: &str, values: &[String]) -> Result<String>
     let mut cursor = 0;
     for token in &tokens {
         result.push_str(&template[cursor..token.range.start]);
-        result.push_str(arguments[token.index].resolved_value(&values[token.index])?);
+        let value = arguments[token.index].resolved_value(&values[token.index])?;
+        result.push_str(&transform(value, &token.modifiers, false)?);
         cursor = token.range.end;
     }
     result.push_str(&template[cursor..]);
@@ -252,18 +344,30 @@ pub fn snippet_template_uses_clock(template: &str) -> Result<bool> {
 fn snippet_template_uses_any(template: &str, needles: &[&str]) -> Result<bool> {
     let (_, tokens) = parse(template)?;
     let mut cursor = 0;
-    for token in &tokens {
-        if needles
-            .iter()
-            .any(|needle| template[cursor..token.range.start].contains(needle))
-        {
-            return Ok(true);
-        }
-        cursor = token.range.end;
-    }
-    Ok(needles
+    for token in tokens
         .iter()
-        .any(|needle| template[cursor..].contains(needle)))
+        .map(|t| t.range.clone())
+        .chain(std::iter::once(template.len()..template.len()))
+    {
+        let gap = &template[cursor..token.start];
+        let mut at = 0;
+        while let Some(offset) = gap[at..].find('{') {
+            at += offset;
+            if let Some((len, name, _)) = context_token(&gap[at..])? {
+                if needles
+                    .iter()
+                    .any(|needle| *needle == format!("{{{name}}}"))
+                {
+                    return Ok(true);
+                }
+                at += len;
+            } else {
+                at += 1;
+            }
+        }
+        cursor = token.end;
+    }
+    Ok(false)
 }
 
 /// Render only tokens present in the original template; inserted values stay literal.
@@ -317,7 +421,11 @@ fn render_snippet(
         )?;
         append_snippet(
             &mut result,
-            arguments[token.index].resolved_value(&values[token.index])?,
+            &transform(
+                arguments[token.index].resolved_value(&values[token.index])?,
+                &token.modifiers,
+                false,
+            )?,
             bounded,
         )?;
         cursor = token.range.end;
@@ -347,30 +455,24 @@ fn render_gap(
     while let Some(start) = gap.find('{') {
         append_snippet(result, &gap[..start], bounded)?;
         gap = &gap[start..];
-        let (token, value) = if gap.starts_with("{date}") {
-            ("{date}", date)
-        } else if gap.starts_with("{time}") {
-            ("{time}", time)
-        } else if gap.starts_with("{clipboard}") {
-            (
-                "{clipboard}",
-                clipboard.context("clipboard text is unavailable")?,
-            )
-        } else if gap.starts_with("{uuid}") {
-            append_snippet(
-                result,
-                &uuid::Uuid::new_v4().to_string().to_uppercase(),
-                bounded,
-            )?;
-            gap = &gap["{uuid}".len()..];
-            continue;
+        if let Some((len, name, chain)) = context_token(gap)? {
+            let uuid;
+            let value = match name {
+                "date" => date,
+                "time" => time,
+                "clipboard" => clipboard.context("clipboard text is unavailable")?,
+                "uuid" => {
+                    uuid = uuid::Uuid::new_v4().to_string().to_uppercase();
+                    &uuid
+                }
+                _ => unreachable!(),
+            };
+            append_snippet(result, &transform(value, &chain, false)?, bounded)?;
+            gap = &gap[len..];
         } else {
             append_snippet(result, "{", bounded)?;
             gap = &gap[1..];
-            continue;
-        };
-        append_snippet(result, value, bounded)?;
-        gap = &gap[token.len()..];
+        }
     }
     append_snippet(result, gap, bounded)?;
     Ok(())
@@ -562,12 +664,20 @@ impl crate::Store {
         {
             bail!("Snippet substitution formed a template token across a boundary");
         }
-        for token in ["{date}", "{time}", "{clipboard}", "{uuid}"] {
-            if result
-                .match_indices(token)
-                .any(|(start, _)| crosses(&(start..start + token.len())))
-            {
-                bail!("Snippet substitution formed a template token across a boundary");
+        let mut at = 0;
+        while let Some(offset) = result[at..].find('{') {
+            at += offset;
+            if let Some(argument) = arguments.iter().find(|token| token.range.contains(&at)) {
+                at = argument.range.end;
+                continue;
+            }
+            if let Some((len, _, _)) = context_token(&result[at..])? {
+                if crosses(&(at..at + len)) {
+                    bail!("Snippet substitution formed a template token across a boundary");
+                }
+                at += len;
+            } else {
+                at += 1;
             }
         }
         Ok(result)
@@ -730,6 +840,169 @@ mod tests {
             parse_arguments(escaped).unwrap()[0].options,
             ["say \"hi\"", "a\\b"]
         );
+    }
+
+    #[test]
+    fn modifiers_apply_in_order_per_occurrence_without_recursive_rendering() {
+        let template =
+            r#"{argument name="x" | trim | uppercase}/{argument name="x" | json-stringify}"#;
+        let value = " 你好 {date} \"x\" ";
+        assert_eq!(parse_arguments(template).unwrap().len(), 1);
+        assert_eq!(
+            substitute_arguments(template, &[value.into()]).unwrap(),
+            "你好 {DATE} \"X\"/\" 你好 {date} \\\"x\\\" \""
+        );
+        assert_eq!(
+            render_snippet_copy(template, &[value.into()], "NOW", "", None).unwrap(),
+            substitute_arguments(template, &[value.into()]).unwrap()
+        );
+        assert_eq!(
+            render_quicklink_arguments(
+                r#"{argument | trim | uppercase | raw}"#,
+                &[" a & b ".into()]
+            )
+            .unwrap(),
+            "A & B"
+        );
+        assert_eq!(
+            render_quicklink_arguments(r#"{argument | percent-encode}"#, &["a b".into()]).unwrap(),
+            "a%2520b"
+        );
+        assert_eq!(
+            render_quicklink_arguments(r#"{argument | percent-encode | raw}"#, &["a b".into()])
+                .unwrap(),
+            "a%20b"
+        );
+        assert_eq!(
+            render_snippet_copy(
+                "{clipboard | trim | uppercase}|{date | lowercase}",
+                &[],
+                "TODAY",
+                "",
+                Some(" a {date} ")
+            )
+            .unwrap(),
+            "A {DATE}|today"
+        );
+        assert!(snippet_template_uses_clipboard("{clipboard | trim}").unwrap());
+        assert!(snippet_template_uses_clock("{time | uppercase}").unwrap());
+        assert!(
+            !snippet_template_uses_clipboard(r#"{argument default="{clipboard | trim}"}"#).unwrap()
+        );
+        assert!(render_snippet_copy("{clipboard | trim}", &[], "", "", None).is_err());
+    }
+
+    #[test]
+    fn modifier_order_raw_unicode_and_quoted_attributes() {
+        let input = ["  straße  ".to_string()];
+        assert_eq!(
+            substitute_arguments("{argument | trim | json-stringify}", &input).unwrap(),
+            "\"straße\""
+        );
+        assert_eq!(
+            substitute_arguments("{argument | json-stringify | trim}", &input).unwrap(),
+            "\"  straße  \""
+        );
+        for template in [
+            "{argument | raw | percent-encode}",
+            "{argument | percent-encode | raw}",
+        ] {
+            assert_eq!(
+                render_quicklink_arguments(template, &["a b".into()]).unwrap(),
+                "a%20b"
+            );
+        }
+        assert_eq!(
+            substitute_arguments("{argument | uppercase}", &["straße".into()]).unwrap(),
+            "STRASSE"
+        );
+        assert_eq!(
+            substitute_arguments("{argument | lowercase}", &["ÉCOLE".into()]).unwrap(),
+            "école"
+        );
+        let quoted = r#"{argument default=" a | b " options=" a | b, other" | trim}"#;
+        assert_eq!(
+            parse_arguments(quoted).unwrap()[0].options,
+            ["a | b", "other"]
+        );
+        assert_eq!(substitute_arguments(quoted, &["".into()]).unwrap(), "a | b");
+        assert_eq!(
+            substitute_arguments(quoted, &["a | b".into()]).unwrap(),
+            "a | b"
+        );
+        assert!(
+            substitute_arguments("{argument | uppercase}", &["a".repeat(1024 * 1024 + 1)]).is_err()
+        );
+    }
+
+    #[test]
+    fn modifiers_reject_invalid_chains_and_validate_before_transform() {
+        for template in [
+            "{argument |}",
+            "{argument | unknown}",
+            "{argument | trim |}",
+            "{argument | trim",
+            "{date | unknown}",
+            "{clipboard |}",
+        ] {
+            assert!(
+                render_snippet_copy(template, &[], "", "", None).is_err(),
+                "{template}"
+            );
+        }
+        for template in [
+            "{argument |}",
+            "{argument | unknown}",
+            "{argument | trim |}",
+            "{argument | trim",
+        ] {
+            assert!(parse_arguments(template).is_err(), "{template}");
+        }
+        let template = r#"{argument options="yes, no" | lowercase}"#;
+        assert!(render_quicklink_arguments(template, &["YES".into()]).is_err());
+        assert_eq!(
+            render_quicklink_arguments(template, &["yes".into()]).unwrap(),
+            "yes"
+        );
+        let amplified = " ".repeat(220_000);
+        assert!(render_snippet_copy(
+            "{clipboard | percent-encode | percent-encode}",
+            &[],
+            "",
+            "",
+            Some(&amplified)
+        )
+        .is_err());
+        let large = "a".repeat(1024 * 1024 + 1);
+        assert_eq!(
+            render_snippet_copy("{clipboard}", &[], "", "", Some(&large)).unwrap(),
+            large
+        );
+        assert!(render_snippet_template(
+            "{clipboard | uppercase}",
+            &[],
+            "",
+            "",
+            Some(&"a".repeat(20_000))
+        )
+        .is_err());
+        assert_eq!(
+            render_snippet_copy("{other | uppercase}", &[], "", "", None).unwrap(),
+            "{other | uppercase}"
+        );
+    }
+
+    #[test]
+    fn modified_context_tokens_cannot_form_across_reference_seams() {
+        let store = crate::Store::open(std::path::Path::new(":memory:")).unwrap();
+        add_snippet(&store, "1", "suffix", "te | uppercase}");
+        assert!(store
+            .resolve_snippet_references(r#"{da{snippet name="suffix"}"#)
+            .is_err());
+        add_snippet(&store, "2", "other", "ok");
+        assert!(store
+            .resolve_snippet_references(r#"{snippet name="other" | uppercase}"#)
+            .is_err());
     }
 
     #[test]

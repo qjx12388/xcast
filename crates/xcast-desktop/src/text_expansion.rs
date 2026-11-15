@@ -280,6 +280,12 @@ impl Drop for Expander {
 mod tests {
     use super::*;
     #[test]
+    fn render_copy_keeps_modified_argument_defaults_literal() {
+        let template = r#"{argument name="a" default="{clipboard | trim}" | uppercase}"#;
+        assert_eq!(render_copy(template, &[String::new()]).unwrap(), "{CLIPBOARD | TRIM}");
+        assert_eq!(render_copy("{argument | trim | uppercase}", &[" {clipboard} ".into()]).unwrap(), "{CLIPBOARD}");
+    }
+    #[test]
     fn interactive_requests_are_not_lost_and_replies_are_framed() {
         let (sender, events) = mpsc::channel();
         let mut expander = Expander::default();

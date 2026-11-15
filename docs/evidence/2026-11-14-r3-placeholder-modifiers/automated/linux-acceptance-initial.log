@@ -1,0 +1,5 @@
+f38aab105552722eda56a0b8e0c9c07ab6aa46de6168171986911bbbb5b68f7f  /target/release/xcast-launcher
+PASS: snippet modifier chains, literal token, default, choice, date and UUID
+PASS: repeated Quicklink modifiers encode, raw, explicit encoding; failure retains value, retry records one use, templates unchanged
+PASS: cancel, unknown/malformed modifier and unsupported clipboard leave clipboard/open/usage unchanged
+X connection to :99 broken (explicit kill or server shutdown).

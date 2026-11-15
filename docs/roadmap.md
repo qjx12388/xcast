@@ -274,9 +274,14 @@ and Auto Quit. Local launch/search remains available offline.
   [argument-choice slice](evidence/2026-11-14-r3-argument-options/README.md)
   adds visible selectable `options` to snippet and Quicklink forms, with shared
   choice validation and literal/encoded output appropriate to each workflow.
-  Native selection/default/delimiter behavior remains unverified. Modifiers and
-  other dynamic tokens remain open. Exact native parsing/encoding and platform
-  comparison are still gates.
+  Native selection/default/delimiter behavior remains unverified. The
+  [modifier slice](evidence/2026-11-14-r3-placeholder-modifiers/README.md) adds
+  chained transforms to arguments and existing simple snippet context tokens,
+  with per-occurrence transforms and Quicklink `raw`. Left-to-right ordering,
+  default/explicit encoding interactions and Unicode rules remain provisional
+  pending native comparison. Snippet-reference modifiers, richer dates and
+  other dynamic Quicklink/AI tokens remain open. Exact native parsing/encoding
+  and platform comparison are still gates.
   Native matching/validation, export serialization, library presets and active-tab
   autofill remain open; import acceptance does not prove target launch support.
 - Custom theme editing/import/export/sharing, selective backup/restore, scheduled

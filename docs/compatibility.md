@@ -10,6 +10,32 @@ dated evidence. The initial audit used documentation and source review; later
 bounded native checks are linked per workflow. Windows reference availability
 conflicts and unverified workflows are explicit.
 
+### 2026-11-14 — Placeholder modifiers (partial R3)
+
+Snippet arguments and the existing simple `{date}`, `{time}`, `{clipboard}` and
+`{uuid}` tokens now accept `| uppercase`, `lowercase`, `trim`, `percent-encode`,
+`json-stringify` and `raw`, including chains. Quicklink arguments accept the same
+suffixes. Repeated named arguments share one input while each occurrence applies
+its own chain after required/default/choice validation. Inserted values remain
+literal. Modified clipboard tokens retain macOS privacy checks and fail before
+copy in the portable client.
+
+XCast applies transforms left to right, then Quicklink component encoding unless
+`raw` occurs anywhere in that chain. Explicit `percent-encode` therefore gets
+encoded again in Quicklinks unless paired with `raw`; snippet `raw` adds no
+formatting. Case conversion and trimming use Rust's Unicode rules; JSON output
+uses serde_json. Unknown, empty or unclosed chains on supported tokens fail.
+Modifier input and each explicit intermediate value are capped at 1 MiB UTF-8
+to bound amplification; unmodified ordinary snippet copies keep their previous
+size behavior and keyword expansion retains its stricter final limit.
+These are provisional XCast policies pending native comparison, not established
+Raycast edge behavior. See [reference and checks](evidence/2026-11-14-r3-placeholder-modifiers/README.md).
+
+Snippet-reference modifiers, date/time attributes, other Quicklink dynamic tokens
+and AI Command modifiers remain open. Local use stays account-free; storage and
+extension permissions are unchanged. Native macOS GUI/insertion and Windows
+acceptance remain open; Windows stays open by user choice.
+
 ### 2026-11-14 — Argument choices (partial R3)
 
 Both snippet and Quicklink argument forms now expose the documented
@@ -24,8 +50,9 @@ Portable template validation uses a valid choice when probing a URL.
 See [reference, checks and platform gates](evidence/2026-11-14-r3-argument-options/README.md).
 Selection defaults, arbitrary text, delimiter/escaping rules and conflicting
 definitions are explicit XCast policies pending native Raycast comparison.
-Native macOS/Windows acceptance remains open. Modifiers and other placeholder
-contexts remain open; no account, storage schema or permission change is needed.
+Native macOS/Windows acceptance remains open. The subsequent modifier slice above
+covers argument/simple snippet transforms; other placeholder contexts remain open.
+No account, storage schema or permission change is needed.
 
 ### 2026-11-14 — Ordinary Quicklink arguments (partial R3)
 
@@ -40,8 +67,8 @@ in the portable client. No account or extension permission change is required.
 
 See [reference, checks and platform gates](evidence/2026-11-14-r3-quicklink-arguments/README.md).
 The default encoding character set and exact native parsing remain unverified.
-The subsequent argument-choice slice above adds options. Modifiers,
-selected-text hotkeys and non-argument dynamic tokens remain open, as do native
+The subsequent slices above add options and argument modifiers.
+Selected-text hotkeys and non-argument dynamic tokens remain open, as do native
 macOS/Windows acceptance for this slice.
 
 ### 2026-11-14 — Leaf snippet references (partial R3)

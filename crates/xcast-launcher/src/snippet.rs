@@ -73,6 +73,18 @@ mod tests {
         assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
     }
     #[test]
+    fn modifiers_preserve_lazy_context_and_clipboard_boundary() {
+        assert_eq!(
+            render_with_clock("{date | uppercase} {time | lowercase}", &[], || Ok(("date".into(), "TIME".into()))).unwrap(),
+            "DATE time"
+        );
+        assert!(render_with_clock("{date | uppercase} {clipboard | trim}", &[], || panic!("clipboard must be rejected before clock acquisition"))
+            .unwrap_err().to_string().contains("not supported"));
+        let template = r#"{argument name="a" default="{clipboard | trim}" | uppercase}"#;
+        assert_eq!(render_with_clock(template, &[String::new()], || panic!("literal default needs no clock")).unwrap(), "{CLIPBOARD | TRIM}");
+        assert_eq!(render_with_clock("{argument | trim | uppercase}", &[" {clipboard} ".into()], || panic!("literal value needs no clock")).unwrap(), "{CLIPBOARD}");
+    }
+    #[test]
     fn referenced_snippets_use_a_resolved_snapshot_and_literal_arguments() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let mut child = xcast_core::Entry { id: "child".into(), kind: xcast_core::EntryKind::Snippet, title: "Child".into(), subtitle: String::new(), target: r#"{date} {argument name="x" default="{clipboard}"}"#.into() };

@@ -134,11 +134,12 @@ therefore open.
 | Plain Unicode/multiline text | Supported within the limits above | Copies plain text | Copies stored plain text |
 | Named arguments, defaults, repeated names | Prompts and substitutes once | Prompts and substitutes once | Prompts and substitutes once |
 | Argument `options` choices | Choice form; native insertion unverified | Choice form; native GUI unverified | Choice form; Linux isolated GUI checked, Windows unverified |
+| Pipe modifiers on arguments and simple date/time/clipboard/UUID tokens | Shared transforms; native insertion unverified | Shared transforms; native GUI unverified | Shared transforms; clipboard still unsupported |
 | `{date}`, `{time}` | Local fixed formats above | Local fixed formats above | Local fixed formats above |
 | `{clipboard}` | Current privacy-checked plain text; unavailable text cancels | Current privacy-checked plain text; unavailable text cancels | Unsupported-context error before copy |
 | `{uuid}` | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence | Fresh uppercase UUID v4 per occurrence |
 | `{snippet name="Name"}` | Resolves a uniquely named leaf before validation | Resolves a uniquely named leaf before prompting/copy | Resolves a uniquely named leaf before prompting/copy |
-| Cursor, selection, calculator/browser context, modifiers | Unsupported | Unsupported | Unsupported |
+| Cursor, selection, calculator/browser context, snippet-reference modifiers | Unsupported | Unsupported | Unsupported |
 | Rich formatting, links and attributed clipboard output | Unsupported | Unsupported | Unsupported |
 
 Both Quicklink clients prompt for up to three distinct arguments, resolve required
@@ -154,12 +155,36 @@ choice is selected automatically. Empty values use the existing default when
 present, even outside the choice list. These selection and validation policies
 are XCast behavior pending native comparison. Repeated named definitions must
 have matching attributes, including choices. See [argument-choice evidence](evidence/2026-11-14-r3-argument-options/README.md).
-Other dynamic placeholders and modifiers are not evaluated in Quicklinks.
+Quicklink argument tokens also accept the pipe modifiers described below;
+other dynamic placeholders are not evaluated in Quicklinks.
 The portable client validates a rendered probe using an available choice when
 saving a template, then strictly validates the final HTTP(S) URL before opening;
 its preferred-application restriction remains. See [Quicklink argument checks](evidence/2026-11-14-r3-quicklink-arguments/README.md).
 Placeholder support is restricted to the listed body/target paths; snippet names
 and keywords are not templates.
+
+Arguments and the supported simple snippet context tokens accept `uppercase`,
+`lowercase`, `trim`, `percent-encode`, `json-stringify` and `raw` in pipe chains,
+for example `{argument name="query" | trim | uppercase}`. Each occurrence
+transforms the resolved value independently; named inputs still share their
+original value and choice validation runs before transformation. Pipes within
+quoted attributes remain literal. XCast applies chains left to right, using Rust
+Unicode case/whitespace rules and serde_json string escaping. Percent encoding
+uses the same UTF-8 component rules as Quicklinks. Quicklinks encode the final
+value by default; `raw` anywhere in a chain disables that final step, while
+explicit `percent-encode` still runs. Thus explicit encoding is encoded again
+without `raw`. Snippets add no default formatting, so `raw` is a no-op there.
+Introduced token-like text stays literal, including transformed clipboard text.
+Modifier input and every explicit intermediate result are limited to 1 MiB UTF-8;
+ordinary unmodified copies keep their existing size behavior. Keyword expansion
+still checks the final 16,384 UTF-16-unit limit. Modified context tokens formed
+across snippet-reference insertion boundaries are rejected too.
+Unknown/empty/unclosed modifiers on supported tokens fail. Unsupported context
+attributes/types stay literal; snippet-reference modifiers remain unsupported.
+The [modifier reference and evidence](evidence/2026-11-14-r3-placeholder-modifiers/README.md)
+separate these policies from verified Raycast behavior. Exact chain order,
+encoding interactions, Unicode behavior and native platform comparison remain
+open.
 
 The cross-platform preview (including on macOS) renders original date/time/UUID
 and argument tokens during ordinary copy, with the same literal insertion rules.
