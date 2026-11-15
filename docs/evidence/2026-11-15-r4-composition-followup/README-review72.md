@@ -1,0 +1,5 @@
+# Mixed-unit ratio review controls
+
+Captured 2026-11-15 with Raycast 2.12.1.0 on macOS ARM64, using the offline `../2026-11-15-r4-engine-reference/probe.cjs` and locale `en-US`, without fetch callbacks. The native module SHA-256 is `a29e94e2a3ff793b0ce06882cf58b11b5a8b2285b45831ddb5ed5d3228458d11`; the probe SHA-256 is `ef6120f2da6ed67f61bb827aa5f120d4c855926c0c9df99b83bb4b43eac62dd6`. Inputs enumerate the ordered product of `m`, `ft`, `cm`, `km`, `kg`, and `s` for two ratio-and-addition expressions. `review72-native.jsonl` preserves all raw responses and errors in input order. The regression test compares both calculator routes against each description, including absent results.
+
+`safety-test.rs` is the temporary isolated Rust test used for `safety-run.log`; it exercised 10,000 deterministic malformed or Unicode strings of at most 500 bytes and selected deep nesting, operator and exponent boundaries. It found no panic in that run; this is not proof of panic freedom. These are engine observations and local parser tests, not GUI or Windows validation.

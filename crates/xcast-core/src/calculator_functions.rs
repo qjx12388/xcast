@@ -319,6 +319,9 @@ fn quantity_expression(input: &str, depth: usize) -> Option<Quantity> {
     if depth > 32 { return None; }
     let input = input.trim();
     if let Some(value) = quantity_literal(input) { return Some(value); }
+    if let Some(value) = crate::calculator_dimensions::dimensionless(input) {
+        return Some(Quantity { value: checked(value)?, unit: None, parts: Vec::new(), has_quantity: true, percent: false });
+    }
     let mut level = 0usize;
     let mut additive = None;
     let mut multiplicative = None;

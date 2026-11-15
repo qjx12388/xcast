@@ -1,0 +1,80 @@
+{
+  "captured": "2026-11-15",
+  "base_commit": "24bf691",
+  "scope": "Measured dimensionless composition, length cancellation, non-meter and hour powers, combined length superscripts",
+  "reference_comparison": {
+    "composition": {
+      "records": 91,
+      "matches_both_routes": 91
+    },
+    "nonmeter": {
+      "matrix_records": 105,
+      "selected_matrix_matches_both_routes": 49,
+      "control_matches_both_routes": 56,
+      "research_only_boundary_records": 119
+    },
+    "hour_powers": {
+      "records": 73,
+      "matches_both_routes": 73
+    },
+    "combined_length": {
+      "records": 19,
+      "matches_both_routes": 17,
+      "excluded": 2
+    },
+    "previous_chain_precision": {
+      "records": 6,
+      "matches_both_routes": 6
+    },
+    "previous_area_and_feet": {
+      "records": 62,
+      "matches_both_routes": 62
+    },
+    "previous_cancellation": {
+      "records": 20,
+      "matches_both_routes": 20
+    }
+  },
+  "macos": {
+    "architecture": "arm64",
+    "core_unit_tests": 255,
+    "core_integration_test_functions": 9,
+    "core_build": "passed",
+    "desktop_release_build": "passed",
+    "desktop_release_sha256": "fe305667bbad91bb3ce8a27484405f133a90fe4570ca0db297835d09573717a0"
+  },
+  "linux": {
+    "architecture": "arm64",
+    "environment": "Docker xcast-linux-test:1.99.1; direct cargo/rustc/rustdoc toolchain paths",
+    "core_unit_tests": 253,
+    "core_integration_test_functions": 9,
+    "launcher_library_tests": 36,
+    "launcher_binary_tests": 62,
+    "launcher_release_build": "passed",
+    "launcher_release_sha256": "3391aa52bd7d23ded1337db3accd0f2603e5e185c97b36462a7c59e268c4f973"
+  },
+  "gui": {
+    "status": "passed",
+    "positive_cases": 326,
+    "absence_checks": 59,
+    "app_routing_fixture_checks": 2,
+    "exit_code": 0,
+    "retries": 0,
+    "screenshots": 326,
+    "json_artifacts": 388,
+    "binary_sha256": "fe305667bbad91bb3ce8a27484405f133a90fe4570ca0db297835d09573717a0",
+    "harness_sha256": "5706411802ebbe45077d5fc3a3f1c7ef3c57c5ca2736b91ae3165bab7e20f1f8",
+    "artifacts": "macos/native"
+  },
+  "windows": "Native verification remains open by user choice after GitHub Actions billing block",
+  "clipboard": "Not accessed; copied-value fidelity remains unverified",
+  "source_identity": "23 root-relative source/harness SHA256 records in source.sha256",
+  "log_normalization": "Trailing whitespace and extra final blank lines removed from build/test logs; native JSON unchanged",
+  "limitations": [
+    "Finite native corpora do not establish complete grammar or product fidelity",
+    "Eight original power records, two outer-addition composition records and three reciprocal forms remain excluded",
+    "Two combined-length controls remain excluded: repeated area division and fourth-power time rendering",
+    "Higher non-meter powers and their boundaries are research only",
+    "Locale/preferences, copied values, native Windows, dates and online services remain open"
+  ]
+}

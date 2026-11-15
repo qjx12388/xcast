@@ -1,0 +1,13 @@
+1 h ^ -1 to min
+3 h ^ -1 to min
+-2 h ^ -1 to s
+(-2 h) ^ -1 to s
+0 h ^ -1 to s
+2 h ^ 0 to s
+2 h ^ 3 to min
+2 h ^ -2 to min
+2 h ^ 1 to hours
+1 h ^ 1 to h
+2 h ^ 1 to meter
+2 h ^ 1 to seconds
+2 h ^ 1 to minute

@@ -1,0 +1,60 @@
+2 h ^ 0
+2 h ^ 1
+2 h ^ 2
+2 h ^ 3
+2 h ^ 4
+2 h ^ -1
+2 h ^ -2
+2 hour ^ 0
+2 hour ^ 1
+2 hour ^ 2
+2 hour ^ 3
+2 hour ^ 4
+2 hour ^ -1
+2 hour ^ -2
+2 hours ^ 0
+2 hours ^ 1
+2 hours ^ 2
+2 hours ^ 3
+2 hours ^ 4
+2 hours ^ -1
+2 hours ^ -2
+0 h ^ -1
+0 h ^ 0
+-2 h ^ 2
+(-2 h) ^ 2
+0 hour ^ -1
+0 hour ^ 0
+-2 hour ^ 2
+(-2 hour) ^ 2
+0 hours ^ -1
+0 hours ^ 0
+-2 hours ^ 2
+(-2 hours) ^ 2
+2 h ^ 1 to s
+2 h ^ 1 to min
+2 h ^ 1 to h
+2 h ^ 2 to s
+2 h ^ 2 to min
+2 h ^ 2 to h
+2 h ^ -1 to s
+2 h ^ -1 to min
+2 h ^ -1 to h
+2 hour ^ 1 to s
+2 hour ^ 1 to min
+2 hour ^ 1 to h
+2 hour ^ 2 to s
+2 hour ^ 2 to min
+2 hour ^ 2 to h
+2 hour ^ -1 to s
+2 hour ^ -1 to min
+2 hour ^ -1 to h
+2 hours ^ 1 to s
+2 hours ^ 1 to min
+2 hours ^ 1 to h
+2 hours ^ 2 to s
+2 hours ^ 2 to min
+2 hours ^ 2 to h
+2 hours ^ -1 to s
+2 hours ^ -1 to min
+2 hours ^ -1 to h
