@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = '0.0.1'
+VERSION = '0.1.0'
 NAMES = [f'XCast-{VERSION}-macos-arm64.zip', f'XCast-{VERSION}-macos-x64.zip',
          f'XCast-{VERSION}-windows-x86_64.zip', f'XCast-{VERSION}-linux-x86_64.tar.gz']
 

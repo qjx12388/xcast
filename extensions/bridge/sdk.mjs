@@ -22,7 +22,7 @@ export function configureRuntime(value) {
   const textSize = value?.textSize ?? process.env.XCAST_TEXT_SIZE;
   runtime = { ...value,
     launchType: value?.launchType ?? 'userInitiated', entryPointType: value?.entryPointType ?? 'command',
-    raycastVersion: value?.raycastVersion ?? process.env.XCAST_RAYCAST_VERSION ?? '0.0.1',
+    raycastVersion: value?.raycastVersion ?? process.env.XCAST_RAYCAST_VERSION ?? '0.1.0',
     isDevelopment: value?.isDevelopment ?? process.env.XCAST_DEVELOPMENT !== '0',
     appearance: appearance === 'light' ? 'light' : 'dark',
     textSize: textSize === 'large' ? 'large' : 'medium' };

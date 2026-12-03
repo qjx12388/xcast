@@ -4,7 +4,7 @@ For the current local-only scope, run `scripts/bundle-macos.sh` (or `--release`)
 These modes use ad-hoc signing by default and need no Apple Developer membership,
 Developer ID certificate or notarization. They depend on this checkout and Node
 on PATH for extensions. The Docker sharing service also needs no Apple account;
-see [self-hosting](self-hosting.md). The [0.0.1 packages](releases/0.0.1.md) use
+see [self-hosting](self-hosting.md). The [0.1.0 packages](releases/0.1.0.md) use
 standalone ad-hoc signing; they are not notarized Developer ID releases.
 
 For a local optimized bundle with Node, the bridge and native helpers embedded,
