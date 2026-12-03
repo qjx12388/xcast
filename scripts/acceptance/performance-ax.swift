@@ -21,6 +21,9 @@ func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
     guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
     return value
 }
+func boolAttribute(_ app: AXUIElement, _ key: String) -> Bool {
+    (attribute(app, key) as? Bool) ?? false
+}
 func find(_ app: AXUIElement, _ value: String, idOnly: Bool = false) -> AXUIElement? {
     func walk(_ node: AXUIElement, _ depth: Int) -> AXUIElement? {
         guard depth < 30 else { return nil }
@@ -119,8 +122,9 @@ do {
         guard let running = NSRunningApplication(processIdentifier: process.processIdentifier) else {
             throw NSError(domain: "application is unavailable", code: 1)
         }
-        running.activate(options: [.activateIgnoringOtherApps])
-        try wait(process, stage: "focus") { NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier }
+        running.activate()
+        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        try wait(process, stage: "focus") { boolAttribute(app, kAXFrontmostAttribute) }
         try setInput(app, "XCast benchmark unmatched neutral 9845372")
         try wait(process, stage: "clear results") { find(app, args[4]) == nil && find(app, args[5]) == nil }
         for query in args[4...5] {
@@ -131,13 +135,14 @@ do {
             search.append(milliseconds(began))
         }
         for _ in 0..<3 {
-            running.hide()
-            try wait(process, stage: "warm hide", seconds: 5) { running.isHidden }
+            AXUIElementSetAttributeValue(app, kAXHiddenAttribute as CFString, kCFBooleanTrue)
+            try wait(process, stage: "warm hide", seconds: 5) { boolAttribute(app, kAXHiddenAttribute) }
             let began = ProcessInfo.processInfo.systemUptime
-            running.activate(options: [.activateIgnoringOtherApps])
+            running.activate()
+            AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
             try wait(process, stage: "warm activation", seconds: 10) {
-                NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier
-                    && !running.isHidden
+                boolAttribute(app, kAXFrontmostAttribute)
+                    && !boolAttribute(app, kAXHiddenAttribute)
                     && find(app, "input", idOnly: true) != nil
             }
             warmActivation.append(milliseconds(began))
