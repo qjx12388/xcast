@@ -1,0 +1,622 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		300000000000000000000011 /* XCastMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000011 /* XCastMobileApp.swift */; };
+		300000000000000000000021 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000021 /* KeyboardViewController.swift */; };
+		300000000000000000000022 /* XCastKeyboardExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000020 /* XCastKeyboardExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		300000000000000000000031 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000031 /* ShareViewController.swift */; };
+		300000000000000000000032 /* XCastShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000030 /* XCastShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		300000000000000000000041 /* XCastWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000041 /* XCastWidgetsBundle.swift */; };
+		300000000000000000000042 /* XCastWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000040 /* XCastWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		310000000000000000000011 /* XCastMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000011 /* XCastMobileCore */; };
+		310000000000000000000012 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000012 /* XCastMobileUI */; };
+		310000000000000000000022 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000022 /* XCastMobileUI */; };
+		310000000000000000000031 /* XCastMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000031 /* XCastMobileCore */; };
+		310000000000000000000032 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000032 /* XCastMobileUI */; };
+		310000000000000000000042 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000042 /* XCastMobileUI */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		600000000000000000000020 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000020;
+			remoteInfo = XCastKeyboardExtension;
+		};
+		600000000000000000000030 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000030;
+			remoteInfo = XCastShareExtension;
+		};
+		600000000000000000000040 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000040;
+			remoteInfo = XCastWidgetsExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		720000000000000000000010 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				300000000000000000000022 /* XCastKeyboardExtension.appex in Embed Foundation Extensions */,
+				300000000000000000000032 /* XCastShareExtension.appex in Embed Foundation Extensions */,
+				300000000000000000000042 /* XCastWidgetsExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		200000000000000000000010 /* XCastMobileApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = XCastMobileApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000011 /* XCastMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCastMobileApp.swift; sourceTree = "<group>"; };
+		200000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000013 /* XCastMobileApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XCastMobileApp.entitlements; sourceTree = "<group>"; };
+		200000000000000000000020 /* XCastKeyboardExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = XCastKeyboardExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000021 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		200000000000000000000022 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000023 /* XCastKeyboardExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XCastKeyboardExtension.entitlements; sourceTree = "<group>"; };
+		200000000000000000000030 /* XCastShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = XCastShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000031 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		200000000000000000000032 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000033 /* XCastShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XCastShareExtension.entitlements; sourceTree = "<group>"; };
+		200000000000000000000040 /* XCastWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = XCastWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000041 /* XCastWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCastWidgetsBundle.swift; sourceTree = "<group>"; };
+		200000000000000000000042 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000043 /* XCastWidgetsExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XCastWidgetsExtension.entitlements; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		710000000000000000000010 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				310000000000000000000011 /* XCastMobileCore in Frameworks */,
+				310000000000000000000012 /* XCastMobileUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		710000000000000000000020 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				310000000000000000000022 /* XCastMobileUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		710000000000000000000030 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				310000000000000000000031 /* XCastMobileCore in Frameworks */,
+				310000000000000000000032 /* XCastMobileUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		710000000000000000000040 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				310000000000000000000042 /* XCastMobileUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		100000000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000004 /* AppTargets */,
+				100000000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		100000000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000010 /* XCastMobileApp.app */,
+				200000000000000000000020 /* XCastKeyboardExtension.appex */,
+				200000000000000000000030 /* XCastShareExtension.appex */,
+				200000000000000000000040 /* XCastWidgetsExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		100000000000000000000004 /* AppTargets */ = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000010 /* XCastMobileApp */,
+				100000000000000000000020 /* XCastKeyboardExtension */,
+				100000000000000000000030 /* XCastShareExtension */,
+				100000000000000000000040 /* XCastWidgetsExtension */,
+			);
+			path = AppTargets;
+			sourceTree = "<group>";
+		};
+		100000000000000000000010 /* XCastMobileApp */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000011 /* XCastMobileApp.swift */,
+				200000000000000000000012 /* Info.plist */,
+				200000000000000000000013 /* XCastMobileApp.entitlements */,
+			);
+			path = XCastMobileApp;
+			sourceTree = "<group>";
+		};
+		100000000000000000000020 /* XCastKeyboardExtension */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000021 /* KeyboardViewController.swift */,
+				200000000000000000000022 /* Info.plist */,
+				200000000000000000000023 /* XCastKeyboardExtension.entitlements */,
+			);
+			path = XCastKeyboardExtension;
+			sourceTree = "<group>";
+		};
+		100000000000000000000030 /* XCastShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000031 /* ShareViewController.swift */,
+				200000000000000000000032 /* Info.plist */,
+				200000000000000000000033 /* XCastShareExtension.entitlements */,
+			);
+			path = XCastShareExtension;
+			sourceTree = "<group>";
+		};
+		100000000000000000000040 /* XCastWidgetsExtension */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000041 /* XCastWidgetsBundle.swift */,
+				200000000000000000000042 /* Info.plist */,
+				200000000000000000000043 /* XCastWidgetsExtension.entitlements */,
+			);
+			path = XCastWidgetsExtension;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		500000000000000000000010 /* XCastMobileApp */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 800000000000000000000010 /* Build configuration list for PBXNativeTarget "XCastMobileApp" */;
+			buildPhases = (
+				700000000000000000000010 /* Sources */,
+				710000000000000000000010 /* Frameworks */,
+				720000000000000000000010 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				610000000000000000000020 /* PBXTargetDependency */,
+				610000000000000000000030 /* PBXTargetDependency */,
+				610000000000000000000040 /* PBXTargetDependency */,
+			);
+			name = XCastMobileApp;
+			packageProductDependencies = (
+				410000000000000000000011 /* XCastMobileCore */,
+				410000000000000000000012 /* XCastMobileUI */,
+			);
+			productName = XCastMobileApp;
+			productReference = 200000000000000000000010 /* XCastMobileApp.app */;
+			productType = "com.apple.product-type.application";
+		};
+		500000000000000000000020 /* XCastKeyboardExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 800000000000000000000020 /* Build configuration list for PBXNativeTarget "XCastKeyboardExtension" */;
+			buildPhases = (
+				700000000000000000000020 /* Sources */,
+				710000000000000000000020 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = XCastKeyboardExtension;
+			packageProductDependencies = (
+				410000000000000000000022 /* XCastMobileUI */,
+			);
+			productName = XCastKeyboardExtension;
+			productReference = 200000000000000000000020 /* XCastKeyboardExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		500000000000000000000030 /* XCastShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 800000000000000000000030 /* Build configuration list for PBXNativeTarget "XCastShareExtension" */;
+			buildPhases = (
+				700000000000000000000030 /* Sources */,
+				710000000000000000000030 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = XCastShareExtension;
+			packageProductDependencies = (
+				410000000000000000000031 /* XCastMobileCore */,
+				410000000000000000000032 /* XCastMobileUI */,
+			);
+			productName = XCastShareExtension;
+			productReference = 200000000000000000000030 /* XCastShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		500000000000000000000040 /* XCastWidgetsExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 800000000000000000000040 /* Build configuration list for PBXNativeTarget "XCastWidgetsExtension" */;
+			buildPhases = (
+				700000000000000000000040 /* Sources */,
+				710000000000000000000040 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = XCastWidgetsExtension;
+			packageProductDependencies = (
+				410000000000000000000042 /* XCastMobileUI */,
+			);
+			productName = XCastWidgetsExtension;
+			productReference = 200000000000000000000040 /* XCastWidgetsExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 800000000000000000000000 /* Build configuration list for PBXProject "XCastMobile" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000002;
+			packageReferences = (
+				400000000000000000000001 /* XCLocalSwiftPackageReference "." */,
+			);
+			productRefGroup = 100000000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				500000000000000000000010 /* XCastMobileApp */,
+				500000000000000000000020 /* XCastKeyboardExtension */,
+				500000000000000000000030 /* XCastShareExtension */,
+				500000000000000000000040 /* XCastWidgetsExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		700000000000000000000010 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000011 /* XCastMobileApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		700000000000000000000020 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000021 /* KeyboardViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		700000000000000000000030 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000031 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		700000000000000000000040 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000041 /* XCastWidgetsBundle.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		610000000000000000000020 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000020 /* XCastKeyboardExtension */;
+			targetProxy = 600000000000000000000020 /* PBXContainerItemProxy */;
+		};
+		610000000000000000000030 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000030 /* XCastShareExtension */;
+			targetProxy = 600000000000000000000030 /* PBXContainerItemProxy */;
+		};
+		610000000000000000000040 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000040 /* XCastWidgetsExtension */;
+			targetProxy = 600000000000000000000040 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		810000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		810000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		810000000000000000000011 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastMobileApp/XCastMobileApp.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastMobileApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		810000000000000000000012 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastMobileApp/XCastMobileApp.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastMobileApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		810000000000000000000021 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastKeyboardExtension/XCastKeyboardExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastKeyboardExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		810000000000000000000022 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastKeyboardExtension/XCastKeyboardExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastKeyboardExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		810000000000000000000031 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastShareExtension/XCastShareExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		810000000000000000000032 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastShareExtension/XCastShareExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		810000000000000000000041 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastWidgetsExtension/XCastWidgetsExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastWidgetsExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		810000000000000000000042 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = AppTargets/XCastWidgetsExtension/XCastWidgetsExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastWidgetsExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		800000000000000000000000 /* Build configuration list for PBXProject "XCastMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000001 /* Debug */,
+				810000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		800000000000000000000010 /* Build configuration list for PBXNativeTarget "XCastMobileApp" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000011 /* Debug */,
+				810000000000000000000012 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		800000000000000000000020 /* Build configuration list for PBXNativeTarget "XCastKeyboardExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000021 /* Debug */,
+				810000000000000000000022 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		800000000000000000000030 /* Build configuration list for PBXNativeTarget "XCastShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000031 /* Debug */,
+				810000000000000000000032 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		800000000000000000000040 /* Build configuration list for PBXNativeTarget "XCastWidgetsExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000041 /* Debug */,
+				810000000000000000000042 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		400000000000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		410000000000000000000011 /* XCastMobileCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileCore;
+		};
+		410000000000000000000012 /* XCastMobileUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileUI;
+		};
+		410000000000000000000022 /* XCastMobileUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileUI;
+		};
+		410000000000000000000031 /* XCastMobileCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileCore;
+		};
+		410000000000000000000032 /* XCastMobileUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileUI;
+		};
+		410000000000000000000042 /* XCastMobileUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileUI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 100000000000000000000001 /* Project object */;
+}
