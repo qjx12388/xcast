@@ -24,6 +24,7 @@ mod sharing;
 mod store;
 mod store_operations;
 mod oci;
+mod oidc;
 
 #[derive(Clone)]
 struct AppState {
@@ -555,6 +556,7 @@ async fn main() -> Result<()> {
             get(enterprise::get_sso).put(enterprise::configure_sso),
         )
         .route("/v1/sso/{team}/acs", post(enterprise::sso_acs))
+        .merge(oidc::routes())
         .route(
             "/v1/teams/{team}/domains",
             get(enterprise::list_domains).post(enterprise::add_domain),
