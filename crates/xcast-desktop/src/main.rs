@@ -841,6 +841,43 @@ fn expansion_snapshot(
         .context("snippet configuration changed")
 }
 
+enum ExpansionAction {
+    Immediate(xcast_core::PreparedSnippet),
+    PromptArguments {
+        prepared: xcast_core::PreparedSnippet,
+        fields: Vec<Argument>,
+    },
+}
+
+fn plan_expansion_request(
+    mode: &Mode,
+    window_active: bool,
+    expansion_busy: bool,
+    id: &str,
+    event: &serde_json::Value,
+    load_expansions: impl FnOnce() -> Result<Vec<xcast_core::SnippetExpansion>>,
+) -> Result<ExpansionAction> {
+    let template = event["template"].as_str().context("missing snippet template")?;
+    if uuid::Uuid::parse_str(id).is_err()
+        || template.encode_utf16().count() > 16_384
+        || window_active
+        || expansion_busy
+    {
+        bail!("launcher is busy");
+    }
+    let keyword = event["keyword"].as_str().context("missing snippet keyword")?;
+    let revision = event["revision"].as_str().context("missing snippet revision")?;
+    let prepared = expansion_snapshot(load_expansions()?, keyword, revision, template)?;
+    let fields = prepared.arguments()?;
+    if fields.is_empty() {
+        return Ok(ExpansionAction::Immediate(prepared));
+    }
+    if !matches!(mode, Mode::Search) {
+        bail!("launcher is busy");
+    }
+    Ok(ExpansionAction::PromptArguments { prepared, fields })
+}
+
 fn argument_target(entry: &Entry, values: &[String]) -> Result<String> {
     if entry.kind == EntryKind::Quicklink {
         return xcast_core::render_quicklink_arguments(&entry.target, values);
@@ -2791,6 +2828,64 @@ mod action_tests {
         let selected = super::expansion_snapshot(snapshots.clone(), &two.keyword, &two.revision, &two.text).unwrap();
         assert_eq!(selected.render_expansion(&["MiXeD".into()], "", "", None).unwrap(), "mixed");
         assert!(super::expansion_snapshot(snapshots.clone(), &one.keyword, "stale", &one.text).is_err());
+    }
+
+    #[test]
+    fn non_interactive_expansion_requests_bypass_search_mode_requirement() {
+        let store = super::Store::open(std::path::Path::new(":memory:")).unwrap();
+        for (id, keyword, target) in [
+            ("unicode", ";é猫", "你好 👋"),
+            ("clock", ";now", "Date={date}; Time={time}"),
+            ("prompt", ";greet", "Hello {argument name=\"person\"}"),
+        ] {
+            store.upsert(&super::Entry {
+                id: id.into(),
+                kind: xcast_core::EntryKind::Snippet,
+                title: id.into(),
+                subtitle: String::new(),
+                target: target.into(),
+            }).unwrap();
+            store.set_snippet_keyword(id, keyword).unwrap();
+        }
+        let snapshots = store.snippet_expansions().unwrap();
+        let req_id = uuid::Uuid::new_v4().to_string();
+        let event_for = |keyword: &str| {
+            let record = snapshots.iter().find(|s| s.keyword == keyword).unwrap();
+            serde_json::json!({
+                "request_id": req_id,
+                "keyword": record.keyword,
+                "revision": record.revision,
+                "template": record.text,
+            })
+        };
+
+        for keyword in [";é猫", ";now"] {
+            let event = event_for(keyword);
+            for mode in [super::Mode::Search, super::Mode::TextExpansion, super::Mode::ClipboardHistory] {
+                let action = super::plan_expansion_request(&mode, false, false, &req_id, &event, || Ok(snapshots.clone())).unwrap();
+                assert!(matches!(action, super::ExpansionAction::Immediate(_)), "{keyword}");
+            }
+            assert!(
+                super::plan_expansion_request(&super::Mode::TextExpansion, true, false, &req_id, &event, || panic!("busy request must not query store"))
+                    .is_err()
+            );
+            assert!(
+                super::plan_expansion_request(&super::Mode::TextExpansion, false, true, &req_id, &event, || panic!("busy request must not query store"))
+                    .is_err()
+            );
+        }
+
+        let prompt_event = event_for(";greet");
+        match super::plan_expansion_request(&super::Mode::Search, false, false, &req_id, &prompt_event, || Ok(snapshots.clone())).unwrap() {
+            super::ExpansionAction::PromptArguments { fields, .. } => assert_eq!(fields.len(), 1),
+            super::ExpansionAction::Immediate(_) => panic!("argument snippet must prompt"),
+        }
+        for mode in [super::Mode::TextExpansion, super::Mode::ClipboardHistory] {
+            let err = super::plan_expansion_request(&mode, false, false, &req_id, &prompt_event, || Ok(snapshots.clone()))
+                .err()
+                .expect("argument snippet must reject non-Search mode");
+            assert!(err.to_string().contains("launcher is busy"), "{err}");
+        }
     }
 
     #[test]
@@ -8640,36 +8735,36 @@ impl Launcher {
             }
             let Some(template) = event["template"].as_str() else { continue; };
             let start = (|| -> Result<()> {
-                if uuid::Uuid::parse_str(id).is_err()
-                    || template.encode_utf16().count() > 16_384
-                    || !matches!(self.mode, Mode::Search)
-                    || window.is_window_active()
-                    || self.expansion_result.is_some()
-                { bail!("launcher is busy"); }
-                let keyword = event["keyword"].as_str().context("missing snippet keyword")?;
-                let revision = event["revision"].as_str().context("missing snippet revision")?;
-                let prepared = expansion_snapshot(self.store.snippet_expansions()?, keyword, revision, template)?;
-                let fields = prepared.arguments()?;
-                if fields.is_empty() {
-                    let text = text_expansion::render_positioned(&prepared, &[])?;
-                    self.text_expander.respond(id, Some(&text))?;
-                    self.expansion_result = Some(id.to_owned());
-                    return Ok(());
+                match plan_expansion_request(
+                    &self.mode,
+                    window.is_window_active(),
+                    self.expansion_request.is_some() || self.expansion_result.is_some(),
+                    id,
+                    &event,
+                    || self.store.snippet_expansions(),
+                )? {
+                    ExpansionAction::Immediate(prepared) => {
+                        let text = text_expansion::render_positioned(&prepared, &[])?;
+                        self.text_expander.respond(id, Some(&text))?;
+                        self.expansion_result = Some(id.to_owned());
+                    }
+                    ExpansionAction::PromptArguments { prepared, fields } => {
+                        let placeholder = if fields[0].placeholder.is_empty() {
+                            fields[0].name.clone()
+                        } else { fields[0].placeholder.clone() };
+                        let values = vec![String::new(); fields.len()];
+                        self.set_mode(Mode::Arguments {
+                            entry: Entry { id: format!("text-expansion:{id}"), kind: EntryKind::Snippet,
+                                title: "Expand Snippet".into(), subtitle: String::new(), target: template.into() },
+                            fields, values, selected: 0, launch: None, snippet: Some(prepared), selection: None,
+                        }, "", &placeholder, cx);
+                        self.expansion_request = Some(id.to_owned());
+                        self.status = Some(crate::i18n::text("Enter values to expand · Escape keeps the original text"));
+                        cx.activate(true);
+                        window.activate_window();
+                        window.focus(&self.input.read(cx).focus_handle(cx));
+                    }
                 }
-                let placeholder = if fields[0].placeholder.is_empty() {
-                    fields[0].name.clone()
-                } else { fields[0].placeholder.clone() };
-                let values = vec![String::new(); fields.len()];
-                self.set_mode(Mode::Arguments {
-                    entry: Entry { id: format!("text-expansion:{id}"), kind: EntryKind::Snippet,
-                        title: "Expand Snippet".into(), subtitle: String::new(), target: template.into() },
-                    fields, values, selected: 0, launch: None, snippet: Some(prepared), selection: None,
-                }, "", &placeholder, cx);
-                self.expansion_request = Some(id.to_owned());
-                self.status = Some(crate::i18n::text("Enter values to expand · Escape keeps the original text"));
-                cx.activate(true);
-                window.activate_window();
-                window.focus(&self.input.read(cx).focus_handle(cx));
                 Ok(())
             })();
             if let Err(error) = start {
