@@ -1,6 +1,9 @@
 use crate::{i18n, input::TextInput, theme, Launcher};
 use anyhow::Result;
-use gpui::{div, prelude::*, AnyElement, ClipboardItem, Context, Entity, KeyDownEvent, SharedString};
+use gpui::{
+    div, prelude::*, px, AnyElement, ClipboardItem, Context, Entity, FocusHandle, Focusable,
+    KeyDownEvent, SharedString, Window,
+};
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -59,6 +62,7 @@ pub struct AiState {
     pub profile: Option<ProviderProfile>,
     pub catalog: ProviderCatalog,
     pub mode: AiMode,
+    pub focus_handle: FocusHandle,
     pub prompt: Entity<TextInput>,
     pub history_filter_input: Entity<TextInput>,
     pub history_filter: ConversationFilter,
@@ -327,6 +331,7 @@ impl AiState {
             profile,
             catalog,
             mode: AiMode::Setup,
+            focus_handle: cx.focus_handle(),
             prompt,
             history_filter_input,
             history_filter: ConversationFilter::Active,
@@ -846,18 +851,49 @@ fn button(label: &str, action: AiAction, cx: &mut Context<Launcher>) -> AnyEleme
         .bg(colors.surface)
         .hover(move |style| style.bg(colors.selected))
         .child(i18n::text(label))
-        .on_click(
-            cx.listener(move |launcher, _, _, cx| crate::ai::action(launcher, action.clone(), cx)),
-        )
+        .on_click(cx.listener(move |launcher, _, window, cx| {
+            crate::ai::action(launcher, action.clone(), window, cx)
+        }))
         .into_any()
 }
 
-fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>) {
+pub fn focus_active(state: &AiState, window: &mut Window, cx: &Context<Launcher>) {
+    match state.mode {
+        AiMode::Chat { .. } if state.command.is_none() => {
+            window.focus(&state.prompt.focus_handle(cx));
+        }
+        _ => {
+            window.focus(&state.focus_handle);
+        }
+    }
+}
+
+fn select_history_chat_id(
+    history: &History,
+    filter: ConversationFilter,
+    query: &str,
+) -> Option<String> {
+    let filtered = history.filtered(filter, query);
+    filtered
+        .iter()
+        .find(|chat| !chat.messages.is_empty())
+        .or_else(|| filtered.first())
+        .map(|chat| chat.id.clone())
+}
+
+fn action(
+    launcher: &mut Launcher,
+    action: AiAction,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+) {
     let mut leave = false;
     let mut pop_out = false;
     let Some(state) = launcher.ai.as_mut() else {
         return;
     };
+    let prev_mode = std::mem::discriminant(&state.mode);
+    let prev_has_command = state.command.is_some();
     let result = (|| -> Result<()> {
         match action {
             AiAction::CommandOpen => {
@@ -1485,20 +1521,36 @@ fn action(launcher: &mut Launcher, action: AiAction, cx: &mut Context<Launcher>)
     }
     if leave {
         launcher.ai = None;
+        window.focus(&launcher.input.focus_handle(cx));
+    } else if let Some(state) = launcher.ai.as_ref() {
+        if std::mem::discriminant(&state.mode) != prev_mode
+            || state.command.is_some() != prev_has_command
+        {
+            focus_active(state, window, cx);
+        }
     }
     cx.notify();
 }
 
-pub fn drain(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> bool {
+pub fn drain(launcher: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) -> bool {
     let Some(state) = launcher.ai.as_mut() else {
         return false;
     };
+    let prev_mode = std::mem::discriminant(&state.mode);
     let chunks = state.drain(cx);
     let models = state.drain_models();
+    if std::mem::discriminant(&state.mode) != prev_mode {
+        focus_active(state, window, cx);
+    }
     chunks || models
 }
 
-pub fn key(launcher: &mut Launcher, event: &KeyDownEvent, cx: &mut Context<Launcher>) {
+pub fn key(
+    launcher: &mut Launcher,
+    event: &KeyDownEvent,
+    window: &mut Window,
+    cx: &mut Context<Launcher>,
+) {
     let Some(state) = launcher.ai.as_ref() else {
         return;
     };
@@ -1506,16 +1558,41 @@ pub fn key(launcher: &mut Launcher, event: &KeyDownEvent, cx: &mut Context<Launc
         return;
     }
     let key = &event.keystroke;
+    let primary = key.modifiers.control || key.modifiers.platform;
     if key.key == "escape" {
-        action(launcher, AiAction::Back, cx);
+        action(launcher, AiAction::Back, window, cx);
         cx.stop_propagation();
     } else if state.command.is_none()
         && matches!(state.mode, AiMode::Chat { .. })
-        && (key.modifiers.control || key.modifiers.platform)
+        && primary
+        && !key.modifiers.alt
+        && !key.modifiers.shift
         && key.key == "enter"
     {
-        action(launcher, AiAction::Send, cx);
+        action(launcher, AiAction::Send, window, cx);
         cx.stop_propagation();
+    } else if state.command.is_none() && primary && key.modifiers.shift && !key.modifiers.alt {
+        let lower = key.key.to_ascii_lowercase();
+        let mapped = match (&state.mode, lower.as_str()) {
+            (AiMode::Setup, "m") => Some(AiAction::CheckModels),
+            (AiMode::Chat { .. }, "a") => Some(AiAction::Attach),
+            (AiMode::Chat { .. }, "t") => Some(AiAction::ToggleTools),
+            (AiMode::Chat { .. }, "r") => Some(AiAction::Retry),
+            (AiMode::Chat { .. }, "x") if state.running => Some(AiAction::Stop),
+            (AiMode::Chat { .. }, "h") => Some(AiAction::History),
+            (AiMode::Chat { .. } | AiMode::History, "n") => Some(AiAction::NewChat),
+            (AiMode::History, "o") => {
+                let query = state.history_filter_input.read(cx).text().to_owned();
+                select_history_chat_id(&state.history, state.history_filter, &query)
+                    .map(AiAction::OpenChat)
+            }
+            (AiMode::History, "p") => Some(AiAction::TogglePrivate),
+            _ => None,
+        };
+        if let Some(ai_action) = mapped {
+            action(launcher, ai_action, window, cx);
+            cx.stop_propagation();
+        }
     }
 }
 
@@ -2072,6 +2149,7 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                         div()
                             .id("ai-transcript")
                             .flex_1()
+                            .min_h(px(220.))
                             .overflow_y_scroll()
                             .p_4()
                             .child(transcript),
@@ -2079,6 +2157,9 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                 if !tool_calls_summary.is_empty() {
                     chat_div = chat_div.child(
                         div()
+                            .id("ai-tool-calls")
+                            .max_h(px(72.))
+                            .overflow_y_scroll()
                             .px_4()
                             .py_2()
                             .text_xs()
@@ -2192,7 +2273,8 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                             .flex_wrap()
                             .gap_2()
                             .px_4()
-                            .py_2()
+                            .py_1()
+                            .text_xs()
                             .child(button("Choose Text, PDF, or Image Attachments…", AiAction::Attach, cx))
                             .child(button(
                                 "Remove Attachments",
@@ -2238,7 +2320,8 @@ pub fn render(launcher: &mut Launcher, cx: &mut Context<Launcher>) -> gpui::Div 
                             .flex_wrap()
                             .gap_2()
                             .px_4()
-                            .py_2()
+                            .py_1()
+                            .text_xs()
                             .when(state.running, |el| {
                                 el.child(button("Stop Generating", AiAction::Stop, cx))
                                     .child(button("Queue Follow-up", AiAction::Send, cx))
@@ -2548,5 +2631,30 @@ mod tests {
         assert!(enqueue_followup(&mut queue, "overflow").is_err());
         assert_eq!(dequeue_followup(&mut queue).as_deref(), Some("follow-up 0"));
         assert_eq!(dequeue_followup(&mut queue).as_deref(), Some("follow-up 1"));
+    }
+
+    #[test]
+    fn select_history_chat_prefers_non_empty_saved_conversation_over_empty_draft() {
+        let settings = ai::Settings {
+            protocol: "openai".into(),
+            base_url: "http://127.0.0.1:9/v1".into(),
+            model: "fixture".into(),
+            api_key: String::new(),
+        };
+        let mut history = History::default();
+        let saved_id = history.start_provider(&settings, false, vec![]).unwrap();
+        history.send(&saved_id, "saved question").unwrap();
+        let draft_id = history.start_provider(&settings, false, vec![]).unwrap();
+        assert_eq!(
+            select_history_chat_id(&history, ConversationFilter::Active, "").as_deref(),
+            Some(saved_id.as_str())
+        );
+        let mut empty_only = History::default();
+        let only_draft = empty_only.start_provider(&settings, false, vec![]).unwrap();
+        assert_eq!(
+            select_history_chat_id(&empty_only, ConversationFilter::Active, "").as_deref(),
+            Some(only_draft.as_str())
+        );
+        assert_ne!(saved_id, draft_id);
     }
 }

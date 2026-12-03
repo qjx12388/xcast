@@ -2488,7 +2488,7 @@ impl Launcher {
                 self.enable_inline_emoji(&prompt, cx);
             }
             if let Some(state) = &self.ai {
-                window.focus(&state.prompt.focus_handle(cx));
+                ai::focus_active(state, window, cx);
             }
             cx.notify();
             return;
@@ -4089,7 +4089,7 @@ impl Launcher {
             if key.modifiers.control || key.modifiers.platform {
                 let action = match key.key.as_str() {
                     "l" if key.modifiers.shift => Some(Action::Language),
-                    "t" => Some(Action::Theme),
+                    "t" if !key.modifiers.shift && !key.modifiers.alt => Some(Action::Theme),
                     _ => None,
                 };
                 if let Some(action) = action {
@@ -4098,7 +4098,7 @@ impl Launcher {
                     return;
                 }
             }
-            ai::key(self, event, cx);
+            ai::key(self, event, window, cx);
             return;
         }
         if let Some(editor) = &self.emoji_keyword_editor {
@@ -4413,9 +4413,11 @@ impl Render for Launcher {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         cx.global_mut::<theme::Theme>().system = window.appearance();
         let colors = theme::palette(cx);
-        if self.ai.is_some() {
+        if let Some(ai_state) = &self.ai {
+            let focus = ai_state.focus_handle.clone();
             return div()
                 .size_full()
+                .track_focus(&focus)
                 .on_key_down(cx.listener(Self::key))
                 .child(ai::render(self, cx));
         }
@@ -5411,6 +5413,7 @@ impl Render for Launcher {
                 .text_color(colors.muted)
                 .border_t_1()
                 .border_color(colors.divider)
+                .truncate()
                 .child(format!(
                     "{} · {} · {}{}",
                     self.results.len(),
@@ -6093,7 +6096,7 @@ fn main() -> Result<()> {
                         if activate {
                             activate_launcher(this, window, cx);
                         }
-                        if ai::drain(this, cx) {
+                        if ai::drain(this, window, cx) {
                             cx.notify();
                         }
                         if let Some(rx) = &this.currency_rx {
