@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Real-window acceptance for Clipboard.paste(closeMainWindow=false)."""
-import hashlib, json, os, subprocess, tempfile, time
+import hashlib, json, os, plistlib, subprocess, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-clipboard-paste-", dir="/tmp")).resolve()
 EXTENSION = ARTIFACTS / "extension"; (EXTENSION / "dist").mkdir(parents=True)
-FIXTURE = ARTIFACTS / "input-fixture"; RESULT = ARTIFACTS / "editor.txt"
+APP = ARTIFACTS / "Clipboard Paste Test.app/Contents"
+APP.joinpath("MacOS").mkdir(parents=True)
+FIXTURE = APP / "MacOS/input-fixture"; RESULT = ARTIFACTS / "editor.txt"
 subprocess.run(["swiftc", str(Path(__file__).with_name("text-expansion-fixture.swift")), "-o", str(FIXTURE)], check=True)
+with APP.joinpath("Info.plist").open("wb") as stream:
+    plistlib.dump({"CFBundleIdentifier": "app.xcast.clipboard-paste-test", "CFBundleExecutable": FIXTURE.name, "CFBundleName": "Clipboard Paste Test", "CFBundlePackageType": "APPL"}, stream)
 EXTENSION.joinpath("package.json").write_text(json.dumps({"name":"clipboard-paste-acceptance","type":"module","commands":[{"name":"paste","title":"Clipboard Paste Acceptance","mode":"view"},{"name":"paste-default","title":"Clipboard Paste Default Acceptance","mode":"view"}]}))
 EXTENSION.joinpath("dist/paste.js").write_text('''import React from "react";\nimport { Clipboard, List, LocalStorage } from "@raycast/api";\nexport default function Command() { React.useEffect(() => { void Clipboard.paste("XCAST_PASTE_ACCEPTED", { closeMainWindow: false }).then(() => LocalStorage.setItem("paste", "ok")).catch(error => LocalStorage.setItem("paste", "error:" + error.message)); }, []); return React.createElement(List, null, React.createElement(List.Item, { title: "CLIPBOARD PASTE RUNNING" })); }\n''')
 EXTENSION.joinpath("dist/paste-default.js").write_text('''import React from "react";\nimport { Clipboard, List, LocalStorage } from "@raycast/api";\nexport default function Command() { React.useEffect(() => { void Clipboard.paste("XCAST_PASTE_DEFAULT_ACCEPTED").then(() => LocalStorage.setItem("paste-default", "ok")).catch(error => LocalStorage.setItem("paste-default", "error:" + error.message)); }, []); return React.createElement(List, null, React.createElement(List.Item, { title: "CLIPBOARD DEFAULT PASTE RUNNING" })); }\n''')
@@ -42,17 +46,27 @@ def focus(pid):
 
 def click_and_verify_editor(pid):
     """AXRaise alone does not prove the NSTextView owns keyboard focus."""
-    focus(pid)
-    subprocess.run([str(FIXTURE), "click-window", str(pid), "330", "130"], check=True)
+    wait_for(lambda: window_id(pid) is not None, f"editor window unavailable (pid={pid})", seconds=10)
     script = '''tell application "System Events"
 set p to first application process whose unix id is %d
 set editorElement to value of attribute "AXFocusedUIElement" of p
 return (role of editorElement) & "\t" & (description of editorElement)
 end tell''' % pid
-    result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
-    focused = result.stdout.strip()
-    if result.returncode != 0 or not focused or not focused.split("\t", 1)[0].endswith("TextArea"):
-        raise AssertionError(f"editor has no focused UI element (pid={pid}): {result.stderr.strip()}")
+    deadline = time.monotonic() + 5
+    last_error = ""
+    focused = ""
+    while time.monotonic() < deadline:
+        focus(pid)
+        subprocess.run([str(FIXTURE), "click-window", str(pid), "330", "130"], check=True)
+        result = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+        focused = result.stdout.strip()
+        last_error = result.stderr.strip()
+        if result.returncode == 0 and focused and focused.split("\t", 1)[0].endswith("TextArea") and frontmost_pid() == pid:
+            (ARTIFACTS / "editor-focus.txt").write_text(f"pid={pid}\n{focused}\n")
+            return
+        time.sleep(.2)
+    if not focused or not focused.split("\t", 1)[0].endswith("TextArea"):
+        raise AssertionError(f"editor has no focused UI element (pid={pid}): {last_error}")
     (ARTIFACTS / "editor-focus.txt").write_text(f"pid={pid}\n{focused}\n")
 
 def storage():
@@ -89,8 +103,10 @@ let handler = VNImageRequestHandler(url: URL(fileURLWithPath: CommandLine.argume
 try handler.perform([request])
 ''')
     try:
-        subprocess.run(["swiftc", str(source), "-o", str(ARTIFACTS / "ocr")], check=True, capture_output=True)
-        result = subprocess.run([str(ARTIFACTS / "ocr"), str(path)], text=True, capture_output=True, check=True)
+        ocr_bin = ARTIFACTS / "ocr"
+        if not ocr_bin.exists():
+            subprocess.run(["swiftc", str(source), "-o", str(ocr_bin)], check=True, capture_output=True)
+        result = subprocess.run([str(ocr_bin), str(path)], text=True, capture_output=True, check=True)
         (ARTIFACTS / name).write_text(result.stdout)
     except (subprocess.CalledProcessError, FileNotFoundError):
         pass
@@ -122,6 +138,9 @@ try:
     wait_for(lambda: storage().get("paste") == "ok", "paste callback")
     screenshot(editor.pid, "editor-close-false.png"); screenshot(gui.pid, "launcher-restored.png")
     ocr(ARTIFACTS / "editor-close-false.png", "editor-close-false.ocr.txt")
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and frontmost_pid() != gui.pid:
+        time.sleep(.1)
     if frontmost_pid() != gui.pid:
         raise AssertionError(f"launcher was not restored as frontmost (pid={frontmost_pid()}); inspect {ARTIFACTS}")
 
