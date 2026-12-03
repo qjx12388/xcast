@@ -227,7 +227,7 @@ pub fn all_commands(user: &[AiCommand]) -> Vec<AiCommand> {
             cmd
         })
         .collect();
-    custom.sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+    custom.sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     let mut out = custom;
     for builtin in builtin_commands() {
         if !out.iter().any(|existing| existing.id == builtin.id) {

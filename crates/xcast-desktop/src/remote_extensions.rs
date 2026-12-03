@@ -85,6 +85,7 @@ pub struct RemoteCommand {
     pub title: String,
     pub mode: String,
     #[serde(default)]
+    #[allow(dead_code)]
     pub interval: Option<String>,
     #[serde(default, rename = "intervalSeconds")]
     pub interval_seconds: Option<u64>,
@@ -112,9 +113,6 @@ impl Client {
     fn check_safety(&self) -> Result<()> {
         if let Some((id, image)) = &self.managed_image { crate::extension_safety::check_runtime_image(id, image)?; }
         Ok(())
-    }
-    pub fn from_env() -> Result<Self> {
-        client_for(LEGACY_RUNTIME)
     }
     pub fn new(url: &str, token: &str) -> Result<Self> {
         let mut url = Url::parse(url).context("invalid extension server URL")?;
@@ -501,7 +499,7 @@ fn read_response(response: Response) -> Result<Value> {
     if bytes.is_empty() {
         return Ok(Value::Null);
     }
-    Ok(serde_json::from_slice(&bytes).context("invalid extension response")?)
+    serde_json::from_slice(&bytes).context("invalid extension response")
 }
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -868,6 +866,7 @@ fn write_if_active<T>(
     write()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_https_with(
     message: &Value,
     extension: &RemoteExtension,
@@ -986,6 +985,7 @@ function run(argv) {
     Ok(status.success() && output.len() <= 64 && String::from_utf8_lossy(&output).trim() == allow)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read_host_value_with(
     message: &Value,
     extension: &RemoteExtension,
@@ -1026,6 +1026,7 @@ fn read_host_value_with(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn remote_host_call(
     message: &Value,
     extension: &RemoteExtension,

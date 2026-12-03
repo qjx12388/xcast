@@ -434,6 +434,15 @@ pub(crate) fn start_monitor() {
     });
 }
 
+pub(crate) fn remove_archive(name: &str) -> Result<()> {
+    let path = archive_path(name)?;
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -534,14 +543,5 @@ mod tests {
         next.revision = 3;
         assert!(validate_update(Some(&safety), &next, 1001).is_ok());
         assert!(check(&next, "extensions", "demo", publisher, "1.0.0", 1001).is_ok());
-    }
-}
-
-pub(crate) fn remove_archive(name: &str) -> Result<()> {
-    let path = archive_path(name)?;
-    match fs::remove_file(path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e.into()),
     }
 }

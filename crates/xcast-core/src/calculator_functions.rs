@@ -137,7 +137,7 @@ pub(crate) fn exact_tree(input: &str) -> Option<(Node, std::collections::HashMap
                 else if bytes[i..].starts_with(b"0o") || bytes[i..].starts_with(b"0O") { Some(8) } else { None };
             if let Some(radix) = radix {
                 i += 2;
-                while i < bytes.len() && (bytes[i] as char).to_digit(radix).is_some() { i += 1; }
+                while i < bytes.len() && (bytes[i] as char).is_digit(radix) { i += 1; }
             } else { while i < bytes.len() && (bytes[i].is_ascii_digit() || bytes[i] == b'.') { i += 1; } }
             if radix.is_none() && i < bytes.len() && matches!(bytes[i], b'e' | b'E') {
                 i += 1;
@@ -145,7 +145,7 @@ pub(crate) fn exact_tree(input: &str) -> Option<(Node, std::collections::HashMap
                 while i < bytes.len() && bytes[i].is_ascii_digit() { i += 1; }
             }
             let number = if let Some(radix) = radix {
-                let value = BigInt::parse_bytes(input[start + 2..i].as_bytes(), radix)?;
+                let value = BigInt::parse_bytes(&input.as_bytes()[start + 2..i], radix)?;
                 if value.bits() > 96 { return None; }
                 Number::from_integer(value)
             } else { checked(crate::calculator_money::number(&input[start..i])?)? };
@@ -525,7 +525,7 @@ pub(crate) fn quantity_calculate(expression: &str) -> Option<String> {
     } else {
         let prefix = destination.is_none().then(|| body.trim_end().strip_suffix('+')).flatten()?;
         let result = quantity_expression(prefix, 0)?;
-        if result.unit.is_none() { return None; }
+        result.unit.as_ref()?;
         (result, true)
     };
     if !result.has_quantity { return None; }

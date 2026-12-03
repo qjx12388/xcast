@@ -287,8 +287,10 @@ fn parse_calc_placeholder(gap: &str, name: &str) -> Result<(usize, Vec<Modifier>
     Ok((cursor, chain, expr))
 }
 
+type ParsedContextToken<'a> = (usize, &'a str, Vec<Modifier>, DateSpec);
+
 // Recognized context tokens only; unsupported attributes remain literal as a unit.
-fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSpec)>> {
+fn context_token(gap: &str) -> Result<Option<ParsedContextToken<'_>>> {
     for name in [
         "date",
         "time",
@@ -662,14 +664,13 @@ fn reject_nested_unsupported_dates(template: &str, tokens: &[Token]) -> Result<(
                 rest.strip_prefix(prefix)
                     .is_some_and(|tail| tail.starts_with(char::is_whitespace))
             });
-        if candidate && context_token(rest)?.is_none() {
-            if rest[1..]
+        if candidate && context_token(rest)?.is_none()
+            && rest[1..]
                 .find(['{', '}'])
                 .is_some_and(|end| rest.as_bytes()[end + 1] == b'{')
             {
                 bail!("Nested placeholders in unsupported date/time attributes are not supported");
             }
-        }
         cursor += 1;
     }
     Ok(())
@@ -874,6 +875,7 @@ fn render_snippet(
         .map(|rendered| rendered.text)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_gap(
     result: &mut String,
     mut gap: &str,
@@ -1037,8 +1039,10 @@ fn argument_tokens(template: &str) -> Result<Vec<Token>> {
     Ok(parse(std::str::from_utf8(&masked)?, true)?.1)
 }
 
+type SnippetReference = (Range<usize>, String, Vec<Modifier>);
+
 // Parse references only outside argument attributes, which are literal metadata.
-fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String, Vec<Modifier>)>> {
+fn snippet_references(template: &str) -> Result<Vec<SnippetReference>> {
     let arguments = argument_tokens(template)?;
     let mut refs = Vec::new();
     let mut cursor = 0;
@@ -2577,7 +2581,7 @@ mod tests {
         let template = r#"{date offset="+1M +1y -2d"} {time offset="+3h +30m"} {date offset=-3d} {argument name="x"}"#;
         let value = r#"{date offset="+1d"}"#.to_string();
         assert_eq!(
-            render_snippet_copy(template, &[value.clone()], "2024-01-31", "22:45:00", None)
+            render_snippet_copy(template, std::slice::from_ref(&value), "2024-01-31", "22:45:00", None)
                 .unwrap(),
             format!("2025-02-26 02:15:00 2024-01-28 {value}")
         );

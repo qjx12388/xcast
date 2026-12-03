@@ -19,6 +19,7 @@ use std::{
 
 type Request = (Value, mpsc::SyncSender<Result<Value>>);
 
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowserClientInfo {
     pub id: u64,
@@ -27,6 +28,7 @@ pub struct BrowserClientInfo {
     pub active: bool,
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 struct ClientEntry {
     id: u64,
     label: String,
@@ -179,6 +181,7 @@ pub fn available() -> bool {
         .is_some_and(|state| !state.clients.is_empty())
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn connected_clients() -> Vec<BrowserClientInfo> {
     let Ok(state) = state_mutex().lock() else {
         return Vec::new();
@@ -195,6 +198,7 @@ pub fn connected_clients() -> Vec<BrowserClientInfo> {
         .collect()
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn select_client(id: u64) -> Result<()> {
     let mut state = state_mutex()
         .lock()

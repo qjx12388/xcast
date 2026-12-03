@@ -229,10 +229,8 @@ impl Expander {
             started = true;
             self.status = "Starting Text Expansion…".into();
         }
-        if changed || self.config.is_none() || started {
-            if self.child.is_some() {
-                self.send_input(bytes)?;
-            }
+        if (changed || self.config.is_none() || started) && self.child.is_some() {
+            self.send_input(bytes)?;
         }
         self.config = Some(next);
         Ok(before != self.status)

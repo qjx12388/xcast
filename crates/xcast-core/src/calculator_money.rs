@@ -110,8 +110,7 @@ impl Parser {
         let suffix = self.marker()?;
         if (prefix && suffix) || (money && (prefix || suffix)) { return None; }
         money |= prefix || suffix;
-        loop {
-            let Some(token) = self.tokens.get(self.pos).cloned() else { break };
+        while let Some(token) = self.tokens.get(self.pos).cloned() {
             if let Token::Word(kind) = &token {
                 if ["off", "tip", "vat", "decrease"].contains(&kind.as_str()) && (kind != "off" || percent) {
                     if 20 < min { break; }
@@ -236,7 +235,7 @@ fn format_number_display(value: &BigRational, scientific_exponent: i32) -> Optio
         }
         return Some(match suffix_power { 12 => format!("{text}T"), 15 => format!("{text}P"), _ => format!("{text}e{suffix_power}") });
     }
-    let text = trimmed_decimal(&value);
+    let text = trimmed_decimal(value);
     // Rounding can cross the abbreviation threshold.
     if text == "1000000000000" { return Some("1T".into()); }
     if text == "-1000000000000" { return Some("-1T".into()); }

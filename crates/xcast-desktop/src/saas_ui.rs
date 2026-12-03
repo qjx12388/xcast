@@ -415,10 +415,6 @@ pub fn accept_invitation_form() -> Value {
     })
 }
 
-pub fn ai_form(teams: &Value) -> Value {
-    ai_form_models(teams, &json!([]), "")
-}
-
 pub fn ai_form_models(teams: &Value, models: &Value, selected: &str) -> Value {
     let mut model_options = vec![json!({"title":crate::i18n::text("Server Default"),"value":""})];
     for model in models.as_array().into_iter().flatten().filter_map(Value::as_str) {

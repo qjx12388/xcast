@@ -137,7 +137,7 @@ impl Conversation {
         if remaining <= 0 {
             0
         } else {
-            ((remaining as u64) + 86_399) / 86_400
+            (remaining as u64).div_ceil(86_400)
         }
     }
 
@@ -145,13 +145,13 @@ impl Conversation {
         let mut tokens = if self.compacted_summary.is_empty() {
             0
         } else {
-            (self.compacted_summary.len() + 3) / 4 + 8
+            self.compacted_summary.len().div_ceil(4) + 8
         };
         for message in &self.messages {
-            tokens += (message.content.len() + 3) / 4 + 4;
+            tokens += message.content.len().div_ceil(4) + 4;
         }
         for doc in &self.documents {
-            tokens += (doc.text.len() + 3) / 4;
+            tokens += doc.text.len().div_ceil(4);
         }
         tokens
     }
@@ -855,7 +855,7 @@ impl History {
                 ));
             }
         }
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.sort_by_key(|a| std::cmp::Reverse(a.0));
         scored.into_iter().take(max_hits).map(|(_, hit)| hit).collect()
     }
 

@@ -352,7 +352,7 @@ mod tests {
             bytes.extend_from_slice(file.to_str().unwrap().as_bytes());
             bytes.push(0);
         }
-        assert_eq!(entries(&bytes, &[root.clone()]).len(), MAX_RESULTS);
+        assert_eq!(entries(&bytes, std::slice::from_ref(&root)).len(), MAX_RESULTS);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -120,7 +120,7 @@ fn registry() -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
 }
 
 pub(crate) fn connection(url: &str, key: &str, timeout: Duration) -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
-    let mut url = reqwest::Url::parse(&url).context("invalid store URL")?;
+    let mut url = reqwest::Url::parse(url).context("invalid store URL")?;
     ensure!(
         url.username().is_empty()
             && url.password().is_none()

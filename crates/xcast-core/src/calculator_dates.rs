@@ -443,7 +443,7 @@ fn eval_in_duration(rest: &str, now_local: DateTime<Tz>, today: NaiveDate) -> Op
     }
     // Support multi-term time durations like `in 2 hours 30 minutes`.
     let tokens: Vec<&str> = rest.split_whitespace().collect();
-    if tokens.len() >= 4 && tokens.len() % 2 == 0 {
+    if tokens.len() >= 4 && tokens.len().is_multiple_of(2) {
         let mut total_secs: i64 = 0;
         let mut i = 0;
         while i < tokens.len() {

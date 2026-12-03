@@ -453,6 +453,9 @@ fn synchronize_with_categories(
     Ok(())
 }
 
+type DecodedChanges = Vec<(String, Option<Value>, i64)>;
+
+#[allow(clippy::too_many_arguments)]
 fn fetch_collection_changes(
     client: &Client,
     base: &Url,
@@ -462,7 +465,7 @@ fn fetch_collection_changes(
     key: Option<&Key>,
     mut cursor: i64,
     remaining: &mut usize,
-) -> Result<(Vec<(String, Option<Value>, i64)>, i64)> {
+) -> Result<(DecodedChanges, i64)> {
     let mut out = Vec::new();
     loop {
         let response = client
@@ -499,6 +502,7 @@ fn fetch_collection_changes(
     Ok((out, cursor))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sync_extended_categories(
     client: &Client,
     store: &Store,

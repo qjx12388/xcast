@@ -157,7 +157,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 fn decode_pdf_literal_bytes(raw: &[u8]) -> String {
     if raw.starts_with(&[0xFE, 0xFF]) {
         let mut units = Vec::with_capacity(raw.len() / 2);
-        for chunk in raw[2..].chunks_exact(2) {
+        for chunk in raw[2..].as_chunks::<2>().0 {
             units.push(u16::from_be_bytes([chunk[0], chunk[1]]));
         }
         return String::from_utf16_lossy(&units);
@@ -193,7 +193,7 @@ fn read_pdf_literal_string(data: &[u8], start_after_open_paren: usize) -> (Strin
                 }
                 b'\n' => {}
                 c if (b'0'..=b'7').contains(&c) => {
-                    let mut val = (c - b'0') as u8;
+                    let mut val = c - b'0';
                     for _ in 0..2 {
                         if let Some(&next) = data.get(i + 1) {
                             if (b'0'..=b'7').contains(&next) {
@@ -244,7 +244,7 @@ fn read_pdf_hex_string(data: &[u8], start_after_open_angle: usize) -> (String, u
         hex.push(b'0');
     }
     let mut raw = Vec::with_capacity(hex.len() / 2);
-    for pair in hex.chunks_exact(2) {
+    for pair in hex.as_chunks::<2>().0 {
         if let Ok(text) = std::str::from_utf8(pair) {
             if let Ok(byte) = u8::from_str_radix(text, 16) {
                 raw.push(byte);
@@ -374,11 +374,10 @@ fn parse_pdf_content_stream(stream: &[u8], out: &mut String) {
                     push_pdf_text(out, &s);
                 }
             }
-            b"Td" | b"TD" | b"T*" | b"ET" => {
-                if !out.is_empty() && !out.ends_with('\n') {
+            b"Td" | b"TD" | b"T*" | b"ET"
+                if !out.is_empty() && !out.ends_with('\n') => {
                     out.push('\n');
                 }
-            }
             _ => {}
         }
     }
@@ -404,9 +403,7 @@ pub fn extract_pdf_text_bytes(bytes: &[u8]) -> Result<String> {
         let after = stream_pos + 6;
         let data_start = if bytes.get(after..after + 2) == Some(b"\r\n") {
             after + 2
-        } else if bytes.get(after) == Some(&b'\n') {
-            after + 1
-        } else if bytes.get(after) == Some(&b'\r') {
+        } else if matches!(bytes.get(after), Some(b'\n' | b'\r')) {
             after + 1
         } else {
             pos = after;
@@ -573,7 +570,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("note.md");
         std::fs::write(&path, "explicit text").unwrap();
-        assert_eq!(documents(&[path.clone()]).unwrap()[0].text, "explicit text");
+        assert_eq!(documents(std::slice::from_ref(&path)).unwrap()[0].text, "explicit text");
         let binary = dir.path().join("secret.bin");
         std::fs::write(&binary, b"binary").unwrap();
         assert!(documents(&[binary]).is_err());

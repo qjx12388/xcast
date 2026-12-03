@@ -187,7 +187,7 @@ pub fn all_agents(user: &[AiAgent]) -> Vec<AiAgent> {
             a
         })
         .collect();
-    out.sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+    out.sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     for builtin in builtin_agents() {
         if !out.iter().any(|a| a.id == builtin.id) {
             out.push(builtin);
@@ -294,7 +294,7 @@ pub fn load_projects_at(path: &Path) -> Result<Vec<AiProject>> {
     }
     stored
         .projects
-        .sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+        .sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     Ok(stored.projects)
 }
 
@@ -308,7 +308,7 @@ pub fn upsert_project_at(path: &Path, mut project: AiProject) -> Result<Vec<AiPr
         ensure!(projects.len() < MAX_PROJECTS, "Maximum {MAX_PROJECTS} projects reached");
         projects.push(project);
     }
-    projects.sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+    projects.sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     ai::write_private_json_at(
         path,
         &StoredProjects { projects: projects.clone() },
@@ -932,7 +932,7 @@ pub fn load_automations_at(path: &Path) -> Result<Vec<AiAutomation>> {
     }
     stored
         .automations
-        .sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+        .sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     Ok(stored.automations)
 }
 
@@ -973,7 +973,7 @@ pub fn upsert_automation_at(
         ensure!(items.len() < MAX_AUTOMATIONS, "Maximum {MAX_AUTOMATIONS} automations reached");
         items.push(item);
     }
-    items.sort_by(|a, b| b.updated_at_unix.cmp(&a.updated_at_unix));
+    items.sort_by_key(|a| std::cmp::Reverse(a.updated_at_unix));
     save_automations_at(path, &items)?;
     Ok(items)
 }

@@ -587,7 +587,7 @@ fn sanitize_html(raw: &str) -> String {
                 let tag_lower = tag_inner.trim_start().to_ascii_lowercase();
                 if let Some(blocked) = blocked_blocks
                     .iter()
-                    .find(|tag| tag_lower.starts_with(&format!("{tag}")) && tag_lower[tag.len()..].chars().next().is_none_or(|c| c.is_whitespace() || c == '/' || c == '>'))
+                    .find(|tag| tag_lower.starts_with(&tag.to_string()) && tag_lower[tag.len()..].chars().next().is_none_or(|c| c.is_whitespace() || c == '/' || c == '>'))
                 {
                     if !tag_inner.trim_end().ends_with('/') {
                         skip_until = Some(format!("</{blocked}"));

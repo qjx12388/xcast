@@ -32,7 +32,7 @@ struct SessionPermit<'a>(&'a AtomicUsize);
 impl<'a> SessionPermit<'a> {
     fn acquire(active: &'a AtomicUsize) -> Result<Self> {
         active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < MAX_EXTENSION_SESSIONS).then_some(count + 1)
             })
             .map_err(|_| anyhow::anyhow!("too many active extension sessions"))?;
@@ -472,31 +472,6 @@ pub fn run_with_launch(directory: &Path, command: &str, launch: Value) -> Result
     run_inner(directory, command, None, None, None, Some(launch), None)
 }
 
-/// Run an AI tool entry point directly through the same sandbox and host
-/// confirmation path as an extension command.
-pub fn run_tool(directory: &Path, tool: &str, input: Value) -> Result<()> {
-    let (tx, rx) = mpsc::channel();
-    run_inner(
-        directory,
-        "",
-        None,
-        Some(tx),
-        None,
-        None,
-        Some(json!({"type":"invoke_tool", "request_id":"1", "tool":tool, "input":input})),
-    )?;
-    let message = rx
-        .recv_timeout(TIMEOUT)
-        .context("tool produced no result")?;
-    if message["type"] == "result" && message["ok"] == true {
-        return Ok(());
-    }
-    bail!(
-        "tool failed: {}",
-        message["error"].as_str().unwrap_or("unknown error")
-    );
-}
-
 pub fn run_tool_value(directory: &Path, tool: &str, input: Value) -> Result<Value> {
     let (tx, rx) = mpsc::channel();
     run_inner(
@@ -553,6 +528,7 @@ pub fn run_interactive(
     run_interactive_with_selection(directory, command, controls, events, None)
 }
 
+#[cfg(test)]
 pub fn run_interactive_with_selection(
     directory: &Path,
     command: &str,
@@ -1272,20 +1248,18 @@ fn run_inner(
                             Err(anyhow::anyhow!("too many pending command launches"))
                         } else {
                             launch_command(&message["payload"], &directory, events.as_ref(), false)
-                                .map(|value| {
+                                .inspect(|_| {
                                     if message["payload"]["type"] == "userInitiated" {
                                         approved_launches.push(message["payload"].clone());
                                     }
-                                    value
                                 })
                         }
                     } else if message["method"] == "update_command_metadata" {
                         update_command_metadata(&data, &directory, command, &message["payload"])
-                            .map(|value| {
+                            .inspect(|_| {
                                 if let Some(events) = &events {
                                     let _ = events.send(json!({"type":"command_metadata_updated"}));
                                 }
-                                value
                             })
                     } else {
                         host_call(
@@ -2438,10 +2412,10 @@ fn read_mcp_servers(storage: &Path) -> Result<Vec<Value>> {
         return Ok(Vec::new());
     }
     let value: Value = serde_json::from_slice(&fs::read(path)?)?;
-    Ok(value
+    value
         .as_array()
         .cloned()
-        .context("invalid MCP server registry")?)
+        .context("invalid MCP server registry")
 }
 
 fn write_mcp_servers(storage: &Path, servers: &[Value]) -> Result<()> {
@@ -3233,6 +3207,7 @@ fn workspace_applications(path: &Value, default_only: bool) -> Result<Value> {
     }
 }
 
+#[cfg(test)]
 fn scan_applications(directory: &Path, depth: usize, apps: &mut Vec<Value>) {
     if depth > 3 {
         return;
@@ -3876,7 +3851,7 @@ mod tests {
             account,
             directory: directory.clone(),
         };
-        let result = (|| {
+        (|| {
             let values = effective_preferences_for(&directory, &storage, "search")?;
             assert_eq!(values["apiPassword"], "test-secret-not-printed");
             let record = fs::read_to_string(storage.join("preferences.json"))?;
@@ -3888,8 +3863,7 @@ mod tests {
             let reloaded = effective_preferences_for(&directory, &storage, "search")?;
             assert_eq!(reloaded["apiPassword"], "test-secret-not-printed");
             Ok(())
-        })();
-        result
+        })()
     }
 
     #[test]

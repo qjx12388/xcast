@@ -192,7 +192,7 @@ pub fn screenshots_view(items: &[ScreenshotEntry]) -> Value {
     let list_items: Vec<Value> = items
         .iter()
         .map(|s| {
-            let kb = (s.size_bytes + 1023) / 1024;
+            let kb = s.size_bytes.div_ceil(1024);
             let path_s = s.path.display().to_string();
             json!({
                 "id": path_s,

@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use xcast_core::{
-    ai::{self, ProviderCatalog, ProviderProfile, ReasoningEffort},
+    ai::{self, ProviderCatalog, ProviderProfile},
     ai_commands::{self, AiCommand},
     ai_history::{self, ConversationFilter, History},
     ai_workspace::{
@@ -11,6 +11,8 @@ use xcast_core::{
     },
     mcp::{self, McpApprovalStore, McpServerConfig, McpToolInfo},
 };
+#[cfg(test)]
+use xcast_core::ai::ReasoningEffort;
 
 pub fn load_history(path: &Path) -> Result<History> {
     let key = Key::local_history(&path.to_string_lossy(), true)?;
@@ -1746,7 +1748,7 @@ mod tests {
             Some(&agent),
             Some(&project),
             &memory,
-            &[skill.clone()],
+            std::slice::from_ref(&skill),
             "Run @audit now",
             &[],
             &[srv_allowed.clone(), srv_other.clone()],

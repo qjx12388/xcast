@@ -1,3 +1,6 @@
+// Legacy `objc` crate macros (`msg_send!`/`class!`/`sel!`) emit `cfg(feature = "cargo-clippy")`.
+#![allow(unexpected_cfgs)]
+
 use anyhow::{bail, Context as _, Result};
 #[cfg(target_os = "macos")]
 use cocoa::{
@@ -446,6 +449,7 @@ impl Render for ExtensionTooltip {
     }
 }
 
+#[cfg(test)]
 fn emoji_entries(query: &str, preferences: &xcast_core::emoji_symbols::EmojiPreferences) -> Vec<Entry> {
     xcast_core::emoji_symbols::search_with_preferences_locale(query, 500, preferences, i18n::emoji_locale()).into_iter().map(|item| Entry {
         id: format!("emoji:{}", item.value), kind: EntryKind::Command, title: i18n::emoji_name(item).to_owned(),
@@ -737,7 +741,7 @@ fn update_host_form_field(
 
 fn parse_native_date(value: &str, date_only: bool) -> Option<i64> {
     let parts: Vec<i32> = value
-        .split(|ch| ch == '-' || ch == ' ' || ch == ':')
+        .split(['-', ' ', ':'])
         .filter_map(|part| part.parse().ok())
         .collect();
     if parts.len() < if date_only { 3 } else { 5 } {
@@ -1881,6 +1885,7 @@ fn grid_scroll_index(view: &serde_json::Value, selected: usize) -> Option<usize>
     None
 }
 
+#[cfg(test)]
 fn grid_color(value: &str) -> Option<u32> {
     let semantic = match value {
         "raycast-blue" => Some(0x4a9fff),
@@ -1925,6 +1930,7 @@ fn grid_color_rgba(value: &str) -> Option<[u8; 4]> {
 
 /// Use a translucent tint for metadata tag backgrounds. `rgb()` always
 /// creates an opaque color, so masking a 24-bit RGB value cannot express alpha.
+#[cfg(test)]
 fn metadata_tag_background(color: u32) -> gpui::Rgba {
     rgba((color << 8) | 0x33)
 }
@@ -5783,7 +5789,7 @@ impl Launcher {
         .detach();
     }
 
-    fn dropdown_options<'a>(&'a self, popup: DropdownPopup) -> Option<&'a [serde_json::Value]> {
+    fn dropdown_options(&self, popup: DropdownPopup) -> Option<&[serde_json::Value]> {
         match popup {
             DropdownPopup::Form { field, .. } | DropdownPopup::Tag { field, .. } => {
                 match &self.mode {
@@ -5957,7 +5963,7 @@ impl Launcher {
         self.status = Some(if inactive {
             "Keyword inactive because it is already in use · Choose another keyword".into()
         } else {
-            crate::i18n::text("Expansion settings stay local · 2–64 characters · followed by Space, Tab or Return").into()
+            crate::i18n::text("Expansion settings stay local · 2–64 characters · followed by Space, Tab or Return")
         });
         Ok(())
     }
@@ -5970,7 +5976,7 @@ impl Launcher {
                     bail!("Assign a snippet keyword (⌘⇧K) first");
                 }
                 text_expansion::request_permissions(&Self::expansion_data())?;
-                self.status = Some(crate::i18n::text("Grant Accessibility and Input Monitoring in System Settings, then click Enable / retry.").into());
+                self.status = Some(crate::i18n::text("Grant Accessibility and Input Monitoring in System Settings, then click Enable / retry."));
                 return Ok(());
             }
             "enable" => {
@@ -6071,7 +6077,7 @@ impl Launcher {
 
     fn discover_remote_runtime(&mut self, selected: Option<String>, cx: &mut Context<Self>) {
         let (tx, rx) = std::sync::mpsc::channel();
-        self.status = Some(crate::i18n::text("Connecting to extension runtime…").into());
+        self.status = Some(crate::i18n::text("Connecting to extension runtime…"));
         std::thread::spawn(move || {
             let result = (|| {
                 let runtimes = remote_extensions::runtimes()?;
@@ -6160,7 +6166,7 @@ impl Launcher {
                     {"id":"name","kind":"textfield","title":crate::i18n::text("Connection name"),"value":name,"placeholder":crate::i18n::text("My extension runtime")}],
                 "actions":[{"id":"connect","title":crate::i18n::text("Save and Connect")}]}),
         }, url, "Runtime URL", cx);
-        self.status = Some(crate::i18n::text("No account required. Tokens are saved in a private local file. Environment overrides take precedence.").into());
+        self.status = Some(crate::i18n::text("No account required. Tokens are saved in a private local file. Environment overrides take precedence."));
         Ok(())
     }
 
@@ -6248,7 +6254,7 @@ impl Launcher {
                                                 }
                                             }
                                         }
-                                        launcher.status = Some(crate::i18n::text("Docker connection status loaded").into());
+                                        launcher.status = Some(crate::i18n::text("Docker connection status loaded"));
                                     }
                                     Err(error) => launcher.status = Some(crate::i18n::text(&format!("Docker status unavailable: {error}"))),
                                 }
@@ -6276,7 +6282,7 @@ impl Launcher {
                           {"id":"image","kind":"textfield","title":crate::i18n::text("Container image"),"value":image}],
                 "actions":[{"id":"install","title":crate::i18n::text("Install Container")}]}),
         }, name, "Connection name", cx);
-        self.status = Some(crate::i18n::text("Enter a trusted image. Its token is generated locally and visible in Docker metadata.").into());
+        self.status = Some(crate::i18n::text("Enter a trusted image. Its token is generated locally and visible in Docker metadata."));
     }
 
     fn docker_upgrade_form(&mut self, id: String, cx: &mut Context<Self>) {
@@ -6290,7 +6296,7 @@ impl Launcher {
                 "fields":[{"id":"image","kind":"textfield","title":crate::i18n::text("New image"),"value":image}],
                 "actions":[{"id":"upgrade","title":crate::i18n::text("Upgrade Container")}]}),
         }, image, "New image", cx);
-        self.status = Some(crate::i18n::text("Upgrade copies the current data into a separate volume. Copying may take up to 15 minutes; the previous version and its data remain available for rollback.").into());
+        self.status = Some(crate::i18n::text("Upgrade copies the current data into a separate volume. Copying may take up to 15 minutes; the previous version and its data remain available for rollback."));
     }
 
     fn docker_rollback_form(&mut self, id: String, cx: &mut Context<Self>) {
@@ -6301,7 +6307,7 @@ impl Launcher {
                     "text":crate::i18n::text("Changes made after the upgrade will no longer be active. They remain in the newer version's separate volume. Reopen extension commands after restoring.")}],
                 "actions":[{"id":"rollback","title":crate::i18n::text("Restore Previous Version")}]}),
         }, "", "Return restores the previous version; Esc cancels", cx);
-        self.status = Some(crate::i18n::text("Restore the previous container together with its data? Esc cancels.").into());
+        self.status = Some(crate::i18n::text("Restore the previous container together with its data? Esc cancels."));
     }
 
     fn docker_retained_volumes(&mut self, id: String, cx: &mut Context<Self>) -> Result<()> {
@@ -6331,8 +6337,8 @@ impl Launcher {
                                         })).collect::<Vec<_>>());
                                         view["empty"] = serde_json::json!("No unreferenced volumes match");
                                         view["allItems"] = view["items"].clone();
-                                        crate::saas_ui::filter(view, &launcher.input.read(cx).text().to_owned());
-                                        launcher.status = Some(crate::i18n::text("Only data unused by all containers is listed. Deletion is permanent.").into());
+                                        crate::saas_ui::filter(view, launcher.input.read(cx).text());
+                                        launcher.status = Some(crate::i18n::text("Only data unused by all containers is listed. Deletion is permanent."));
                                     }
                                     Err(error) => launcher.status = Some(crate::i18n::text(&format!("Cannot list retained data: {error}"))),
                                 }
@@ -6357,7 +6363,7 @@ impl Launcher {
                     "text":crate::i18n::text("Permanently delete all data in this volume? It may contain a historical version or failed migration needed for manual recovery. This cannot be undone. Data used by any container cannot be deleted.")}],
                 "actions":[{"id":"delete-volume","title":crate::i18n::text("Permanently Delete Volume")}]}),
         }, "", "Return permanently deletes this volume; Esc cancels", cx);
-        self.status = Some(crate::i18n::text("Permanent deletion requires confirmation. Esc cancels.").into());
+        self.status = Some(crate::i18n::text("Permanent deletion requires confirmation. Esc cancels."));
     }
 
     fn docker_container_operation(&mut self, operation: &str, id: String, name: String, target: String, cx: &mut Context<Self>) -> Result<()> {
@@ -6436,7 +6442,7 @@ impl Launcher {
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     let _ = this.update(cx, |launcher, cx| {
                         launcher.container_operation = false;
-                        launcher.status = Some(crate::i18n::text("Container operation stopped unexpectedly; check Docker and retry").into());
+                        launcher.status = Some(crate::i18n::text("Container operation stopped unexpectedly; check Docker and retry"));
                         cx.notify();
                     });
                     break;
@@ -7776,14 +7782,14 @@ impl Launcher {
 
     fn form_date_action_blocked(&mut self, cx: &mut Context<Self>) -> bool {
         if self.input.read(cx).is_composing() {
-            self.status = Some(crate::i18n::text("Finish text composition before running an action").into());
+            self.status = Some(crate::i18n::text("Finish text composition before running an action"));
             cx.notify();
             return true;
         }
         if self.invalid_date_drafts.is_empty() {
             return false;
         }
-        self.status = Some(crate::i18n::text("Correct the invalid date before running an action").into());
+        self.status = Some(crate::i18n::text("Correct the invalid date before running an action"));
         cx.notify();
         true
     }
@@ -7928,7 +7934,7 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if self.store_registration_pending {
-            self.status = Some(crate::i18n::text("An extension operation is in progress…").into());
+            self.status = Some(crate::i18n::text("An extension operation is in progress…"));
             return;
         }
         let Some(window) = cx.active_window() else {
@@ -7964,7 +7970,7 @@ impl Launcher {
                 )
             });
             let Ok(answer) = answer else {
-                let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; launcher.status = Some(crate::i18n::text("Could not open extension confirmation").into()); cx.notify(); });
+                let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; launcher.status = Some(crate::i18n::text("Could not open extension confirmation")); cx.notify(); });
                 return;
             };
             if answer.await != Ok(0) {
@@ -7973,7 +7979,7 @@ impl Launcher {
             }
             let valid = this.update(cx, |launcher, cx| {
                 let valid = launcher.extension_generation == generation && matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true);
-                if valid { launcher.status = Some(crate::i18n::text("Applying extension change…").into()); }
+                if valid { launcher.status = Some(crate::i18n::text("Applying extension change…")); }
                 else { launcher.store_registration_pending = false; }
                 cx.notify(); valid
             }).unwrap_or(false);
@@ -8010,7 +8016,7 @@ impl Launcher {
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; },
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; launcher.status = Some(crate::i18n::text("Extension operation stopped unexpectedly").into()); cx.notify(); });
+                        let _ = this.update(cx, |launcher, cx| { launcher.store_registration_pending = false; launcher.status = Some(crate::i18n::text("Extension operation stopped unexpectedly")); cx.notify(); });
                         break;
                     }
                 }
@@ -8020,13 +8026,13 @@ impl Launcher {
 
     fn add_local_extension(&mut self, cx: &mut Context<Self>) {
         if self.store_registration_pending {
-            self.status = Some(crate::i18n::text("An extension operation is in progress…").into());
+            self.status = Some(crate::i18n::text("An extension operation is in progress…"));
             return;
         }
         self.extension_generation += 1;
         let generation = self.extension_generation;
         let Some(window) = cx.active_window() else {
-            self.status = Some(crate::i18n::text("Could not open folder picker").into());
+            self.status = Some(crate::i18n::text("Could not open folder picker"));
             return;
         };
         let receiver = cx.prompt_for_paths(PathPromptOptions {
@@ -8057,7 +8063,7 @@ impl Launcher {
             if !valid { return; }
             let _ = this.update(cx, |launcher, cx| {
                 launcher.store_registration_pending = true;
-                launcher.status = Some(crate::i18n::text("Adding local extension…").into());
+                launcher.status = Some(crate::i18n::text("Adding local extension…"));
                 cx.notify();
             });
             let (sender, receiver) = std::sync::mpsc::channel();
@@ -8096,7 +8102,7 @@ impl Launcher {
                         let _ = this.update(cx, |launcher, cx| {
                             launcher.store_registration_pending = false;
                             if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) {
-                                launcher.status = Some(crate::i18n::text("Local extension registration stopped unexpectedly").into());
+                                launcher.status = Some(crate::i18n::text("Local extension registration stopped unexpectedly"));
                                 cx.notify();
                             }
                         });
@@ -8541,8 +8547,8 @@ impl Launcher {
         }
         for event in events {
             let Some(id) = event["request_id"].as_str() else { continue; };
-            if event["completed"] == true || event["cancelled"] == true {
-                if self.expansion_result.as_deref() == Some(id) {
+            if (event["completed"] == true || event["cancelled"] == true)
+                && self.expansion_result.as_deref() == Some(id) {
                     self.expansion_result = None;
                     if event["completed"] == true {
                         if let Some(status) = event["status"].as_str() {
@@ -8551,16 +8557,15 @@ impl Launcher {
                         }
                     }
                     if event["cancelled"] == true {
-                        self.status = Some(crate::i18n::text("Text Expansion cancelled; original text kept").into());
+                        self.status = Some(crate::i18n::text("Text Expansion cancelled; original text kept"));
                         self.show_notification(serde_json::json!({"type":"hud", "title":crate::i18n::text("Text Expansion cancelled; original text kept")}), cx);
                     }
                 }
-            }
             if event["cancelled"] == true {
                 if self.expansion_request.as_deref() == Some(id) {
                     self.expansion_request = None;
                     self.set_mode(Mode::Search, "", "Search apps and commands", cx);
-                    self.status = Some(crate::i18n::text("Text Expansion cancelled; original text kept").into());
+                    self.status = Some(crate::i18n::text("Text Expansion cancelled; original text kept"));
                     cx.hide();
                 }
                 continue;
@@ -8593,7 +8598,7 @@ impl Launcher {
                     fields, values, selected: 0, launch: None, snippet: Some(prepared), selection: None,
                 }, "", &placeholder, cx);
                 self.expansion_request = Some(id.to_owned());
-                self.status = Some(crate::i18n::text("Enter values to expand · Escape keeps the original text").into());
+                self.status = Some(crate::i18n::text("Enter values to expand · Escape keeps the original text"));
                 cx.activate(true);
                 window.activate_window();
                 window.focus(&self.input.read(cx).focus_handle(cx));
@@ -8608,7 +8613,7 @@ impl Launcher {
         if self.expansion_request.is_some() && !self.text_expander.running() {
             self.expansion_request = None;
             self.set_mode(Mode::Search, "", "Search apps and commands", cx);
-            self.status = Some(crate::i18n::text("Text Expansion helper stopped; original text kept").into());
+            self.status = Some(crate::i18n::text("Text Expansion helper stopped; original text kept"));
             cx.hide();
         }
         if self.expansion_result.is_some() && !self.text_expander.running() {
@@ -8810,6 +8815,7 @@ impl Launcher {
         self.begin_create_prefilled_with_metadata(kind, name, value, None, None, None, cx);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn begin_create_prefilled_with_metadata(
         &mut self,
         kind: EntryKind,
@@ -10940,7 +10946,7 @@ impl Launcher {
             return;
         }
         if !matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
-            self.status = Some(crate::i18n::text("Select a Quicklink, Snippet or Note to edit").into());
+            self.status = Some(crate::i18n::text("Select a Quicklink, Snippet or Note to edit"));
             return;
         }
         self.set_mode(
@@ -11059,7 +11065,7 @@ impl Launcher {
             entry.kind,
             EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note | EntryKind::Extension
         ) {
-            self.status = Some(crate::i18n::text("Select a Quicklink, Snippet, Note or Extension to delete").into());
+            self.status = Some(crate::i18n::text("Select a Quicklink, Snippet, Note or Extension to delete"));
             return;
         }
         self.set_mode(
@@ -11879,7 +11885,7 @@ impl Launcher {
                     cloud::Settings {url:view["fields"][0]["value"].as_str().unwrap_or("").trim().into(),
                         store_public_key:view["fields"][1]["value"].as_str().unwrap_or("").trim().into()}.save()?;
                     self.return_to_settings(cx);
-                    self.status = Some(crate::i18n::text("Cloud connection saved on this Mac").into());
+                    self.status = Some(crate::i18n::text("Cloud connection saved on this Mac"));
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::Preferences)) {
@@ -11900,7 +11906,7 @@ impl Launcher {
                     self.pop_to_root_suspended = suspended;
                     cx.global_mut::<theme::Theme>().appearance = appearance;
                     self.return_to_settings(cx);
-                    self.status = Some(crate::i18n::text("Preferences saved on this Mac").into());
+                    self.status = Some(crate::i18n::text("Preferences saved on this Mac"));
                     cx.refresh_windows();
                     return Ok(());
                 }
@@ -12749,7 +12755,7 @@ impl Launcher {
                 }
                 if self.extension_control.is_none() && view["xcastOAuthAccounts"] == true {
                     let id = view["items"][self.selected]["id"].as_str().context("Select an authorization")?.to_owned();
-                    self.status = Some(i18n::text("Disconnecting authorization…").into());
+                    self.status = Some(i18n::text("Disconnecting authorization…"));
                     cx.spawn(async move |this,cx| {
                         let result = cx.background_executor().spawn(async move { oauth_accounts::disconnect(&id) }).await;
                         let _ = this.update(cx, |launcher,cx| {
@@ -12765,7 +12771,7 @@ impl Launcher {
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastCalculatorHistory"] == true {
-                    let actions = extension_actions(&view, self.selected);
+                    let actions = extension_actions(view, self.selected);
                     match actions[action_selection]["id"].as_str().unwrap_or("") {
                         "copy-calculation" => {
                             let entry: Entry = serde_json::from_value(view["items"][self.selected]["calculation"].clone())?;
@@ -12788,7 +12794,7 @@ impl Launcher {
                     return self.provider_action(model,&action,cx);
                 }
                 if self.extension_control.is_none() && (view["xcastAi"].is_string() || view["xcastAiHistory"] == true) {
-                    let actions = extension_actions(&view, self.selected);
+                    let actions = extension_actions(view, self.selected);
                     let action = actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("");
                     let id = view["xcastAi"].as_str().or_else(|| view["items"][self.selected]["id"].as_str()).unwrap_or("").to_owned();
                     let active_query = self.input.read(cx).text().to_owned();
@@ -12936,7 +12942,7 @@ impl Launcher {
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastAiLibrary"] == true {
-                    let actions = extension_actions(&view, self.selected);
+                    let actions = extension_actions(view, self.selected);
                     let action = actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("run-ai-cmd");
                     let selected_id = view["items"][self.selected]["id"].as_str().unwrap_or("").to_owned();
                     let commands = xcast_core::ai_commands::load_all_commands()?;
@@ -12969,7 +12975,7 @@ impl Launcher {
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastAiProfiles"] == true {
-                    let actions = extension_actions(&view, self.selected);
+                    let actions = extension_actions(view, self.selected);
                     let action = actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("activate-ai-profile");
                     let selected_id = view["items"][self.selected]["id"].as_str().unwrap_or("").to_owned();
                     let catalog = core_ai::load_profiles()?;
@@ -13050,7 +13056,7 @@ impl Launcher {
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastFileSettings"] == true {
-                    let actions = extension_actions(&view, self.selected);
+                    let actions = extension_actions(view, self.selected);
                     let action = actions[action_selection]["id"].as_str().unwrap_or("");
                     if action == "reset-roots" {
                         file_search::save_roots(vec![PathBuf::from(std::env::var_os("HOME").context("Home directory unavailable")?)])?;
@@ -13127,7 +13133,7 @@ impl Launcher {
                     self.launcher_preferences = self.store.launcher_preferences()?;
                     if self.command_settings_parent.is_some() { self.return_to_command_settings(cx); }
                     else { self.return_to_search(cx); }
-                    self.status = Some(crate::i18n::text("Command settings saved on this Mac").into());
+                    self.status = Some(crate::i18n::text("Command settings saved on this Mac"));
                     return Ok(());
                 }
                 if view["xcastCommandSettings"] == true {
@@ -13370,7 +13376,7 @@ impl Launcher {
                         view["fields"][0]["value"].as_str().unwrap_or(""))?;
                     if self.settings_parent.is_some() { self.return_to_settings(cx); }
                     else { self.set_mode(Mode::Search, "", "Search apps and commands", cx); }
-                    self.status = Some(crate::i18n::text("Launcher shortcut is active").into());
+                    self.status = Some(crate::i18n::text("Launcher shortcut is active"));
                     return Ok(());
                 }
                 if let Some(HostForm::ClipboardEdit(id)) = &self.host_form {
@@ -13410,7 +13416,7 @@ impl Launcher {
                     self.start_clipboard()?;
                     self.set_mode(Mode::ClipboardHistory, "", "Search clipboard history", cx);
                     self.refresh_clipboard("")?;
-                    self.status = Some(crate::i18n::text("Clipboard application exclusions saved locally").into());
+                    self.status = Some(crate::i18n::text("Clipboard application exclusions saved locally"));
                     return Ok(());
                 }
                 if let Some(HostForm::Script(entry)) = &self.host_form {
@@ -13420,7 +13426,7 @@ impl Launcher {
                         .iter()
                         .map(|field| field["value"].as_str().unwrap_or("").to_owned())
                         .collect();
-                    let script = script_commands::load(&self.store, &entry)?;
+                    let script = script_commands::load(&self.store, entry)?;
                     self.set_mode(Mode::Search, "", "Search apps and commands", cx);
                     return self.start_script(script, values, cx);
                 }
@@ -13477,7 +13483,7 @@ impl Launcher {
                                 remove_remote_extension_entries(&self.store, &id)
                             })?;
                             self.docker_runtime_list(cx)?;
-                            self.status = Some(crate::i18n::text("Docker connection removed").into());
+                            self.status = Some(crate::i18n::text("Docker connection removed"));
                         }
                         _ => {}
                     }
@@ -14284,7 +14290,7 @@ impl Launcher {
                     match action.as_str() {
                         "back-translator" => self.open_translator_view(cx),
                         "clear-translations" => {
-                            let mut h = xcast_core::translator::TranslationHistory::default();
+                            let h = xcast_core::translator::TranslationHistory::default();
                             h.save_to(&path)?;
                             self.set_mode(Mode::ExtensionView { title: i18n::text("Translation History"), view: p1_views::translation_history_view(&[]) }, "", "Filter translation history", cx);
                         }
@@ -14730,7 +14736,7 @@ impl Launcher {
                             .unwrap_or_default()
                             .to_owned();
                         let (tx, rx) = std::sync::mpsc::channel();
-                        self.status = Some(crate::i18n::text("Updating sessions…").into());
+                        self.status = Some(crate::i18n::text("Updating sessions…"));
                         std::thread::spawn(move || {
                             let result = (|| {
                                 let (method, parts, body) = if action == "save-session-name" {
@@ -14816,7 +14822,7 @@ impl Launcher {
                             );
                             let _ = tx.send(r);
                         });
-                        self.status = Some(crate::i18n::text("Signing in…").into());
+                        self.status = Some(crate::i18n::text("Signing in…"));
                         cx.spawn(async move |this,cx| loop { match rx.try_recv() {
                             Ok(Ok(()))=>{let _=this.update(cx,|l,cx|{l.set_mode(Mode::ExtensionView{title:crate::i18n::text("SaaS Account"),view:serde_json::json!({"kind":"detail","markdown":crate::i18n::text("Signed in successfully.")})},"","Escape to return",cx);l.status=None;});break;},
                             Ok(Err(e))=>{let _=this.update(cx,|l,cx|{l.status=Some(e.to_string());cx.notify();});break;},Err(std::sync::mpsc::TryRecvError::Empty)=>{Timer::after(Duration::from_millis(40)).await;},Err(_)=>break,
@@ -15036,12 +15042,12 @@ impl Launcher {
                             let r = crate::saas::auth_post_json(&path, body);
                             let _ = tx.send(r);
                         });
-                        self.status = Some(crate::i18n::text("Submitting…").into());
+                        self.status = Some(crate::i18n::text("Submitting…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(_)) => {
                                     let _ = this.update(cx, |l, cx| {
-                                        l.status = Some(crate::i18n::text("Request completed").into());
+                                        l.status = Some(crate::i18n::text("Request completed"));
                                         cx.notify();
                                     });
                                     break;
@@ -15065,7 +15071,7 @@ impl Launcher {
                     if action == "logout" {
                         self.store.set_sync_enabled(false)?;
                         let (tx, rx) = std::sync::mpsc::channel();
-                        self.status = Some(crate::i18n::text("Signing out…").into());
+                        self.status = Some(crate::i18n::text("Signing out…"));
                         std::thread::spawn(move || {
                             let result = Store::open(&default_db_path())
                                 .and_then(|store| crate::saas::logout(&store));
@@ -15598,7 +15604,7 @@ impl Launcher {
                     }
                     if action == "sync-shared" {
                         if self.sharing_pending {
-                            self.status = Some(crate::i18n::text("A sharing request is in progress…").into());
+                            self.status = Some(crate::i18n::text("A sharing request is in progress…"));
                             return Ok(());
                         }
                         let sources = self.store.shared_import_sources()?;
@@ -15607,7 +15613,7 @@ impl Launcher {
                         std::thread::spawn(move || {
                             let _ = tx.send(crate::sharing::prepare_sync(sources));
                         });
-                        self.status = Some(crate::i18n::text("Checking revoked shares…").into());
+                        self.status = Some(crate::i18n::text("Checking revoked shares…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(result) => {
@@ -15626,7 +15632,7 @@ impl Launcher {
                                 Err(_) => {
                                     let _ = this.update(cx, |launcher, cx| {
                                         launcher.sharing_pending = false;
-                                        launcher.status = Some(crate::i18n::text("Sharing request stopped unexpectedly").into());
+                                        launcher.status = Some(crate::i18n::text("Sharing request stopped unexpectedly"));
                                         cx.notify();
                                     });
                                     break;
@@ -15654,7 +15660,7 @@ impl Launcher {
                         || (view["xcastSaas"] == "shared" && action.starts_with("remove-shared:"))
                     {
                         if self.sharing_pending {
-                            self.status = Some(crate::i18n::text("A sharing request is in progress…").into());
+                            self.status = Some(crate::i18n::text("A sharing request is in progress…"));
                             return Ok(());
                         }
                         let team = view["xcastTeam"]
@@ -15690,7 +15696,7 @@ impl Launcher {
                             };
                             let _ = tx.send(result);
                         });
-                        self.status = Some(crate::i18n::text("Sharing request in progress…").into());
+                        self.status = Some(crate::i18n::text("Sharing request in progress…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(result) => {
@@ -15726,7 +15732,7 @@ impl Launcher {
                                 Err(_) => {
                                     let _ = this.update(cx, |launcher, cx| {
                                         launcher.sharing_pending = false;
-                                        launcher.status = Some(crate::i18n::text("Sharing request stopped unexpectedly").into());
+                                        launcher.status = Some(crate::i18n::text("Sharing request stopped unexpectedly"));
                                         cx.notify();
                                     });
                                     break;
@@ -15751,7 +15757,7 @@ impl Launcher {
                             .and_then(|_| crate::saas::get_json(&["v1", "teams"]));
                             let _ = tx.send(r);
                         });
-                        self.status = Some(crate::i18n::text("Creating team…").into());
+                        self.status = Some(crate::i18n::text("Creating team…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -15765,7 +15771,7 @@ impl Launcher {
                                             "Escape to return",
                                             cx,
                                         );
-                                        l.status = Some(crate::i18n::text("Team created").into());
+                                        l.status = Some(crate::i18n::text("Team created"));
                                         cx.notify();
                                     });
                                     break;
@@ -15796,7 +15802,7 @@ impl Launcher {
                                 let _ = tx.send(r);
                             }
                         });
-                        self.status = Some(crate::i18n::text("Loading billing…").into());
+                        self.status = Some(crate::i18n::text("Loading billing…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -15850,7 +15856,7 @@ impl Launcher {
                                 let _ = tx.send(r);
                             }
                         });
-                        self.status = Some(crate::i18n::text("Loading members…").into());
+                        self.status = Some(crate::i18n::text("Loading members…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(v)) => {
@@ -15898,16 +15904,16 @@ impl Launcher {
                             let r = crate::saas::post_json(&["v1", "teams", &team, endpoint]);
                             let _ = tx.send(r);
                         });
-                        self.status = Some(crate::i18n::text("Opening billing…").into());
+                        self.status = Some(crate::i18n::text("Opening billing…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
                                     let _ = this.update(cx, |l, _| {
                                         if let Some(url) = value["url"].as_str() {
                                             let _ = Command::new("open").arg(url).spawn();
-                                            l.status = Some(crate::i18n::text("Billing page opened").into());
+                                            l.status = Some(crate::i18n::text("Billing page opened"));
                                         } else {
-                                            l.status = Some(crate::i18n::text("Billing response received").into());
+                                            l.status = Some(crate::i18n::text("Billing response received"));
                                         }
                                     });
                                     break;
@@ -15938,7 +15944,7 @@ impl Launcher {
                                 let _ = tx.send(r);
                             }
                         });
-                        self.status = Some(crate::i18n::text("Loading billing…").into());
+                        self.status = Some(crate::i18n::text("Loading billing…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -15998,7 +16004,7 @@ impl Launcher {
                                 let _ = tx.send(r);
                             }
                         });
-                        self.status = Some(crate::i18n::text("Saving spending limit…").into());
+                        self.status = Some(crate::i18n::text("Saving spending limit…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -16012,7 +16018,7 @@ impl Launcher {
                                             "Escape to return",
                                             cx,
                                         );
-                                        l.status = Some(crate::i18n::text("Spending limit updated").into());
+                                        l.status = Some(crate::i18n::text("Spending limit updated"));
                                         cx.notify();
                                     });
                                     break;
@@ -16043,7 +16049,7 @@ impl Launcher {
                                 let _ = tx.send(r);
                             }
                         });
-                        self.status = Some(crate::i18n::text("Loading AI credit ledger…").into());
+                        self.status = Some(crate::i18n::text("Loading AI credit ledger…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -16123,7 +16129,7 @@ impl Launcher {
                             });
                             let _ = tx.send(r);
                         });
-                        self.status = Some(crate::i18n::text("Updating member…").into());
+                        self.status = Some(crate::i18n::text("Updating member…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -16137,7 +16143,7 @@ impl Launcher {
                                             "Escape to return",
                                             cx,
                                         );
-                                        l.status = Some(crate::i18n::text("Member updated").into());
+                                        l.status = Some(crate::i18n::text("Member updated"));
                                         cx.notify();
                                     });
                                     break;
@@ -16183,7 +16189,7 @@ impl Launcher {
                             });
                             let _ = tx.send(r);
                         });
-                        self.status = Some(crate::i18n::text("Adding member…").into());
+                        self.status = Some(crate::i18n::text("Adding member…"));
                         cx.spawn(async move |this, cx| loop {
                             match rx.try_recv() {
                                 Ok(Ok(value)) => {
@@ -16197,7 +16203,7 @@ impl Launcher {
                                             "Escape to return",
                                             cx,
                                         );
-                                        l.status = Some(crate::i18n::text("Member added").into());
+                                        l.status = Some(crate::i18n::text("Member added"));
                                         cx.notify();
                                     });
                                     break;
@@ -17035,7 +17041,7 @@ impl Launcher {
                     cx,
                 );
                 self.show_selected_form_field(cx);
-                self.status = Some(crate::i18n::text("Passwords are hidden here; scripts receive arguments through their process command line.").into());
+                self.status = Some(crate::i18n::text("Passwords are hidden here; scripts receive arguments through their process command line."));
                 return Ok(());
             }
         }
@@ -17451,7 +17457,7 @@ impl Launcher {
                 "Shortcut",
                 cx,
             );
-            self.status = Some(crate::i18n::text("Changes apply immediately. Shortcuts already in use will be rejected.").into());
+            self.status = Some(crate::i18n::text("Changes apply immediately. Shortcuts already in use will be rejected."));
             return Ok(());
         }
         if entry.id == "xcast:docker-extensions" {
@@ -17665,7 +17671,7 @@ impl Launcher {
                 });
                 let _ = tx.send(result);
             });
-            self.status = Some(crate::i18n::text("Loading SaaS AI…").into());
+            self.status = Some(crate::i18n::text("Loading SaaS AI…"));
             cx.spawn(async move |this, cx| loop {
                 match rx.try_recv() {
                     Ok(Ok(value)) => {
@@ -17996,7 +18002,7 @@ impl Launcher {
                 }
             }
             if options.is_empty() {
-                self.status = Some(crate::i18n::text("No installed extension tools found").into());
+                self.status = Some(crate::i18n::text("No installed extension tools found"));
                 return Ok(());
             }
             let first = options[0]["value"].as_str().unwrap_or_default();
@@ -18105,7 +18111,7 @@ impl Launcher {
                     .cloned()
                 {
                     self.start_remote_menu_session(remote_target, launch, cx)?;
-                    self.status = Some(crate::i18n::text("Menu bar command running").into());
+                    self.status = Some(crate::i18n::text("Menu bar command running"));
                     return Ok(());
                 }
                 if manifest["commands"].as_array().is_some_and(|commands| {
@@ -18114,7 +18120,7 @@ impl Launcher {
                     })
                 }) {
                     self.start_menu_session(target, launch, cx)?;
-                    self.status = Some(crate::i18n::text("Menu bar command running").into());
+                    self.status = Some(crate::i18n::text("Menu bar command running"));
                     return Ok(());
                 }
                 let title = entry.title.clone();
@@ -18432,11 +18438,11 @@ impl Launcher {
                                         if launcher.action_panel_open {
                                             if let Mode::ExtensionView { view, .. } = &launcher.mode {
                                                 let actions = extension_actions(view, launcher.selected);
-                                                let indices = filtered_action_indices(&actions, &launcher.action_query);
+                                                let indices = filtered_action_indices(actions, &launcher.action_query);
                                                 launcher.action_selection = if same_action_scope && indices.contains(&previous_action) { previous_action }
                                                     else if indices.contains(&initial_action) { initial_action } else { indices.first().copied().unwrap_or(0) };
                                                 launcher.action_panel_scroll.scroll_to_item(action_panel_scroll_index(
-                                                    &actions, launcher.action_selection, &launcher.action_query,
+                                                    actions, launcher.action_selection, &launcher.action_query,
                                                 ));
                                             }
                                         }
@@ -18525,7 +18531,7 @@ impl Launcher {
                                     } else if event["type"] == "result"
                                         && matches!(launcher.mode, Mode::Search)
                                     {
-                                        launcher.status = Some(crate::i18n::text("Extension completed").into());
+                                        launcher.status = Some(crate::i18n::text("Extension completed"));
                                     }
                                     cx.notify();
                                 });
@@ -18887,7 +18893,7 @@ impl Render for Launcher {
         let expansion_panel = matches!(self.mode, Mode::TextExpansion).then(|| {
             let mut buttons = Vec::new();
             for (label, action) in [("Grant permissions", "grant"), ("Enable / retry", "enable"), ("Pause", "pause"), ("Save exclusions", "save")] {
-                buttons.push(div().relative().child(accessibility::frame(format!("expansion:{action}"))).px_2().py_1().bg(colors.surface).rounded_md().child(i18n::text(&label))
+                buttons.push(div().relative().child(accessibility::frame(format!("expansion:{action}"))).px_2().py_1().bg(colors.surface).rounded_md().child(i18n::text(label))
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                         if let Err(error) = this.expansion_action(action, cx) { this.status = Some(error.to_string()); }
                         cx.notify();
@@ -20019,7 +20025,7 @@ impl Render for Launcher {
         }
         let action_search_empty = self.action_panel_open
             && matches!(&self.mode, Mode::ExtensionView { view, .. }
-                if filtered_action_indices(&extension_actions(view, self.selected), &self.action_query).is_empty());
+                if filtered_action_indices(extension_actions(view, self.selected), &self.action_query).is_empty());
         let action_hint = if action_search_empty {
             "No matching actions · Esc: close actions".to_owned()
         } else if let Mode::ExtensionView { view, .. } = &self.mode {
@@ -21467,7 +21473,7 @@ fn main() -> Result<()> {
         reopen_view.set(Some(view));
         window_lifecycle::install(view, cx);
         let input_entity = view.read(cx).expect("read launcher").input.clone();
-        let observer_view = view.clone();
+        let observer_view = view;
         let shortcut_view = view.entity(cx).expect("read launcher entity");
         let shortcut_window = view;
         let shortcut_input = input_entity.clone();
@@ -22080,7 +22086,7 @@ fn main() -> Result<()> {
                         let selected_text = extension::capture_selected_text();
                         let _ = cx.update(|window, cx| {
                             let focus = window.root::<Launcher>().flatten().and_then(|view| view.update(cx, |launcher, cx| {
-                                let Some(registry) = launcher.hotkeys.as_ref() else { return None; };
+                                let registry = launcher.hotkeys.as_ref()?;
                                 let command = registry.command(event.id);
                                 if !registry.is_launcher(event.id) && command.is_none() { return None; }
                                 launcher.selected_text = selected_text;
@@ -22100,7 +22106,7 @@ fn main() -> Result<()> {
                                             Ok(()) => {},
                                             Err(error) => launcher.status = Some(crate::i18n::text(&format!("Command failed: {error}"))),
                                         }
-                                    } else { launcher.status = Some(crate::i18n::text("This command is no longer installed. Remove its shortcut in Command Settings.").into()); }
+                                    } else { launcher.status = Some(crate::i18n::text("This command is no longer installed. Remove its shortcut in Command Settings.")); }
                                 }
                                 let input = if launcher.action_panel_open { &launcher.action_input } else { &launcher.input };
                                 cx.notify();

@@ -7,6 +7,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(test)]
 pub(crate) fn render(source: &Path, color: u32, cache: &Path) -> Result<PathBuf> {
     render_rgba(
         source,
@@ -55,7 +56,9 @@ pub(crate) fn render_rgba(source: &Path, color: [u8; 4], cache: &Path) -> Result
             height,
             pixmap
                 .data()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
                 .map(|pixel| pixel[3])
                 .collect::<Vec<_>>(),
         )

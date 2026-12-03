@@ -1248,6 +1248,7 @@ pub fn run(settings: &Settings, history: &[crate::ai_history::Message], docs: &[
     run_with_options(settings, history, docs, allow_tools, &RunOptions::default(), labels, active, output)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_with_options(
     settings: &Settings,
     history: &[crate::ai_history::Message],
@@ -1774,7 +1775,17 @@ mod tests {
                 for round in 0..2 {
                     let (mut socket,_) = server.accept().unwrap(); socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
                     let mut reader = BufReader::new(socket.try_clone().unwrap());let mut header=String::new();let mut length=0;
-                    loop {let mut line=String::new();reader.read_line(&mut line).unwrap();if line == "\r\n" {break;}if let Some(n)=line.to_ascii_lowercase().strip_prefix("content-length:"){length=n.trim().parse::<usize>().unwrap();}header.push_str(&line);}
+                    loop {
+                        let mut line = String::new();
+                        reader.read_line(&mut line).unwrap();
+                        if line == "\r\n" {
+                            break;
+                        }
+                        if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                            length = n.trim().parse::<usize>().unwrap();
+                        }
+                        header.push_str(&line);
+                    }
                     let header=header.to_ascii_lowercase();
                     assert!(header.starts_with(if protocol=="openai" {"post /custom/v1/chat/completions "} else {"post /custom/v1/messages "}));
                     assert!(header.contains(if protocol=="openai" {"authorization: bearer fixture-secret"} else {"x-api-key: fixture-secret"}));
@@ -2110,7 +2121,7 @@ mod tests {
             mime_type: "image/png".into(),
             data_base64: STANDARD.encode(b"\x89PNG\r\n\x1a\npayload"),
         };
-        validate_images(&[img.clone()]).unwrap();
+        validate_images(std::slice::from_ref(&img)).unwrap();
         let bad_img = ImageAttachment {
             mime_type: "image/svg+xml".into(),
             ..img.clone()

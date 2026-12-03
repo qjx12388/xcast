@@ -74,7 +74,7 @@ fn tokens_locked(method: &str, payload: &Value, directory: &Path) -> Result<Valu
     let provider = payload["providerId"].as_str().or_else(|| payload["providerName"].as_str()).context("OAuth provider required")?;
     anyhow::ensure!(!provider.is_empty() && provider.len() <= 128, "Invalid OAuth provider");
     let service = service(directory);
-    let mut record = read(&service, provider)?;
+    let record = read(&service, provider)?;
     if !record.is_null() || method == "oauth_set_tokens" {
         let label = payload["authorizationLabel"].as_str().unwrap_or(provider);
         register(directory, provider, label)?;

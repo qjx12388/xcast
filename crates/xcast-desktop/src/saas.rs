@@ -130,7 +130,7 @@ pub(crate) fn token(base: &Url) -> Result<String> {
         Ok(token) => Ok(token),
         Err(error) if session::is_not_found(&error) => std::env::var("XCAST_SYNC_TOKEN")
             .context("SaaS login required (run `xcast-desktop login EMAIL`)")
-            .or_else(|_| Err(error)),
+            .map_err(|_| error),
         Err(error) => Err(error),
     }
 }

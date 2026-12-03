@@ -2493,7 +2493,7 @@ impl Render for AiChatWindow {
                                                         this.filter = opt;
                                                         this.selected_id = this
                                                             .history
-                                                            .filtered(opt, &this.search_input.read(cx).text())
+                                                            .filtered(opt, this.search_input.read(cx).text())
                                                             .first()
                                                             .map(|c| c.id.clone());
                                                         cx.notify();

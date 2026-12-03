@@ -664,6 +664,30 @@ fn calculate_complete(input: &str) -> Option<String> {
     Some(format!("{formatted} {label}"))
 }
 
+/// Indicates that the dimensional parser owns an expression, including rejected ones.
+/// Plain scalar conversions stay with the existing calculator paths.
+pub(crate) fn claims(input: &str) -> bool {
+    if input.len() > 512 { return false; }
+    claims_complete(input) || trailing_meter_power(input).is_some() || input.trim_end().strip_suffix('+').is_some_and(claims_complete)
+}
+
+fn claims_complete(input: &str) -> bool {
+    if input.len() > 512 { return false; }
+    let (expression, target) = input.rsplit_once(" to ").or_else(|| input.rsplit_once(" in ")).map_or((input, None), |(a,b)| (a, Some(b)));
+    // Recognize a valid specialized target followed by invalid trailing words,
+    // so malformed conversions cannot fall through to a different parser.
+    let target_claimed = target.is_some_and(|text| {
+        unit(text).is_some_and(|u| specialized(&u)) || text.char_indices()
+            .filter(|(_, c)| c.is_whitespace())
+            .any(|(i, _)| unit(&text[..i]).is_some_and(|u| specialized(&u)))
+    });
+    if speed_power(expression, target).is_some() || scalar_division(expression).is_some() { return true; }
+    if target_claimed || (expression.trim_start().starts_with('(') && quantity(expression).is_some()) || quantity(expression).is_some_and(|q| specialized(&q.unit)) || (quantity(expression).is_none() && power_parts(expression).is_some()) || chain_calculate(expression).is_some() { return true; }
+    binary(expression).is_some_and(|(a, b, operation)| {
+        specialized(&a.unit) || specialized(&b.unit) || matches!(operation, b'*' | b'/')
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::calculate;
@@ -1172,28 +1196,4 @@ mod tests {
         ] { assert_eq!(calculate(input).as_deref(), Some(expected), "{input}"); }
         for input in ["1 kg to m/s", "1 m + 1 s", "1 m / 0 s", "1 m² to m", "1 m/s garbage to km/h"] { assert_eq!(calculate(input), None, "{input}"); }
     }
-}
-
-/// Indicates that the dimensional parser owns an expression, including rejected ones.
-/// Plain scalar conversions stay with the existing calculator paths.
-pub(crate) fn claims(input: &str) -> bool {
-    if input.len() > 512 { return false; }
-    claims_complete(input) || trailing_meter_power(input).is_some() || input.trim_end().strip_suffix('+').is_some_and(claims_complete)
-}
-
-fn claims_complete(input: &str) -> bool {
-    if input.len() > 512 { return false; }
-    let (expression, target) = input.rsplit_once(" to ").or_else(|| input.rsplit_once(" in ")).map_or((input, None), |(a,b)| (a, Some(b)));
-    // Recognize a valid specialized target followed by invalid trailing words,
-    // so malformed conversions cannot fall through to a different parser.
-    let target_claimed = target.is_some_and(|text| {
-        unit(text).is_some_and(|u| specialized(&u)) || text.char_indices()
-            .filter(|(_, c)| c.is_whitespace())
-            .any(|(i, _)| unit(&text[..i]).is_some_and(|u| specialized(&u)))
-    });
-    if speed_power(expression, target).is_some() || scalar_division(expression).is_some() { return true; }
-    if target_claimed || (expression.trim_start().starts_with('(') && quantity(expression).is_some()) || quantity(expression).is_some_and(|q| specialized(&q.unit)) || (quantity(expression).is_none() && power_parts(expression).is_some()) || chain_calculate(expression).is_some() { return true; }
-    binary(expression).is_some_and(|(a, b, operation)| {
-        specialized(&a.unit) || specialized(&b.unit) || matches!(operation, b'*' | b'/')
-    })
 }

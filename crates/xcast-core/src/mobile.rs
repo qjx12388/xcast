@@ -312,7 +312,7 @@ pub fn suggest_completions(prefix: &str, dictionary: &[&str], limit: usize) -> V
 fn collapse_repeats(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
-        if out.chars().last() != Some(ch) {
+        if !out.ends_with(ch) {
             out.push(ch);
         }
     }

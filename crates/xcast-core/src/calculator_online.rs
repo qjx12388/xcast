@@ -99,10 +99,9 @@ pub fn parse_distance_query(raw: &str) -> Option<(String, String)> {
         rest.trim()
     } else if let Some(rest) = lower.strip_prefix("distance ").map(|_| &trimmed["distance ".len()..]) {
         rest.trim()
-    } else if let Some(rest) = lower.strip_prefix("travel time from ").map(|_| &trimmed["travel time from ".len()..]) {
-        rest.trim()
     } else {
-        return None;
+        let rest = lower.strip_prefix("travel time from ").map(|_| &trimmed["travel time from ".len()..])?;
+        rest.trim()
     };
     let lower_body = body.to_ascii_lowercase();
     for sep in [" to ", " and "] {
@@ -168,19 +167,20 @@ pub fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 pub fn weather_code_label(code: i64) -> &'static str {
     match code {
         0 => "Clear sky",
-        1 | 2 | 3 => "Partly cloudy",
+        1..=3 => "Partly cloudy",
         45 | 48 => "Fog",
         51 | 53 | 55 => "Drizzle",
         61 | 63 | 65 => "Rain",
         66 | 67 => "Freezing rain",
         71 | 73 | 75 | 77 => "Snow",
-        80 | 81 | 82 => "Showers",
+        80..=82 => "Showers",
         85 | 86 => "Snow showers",
         95 | 96 | 99 => "Thunderstorm",
         _ => "Conditions",
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn format_weather_result(
     place: &str,
     temp_c: f64,

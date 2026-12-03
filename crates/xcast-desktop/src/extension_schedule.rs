@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -50,7 +50,9 @@ struct Persisted {
 pub struct DueCommand {
     pub extension: String,
     pub command: String,
+    #[allow(dead_code)]
     pub interval_seconds: u64,
+    #[allow(dead_code)]
     pub scheduled_at: u64,
 }
 
@@ -80,6 +82,7 @@ impl ScheduleCatalog {
     /// Merge state written by another local XCast process (for example the
     /// `extension-schedule enable|disable` CLI) without dropping in-flight
     /// claims owned by this scheduler.
+    #[cfg(test)]
     pub fn refresh_from_disk(&mut self) -> Result<()> {
         let _lock = FileLock::acquire(&self.path)?;
         self.refresh_unlocked()
@@ -111,6 +114,7 @@ impl ScheduleCatalog {
     /// retained by stable extension/command identity. Disabled-by-default is
     /// an install-time preference; callers pass the user's current enabled
     /// state and it is not silently made permanent here.
+    #[cfg(test)]
     pub fn reconcile(&mut self, specs: impl IntoIterator<Item = CommandSpec>) -> Result<()> {
         let _lock = FileLock::acquire(&self.path)?;
         self.reconcile_unlocked(specs)
@@ -148,6 +152,7 @@ impl ScheduleCatalog {
         self.persist_unlocked()
     }
 
+    #[cfg(test)]
     pub fn claim_due(&mut self, specs: &[CommandSpec], now: SystemTime) -> Result<Vec<DueCommand>> {
         let _lock = FileLock::acquire(&self.path)?;
         self.claim_due_unlocked(specs, now)
@@ -215,18 +220,6 @@ impl ScheduleCatalog {
         self.persist()
     }
 
-    pub fn is_running(&self, extension: &str, command: &str) -> bool {
-        self.running.contains(&key(extension, command))
-    }
-
-    pub fn last_started(&self, extension: &str, command: &str) -> Option<SystemTime> {
-        self.state
-            .records
-            .get(&key(extension, command))
-            .and_then(|record| record.last_started)
-            .map(|at| UNIX_EPOCH + Duration::from_secs(at))
-    }
-
     fn persist(&self) -> Result<()> {
         let _lock = FileLock::acquire(&self.path)?;
         self.persist_unlocked()
@@ -248,7 +241,7 @@ struct FileLock {
 }
 
 impl FileLock {
-    fn acquire(path: &PathBuf) -> Result<Self> {
+    fn acquire(path: &Path) -> Result<Self> {
         let lock_path = path.with_extension("lock");
         if let Some(parent) = lock_path.parent() {
             fs::create_dir_all(parent)?;

@@ -146,14 +146,14 @@ pub fn apply_layout(
     let missing = missing_layout_slots(layout, &windows);
     let mut launched_any = false;
     for slot in missing {
-        if !slot.app_path.is_empty() && is_safe_launchable_macos_app(Path::new(&slot.app_path)) {
-            if std::process::Command::new("/usr/bin/open")
+        if !slot.app_path.is_empty()
+            && is_safe_launchable_macos_app(Path::new(&slot.app_path))
+            && std::process::Command::new("/usr/bin/open")
                 .arg(&slot.app_path)
                 .status()
                 .is_ok_and(|s| s.success())
-            {
-                launched_any = true;
-            }
+        {
+            launched_any = true;
         }
     }
     if launched_any {

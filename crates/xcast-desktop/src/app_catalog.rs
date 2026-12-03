@@ -109,7 +109,7 @@ mod tests {
             target: manual.clone(),
         })?;
         fs::create_dir_all(&manual)?;
-        assert_eq!(refresh_roots(&store, &[root.clone()])?, 5);
+        assert_eq!(refresh_roots(&store, std::slice::from_ref(&root))?, 5);
         let entries = store.list()?;
         assert!(!entries
             .iter()

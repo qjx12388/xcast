@@ -365,9 +365,7 @@ pub fn merge_versioned_record(
     remote_deleted: bool,
 ) -> MergeDecision {
     if remote_deleted {
-        if remote_updated > local_updated {
-            MergeDecision::DeleteLocal
-        } else if local_deleted {
+        if remote_updated > local_updated || local_deleted {
             MergeDecision::DeleteLocal
         } else {
             MergeDecision::KeepLocal
