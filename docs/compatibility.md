@@ -2,6 +2,37 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-03 — Live macOS GUI, Standalone Bundle, Headless Desktop↔Server E2E & Runtime Verification
+
+- **Landed E2E, Desktop, Standalone Bundle & Search Fixes (`bbb3505`..`a701965`, `Cargo.toml` / `Cargo.lock` untouched):**
+  - `bbb3505` (`crates/xcast-desktop/src/sync.rs`): allowed previously synced secondary devices to import rotated E2EE recovery keys via `store.rotate_encryption_key_pin` after verifying server `config.key_id` and AEAD verifier (keeping non-import operations strictly fail-closed on pin mismatch).
+  - `9eb571d` (`crates/xcast-desktop/src/saas.rs`): unified CLI `login` to fetch & validate `GET /v1/enterprise/policy` fail-closed before storing a session (best-effort `DELETE /v1/tokens/current` on rejection), accept optional `XCAST_TOTP_CODE` for 2FA, and clear cached enterprise policy on `logout` or unmanaged login.
+  - `a3a7b37` (`extensions/runtime/server.mjs`, `extensions/runtime/server.test.mjs`): canonicalized symlinked extension/data paths via `fs.realpath` for Node `--permission` without weakening isolation, avoided creating `/data` on host root when `XCAST_EXTENSION_DATA_DIR` is unset, and rejected blank `XCAST_EXTENSION_DATA_DIR`.
+  - `bb7ca76` (`crates/xcast-desktop/src/main.rs`): allowed non-interactive (`fields.is_empty()`) text expansion outside `Mode::Search` without clobbering active views while keeping interactive argument prompts guarded.
+  - `3dafeb8` (`scripts/bundle-macos.sh`): bundled, `otool`/`lipo`-verified, and signed `xcast-native-apple` inside standalone `XCast.app` alongside the other 4 Swift helpers.
+  - `a701965` (`crates/xcast-core/src/search.rs`): scoped whole-title Jaro-Winkler fallback to single-token queries (`tokens.len() == 1`), eliminating shared-prefix multi-token false positives (`SaaS Account` vs `SaaS AI` / `SaaS Teams`).
+- **Combined Automated Checks & Standalone Release Digests (HEAD `a701965`):**
+  - Tests: `cargo test --locked -p xcast-core --all-features` (`338` unit + `9` integration + `4` child-proc passed), `cargo test --locked -p xcast-core --no-default-features` (`288` unit + `9` integration + `4` child-proc passed), `cargo test --locked -p xcast-desktop --features gpui/runtime_shaders` (`396 passed`), and `cd extensions/runtime && node --test` (`13 passed`).
+  - Lints: `cargo clippy --locked --no-deps --workspace --features gpui/runtime_shaders --all-targets -- -D warnings` and `cargo clippy --locked --no-deps -p xcast-core --no-default-features --all-targets -- -D warnings` both exited `0` (`0 warnings`).
+  - Standalone macOS bundles (`scripts/bundle-macos.sh --release --standalone --runtime-shaders` & `--standalone --runtime-shaders`): both release and debug `XCast.app` bundles (with all 5 Swift helpers including `xcast-native-apple` and bundled `node`) passed `codesign --verify --deep --strict` (exit `0`).
+  - Updated release SHA-256 digests (`shasum -a 256`):
+    - `96879f382433cb879e4249480c4d5342f065f855be16fd450f63f1463872e55c  target/release/xcast-desktop`
+    - `6db59f7b86c6d556867650eeb12ef90c4985d4168f3ac1f47653ffe0c93cb955  target/release/xcast-launcher`
+    - `adf9f4f529a0f6363770bacf6fb6acf014910b81d4a3b5eb5188aec50846a194  target/release/xcast-server`
+    - `74b58ef963a2f1a570ca35dd1ab70badbdb1ff702a5d7192466a49bb23f110c6  target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop`
+- **Live Headless Desktop CLI ↔ `xcast-server` (Docker PG17) + `extensions/runtime` E2E (`13/13` post-fix PASS):**
+  - Verified full auth (`register`, `verify-email`, `login`, `account`, `sessions list`), teams, billing, entitlements, and SSE streaming `ai` against live `xcast-server` + disposable PostgreSQL 17 (all 11 migrations applied), two-device E2EE sync (`enc:...` IDs, zero plaintext in Postgres), and team sharing CLI (`publish`, `list`, `import`, `remove`, `sync`).
+  - Verified rotated secondary-device `encryption import`: wrong/old recovery keys fail closed (`rc=1`) with offline local edits preserved, while importing the rotated key succeeds (`rc=0`) and syncs bidirectionally without data loss.
+  - Verified R12 CLI controls: managed-org (`sync_allowed=false`) `login` writes `enterprise-policy-cache.json` and immediately blocks `sync`, disallowed IP (`403` on `/v1/enterprise/policy`) fails `login` closed without storing a Keychain session or cache, 2FA-enabled accounts require and succeed with `XCAST_TOTP_CODE`, audit logs record SHA-256 hash-chained events, and `logout` clears cached policy so local offline `add-note`/`search` remain account-free.
+  - Verified live Node v22 `extensions/runtime/server.mjs` (`docker-demo`, `github-search`, `npm-registry`, plus symlinked `/tmp/...` extension/data dirs under `--permission`): `POST /v1/tools` succeeds (`200`) inside symlinked dirs while denying outside reads/writes/imports (`422`), and `xcast-desktop docker-extensions configure/refresh/list` plus local `extension-add`/`extension-tool`/`extension-run` pass.
+- **Live macOS GUI Acceptance & R2–R12 Verification (Apple M2 Max / macOS 27.2.1):**
+  - **Passed:** `XCAST_ACCEPTANCE_APP=target/release/bundle/XCast.app python3 scripts/acceptance/standalone-bundle.py` (with signed `xcast-native-apple`), `accessibility-window.py` (`12/12`), `window-management.py` (default & `--sdk`), and `7/7` live R2–R12 AX commands (`Window Layouts`, `Focus`, `Translator`, `Enterprise Policy`, `Private Sync` -> `Sync Categories`, `Floating Notes` 2nd window, `AI Chat` 3rd window).
+  - **Verified fixed in live GUI & legacy harness notes:**
+    - `text-expansion.py`: `14/15` passed (`bb7ca76` verified fixed on check 11 Unicode `;é猫 ` plus checks 12–14 pause/edit/re-enable; check 15 regex expects legacy ISO `{date}`/`{time}` instead of localized macOS system date/time rendered by `crates/xcast-core/src/date_formats.rs`).
+    - `saas-ui-window.py`: `a701965` verified fixed (`SaaS Account` search has zero `SaaS AI`/`SaaS Teams` false matches) and passed `POST /v1/login`, `GET /v1/enterprise/policy`, and register; stopped at legacy `forgot-password` (`tabs=2`) because R12 added a 3rd optional `2FA Code` field to the form.
+    - `docker-extension.py`: `6/9` passed against live `extensions/runtime` (`docker-demo`: `0600` settings, discovery, view, permission controls, denied clipboard action, `DELETE 200` teardown); stopped at check 7 modal `osascript` permission-dialog Escape delivery timing.
+    - Pre-existing legacy harness gaps on macOS 27.2.1: cold Vision/ANE OCR 8s timeout (`action-panel-window.py`, `private-sync-window.py`), bare Mach-O `input-fixture` single-shot `frontmost_pid()` check (`clipboard-paste-window.py`), and `private-sync-window.py --scheduler-only` Keychain URL origin mismatch / unclosed `sqlite3.connect` FD exhaustion.
+
 ### 2026-12-02 — Live Docker PostgreSQL 17, Zero-Warning Polish, iOS XCTest/XCUITest & Live macOS App Verification
 
 - **Live Docker PostgreSQL 17 Server Acceptance (`24020e3`):**
