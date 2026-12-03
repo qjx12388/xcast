@@ -14,12 +14,16 @@
 		300000000000000000000032 /* XCastShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000030 /* XCastShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		300000000000000000000041 /* XCastWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000041 /* XCastWidgetsBundle.swift */; };
 		300000000000000000000042 /* XCastWidgetsExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 200000000000000000000040 /* XCastWidgetsExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		300000000000000000000051 /* XCastMobileAppTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000051 /* XCastMobileAppTests.swift */; };
+		300000000000000000000061 /* XCastMobileAppUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 200000000000000000000061 /* XCastMobileAppUITests.swift */; };
 		310000000000000000000011 /* XCastMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000011 /* XCastMobileCore */; };
 		310000000000000000000012 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000012 /* XCastMobileUI */; };
 		310000000000000000000022 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000022 /* XCastMobileUI */; };
 		310000000000000000000031 /* XCastMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000031 /* XCastMobileCore */; };
 		310000000000000000000032 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000032 /* XCastMobileUI */; };
 		310000000000000000000042 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000042 /* XCastMobileUI */; };
+		310000000000000000000051 /* XCastMobileCore in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000051 /* XCastMobileCore */; };
+		310000000000000000000052 /* XCastMobileUI in Frameworks */ = {isa = PBXBuildFile; productRef = 410000000000000000000052 /* XCastMobileUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,6 +47,20 @@
 			proxyType = 1;
 			remoteGlobalIDString = 500000000000000000000040;
 			remoteInfo = XCastWidgetsExtension;
+		};
+		600000000000000000000050 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000010;
+			remoteInfo = XCastMobileApp;
+		};
+		600000000000000000000060 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 100000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 500000000000000000000010;
+			remoteInfo = XCastMobileApp;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -79,6 +97,12 @@
 		200000000000000000000041 /* XCastWidgetsBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCastWidgetsBundle.swift; sourceTree = "<group>"; };
 		200000000000000000000042 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		200000000000000000000043 /* XCastWidgetsExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = XCastWidgetsExtension.entitlements; sourceTree = "<group>"; };
+		200000000000000000000050 /* XCastMobileAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = XCastMobileAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000051 /* XCastMobileAppTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCastMobileAppTests.swift; sourceTree = "<group>"; };
+		200000000000000000000052 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		200000000000000000000060 /* XCastMobileAppUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = XCastMobileAppUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		200000000000000000000061 /* XCastMobileAppUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCastMobileAppUITests.swift; sourceTree = "<group>"; };
+		200000000000000000000062 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -116,6 +140,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		710000000000000000000050 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				310000000000000000000051 /* XCastMobileCore in Frameworks */,
+				310000000000000000000052 /* XCastMobileUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		710000000000000000000060 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -134,6 +174,8 @@
 				200000000000000000000020 /* XCastKeyboardExtension.appex */,
 				200000000000000000000030 /* XCastShareExtension.appex */,
 				200000000000000000000040 /* XCastWidgetsExtension.appex */,
+				200000000000000000000050 /* XCastMobileAppTests.xctest */,
+				200000000000000000000060 /* XCastMobileAppUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -145,6 +187,8 @@
 				100000000000000000000020 /* XCastKeyboardExtension */,
 				100000000000000000000030 /* XCastShareExtension */,
 				100000000000000000000040 /* XCastWidgetsExtension */,
+				100000000000000000000050 /* XCastMobileAppTests */,
+				100000000000000000000060 /* XCastMobileAppUITests */,
 			);
 			path = AppTargets;
 			sourceTree = "<group>";
@@ -187,6 +231,24 @@
 				200000000000000000000043 /* XCastWidgetsExtension.entitlements */,
 			);
 			path = XCastWidgetsExtension;
+			sourceTree = "<group>";
+		};
+		100000000000000000000050 /* XCastMobileAppTests */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000051 /* XCastMobileAppTests.swift */,
+				200000000000000000000052 /* Info.plist */,
+			);
+			path = XCastMobileAppTests;
+			sourceTree = "<group>";
+		};
+		100000000000000000000060 /* XCastMobileAppUITests */ = {
+			isa = PBXGroup;
+			children = (
+				200000000000000000000061 /* XCastMobileAppUITests.swift */,
+				200000000000000000000062 /* Info.plist */,
+			);
+			path = XCastMobileAppUITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -274,6 +336,46 @@
 			productReference = 200000000000000000000040 /* XCastWidgetsExtension.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		500000000000000000000050 /* XCastMobileAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 800000000000000000000050 /* Build configuration list for PBXNativeTarget "XCastMobileAppTests" */;
+			buildPhases = (
+				700000000000000000000050 /* Sources */,
+				710000000000000000000050 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				610000000000000000000050 /* PBXTargetDependency */,
+			);
+			name = XCastMobileAppTests;
+			packageProductDependencies = (
+				410000000000000000000051 /* XCastMobileCore */,
+				410000000000000000000052 /* XCastMobileUI */,
+			);
+			productName = XCastMobileAppTests;
+			productReference = 200000000000000000000050 /* XCastMobileAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		500000000000000000000060 /* XCastMobileAppUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 800000000000000000000060 /* Build configuration list for PBXNativeTarget "XCastMobileAppUITests" */;
+			buildPhases = (
+				700000000000000000000060 /* Sources */,
+				710000000000000000000060 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				610000000000000000000060 /* PBXTargetDependency */,
+			);
+			name = XCastMobileAppUITests;
+			packageProductDependencies = (
+			);
+			productName = XCastMobileAppUITests;
+			productReference = 200000000000000000000060 /* XCastMobileAppUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -283,6 +385,14 @@
 				BuildIndependentTargetsInParallel = 1;
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					500000000000000000000050 = {
+						TestTargetID = 500000000000000000000010;
+					};
+					500000000000000000000060 = {
+						TestTargetID = 500000000000000000000010;
+					};
+				};
 			};
 			buildConfigurationList = 800000000000000000000000 /* Build configuration list for PBXProject "XCastMobile" */;
 			compatibilityVersion = "Xcode 15.0";
@@ -304,6 +414,8 @@
 				500000000000000000000020 /* XCastKeyboardExtension */,
 				500000000000000000000030 /* XCastShareExtension */,
 				500000000000000000000040 /* XCastWidgetsExtension */,
+				500000000000000000000050 /* XCastMobileAppTests */,
+				500000000000000000000060 /* XCastMobileAppUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -341,6 +453,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		700000000000000000000050 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000051 /* XCastMobileAppTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		700000000000000000000060 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				300000000000000000000061 /* XCastMobileAppUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -359,6 +487,16 @@
 			target = 500000000000000000000040 /* XCastWidgetsExtension */;
 			targetProxy = 600000000000000000000040 /* PBXContainerItemProxy */;
 		};
+		610000000000000000000050 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000010 /* XCastMobileApp */;
+			targetProxy = 600000000000000000000050 /* PBXContainerItemProxy */;
+		};
+		610000000000000000000060 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 500000000000000000000010 /* XCastMobileApp */;
+			targetProxy = 600000000000000000000060 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
@@ -371,6 +509,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -534,6 +673,74 @@
 			};
 			name = Release;
 		};
+		810000000000000000000051 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastMobileAppTests/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/XCastMobileApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/XCastMobileApp";
+			};
+			name = Debug;
+		};
+		810000000000000000000052 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastMobileAppTests/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/XCastMobileApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/XCastMobileApp";
+			};
+			name = Release;
+		};
+		810000000000000000000061 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastMobileAppUITests/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = XCastMobileApp;
+				USES_XCTRUNNER = YES;
+			};
+			name = Debug;
+		};
+		810000000000000000000062 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = AppTargets/XCastMobileAppUITests/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.xcast.mobile.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = XCastMobileApp;
+				USES_XCTRUNNER = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -582,6 +789,24 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		800000000000000000000050 /* Build configuration list for PBXNativeTarget "XCastMobileAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000051 /* Debug */,
+				810000000000000000000052 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		800000000000000000000060 /* Build configuration list for PBXNativeTarget "XCastMobileAppUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				810000000000000000000061 /* Debug */,
+				810000000000000000000062 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -613,6 +838,14 @@
 			productName = XCastMobileUI;
 		};
 		410000000000000000000042 /* XCastMobileUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileUI;
+		};
+		410000000000000000000051 /* XCastMobileCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = XCastMobileCore;
+		};
+		410000000000000000000052 /* XCastMobileUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = XCastMobileUI;
 		};

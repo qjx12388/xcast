@@ -16,13 +16,18 @@ public final class XCastMobileHomeViewModel: ObservableObject {
 
     public let capabilities = MobileCapabilityReport()
     private let store: XCastMobileStore
+    private var activeHandoffStatus: String?
+    private var preserveHandoffOnEmptyQuery = false
 
     public init(store: XCastMobileStore) {
         self.store = store
         reload()
     }
 
-    public func reload() {
+    public func reload(clearHandoffStatus: Bool = false) {
+        if clearHandoffStatus {
+            activeHandoffStatus = nil
+        }
         do {
             let state = try store.loadState()
             homeConfig = state.homeConfig
@@ -31,10 +36,34 @@ public final class XCastMobileHomeViewModel: ObservableObject {
             aiAgents = state.aiAgents
             aiProjects = state.aiProjects
             entries = try store.search(query: query, limit: 50)
-            statusMessage = "Offline ready · Local account-free mode"
+            statusMessage = activeHandoffStatus ?? "Offline ready · Local account-free mode"
         } catch {
             statusMessage = "Failed to load local store: \(error.localizedDescription)"
         }
+    }
+
+    @discardableResult
+    public func handleHandoffURL(_ url: URL) -> Bool {
+        guard let request = try? KeyboardTextEngine.parseHandoffURL(url) else {
+            return false
+        }
+        activeHandoffStatus = "Handoff: \(request.action.rawValue)"
+        if !query.isEmpty && request.text.isEmpty {
+            preserveHandoffOnEmptyQuery = true
+        }
+        query = request.text
+        reload()
+        return true
+    }
+
+    func handleQueryChanged(to newValue: String) {
+        if newValue.isEmpty && preserveHandoffOnEmptyQuery {
+            preserveHandoffOnEmptyQuery = false
+            reload()
+            return
+        }
+        preserveHandoffOnEmptyQuery = false
+        reload(clearHandoffStatus: newValue.isEmpty)
     }
 
     public func togglePin(entryID: String) {
@@ -79,7 +108,8 @@ public struct XCastMobileHomeView: View {
                 Text(viewModel.statusMessage)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("Offline account-free status")
+                    .accessibilityLabel(viewModel.statusMessage)
+                    .accessibilityIdentifier("xcast.statusMessage")
                 Text("Desktop AI Extensions & local stdio MCP do not run on iOS; use HTTPS remote MCP and optional E2EE Cloud Sync.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -142,8 +172,8 @@ public struct XCastMobileHomeView: View {
             }
         }
         .searchable(text: $viewModel.query, prompt: "Search Notes, Snippets, Quicklinks & AI")
-        .onChange(of: viewModel.query) { _, _ in
-            viewModel.reload()
+        .onChange(of: viewModel.query) { _, newValue in
+            viewModel.handleQueryChanged(to: newValue)
         }
         .navigationTitle("XCast")
         #if os(iOS)
@@ -152,7 +182,7 @@ public struct XCastMobileHomeView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    viewModel.reload()
+                    viewModel.reload(clearHandoffStatus: true)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }

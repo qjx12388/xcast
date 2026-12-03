@@ -19,11 +19,7 @@ struct XCastMobileApp: App {
         WindowGroup {
             XCastMobileHomeView(viewModel: viewModel)
                 .onOpenURL { url in
-                    if let request = try? KeyboardTextEngine.parseHandoffURL(url) {
-                        viewModel.query = request.text
-                        viewModel.statusMessage = "Handoff: \(request.action.rawValue)"
-                        viewModel.reload()
-                    }
+                    _ = viewModel.handleHandoffURL(url)
                 }
         }
     }
