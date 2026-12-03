@@ -16,7 +16,7 @@ try {
     $Shortcut.IconLocation = "$Executable,0"
     $Shortcut.Save()
     if ([IO.File]::Exists($Executable)) {
-        [IO.File]::Replace($Staged, $Executable, $null)
+        [IO.File]::Replace($Staged, $Executable, [NullString]::Value)
     } else {
         [IO.File]::Move($Staged, $Executable)
     }
