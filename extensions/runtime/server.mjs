@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { timingSafeEqual, randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { readManifest } from '../bridge/manifest.mjs';
@@ -46,7 +46,7 @@ export function oauthProviders(raw) {
 
 export async function createRuntime({ directory, token, worker = fileURLToPath(new URL('./worker.mjs', import.meta.url)), idleSessionTimeoutMs = TTL, sessionSweepIntervalMs = 30000, requestBodyTimeoutMs = 15000, toolTimeoutMs = 10000 }) {
   if (typeof token !== 'string' || Buffer.byteLength(token) < 32 || Buffer.byteLength(token) > 1024) throw new Error('runtime token must contain 32–1024 bytes');
-  directory = resolve(directory);
+  directory = await realpath(resolve(directory));
   const manifest = await readManifest(directory);
   const raw = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
   const permissions = raw.xcastPermissions ?? [];
@@ -54,10 +54,22 @@ export async function createRuntime({ directory, token, worker = fileURLToPath(n
   const extension = { id: manifest.name, title: manifest.title, commands: manifest.commands, tools: manifest.tools ?? [], permissions, oauth: oauthProviders(raw.xcastOAuth) };
   const sessions = new Map();
   const toolChildren = new Set();
-  const bridge = fileURLToPath(new URL('../bridge/', import.meta.url));
-  const runtime = fileURLToPath(new URL('./', import.meta.url));
-  const sdk = fileURLToPath(new URL('../sdk/', import.meta.url));
-  const data = resolve(process.env.XCAST_EXTENSION_DATA_DIR ?? '/data');
+  const bridge = await realpath(fileURLToPath(new URL('../bridge/', import.meta.url)));
+  const runtime = await realpath(fileURLToPath(new URL('./', import.meta.url)));
+  const sdk = await realpath(fileURLToPath(new URL('../sdk/', import.meta.url)));
+  worker = await realpath(resolve(worker));
+  const configuredDataDir = process.env.XCAST_EXTENSION_DATA_DIR?.trim() || undefined;
+  const resolvedData = resolve(configuredDataDir ?? '/data');
+  let data = resolvedData;
+  try {
+    data = await realpath(resolvedData);
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+    if (configuredDataDir !== undefined) {
+      await mkdir(resolvedData, { recursive: true });
+      data = await realpath(resolvedData);
+    }
+  }
   function stop(session) {
     session.closed = true;
     if (!session.child.killed) session.child.kill('SIGKILL');
