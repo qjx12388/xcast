@@ -64,6 +64,8 @@ pub mod quicklink_json;
 pub mod auto_quit;
 pub mod notes;
 pub mod focus;
+pub mod games;
+pub mod script_commands;
 pub mod window_layouts;
 pub use content::{
     decode_content_document, encode_content_document, parse_tags_csv, render_snippet_html,
@@ -457,6 +459,18 @@ impl Store {
                 r.get(0)
             })
             .optional()?)
+    }
+
+    pub fn remove_script_folder(&self, folder: &str) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM entries WHERE kind='script_command' AND id IN (SELECT id FROM script_entries WHERE folder=?1)",
+            [folder],
+        )?;
+        tx.execute("DELETE FROM script_entries WHERE folder=?1", [folder])?;
+        tx.execute("DELETE FROM script_folders WHERE path=?1", [folder])?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn update_extension_subtitle(
