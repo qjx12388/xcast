@@ -5,9 +5,11 @@ import argparse, json, os, re, subprocess, tempfile, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
+BINARY = Path(os.environ.get("XCAST_ACCEPTANCE_BINARY", ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"))
 ARTIFACTS = Path(tempfile.mkdtemp(prefix="xcast-saas-ui-", dir="/tmp")).resolve()
 OCR, INPUT = ARTIFACTS / "ocr-helper", ARTIFACTS / "input-helper"
+OCR_TIMEOUT = 60
+TEAM_ID = "11111111-1111-4111-8111-111111111111"
 HERE = Path(__file__).with_name
 
 class Stub(BaseHTTPRequestHandler):
@@ -20,9 +22,11 @@ class Stub(BaseHTTPRequestHandler):
     def do_GET(self):
         Stub.seen.append(("GET", self.path, None))
         values = {"/health": {"ok": True}, "/v1/account": {"id": "acct-1", "email": "ui@example.invalid"},
-                  "/v1/teams": [{"id": "team-1", "name": "UI Team", "role": "owner"}],
-                  "/v1/teams/team-1/members": [{"account_id": "member-1", "email": "member@example.invalid", "role": "member"}],
-                  "/v1/teams/team-1/billing": {"plan": "free", "status": "active", "provider": "stub"}}
+                  "/v1/teams": [{"id": TEAM_ID, "name": "UI Team", "role": "owner"}],
+                  f"/v1/teams/{TEAM_ID}/members": [{"account_id": "member-1", "email": "member@example.invalid", "role": "member"}],
+                  f"/v1/teams/{TEAM_ID}/billing": {"plan": "free", "status": "active", "provider": "stub"},
+                  f"/v1/teams/{TEAM_ID}/entitlements": {"plan": "free", "status": "active", "provider": "stub"},
+                  "/v1/ai/models": {"models": []}}
         return self.reply(values.get(self.path, {"error": "not found"}), 200 if self.path in values else 404)
     def do_POST(self): self.mutate("POST")
     def do_PATCH(self): self.mutate("PATCH")
@@ -36,7 +40,7 @@ class Stub(BaseHTTPRequestHandler):
         if self.path == "/v1/auth/register": return self.reply({}, 202)
         if self.path in ("/v1/auth/verify", "/v1/auth/forgot-password", "/v1/auth/reset-password"):
             return self.reply({}, 200 if self.path.endswith("reset-password") else 202)
-        if self.path == "/v1/teams/team-1/ai/chat":
+        if self.path == f"/v1/teams/{TEAM_ID}/ai/chat":
             return self.reply(b'data: {"choices":[{"delta":{"content":"native AI reply"}}]}\n\ndata: [DONE]\n\n', content="text/event-stream")
         if self.path.endswith("/checkout") or self.path.endswith("/portal"):
             return self.reply({"url": "http://127.0.0.1/billing-stub"})
@@ -71,7 +75,7 @@ def read_screen(gui, label):
     last_error = None
     for attempt in range(3):
         try:
-            return subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=8)
+            return subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=OCR_TIMEOUT)
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
             last_error = error
             if attempt < 2:
@@ -85,9 +89,17 @@ def normalize_ocr(value):
     return re.sub(r"\bal\b", "ai", value.lower())
 def visible(gui, text, label):
     wanted = "".join(normalize_ocr(text).split())
-    wait_for(lambda: wanted in "".join(normalize_ocr(read_screen(gui, label)).split()), f"OCR {text}")
+    wait_for(lambda: wanted in "".join(normalize_ocr(read_screen(gui, label)).split()), f"OCR {text}", seconds=OCR_TIMEOUT + 15)
 def action(gui, tabs=0):
     for _ in range(tabs): key(48, gui)
+    key(36, gui)
+def panel_action(gui, title, label):
+    # Forms bind Tab to field cycling rather than action cycling; select actions
+    # by title through the native Cmd-K Action Panel across forms, lists, and details.
+    osa('perform action "AXRaise" of window 1 of p\ntell p to key code 40 using command down', gui)
+    time.sleep(.2)
+    type_ascii(title, gui)
+    visible(gui, title, "action-" + label)
     key(36, gui)
 def route(method, path):
     return lambda: (method, path) in {(m, p) for m, p, _ in Stub.seen}
@@ -120,7 +132,7 @@ def retry_search(gui, title):
         return title.lower().replace(" ", "") in text and not any(other.replace(" ", "") in text for other in others)
     for attempt in range(3):
         try:
-            wait_for(filtered, f"filtered search result {title}")
+            wait_for(filtered, f"filtered search result {title}", seconds=OCR_TIMEOUT + 15)
             return
         except AssertionError:
             if attempt == 2:
@@ -159,17 +171,17 @@ def launch(env, title):
 def prime_session(env):
     gui, log = launch(env, "SaaS Account")
     try:
-        visible(gui, "Email", "prime-login"); form(gui, ["ui@example.invalid", "ui-password"])
+        visible(gui, "Email", "prime-login"); form(gui, ["ui@example.invalid", "ui-password"], default_shortcut=True)
         wait_route("POST", "/v1/login"); visible(gui, "Signed in successfully", "prime-signed-in")
     finally:
         gui.terminate(); gui.wait(timeout=10); log.close()
 def assert_requests(case):
     paths = {(m, p) for m, p, _ in Stub.seen}
-    required = {("POST", "/v1/login"), ("POST", "/v1/auth/register"), ("POST", "/v1/auth/verify"), ("POST", "/v1/auth/forgot-password"), ("POST", "/v1/auth/reset-password"), ("GET", "/v1/teams"), ("POST", "/v1/teams"), ("GET", "/v1/teams/team-1/members"), ("POST", "/v1/teams/team-1/members"), ("PATCH", "/v1/teams/team-1/members/member-1"), ("DELETE", "/v1/teams/team-1/members/member-1"), ("GET", "/v1/teams/team-1/billing"), ("POST", "/v1/teams/team-1/checkout"), ("POST", "/v1/teams/team-1/portal"), ("POST", "/v1/teams/team-1/ai/chat")}
+    required = {("POST", "/v1/login"), ("POST", "/v1/auth/register"), ("POST", "/v1/auth/verify"), ("POST", "/v1/auth/forgot-password"), ("POST", "/v1/auth/reset-password"), ("GET", "/v1/teams"), ("POST", "/v1/teams"), ("GET", f"/v1/teams/{TEAM_ID}/members"), ("POST", f"/v1/teams/{TEAM_ID}/members"), ("PATCH", f"/v1/teams/{TEAM_ID}/members/member-1"), ("DELETE", f"/v1/teams/{TEAM_ID}/members/member-1"), ("GET", f"/v1/teams/{TEAM_ID}/entitlements"), ("POST", f"/v1/teams/{TEAM_ID}/checkout"), ("POST", f"/v1/teams/{TEAM_ID}/portal"), ("POST", f"/v1/teams/{TEAM_ID}/ai/chat")}
     groups = {
         "account": {x for x in required if x[1].startswith("/v1/auth/") or x[1] == "/v1/login"},
-        "teams": {x for x in required if x[1] in ("/v1/teams", "/v1/teams/team-1/members") or "/members/" in x[1]},
-        "billing": {x for x in required if "billing" in x[1] or x[1].endswith(("/checkout", "/portal"))},
+        "teams": {x for x in required if x[1] in ("/v1/teams", f"/v1/teams/{TEAM_ID}/members") or "/members/" in x[1]},
+        "billing": {x for x in required if "entitlements" in x[1] or "billing" in x[1] or x[1].endswith(("/checkout", "/portal"))},
         "ai": {x for x in required if x[1].endswith("/ai/chat")},
     }
     expected = required if case == "all" else groups[case]
@@ -182,11 +194,13 @@ def assert_requests(case):
         assert any(m == "POST" and p == "/v1/auth/reset-password" and b == {"token": "reset-token", "password": "new-password"} for m, p, b in Stub.seen)
     if case in ("all", "teams"):
         assert any(m == "POST" and p == "/v1/teams" and b == {"name": "Native UI Team"} for m, p, b in Stub.seen)
-        assert any(m == "POST" and p == "/v1/teams/team-1/members" and b == {"email": "new-member@example.invalid", "role": "member"} for m, p, b in Stub.seen)
-        assert any(m == "PATCH" and p == "/v1/teams/team-1/members/member-1" and b == {"role": "admin"} for m, p, b in Stub.seen)
+        assert any(m == "POST" and p == f"/v1/teams/{TEAM_ID}/members" and b == {"email": "new-member@example.invalid", "role": "member"} for m, p, b in Stub.seen)
+        assert any(m == "PATCH" and p == f"/v1/teams/{TEAM_ID}/members/member-1" and b == {"role": "admin"} for m, p, b in Stub.seen)
     if case in ("all", "ai"):
-        assert any(m == "POST" and p == "/v1/teams/team-1/ai/chat"
-                   and b == {"messages": [{"role": "user", "content": "hello"}]}
+        assert any(m == "POST" and p == f"/v1/teams/{TEAM_ID}/ai/chat"
+                   and isinstance(b, dict)
+                   and b.get("messages") == [{"role": "user", "content": "hello"}]
+                   and b.get("model", "") == ""
                    for m, p, b in Stub.seen)
     assert all(Stub.token not in json.dumps(item) for item in Stub.seen)
 def main():
@@ -218,11 +232,14 @@ def main():
         if args.case in ("all", "account"):
             # Each auth action starts from the product's Account form, so no
             # state is smuggled in through HTTP or the desktop database.
-            for label, tabs, values in (("login", 0, ["ui@example.invalid", "ui-password"]),
-                                        ("register", 1, ["ui@example.invalid", "ui-password"]),
-                                        ("forgot", 2, ["ui@example.invalid"]),
-                                        ("verify", 3, ["verify-token"]),
-                                        ("reset", 4, ["reset-token", "new-password"])):
+            # Account login has 3 fields (Email, Password, optional 2FA Code),
+            # where Tab moves across fields; open secondary auth actions via
+            # the native Cmd-K Action Panel (or Cmd-Shift-Return for Register).
+            for label, action_title, values in (("login", None, ["ui@example.invalid", "ui-password"]),
+                                                ("register", None, ["ui@example.invalid", "ui-password"]),
+                                                ("forgot", "Forgot password", ["ui@example.invalid"]),
+                                                ("verify", "Verify email", ["verify-token"]),
+                                                ("reset", "Reset password", ["reset-token", "new-password"])):
                 env = env_for("auth-" + label)
                 gui, log = launch(env, "SaaS Account")
                 try:
@@ -233,8 +250,9 @@ def main():
                         if label == "register":
                             osa('tell p to key code 36 using {command down, shift down}', gui)
                         else:
-                            action(gui, tabs)
-                        form(gui, values, default_shortcut=label == "register")
+                            panel_action(gui, action_title, label)
+                        visible(gui, "Submit", "account-" + label + "-form")
+                        form(gui, values, default_shortcut=True)
                         wait_route("POST", "/v1/auth/" + ("forgot-password" if label == "forgot" else "reset-password" if label == "reset" else label))
                 finally: gui.terminate(); gui.wait(timeout=10); log.close()
         if args.case in ("all", "teams", "billing", "ai"):
@@ -246,43 +264,53 @@ def main():
                 gui, log = launch(env, "SaaS Teams")
                 try:
                     visible(gui, "UI Team", "teams")
-                    action(gui, 2)
+                    panel_action(gui, "Create team", "create-team")
                     visible(gui, "Team name", "create-team-form")
-                    form(gui, ["Native UI Team"])
+                    form(gui, ["Native UI Team"], default_shortcut=True)
                     wait_route("POST", "/v1/teams")
                 finally: gui.terminate(); gui.wait(timeout=10); log.close()
                 gui, log = launch(env, "SaaS Teams")
                 try:
                     visible(gui, "UI Team", "members-team")
-                    action(gui, 1)
-                    wait_route("GET", "/v1/teams/team-1/members")
+                    panel_action(gui, "Members", "members")
+                    wait_route("GET", f"/v1/teams/{TEAM_ID}/members")
                     visible(gui, "member@example.invalid", "members")
-                    action(gui, 3)
+                    panel_action(gui, "Add member", "add-member")
                     visible(gui, "Email", "add-member-form")
-                    form(gui, ["new-member@example.invalid", "member"])
-                    wait_route("POST", "/v1/teams/team-1/members")
+                    form(gui, ["new-member@example.invalid", "member"], default_shortcut=True)
+                    wait_route("POST", f"/v1/teams/{TEAM_ID}/members")
                     visible(gui, "Member added", "member-added")
-                    action(gui, 1)
-                    wait_route("PATCH", "/v1/teams/team-1/members/member-1")
+                    panel_action(gui, "Make admin", "make-admin")
+                    wait_route("PATCH", f"/v1/teams/{TEAM_ID}/members/member-1")
                     visible(gui, "Member updated", "member-promoted")
                     action(gui, 0)
-                    wait_route("DELETE", "/v1/teams/team-1/members/member-1")
+                    wait_route("DELETE", f"/v1/teams/{TEAM_ID}/members/member-1")
                     visible(gui, "Member updated", "member-removed")
                 finally: gui.terminate(); gui.wait(timeout=10); log.close()
             if args.case in ("all", "billing"):
                 gui, log = launch(env, "SaaS Billing")
-                try: visible(gui, "UI Team", "billing"); action(gui, 0); wait_route("GET", "/v1/teams/team-1/billing"); visible(gui, "Team billing", "billing-detail"); action(gui); wait_route("POST", "/v1/teams/team-1/checkout"); key(48, gui); action(gui); wait_route("POST", "/v1/teams/team-1/portal")
+                try:
+                    visible(gui, "UI Team", "billing")
+                    action(gui, 0)
+                    wait_route("GET", f"/v1/teams/{TEAM_ID}/entitlements")
+                    visible(gui, "Team billing", "billing-detail")
+                    action(gui, 0)
+                    wait_route("POST", f"/v1/teams/{TEAM_ID}/checkout")
+                    panel_action(gui, "Open billing portal", "billing-portal")
+                    wait_route("POST", f"/v1/teams/{TEAM_ID}/portal")
                 finally: gui.terminate(); gui.wait(timeout=10); log.close()
             if args.case in ("all", "ai"):
                 gui, log = launch(env, "SaaS AI")
                 try:
                     visible(gui, "Prompt", "ai"); visible(gui, "Team", "ai")
-                    key(125, gui)
-                    run([str(INPUT), "click-window", str(gui.pid), "320", "85"], stdout=subprocess.DEVNULL)
+                    osa('perform action "AXRaise" of window 1 of p', gui)
+                    run([str(INPUT), "click-window", str(gui.pid), "320", "126"], stdout=subprocess.DEVNULL)
+                    time.sleep(.35)
+                    read_screen(gui, "ai-prompt-focused")
+                    type_ascii("hello", gui)
                     time.sleep(.25)
-                    type_text("hello", gui)
                     osa("tell p to key code 36 using command down", gui)
-                    wait_route("POST", "/v1/teams/team-1/ai/chat")
+                    wait_route("POST", f"/v1/teams/{TEAM_ID}/ai/chat")
                     visible(gui, "native AI reply", "ai-result")
                 finally: gui.terminate(); gui.wait(timeout=10); log.close()
         assert_requests(args.case); print(f"PASS: native SaaS UI routes and OCR; artifacts {ARTIFACTS}")
