@@ -2,6 +2,37 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-02 — Live Docker PostgreSQL 17, Zero-Warning Polish, iOS XCTest/XCUITest & Live macOS App Verification
+
+- **Live Docker PostgreSQL 17 Server Acceptance (`24020e3`):**
+  - Pulled `postgres:17-alpine` via local Kiri Docker (`DOCKER_HOST=unix:///Users/corrin/.kiri/run/docker.sock`) using an ephemeral anonymous `--config` temp dir (leaving `~/.docker/config.json` untouched) and executed `scripts/acceptance/r9-r10-r12-server-live.py` live against PostgreSQL 17 (`R9_R10_R12_LIVE_OK audit_events=10`): all 11 SQL migrations, R9 AI metering/top-up/refunds, R10 sync/teams/key rotation, R12 SSO/TOTP/domain capture/SCIM/IP allowlists, `xcast-server enterprise reset-lockout` CLI break-glass reset, and audit SHA-256 hash chain/prune passed.
+  - Updated `scripts/acceptance/r9-r10-r12-server-live.py` (`topup-live-0001` valid idempotency key length and `X-Real-Ip` allowlist positive `200` / negative `403` probes); verified `--self-test` (`R9_R10_R12_SELF_TEST_OK migrations=11`), `cargo test --locked -p xcast-server` (21 passed), and `cargo clippy --locked --no-deps -p xcast-server --all-targets -- -D warnings` (exit `0`).
+- **Zero-Warning Rust Workspace Polish (`0070839`, `6acd150`):**
+  - Resolved all Clippy and compiler warnings across `xcast-core` and `xcast-desktop`; `cargo clippy --locked --no-deps --workspace --features gpui/runtime_shaders --all-targets -- -D warnings` exits `0` cleanly (confirmed at `6acd150`), and at `0070839` both `cargo clippy --locked --workspace --features gpui/runtime_shaders -- -D warnings` and `cargo clippy --locked --no-deps -p xcast-core --no-default-features --all-targets -- -D warnings` also exited `0`.
+  - All Rust tests pass (`xcast-desktop --features gpui/runtime_shaders`: 388 passed after `6acd150`; at `0070839`: `xcast-core --all-features` 337 unit + 9 integration, `xcast-core --no-default-features` 287 unit + 9 integration, `xcast-launcher --features gpui/runtime_shaders` 42 lib + 77 bin, `xcast-server` 21 passed).
+  - Updated warning-clean release binary SHA-256 digests (`shasum -a 256`, `Cargo.toml` / `Cargo.lock` untouched):
+    - `f36291242a49155fcd16adca92d3b99052a2cc2da6d3a390afc03bae2951af76  target/release/xcast-desktop`
+    - `a9ddf66b3d5a163d2dabde199f4ba062a3a387403d83c63e35afe9a7e30622d2  target/release/xcast-launcher`
+    - `5bd59f4a969a056512e5cb2ea9cf59e6b23a23cbe27e575134ee52b77b398e59  target/release/xcast-server`
+- **iOS Handoff Persistence Fix & Automated Simulator `XCTest` / `XCUITest` (`351bcde`):**
+  - Fixed `.onOpenURL` handoff status being overwritten by `reload()` / query changes in `XCastMobileHomeViewModel` / `XCastMobileHomeView` and bound dynamic VoiceOver `.accessibilityLabel(viewModel.statusMessage)` (`xcast.statusMessage`).
+  - Added hosted `XCastMobileAppTests` (3 passed) and `XCastMobileAppUITests` (1 passed, verifying launch UI + `xcast://handoff?action=ai_rewrite&text=Polish%20offline%20note` status persistence); `swift test --package-path mobile/ios` (4 passed) and `xcodebuild test` (`XCastMobile` on iOS 27.2 iPhone 18 Pro Simulator `6981776A-3EA9-443E-8C2D-05BC7827B131`) both passed (`** TEST SUCCEEDED **`).
+- **Real macOS `XCast.app` Build, Signing, GUI Optimization & Live Acceptance (`52df179`, `6acd150`, `492f8cb`):**
+  - Added `--runtime-shaders` to `scripts/bundle-macos.sh` (default behavior unchanged; builds without Xcode's optional `MetalToolchain`), built release & debug `XCast.app`, and verified `codesign --verify --deep --strict` and `plutil -lint` (`OK`).
+  - Fixed `scripts/acceptance/performance-ax.swift` (`492f8cb`) to query live `kAXHiddenAttribute` / `kAXFrontmostAttribute` instead of stale `NSRunningApplication` properties without a spinning run loop, and fixed root-search 10k-entry rendering in `xcast-desktop` (`6acd150`: `VISIBLE_ENTRY_WINDOW = 200` row + AX windowing, batched `request_entry_icons` updates, `OnceLock` cache in `resolve_quicklink_icon`).
+  - Live macOS GUI 10,000-entry performance (`python3 scripts/acceptance/local-performance.py --gui --binary target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop --samples 5 --check-budget`, `binary_sha256: 30b5db5ae9c5ea319c7b878502c903b0b3998a34d8d93e8718903e8d94b09e21`, built with `--runtime-shaders`, Apple M2 Max / macOS 27.2.1):
+    - Cold startup (`fresh_gui_process_to_ax_input_ms`): min `373.28 ms`, median `388.21 ms`, p95 `410.47 ms` (budget `1500.0 ms`, down from `2,851.26 ms`).
+    - Warm activation (`warm_activation_ms`, 15 samples): min `30.83 ms`, median `37.12 ms`, p95 `60.77 ms` (budget `250.0 ms`).
+    - AX search (`ax_set_to_expected_result_ms`, 10 samples): min `66.34 ms`, median `156.04 ms`, p95 `174.88 ms` (budget `250.0 ms`).
+    - Memory & CPU (`rss_kib` / `cpu_ms`): median `157,152 KiB` (`153.47 MiB`), p95/max `159,040 KiB` (`155.31 MiB` vs `512.0 MiB` budget, down from `601.78 MiB`), median `440 ms` CPU -> **`budget_passed: true`**.
+  - Verified against updated `XCast.app`: `local-offline.py` (CLI + `--gui` under `/usr/bin/sandbox-exec` denying IP networking, account-free: PASS), `quicklink-json-cli.py` (12 CLI integration checks passed), and `local-performance.py` 10k CLI (`empty_store_cli_startup_ms: 20.61 ms`, `search_cli_process_ms` min `38.96 ms`, median `40.53 ms`, p95 `42.84 ms`, max `43.26 ms`).
+  - Prior to `6acd150`, direct CLI CRUD/export/calculator smoke tests and a 3-expression direct AX GUI calculator probe passed against `XCast.app`, while full 400+ case `unit-conversion-macos.py` completed the first 18 cases before timing out on `input` focus during screenshot capture (direct AX evaluated the same expression in 0.4s); those smoke/screenshot runs were not re-run after `6acd150`.
+- **Remaining External Gates:**
+  - GitHub Actions billing limit (remote GitHub Actions CI runs blocked by repository Actions billing limit).
+  - Physical iOS device signing / TestFlight / third-party host-app keyboard testing.
+  - Live external IdP/SCIM/MDM fleet (live third-party SSO/SCIM providers and enterprise MDM profile distribution).
+  - Optional Xcode `MetalToolchain` component for AOT Metal shader builds (`--runtime-shaders` verified locally instead) and full unattended 400+ case `unit-conversion-macos.py` screenshot run.
+
 ### 2026-12-02 — Post-Roadmap Security Hardening & Multi-Target iOS App Project
 
 - **R9–R12 Security & Durability Hardening (`xcast-core`, `xcast-server`, `xcast-desktop`, `r9-r10-r12-server-live.py`):**
