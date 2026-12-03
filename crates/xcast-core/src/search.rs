@@ -73,7 +73,7 @@ impl SearchIndex {
                 })) { 440 }
                 else if terms.subtitle.contains(&query) { 300 }
                 else if terms.body.contains(&query) { 260 }
-                else if query.len() <= 256 { (strsim::jaro_winkler(&terms.title, &query) * 250.0) as i64 }
+                else if query.len() <= 256 && tokens.len() == 1 { (strsim::jaro_winkler(&terms.title, &query) * 250.0) as i64 }
                 else { 0 };
             (query.is_empty() || score >= 180).then_some((score, entry))
         }).collect::<Vec<_>>();
@@ -622,5 +622,32 @@ mod tests {
             assert!(!result.iter().any(|e| e.id == "duplicate"));
         }
         assert!(index.search("zzzzzzzz", 10, &HashMap::new(), &HashMap::new()).is_empty());
+    }
+
+    #[test]
+    fn multi_token_queries_do_not_false_match_shared_prefix_siblings_while_single_token_fuzzy_works() {
+        let mut index = SearchIndex::default();
+        index.update(vec![
+            Entry { id: "xcast:saas-account".into(), title: "SaaS Account".into(), kind: EntryKind::Command, subtitle: "Account, session and sign out".into(), target: String::new() },
+            Entry { id: "xcast:saas-teams".into(), title: "SaaS Teams".into(), kind: EntryKind::Command, subtitle: "Teams and members".into(), target: String::new() },
+            Entry { id: "xcast:saas-billing".into(), title: "SaaS Billing".into(), kind: EntryKind::Command, subtitle: "Plan, usage and entitlements".into(), target: String::new() },
+            Entry { id: "xcast:saas-ai".into(), title: "SaaS AI".into(), kind: EntryKind::Command, subtitle: "Ask team AI".into(), target: String::new() },
+            entry("calendar", "Calendar"),
+            entry("safari", "Safari"),
+        ]);
+        let usage = HashMap::new();
+        let prefs = HashMap::new();
+        for (query, expected) in [
+            ("SaaS Account", "xcast:saas-account"),
+            ("SaaS Teams", "xcast:saas-teams"),
+            ("SaaS Billing", "xcast:saas-billing"),
+            ("SaaS AI", "xcast:saas-ai"),
+            ("SaaS Accont", "xcast:saas-account"),
+        ] {
+            let ids: Vec<_> = index.search(query, 10, &usage, &prefs).into_iter().map(|e| e.id).collect();
+            assert_eq!(ids, vec![expected], "{query}");
+        }
+        assert_eq!(index.search("calndr", 10, &usage, &prefs)[0].id, "calendar");
+        assert_eq!(index.search("safr", 10, &usage, &prefs)[0].id, "safari");
     }
 }
