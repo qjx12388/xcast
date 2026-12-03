@@ -11,6 +11,14 @@ use std::path::Path;
 #[cfg(feature = "ai")]
 pub mod ai;
 #[cfg(feature = "ai")]
+pub mod ai_cli_providers;
+#[cfg(feature = "ai")]
+pub mod ai_commands;
+#[cfg(feature = "ai")]
+pub mod ai_workspace;
+#[cfg(feature = "ai")]
+pub mod mcp;
+#[cfg(feature = "ai")]
 pub mod emoji_ai;
 #[cfg(feature = "ai")]
 pub mod ai_history;
@@ -65,6 +73,7 @@ pub mod auto_quit;
 pub mod notes;
 pub mod focus;
 pub mod games;
+pub mod dictation;
 pub mod enterprise_policy;
 pub mod script_commands;
 pub mod sync_config;
