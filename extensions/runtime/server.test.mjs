@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { createRuntime, oauthProviders } from './server.mjs';
-import { mkdtemp, cp, rm } from 'node:fs/promises';
+import { mkdtemp, cp, rm, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
@@ -332,4 +332,104 @@ test('capabilities example sends host requests and displays success and denial',
     await invoke('Open HTTPS URL', 'open', { ok: true, value: null });
     assert.match(JSON.stringify(view), /Open request accepted/);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('POST /v1/tools and menu-bar lifecycle work with isolation, timeouts, and clean teardown', async () => {
+  const root = await mkdtemp(join(process.cwd(), '.xcast-tools-'));
+  try {
+    await mkdir(join(root, 'dist'), { recursive: true });
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'tool-menu-demo',
+      title: 'Tool & Menu Demo',
+      type: 'module',
+      commands: [{ name: 'menu', title: 'Status Menu', mode: 'menu-bar', interval: '1m' }],
+      tools: [
+        { name: 'echo-tool', title: 'Echo Tool', description: 'Echo query' },
+        { name: 'host-tool', title: 'Host Tool' },
+        { name: 'slow-tool', title: 'Slow Tool' },
+      ],
+      xcastPermissions: ['clipboard.read'],
+    }));
+    await writeFile(
+      join(root, 'dist/echo-tool.js'),
+      `export default async function(input) { return 'echo:' + String(input.query ?? ''); }\n`
+    );
+    await writeFile(
+      join(root, 'dist/host-tool.js'),
+      `import { Clipboard } from '@raycast/api'; export default async function() { return await Clipboard.readText(); }\n`
+    );
+    await writeFile(
+      join(root, 'dist/slow-tool.js'),
+      `export default async function() { await new Promise(() => {}); }\n`
+    );
+    await writeFile(
+      join(root, 'dist/menu.js'),
+      `import React from 'react'; import { MenuBarExtra } from '@raycast/api'; export default function() { return React.createElement(MenuBarExtra, { title: 'Live Menu' }, React.createElement(MenuBarExtra.Item, { title: 'Item A' })); }\n`
+    );
+
+    const server = await createRuntime({ directory: root, token, toolTimeoutMs: 250 });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    try {
+      const extResp = await fetch(`${base}/v1/extensions`, { headers });
+      assert.equal(extResp.status, 200);
+      const { extensions } = await extResp.json();
+      assert.equal(extensions[0].tools.length, 3);
+      assert.equal(extensions[0].commands[0].mode, 'menu-bar');
+      assert.equal(extensions[0].commands[0].intervalSeconds, 60);
+
+      const unknown = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'missing' }),
+      });
+      assert.equal(unknown.status, 404);
+
+      const badInput = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'echo-tool', input: ['bad'] }),
+      });
+      assert.equal(badInput.status, 400);
+
+      const okResp = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'echo-tool', input: { query: 'r9' } }),
+      });
+      assert.equal(okResp.status, 200);
+      assert.deepEqual(await okResp.json(), { ok: true, value: 'echo:r9' });
+
+      const deniedHost = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'host-tool', input: {} }),
+      });
+      assert.equal(deniedHost.status, 422);
+      const deniedBody = await deniedHost.json();
+      assert.match(deniedBody.error, /denied/);
+
+      const timedOut = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'slow-tool', input: {} }),
+      });
+      assert.equal(timedOut.status, 504);
+
+      // Menu-bar session start/view/delete across > MAX_SESSIONS iterations without leaking slots
+      for (let i = 0; i < 18; i++) {
+        const created = await fetch(`${base}/v1/sessions`, {
+          method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', command: 'menu' }),
+        });
+        assert.equal(created.status, 201);
+        const { id } = await created.json();
+        if (i === 0) {
+          let view;
+          for (let attempt = 0; attempt < 100 && !view; attempt++) {
+            const ev = await (await fetch(`${base}/v1/sessions/${id}/events?after=0`, { headers })).json();
+            view = ev.events?.find(e => e.message.type === 'view')?.message.view;
+            if (!view) await new Promise(r => setTimeout(r, 20));
+          }
+          assert.equal(view?.kind, 'menu-bar');
+          assert.equal(view?.title, 'Live Menu');
+        }
+        assert.equal((await fetch(`${base}/v1/sessions/${id}`, { method: 'DELETE', headers })).status, 200);
+      }
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

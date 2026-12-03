@@ -1,0 +1,34 @@
+{
+  "name": "linear-issues",
+  "version": "0.1.0",
+  "title": "Linear Issues",
+  "description": "Search Linear workspace issues with an API key preference or query via AI tools.",
+  "type": "module",
+  "preferences": [
+    {
+      "name": "apiKey",
+      "type": "password",
+      "required": false,
+      "title": "Linear Personal API Key",
+      "description": "Personal API key for Linear GraphQL requests. Not shared outside this extension."
+    }
+  ],
+  "commands": [
+    {
+      "name": "search",
+      "title": "Search Linear Issues",
+      "mode": "view"
+    }
+  ],
+  "tools": [
+    {
+      "name": "search-issues",
+      "title": "Search Linear Issues",
+      "description": "Search Linear workspace issues by text query (requires Linear API key preference)."
+    }
+  ],
+  "xcastPermissions": [
+    "browser.open",
+    "clipboard.write"
+  ]
+}

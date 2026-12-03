@@ -44,15 +44,16 @@ export function oauthProviders(raw) {
   return providers;
 }
 
-export async function createRuntime({ directory, token, worker = fileURLToPath(new URL('./worker.mjs', import.meta.url)), idleSessionTimeoutMs = TTL, sessionSweepIntervalMs = 30000, requestBodyTimeoutMs = 15000 }) {
+export async function createRuntime({ directory, token, worker = fileURLToPath(new URL('./worker.mjs', import.meta.url)), idleSessionTimeoutMs = TTL, sessionSweepIntervalMs = 30000, requestBodyTimeoutMs = 15000, toolTimeoutMs = 10000 }) {
   if (typeof token !== 'string' || Buffer.byteLength(token) < 32 || Buffer.byteLength(token) > 1024) throw new Error('runtime token must contain 32–1024 bytes');
   directory = resolve(directory);
   const manifest = await readManifest(directory);
   const raw = JSON.parse(await readFile(resolve(directory, 'package.json'), 'utf8'));
   const permissions = raw.xcastPermissions ?? [];
   if (!Array.isArray(permissions) || permissions.length > 64 || permissions.some(p => typeof p !== 'string' || !/^[a-z][a-z0-9_.-]{0,63}$/.test(p))) throw new Error('invalid xcastPermissions');
-  const extension = { id: manifest.name, title: manifest.title, commands: manifest.commands, permissions, oauth: oauthProviders(raw.xcastOAuth) };
+  const extension = { id: manifest.name, title: manifest.title, commands: manifest.commands, tools: manifest.tools ?? [], permissions, oauth: oauthProviders(raw.xcastOAuth) };
   const sessions = new Map();
+  const toolChildren = new Set();
   const bridge = fileURLToPath(new URL('../bridge/', import.meta.url));
   const runtime = fileURLToPath(new URL('./', import.meta.url));
   const sdk = fileURLToPath(new URL('../sdk/', import.meta.url));
@@ -104,6 +105,54 @@ export async function createRuntime({ directory, token, worker = fileURLToPath(n
     });
     return id;
   }
+  function runTool(toolName, toolInput) {
+    return new Promise(resolveTool => {
+      const child = spawn(process.execPath, ['--permission', `--allow-fs-read=${directory}`, `--allow-fs-read=${bridge}`, `--allow-fs-read=${runtime}`, `--allow-fs-read=${sdk}`, `--allow-fs-read=${data}`, `--allow-fs-write=${data}`, worker, directory], {
+        env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: '/tmp', XCAST_EXTENSION_DATA_DIR: data },
+        stdio: ['pipe', 'pipe', 'ignore'],
+      });
+      toolChildren.add(child);
+      let settled = false;
+      let pending = '';
+      const finish = (status, payload) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(deadline);
+        toolChildren.delete(child);
+        if (!child.killed) child.kill('SIGKILL');
+        resolveTool({ status, payload });
+      };
+      const deadline = setTimeout(() => finish(504, { ok: false, error: 'tool timed out' }), toolTimeoutMs);
+      child.on('error', () => finish(502, { ok: false, error: 'tool worker failed to start' }));
+      child.on('exit', () => finish(422, { ok: false, error: 'tool worker exited without a result' }));
+      child.stdin.on('error', () => finish(422, { ok: false, error: 'tool worker input closed' }));
+      child.stdout.setEncoding('utf8');
+      child.stdout.on('data', chunk => {
+        pending += chunk;
+        if (Buffer.byteLength(pending) > MAX_BODY && !pending.includes('\n')) return finish(422, { ok: false, error: 'tool output line too large' });
+        for (;;) {
+          const end = pending.indexOf('\n');
+          if (end < 0) break;
+          const line = pending.slice(0, end);
+          pending = pending.slice(end + 1);
+          if (Buffer.byteLength(line) > MAX_BODY) return finish(422, { ok: false, error: 'tool output line too large' });
+          let message;
+          try { message = JSON.parse(line); } catch { return finish(422, { ok: false, error: 'invalid JSON from tool worker' }); }
+          if (!message || typeof message !== 'object' || Array.isArray(message)) return finish(422, { ok: false, error: 'invalid message from tool worker' });
+          if (message.type === 'ready') {
+            child.stdin.write(`${JSON.stringify({ type: 'invoke_tool', request_id: 'tool-1', tool: toolName, input: toolInput })}\n`);
+          } else if (message.type === 'host_call') {
+            child.stdin.write(`${JSON.stringify({ type: 'host_result', call_id: message.call_id, ok: false, error: 'host capability denied in tool mode' })}\n`);
+          } else if (message.type === 'tool_confirmation') {
+            child.stdin.write(`${JSON.stringify({ type: 'tool_confirmation_result', request_id: message.request_id, approved: false })}\n`);
+          } else if (message.type === 'result' && message.request_id === 'tool-1') {
+            if (message.ok === true) return finish(200, { ok: true, value: message.value ?? null });
+            return finish(422, { ok: false, error: String(message.error ?? 'tool failed') });
+          }
+        }
+      });
+    });
+  }
   const timer = setInterval(() => {
     const now = Date.now();
     for (const [id, session] of sessions) if (now - session.touched > idleSessionTimeoutMs) { stop(session); sessions.delete(id); }
@@ -145,8 +194,20 @@ export async function createRuntime({ directory, token, worker = fileURLToPath(n
         const input = await body();
         if (input.extensionId !== extension.id || !manifest.commands.some(c => c.name === input.command)) return reply(404, { error: 'unknown extension or command' });
         if (input.args !== undefined && (!input.args || typeof input.args !== 'object' || Array.isArray(input.args))) return reply(400, { error: 'args must be an object' });
-        if (sessions.size >= MAX_SESSIONS) return reply(429, { error: 'session limit reached' });
+        if (sessions.size + toolChildren.size >= MAX_SESSIONS) return reply(429, { error: 'session limit reached' });
         return reply(201, { id: start(input.command, input.args) });
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/tools') {
+        const input = await body();
+        if (input.extensionId !== extension.id || typeof input.tool !== 'string' || !(manifest.tools ?? []).some(t => t.name === input.tool)) {
+          return reply(404, { error: 'unknown extension or tool' });
+        }
+        if (input.input !== undefined && (!input.input || typeof input.input !== 'object' || Array.isArray(input.input))) {
+          return reply(400, { error: 'tool input must be an object' });
+        }
+        if (sessions.size + toolChildren.size >= MAX_SESSIONS) return reply(429, { error: 'session limit reached' });
+        const result = await runTool(input.tool, input.input ?? {});
+        return reply(result.status, result.payload);
       }
       const match = /^\/v1\/sessions\/([0-9a-f-]{36})(?:\/(messages|events))?$/.exec(url.pathname);
       const session = match && sessions.get(match[1]);
@@ -176,7 +237,13 @@ export async function createRuntime({ directory, token, worker = fileURLToPath(n
     } catch (error) { return error.status === 413 ? reply(413, { error: 'request too large' }) : error.status === 408 ? reply(408, { error: 'request timeout' }) : reply(400, { error: 'invalid request' }); }
   });
   server.maxConnections = 64;
-  server.on('close', () => { clearInterval(timer); for (const session of sessions.values()) stop(session); sessions.clear(); });
+  server.on('close', () => {
+    clearInterval(timer);
+    for (const session of sessions.values()) stop(session);
+    sessions.clear();
+    for (const child of toolChildren) if (!child.killed) child.kill('SIGKILL');
+    toolChildren.clear();
+  });
   return server;
 }
 

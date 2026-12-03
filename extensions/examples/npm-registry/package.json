@@ -1,0 +1,31 @@
+{
+  "name": "npm-registry",
+  "version": "0.1.0",
+  "title": "npm Registry",
+  "description": "Search public npm packages without an account, monitor status in the menu bar, or query via AI tools.",
+  "type": "module",
+  "commands": [
+    {
+      "name": "search",
+      "title": "Search npm Packages",
+      "mode": "view"
+    },
+    {
+      "name": "status",
+      "title": "npm Registry Status",
+      "mode": "menu-bar",
+      "interval": "5m"
+    }
+  ],
+  "tools": [
+    {
+      "name": "lookup-package",
+      "title": "Lookup npm Package",
+      "description": "Search public npm packages, latest version, and homepage links without an account."
+    }
+  ],
+  "xcastPermissions": [
+    "browser.open",
+    "clipboard.write"
+  ]
+}
