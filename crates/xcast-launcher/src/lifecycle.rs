@@ -80,6 +80,7 @@ fn atomic_write(dir: &Path, filename: &str, bytes: &[u8], unix_mode: u32) -> Res
         let mut file = options.open(&temporary)?;
         file.write_all(bytes)?;
         file.sync_all()?;
+        drop(file);
         fs::rename(&temporary, &target)?;
         Ok(())
     })();
@@ -90,17 +91,22 @@ fn atomic_write(dir: &Path, filename: &str, bytes: &[u8], unix_mode: u32) -> Res
     Ok(target)
 }
 
-fn validate_executable(executable: &Path) -> Result<&str> {
-    ensure!(
-        executable.is_absolute(),
-        "Autostart executable path must be absolute"
-    );
+fn validate_executable_utf8(executable: &Path) -> Result<&str> {
     let text = executable
         .to_str()
         .context("Autostart executable path must be valid UTF-8")?;
     ensure!(
         !text.is_empty() && !text.chars().any(char::is_control),
         "Autostart executable path contains control characters"
+    );
+    Ok(text)
+}
+
+fn validate_posix_executable(executable: &Path) -> Result<&str> {
+    let text = validate_executable_utf8(executable)?;
+    ensure!(
+        text.starts_with('/'),
+        "Autostart executable path must be absolute"
     );
     Ok(text)
 }
@@ -120,7 +126,7 @@ fn validate_label(label: &str) -> Result<()> {
 /// Formats an XDG autostart `.desktop` entry using the same Desktop Entry + `env`
 /// escaping rules as `packaging/linux/install.sh`.
 pub fn format_linux_autostart_desktop(executable: &Path) -> Result<String> {
-    let text = validate_executable(executable)?;
+    let text = validate_posix_executable(executable)?;
     let mut quoted = String::with_capacity(text.len() + 8);
     quoted.push('"');
     for ch in text.chars() {
@@ -174,7 +180,7 @@ fn escape_xml(value: &str) -> String {
 
 pub fn format_macos_launch_agent(label: &str, executable: &Path) -> Result<String> {
     validate_label(label)?;
-    let text = validate_executable(executable)?;
+    let text = validate_posix_executable(executable)?;
     let escaped_label = escape_xml(label);
     let escaped_exe = escape_xml(text);
     Ok(format!(
@@ -272,7 +278,11 @@ pub fn set_autostart(enabled: bool, executable: &Path) -> Result<()> {
     {
         let shortcut = windows_startup_shortcut()?;
         if enabled {
-            validate_executable(executable)?;
+            ensure!(
+                executable.is_absolute(),
+                "Autostart executable path must be absolute"
+            );
+            validate_executable_utf8(executable)?;
             if let Some(parent) = shortcut.parent() {
                 fs::create_dir_all(parent).with_context(|| format!("Create {}", parent.display()))?;
             }

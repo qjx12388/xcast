@@ -24,7 +24,7 @@ pub struct Tray {
     #[cfg(target_os = "linux")]
     _dbus: zbus::blocking::Connection,
     #[cfg(target_os = "windows")]
-    inner: windows::WindowsTray,
+    _inner: windows::WindowsTray,
 }
 
 pub fn start(data_dir: &Path) -> (Option<Tray>, Receiver<TrayCommand>, TrayStatus) {
@@ -55,7 +55,7 @@ pub fn start(data_dir: &Path) -> (Option<Tray>, Receiver<TrayCommand>, TrayStatu
         let _ = data_dir;
         match windows::start_tray(tx) {
             Ok(inner) => (
-                Some(Tray { inner }),
+                Some(Tray { _inner: inner }),
                 rx,
                 TrayStatus {
                     active: true,
@@ -210,6 +210,7 @@ mod linux {
 mod windows {
     use super::TrayCommand;
     use std::{
+        ffi::c_void,
         ptr::{null, null_mut},
         sync::{
             mpsc::{sync_channel, SyncSender},
@@ -218,23 +219,47 @@ mod windows {
         thread::{self, JoinHandle},
         time::Duration,
     };
-    use windows_sys::Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
-        UI::{
-            Shell::{
-                Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
-                NOTIFYICONDATAW,
-            },
-            WindowsAndMessaging::{
-                AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-                DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW,
-                PostMessageW, PostQuitMessage, RegisterClassW, SetForegroundWindow,
-                TrackPopupMenu, IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, TPM_NONOTIFY,
-                TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CONTEXTMENU, WM_DESTROY,
-                WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDCLASSW,
+    use windows_sys::{
+        core::PCWSTR,
+        Win32::{
+            Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
+            UI::{
+                Shell::{
+                    Shell_NotifyIconW, NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE,
+                    NOTIFYICONDATAW,
+                },
+                WindowsAndMessaging::{
+                    AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+                    DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, LoadIconW,
+                    PostMessageW, PostQuitMessage, SetForegroundWindow, TrackPopupMenu, HCURSOR,
+                    HICON, IDI_APPLICATION, MF_SEPARATOR, MF_STRING, MSG, TPM_NONOTIFY,
+                    TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CONTEXTMENU, WM_DESTROY,
+                    WM_LBUTTONDBLCLK, WM_LBUTTONUP, WM_RBUTTONUP, WNDPROC,
+                },
             },
         },
     };
+
+    // Mirrors Win32 `WNDCLASSW` without enabling `windows-sys`'s `Win32_Graphics_Gdi`
+    // feature (which gates `WNDCLASSW` and `RegisterClassW` solely for `HBRUSH`).
+    #[repr(C)]
+    struct TrayWndClassW {
+        style: u32,
+        lpfn_wnd_proc: WNDPROC,
+        cb_cls_extra: i32,
+        cb_wnd_extra: i32,
+        h_instance: HINSTANCE,
+        h_icon: HICON,
+        h_cursor: HCURSOR,
+        hbr_background: *mut c_void,
+        lpsz_menu_name: PCWSTR,
+        lpsz_class_name: PCWSTR,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn RegisterClassW(lpwndclass: *const TrayWndClassW) -> u16;
+    }
 
     const WM_TRAY_CALLBACK: u32 = WM_APP + 1;
     const WM_TRAY_SHUTDOWN: u32 = WM_APP + 2;
@@ -368,9 +393,18 @@ mod windows {
             let class_name = wide("XCastTrayMessageWindow");
             // SAFETY: all pointers outlive the Win32 calls on this dedicated message-loop thread.
             unsafe {
-                let mut wc: WNDCLASSW = std::mem::zeroed();
-                wc.lpfnWndProc = Some(wnd_proc);
-                wc.lpszClassName = class_name.as_ptr();
+                let wc = TrayWndClassW {
+                    style: 0,
+                    lpfn_wnd_proc: Some(wnd_proc),
+                    cb_cls_extra: 0,
+                    cb_wnd_extra: 0,
+                    h_instance: null_mut(),
+                    h_icon: null_mut(),
+                    h_cursor: null_mut(),
+                    hbr_background: null_mut(),
+                    lpsz_menu_name: null(),
+                    lpsz_class_name: class_name.as_ptr(),
+                };
                 let _ = RegisterClassW(&wc);
                 let hwnd = CreateWindowExW(
                     0,

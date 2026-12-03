@@ -1238,7 +1238,8 @@ fn win32_parse_hwnd(id: &str) -> Result<windows_sys::Win32::Foundation::HWND> {
 
 #[cfg(target_os = "windows")]
 fn win32_list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
-    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM, RECT};
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
     };
@@ -1477,7 +1478,11 @@ mod tests {
         assert!(!ok.timed_out);
         assert!(ok.stdout.contains("xcast_test_ok"));
 
-        let timed = execute_shell_command("sleep 2", Duration::from_millis(80)).unwrap();
+        #[cfg(target_os = "windows")]
+        let slow_cmd = "ping -n 4 127.0.0.1 >nul 2>&1";
+        #[cfg(not(target_os = "windows"))]
+        let slow_cmd = "sleep 2";
+        let timed = execute_shell_command(slow_cmd, Duration::from_millis(80)).unwrap();
         assert!(timed.timed_out);
     }
 

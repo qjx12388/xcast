@@ -6012,7 +6012,10 @@ fn main() -> Result<()> {
                         cx.hide();
                     }
                     #[cfg(not(target_os = "macos"))]
-                    window.minimize_window();
+                    {
+                        let _ = cx;
+                        window.minimize_window();
+                    }
                     false
                 } else {
                     true
