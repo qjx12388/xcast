@@ -1052,14 +1052,32 @@ async fn clear_lockout_tx(
 #[derive(Deserialize)]
 pub struct ConfigureSso {
     protocol: String,
-    entity_id: String,
-    sso_url: String,
-    certificate_sha256: String,
-    assertion_secret: String,
+    #[serde(default)]
+    entity_id: Option<String>,
+    #[serde(default)]
+    sso_url: Option<String>,
+    #[serde(default)]
+    certificate_sha256: Option<String>,
+    #[serde(default)]
+    assertion_secret: Option<String>,
     #[serde(default)]
     enforced: bool,
     #[serde(default = "default_member")]
     default_role: String,
+    #[serde(default)]
+    oidc_issuer: Option<String>,
+    #[serde(default)]
+    oidc_client_id: Option<String>,
+    #[serde(default)]
+    oidc_client_secret: Option<String>,
+    #[serde(default)]
+    oidc_authorization_endpoint: Option<String>,
+    #[serde(default)]
+    oidc_token_endpoint: Option<String>,
+    #[serde(default)]
+    oidc_jwks_uri: Option<String>,
+    #[serde(default)]
+    oidc_redirect_uri: Option<String>,
 }
 
 fn default_member() -> String {
@@ -1075,6 +1093,8 @@ pub async fn get_sso(
     require_policy_role(&state, &headers, peer, team).await?;
     let row = sqlx::query(
         "SELECT protocol,entity_id,sso_url,certificate_sha256,enforced,default_role,
+                oidc_issuer,oidc_client_id,oidc_client_secret IS NOT NULL AS oidc_has_client_secret,
+                oidc_authorization_endpoint,oidc_token_endpoint,oidc_jwks_uri,oidc_redirect_uri,
                 to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at
          FROM enterprise_sso_configs WHERE team_id=$1",
     )
@@ -1091,9 +1111,108 @@ pub async fn get_sso(
             "certificate_sha256": r.get::<String, _>("certificate_sha256"),
             "enforced": r.get::<bool, _>("enforced"),
             "default_role": r.get::<String, _>("default_role"),
+            "oidc_issuer": r.get::<Option<String>, _>("oidc_issuer"),
+            "oidc_client_id": r.get::<Option<String>, _>("oidc_client_id"),
+            "oidc_has_client_secret": r.get::<bool, _>("oidc_has_client_secret"),
+            "oidc_authorization_endpoint": r.get::<Option<String>, _>("oidc_authorization_endpoint"),
+            "oidc_token_endpoint": r.get::<Option<String>, _>("oidc_token_endpoint"),
+            "oidc_jwks_uri": r.get::<Option<String>, _>("oidc_jwks_uri"),
+            "oidc_redirect_uri": r.get::<Option<String>, _>("oidc_redirect_uri"),
             "updated_at": r.get::<String, _>("updated_at"),
         }),
         None => json!({ "configured": false }),
+    }))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ClientSecretUpdate {
+    Preserve,
+    Clear,
+    Set(String),
+}
+
+fn resolve_client_secret_update(
+    has_oidc: bool,
+    raw: Option<&str>,
+) -> Result<ClientSecretUpdate, &'static str> {
+    if !has_oidc {
+        return Ok(ClientSecretUpdate::Clear);
+    }
+    match raw {
+        None => Ok(ClientSecretUpdate::Preserve),
+        Some(raw_val) => {
+            let trimmed = raw_val.trim();
+            if trimmed.is_empty() {
+                Ok(ClientSecretUpdate::Clear)
+            } else if trimmed.len() > 512 || trimmed.chars().any(char::is_control) {
+                Err("invalid OIDC client_secret")
+            } else {
+                Ok(ClientSecretUpdate::Set(trimmed.to_owned()))
+            }
+        }
+    }
+}
+
+struct ValidatedOidcConfig {
+    issuer: String,
+    client_id: String,
+    client_secret: ClientSecretUpdate,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    jwks_uri: String,
+    redirect_uri: String,
+}
+
+fn validate_optional_oidc_fields(body: &ConfigureSso) -> Result<Option<ValidatedOidcConfig>, ApiError> {
+    let any_oidc = body.oidc_issuer.is_some()
+        || body.oidc_client_id.is_some()
+        || body.oidc_client_secret.is_some()
+        || body.oidc_authorization_endpoint.is_some()
+        || body.oidc_token_endpoint.is_some()
+        || body.oidc_jwks_uri.is_some()
+        || body.oidc_redirect_uri.is_some();
+    if !any_oidc {
+        return Ok(None);
+    }
+    if body.protocol != "oidc" {
+        return Err(error(StatusCode::BAD_REQUEST, "OIDC fields require protocol oidc"));
+    }
+    let req_str = |opt: Option<&str>| -> Result<String, ApiError> {
+        opt.map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid OIDC configuration"))
+    };
+    let issuer = req_str(body.oidc_issuer.as_deref())?;
+    let client_id = req_str(body.oidc_client_id.as_deref())?;
+    if client_id.len() > 256 || client_id.chars().any(char::is_control) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid OIDC client_id"));
+    }
+    let client_secret = resolve_client_secret_update(true, body.oidc_client_secret.as_deref())
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    let authorization_endpoint = req_str(body.oidc_authorization_endpoint.as_deref())?;
+    let token_endpoint = req_str(body.oidc_token_endpoint.as_deref())?;
+    let jwks_uri = req_str(body.oidc_jwks_uri.as_deref())?;
+    let redirect_uri = req_str(body.oidc_redirect_uri.as_deref())?;
+
+    crate::oidc::validate_oidc_url(&issuer).map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    crate::oidc::validate_oidc_url(&authorization_endpoint)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    crate::oidc::validate_oidc_url(&token_endpoint)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    crate::oidc::validate_oidc_url(&jwks_uri)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    crate::oidc::validate_redirect_uri(&redirect_uri)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+
+    Ok(Some(ValidatedOidcConfig {
+        issuer,
+        client_id,
+        client_secret,
+        authorization_endpoint,
+        token_endpoint,
+        jwks_uri,
+        redirect_uri,
     }))
 }
 
@@ -1106,52 +1225,141 @@ pub async fn configure_sso(
 ) -> Result<StatusCode, ApiError> {
     let actor = require_owner_role(&state, &headers, peer, team).await?;
     if !matches!(body.protocol.as_str(), "saml" | "oidc")
-        || body.entity_id.trim().is_empty()
-        || body.entity_id.len() > 256
-        || !body.sso_url.trim().starts_with("https://")
-        || body.sso_url.len() > 512
-        || body.certificate_sha256.len() != 64
-        || !body.certificate_sha256.bytes().all(|b| b.is_ascii_hexdigit())
-        || body.assertion_secret.len() < 16
         || !matches!(body.default_role.as_str(), "admin" | "security_admin" | "member" | "auditor")
     {
         return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration"));
     }
-    let secret_hex = sha256_hex(body.assertion_secret.trim());
+    let oidc = validate_optional_oidc_fields(&body)?;
+    let (entity_id, sso_url, certificate_sha256, secret_hex) = if let Some(ref oidc_cfg) = oidc {
+        let entity_id = match body.entity_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(eid) if eid.len() <= 256 => eid.to_owned(),
+            Some(_) => return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration")),
+            None => oidc_cfg.issuer.clone(),
+        };
+        let sso_url = match body.sso_url.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(u) => {
+                crate::oidc::validate_oidc_url(u)
+                    .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+                u.to_owned()
+            }
+            None => oidc_cfg.authorization_endpoint.clone(),
+        };
+        let cert = match body
+            .certificate_sha256
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(c) if c.len() == 64 && c.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                c.to_ascii_lowercase()
+            }
+            Some(_) => return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration")),
+            None => "0".repeat(64),
+        };
+        let secret_hex = match body
+            .assertion_secret
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(s) if s.len() >= 16 => sha256_hex(s),
+            Some(_) => return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration")),
+            None => String::new(),
+        };
+        (entity_id, sso_url, cert, secret_hex)
+    } else {
+        let entity_id = body
+            .entity_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 256)
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
+            .to_owned();
+        let sso_url = body
+            .sso_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| s.starts_with("https://") && s.len() <= 512)
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
+            .to_owned();
+        let cert = body
+            .certificate_sha256
+            .as_deref()
+            .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
+            .to_ascii_lowercase();
+        let secret = body
+            .assertion_secret
+            .as_deref()
+            .filter(|s| s.len() >= 16)
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?;
+        (entity_id, sso_url, cert, sha256_hex(secret.trim()))
+    };
+
+    let secret_update = match oidc.as_ref() {
+        Some(c) => &c.client_secret,
+        None => &ClientSecretUpdate::Clear,
+    };
+    let preserve_client_secret = matches!(secret_update, ClientSecretUpdate::Preserve);
+    let new_client_secret = match secret_update {
+        ClientSecretUpdate::Set(s) => Some(s.as_str()),
+        ClientSecretUpdate::Preserve | ClientSecretUpdate::Clear => None,
+    };
+
     let mut tx = state
         .db
         .begin()
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     sqlx::query(
-        "INSERT INTO enterprise_sso_configs(team_id,protocol,entity_id,sso_url,certificate_sha256,assertion_secret_hash,enforced,default_role,updated_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,now())
+        "INSERT INTO enterprise_sso_configs(
+             team_id,protocol,entity_id,sso_url,certificate_sha256,assertion_secret_hash,enforced,default_role,
+             oidc_issuer,oidc_client_id,oidc_client_secret,oidc_authorization_endpoint,oidc_token_endpoint,oidc_jwks_uri,oidc_redirect_uri,updated_at
+         )
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,now())
          ON CONFLICT(team_id) DO UPDATE SET
          protocol=excluded.protocol,entity_id=excluded.entity_id,sso_url=excluded.sso_url,
          certificate_sha256=excluded.certificate_sha256,assertion_secret_hash=excluded.assertion_secret_hash,
-         enforced=excluded.enforced,default_role=excluded.default_role,updated_at=now()",
+         enforced=excluded.enforced,default_role=excluded.default_role,
+         oidc_issuer=excluded.oidc_issuer,oidc_client_id=excluded.oidc_client_id,
+         oidc_client_secret=CASE WHEN $16 THEN enterprise_sso_configs.oidc_client_secret ELSE excluded.oidc_client_secret END,
+         oidc_authorization_endpoint=excluded.oidc_authorization_endpoint,oidc_token_endpoint=excluded.oidc_token_endpoint,
+         oidc_jwks_uri=excluded.oidc_jwks_uri,oidc_redirect_uri=excluded.oidc_redirect_uri,updated_at=now()",
     )
     .bind(team)
     .bind(&body.protocol)
-    .bind(body.entity_id.trim())
-    .bind(body.sso_url.trim())
-    .bind(body.certificate_sha256.to_ascii_lowercase())
+    .bind(&entity_id)
+    .bind(&sso_url)
+    .bind(&certificate_sha256)
     .bind(&secret_hex)
     .bind(body.enforced)
     .bind(&body.default_role)
+    .bind(oidc.as_ref().map(|c| c.issuer.as_str()))
+    .bind(oidc.as_ref().map(|c| c.client_id.as_str()))
+    .bind(new_client_secret)
+    .bind(oidc.as_ref().map(|c| c.authorization_endpoint.as_str()))
+    .bind(oidc.as_ref().map(|c| c.token_endpoint.as_str()))
+    .bind(oidc.as_ref().map(|c| c.jwks_uri.as_str()))
+    .bind(oidc.as_ref().map(|c| c.redirect_uri.as_str()))
+    .bind(preserve_client_secret)
     .execute(&mut *tx)
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    sqlx::query("DELETE FROM sso_oidc_states WHERE team_id=$1")
+        .bind(team)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     append_audit_event(
         &mut tx,
         team,
         Some(actor),
         "user",
         "sso.configure",
-        Some(body.entity_id.trim()),
+        Some(&entity_id),
         "success",
         extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
-        json!({ "protocol": body.protocol, "enforced": body.enforced }),
+        json!({ "protocol": body.protocol, "enforced": body.enforced, "oidc_configured": oidc.is_some() }),
     )
     .await?;
     tx.commit()
@@ -1179,6 +1387,9 @@ pub(crate) fn verify_sso_assertion(
     assertion: &SsoAssertion,
     now_unix: i64,
 ) -> Result<String, &'static str> {
+    if secret_hash_hex.is_empty() {
+        return Err("SSO HMAC assertion not configured");
+    }
     if assertion.assertion_id.trim().is_empty()
         || assertion.assertion_id.len() > 128
         || assertion.issuer.trim() != expected_issuer
@@ -1873,41 +2084,6 @@ pub(crate) fn parse_scim_patch(body: &ScimPatchBody) -> Result<(Option<bool>, Op
     Ok((active, new_role))
 }
 
-pub async fn scim_list_users(
-    State(state): State<AppState>,
-    PeerIp(peer): PeerIp,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let team = scim_team(&headers, &state.db).await?;
-    check_team_ip_policy(&state.db, team, &headers, peer).await?;
-    let rows = sqlx::query(
-        "SELECT a.id,a.email,m.role,m.disabled_at IS NULL AS active,m.scim_external_id
-         FROM team_members m JOIN accounts a ON a.id=m.account_id
-         WHERE m.team_id=$1 ORDER BY a.email LIMIT 500",
-    )
-    .bind(team)
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    let resources: Vec<Value> = rows
-        .into_iter()
-        .map(|r| {
-            scim_user_json(
-                r.get("id"),
-                &r.get::<String, _>("email"),
-                r.get::<Option<String>, _>("scim_external_id").as_deref(),
-                r.get("active"),
-                &r.get::<String, _>("role"),
-            )
-        })
-        .collect();
-    Ok(Json(json!({
-        "schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
-        "totalResults": resources.len(),
-        "Resources": resources,
-    })))
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScimCreateUser {
@@ -2146,6 +2322,15 @@ pub async fn scim_delete_user(
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
     .ok_or_else(|| error(StatusCode::NOT_FOUND, "SCIM user not found or is owner"))?;
+    sqlx::query(
+        "DELETE FROM scim_group_members gm USING scim_groups g
+         WHERE gm.group_id=g.id AND g.team_id=$1 AND gm.account_id=$2",
+    )
+    .bind(team)
+    .bind(member_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     let domain_verified = is_verified_team_domain(&mut tx, team, &email).await?;
     if domain_verified {
         sqlx::query("UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE account_id=$1")
@@ -2492,5 +2677,31 @@ mod tests {
         );
         assert!(verify_sso_assertion(team, issuer, &secret_hash, &assertion, 1_700_000_999).is_err());
         assert!(verify_sso_assertion(team, "https://other.idp", &secret_hash, &assertion, 1_700_000_100).is_err());
+    }
+
+    #[test]
+    fn oidc_client_secret_update_preserves_on_omission_clears_on_empty_and_rotates() {
+        assert_eq!(
+            resolve_client_secret_update(true, None).unwrap(),
+            ClientSecretUpdate::Preserve
+        );
+        assert_eq!(
+            resolve_client_secret_update(true, Some("")).unwrap(),
+            ClientSecretUpdate::Clear
+        );
+        assert_eq!(
+            resolve_client_secret_update(true, Some("   ")).unwrap(),
+            ClientSecretUpdate::Clear
+        );
+        assert_eq!(
+            resolve_client_secret_update(true, Some(" new-secret ")).unwrap(),
+            ClientSecretUpdate::Set("new-secret".into())
+        );
+        assert_eq!(
+            resolve_client_secret_update(false, Some("anything")).unwrap(),
+            ClientSecretUpdate::Clear
+        );
+        assert!(resolve_client_secret_update(true, Some("bad\nsecret")).is_err());
+        assert!(resolve_client_secret_update(true, Some(&"s".repeat(513))).is_err());
     }
 }

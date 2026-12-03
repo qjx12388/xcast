@@ -2,6 +2,23 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-03 — Enterprise Server OIDC PKCE/JWKS & SCIM 2.0 Users/Groups
+
+- **Native OIDC PKCE + JWKS SSO (`crates/xcast-server/src/oidc.rs`, `012_enterprise_oidc_states.sql`, `enterprise.rs`):**
+  - Added `POST /v1/sso/{team}/oidc/start` and `GET|POST /v1/sso/{team}/oidc/callback` implementing `S256` PKCE (`RFC 7636`), `Cache-Control: no-store` / `Pragma: no-cache`, atomic `DELETE ... RETURNING` one-time `sso_oidc_states` consumption, `enterprise_sso_nonces` replay prevention, verified-domain enforcement, atomic `team_members` upsert rejecting disabled members (`403`), and `sso.oidc_login` audit events without adding Cargo dependencies.
+  - Added pure-Rust JWKS verification supporting `RS256` (constant-time EMSA-PKCS1-v1_5 SHA-256 over Montgomery modular exponentiation) and `EdDSA` (`Ed25519` `verify_strict`), rejecting `alg: none`, `HS*`, `crit`, and embedded `jwk`/`jku`/`x5u`/`x5c` headers while validating `kid`, `iss`, `aud`/`azp`, `nonce`, `exp`, `nbf`, `iat`, `sub`, and `email_verified`.
+  - Added SSRF protections blocking private, loopback, link-local, CGNAT, mapped-IPv4, 6to4, Teredo, ORCHID, and documentation IP ranges with DNS/IP pinning (`resolve_to_addrs`), redirects disabled, `no_proxy`, `256 KiB` body cap, `10s` timeout, and explicit opt-in `XCAST_ALLOW_INSECURE_OIDC_LOOPBACK=1` for literal loopback test endpoints; `GET /v1/teams/{team}/sso` never exposes `oidc_client_secret`, and `PUT` uses `ClientSecretUpdate` (`Preserve`/`Clear`/`Set`) while clearing stale `sso_oidc_states`.
+- **SCIM 2.0 Users Filter/Get & Groups CRUD/PATCH (`crates/xcast-server/src/scim.rs`, `013_enterprise_scim_groups.sql`, `enterprise.rs`):**
+  - Added `GET /v1/scim/v2/Users/{id}`, parameterized `filter` (`QueryBuilder` with strict attribute/operator allowlists, `<= 512 B` / `<= 16` clauses) & `startIndex`/`count` pagination on `GET /v1/scim/v2/Users` (RFC 7644 `application/scim+json` envelopes and `Cache-Control: no-store` / `Pragma: no-cache`), and full team-scoped `/v1/scim/v2/Groups` + `/v1/scim/v2/Groups/{id}` CRUD and RFC 7644 `PATCH` (`add`/`remove`/`replace`, `MAX_PATCH_OPERATIONS = 256`, `409 uniqueness`, `FOR KEY SHARE` member validation, team-scoped `scim_group_members` cleanup in `scim_delete_user`, and tamper-evident `scim.group_*` audit logging).
+- **Verification (`Cargo.toml` / `Cargo.lock` untouched):**
+  - `cargo build --locked -p xcast-server`: exit `0`.
+  - `cargo test --locked --workspace --features gpui/runtime_shaders`: **PASS** (`xcast-core` 338 unit + 9 integration, `xcast-desktop` 397, `xcast-launcher` 42 lib + 78 bin, `xcast-server` 33; 0 failed, 0 ignored).
+  - `cargo clippy --locked --no-deps --workspace --features gpui/runtime_shaders --all-targets -- -D warnings`: **PASS** (exit `0`).
+  - `scripts/acceptance/r9-r10-r12-server-live.py --self-test` (`R9_R10_R12_SELF_TEST_OK migrations=13`) and live Docker PostgreSQL 17 acceptance run (`R9_R10_R12_LIVE_OK audit_events=21`, covering SAML ACS, SCIM 2.0 Users filter/get & Groups CRUD/PATCH + cleanup, OIDC PKCE `RS256` & `EdDSA` with `openssl` JWT signing, secret preservation, replay rejection, unverified domain `403`, disabled member `403`, and verified audit hash chain): **PASS**.
+- **Explicit Boundaries & Remaining External Gates:**
+  - All local XCast features remain usable without an account; untrusted extension/script subprocesses remain bounded by their existing Node `--permission` / OS sandbox controls.
+  - SAML ACS (`/v1/sso/{team}/acs`) still uses the signed HMAC assertion bridge without XML/XML-DSig parsing; SCIM `/Bulk` and RFC 7643 enterprise user extension attributes are not implemented; live external third-party IdP/SCIM fleet validation remains an external gate.
+
 ### 2026-12-03 — Cross-Platform CI Merge (`main`) & 6/6 Live macOS GUI Acceptance Pass
 
 - **PR #1 Merged into `main` (`4be1c4e`) with 100% Green Live GitHub Actions:**

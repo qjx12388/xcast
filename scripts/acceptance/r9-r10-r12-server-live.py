@@ -187,9 +187,9 @@ def assert_post_rotation_sessions(sessions: list[dict]) -> None:
 
 def check_sql_migrations() -> int:
     files = sorted(MIGRATIONS_DIR.glob("*.sql"))
-    expected_prefixes = [f"{i:03d}_" for i in range(1, 12)]
+    expected_prefixes = [f"{i:03d}_" for i in range(1, 14)]
     names = [f.name for f in files]
-    assert len(files) >= 11, f"expected >= 11 migrations, found {names}"
+    assert len(files) >= 13, f"expected >= 13 migrations, found {names}"
     for prefix in expected_prefixes:
         assert any(n.startswith(prefix) for n in names), f"missing migration {prefix}*"
 
@@ -233,6 +233,14 @@ def check_sql_migrations() -> int:
         "enterprise_domains_verified_unique_idx",
     ):
         assert required_token in m11, f"missing Track 4 schema token {required_token!r} in 011 migration"
+
+    m12 = (MIGRATIONS_DIR / "012_enterprise_oidc_states.sql").read_text("utf-8")
+    for required_token in ("sso_oidc_states", "oidc_jwks_uri"):
+        assert required_token in m12, f"missing OIDC schema token {required_token!r} in 012 migration"
+
+    m13 = (MIGRATIONS_DIR / "013_enterprise_scim_groups.sql").read_text("utf-8")
+    for required_token in ("scim_groups", "scim_group_members"):
+        assert required_token in m13, f"missing SCIM Groups schema token {required_token!r} in 013 migration"
     return len(files)
 
 
@@ -293,6 +301,291 @@ def _run_http_client_self_test() -> None:
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
+
+
+def _read_der_tlv(buf: bytes, pos: int) -> tuple[int, bytes, int]:
+    tag = buf[pos]
+    pos += 1
+    length = buf[pos]
+    pos += 1
+    if length & 0x80:
+        num = length & 0x7F
+        length = int.from_bytes(buf[pos : pos + num], "big")
+        pos += num
+    end = pos + length
+    return tag, buf[pos:end], end
+
+
+def rsa_jwk_from_spki_der(der: bytes, kid: str) -> dict:
+    tag, top, end = _read_der_tlv(der, 0)
+    assert tag == 0x30 and end == len(der), "invalid RSA SPKI DER"
+    _, _, pos = _read_der_tlv(top, 0)
+    tag, bitstr, _ = _read_der_tlv(top, pos)
+    assert tag == 0x03 and bitstr[0] == 0, "invalid RSA SPKI bitstring"
+    tag, rsa_seq, _ = _read_der_tlv(bitstr[1:], 0)
+    assert tag == 0x30, "invalid RSA key sequence"
+    t1, n_bytes, pos2 = _read_der_tlv(rsa_seq, 0)
+    t2, e_bytes, _ = _read_der_tlv(rsa_seq, pos2)
+    assert t1 == 0x02 and t2 == 0x02, "invalid RSA modulus/exponent integers"
+    n_bytes = n_bytes.lstrip(b"\x00") or b"\x00"
+    e_bytes = e_bytes.lstrip(b"\x00") or b"\x00"
+    return {
+        "kty": "RSA",
+        "kid": kid,
+        "use": "sig",
+        "alg": "RS256",
+        "n": b64url_encode(n_bytes),
+        "e": b64url_encode(e_bytes),
+    }
+
+
+def ed25519_jwk_from_spki_der(der: bytes, kid: str) -> dict:
+    tag, top, end = _read_der_tlv(der, 0)
+    assert tag == 0x30 and end == len(der), "invalid Ed25519 SPKI DER"
+    _, _, pos = _read_der_tlv(top, 0)
+    tag, bitstr, _ = _read_der_tlv(top, pos)
+    assert tag == 0x03 and bitstr[0] == 0, "invalid Ed25519 SPKI bitstring"
+    raw = bitstr[1:]
+    assert len(raw) == 32, f"expected 32-byte Ed25519 key, got {len(raw)}"
+    return {
+        "kty": "OKP",
+        "crv": "Ed25519",
+        "kid": kid,
+        "use": "sig",
+        "alg": "EdDSA",
+        "x": b64url_encode(raw),
+    }
+
+
+def find_openssl_ed25519() -> str:
+    candidates: list[str] = []
+    which_exe = shutil.which("openssl")
+    if which_exe:
+        candidates.append(which_exe)
+    for extra in (
+        "/opt/homebrew/opt/openssl@3/bin/openssl",
+        "/opt/homebrew/bin/openssl",
+        "/usr/local/opt/openssl@3/bin/openssl",
+        "/usr/local/bin/openssl",
+        "/usr/bin/openssl",
+    ):
+        if extra not in candidates and Path(extra).exists():
+            candidates.append(extra)
+    for exe in candidates:
+        res = subprocess.run(
+            [exe, "genpkey", "-algorithm", "Ed25519"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if res.returncode == 0:
+            return exe
+    raise RuntimeError(f"no openssl binary supporting Ed25519 found in {candidates}")
+
+
+class OidcKeyring:
+    def __init__(self, workdir: Path):
+        self.workdir = workdir
+        self.openssl = find_openssl_ed25519()
+        self._lock = threading.Lock()
+        self._counter = 0
+
+        self.rsa_pem = workdir / "oidc_rsa.pem"
+        self.ed_pem = workdir / "oidc_ed25519.pem"
+        subprocess.run(
+            [
+                self.openssl,
+                "genpkey",
+                "-algorithm",
+                "RSA",
+                "-pkeyopt",
+                "rsa_keygen_bits:2048",
+                "-out",
+                str(self.rsa_pem),
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        rsa_der = subprocess.check_output(
+            [self.openssl, "pkey", "-in", str(self.rsa_pem), "-pubout", "-outform", "DER"]
+        )
+        self.rsa_kid = "rsa-key-1"
+        self.rsa_jwk = rsa_jwk_from_spki_der(rsa_der, self.rsa_kid)
+
+        subprocess.run(
+            [self.openssl, "genpkey", "-algorithm", "Ed25519", "-out", str(self.ed_pem)],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        ed_der = subprocess.check_output(
+            [self.openssl, "pkey", "-in", str(self.ed_pem), "-pubout", "-outform", "DER"]
+        )
+        self.ed_kid = "ed-key-1"
+        self.ed_jwk = ed25519_jwk_from_spki_der(ed_der, self.ed_kid)
+
+    def jwks_payload(self) -> dict:
+        return {"keys": [self.rsa_jwk, self.ed_jwk]}
+
+    def sign_jwt(self, alg: str, claims: dict) -> str:
+        if alg == "RS256":
+            kid = self.rsa_kid
+            key_path = self.rsa_pem
+        elif alg == "EdDSA":
+            kid = self.ed_kid
+            key_path = self.ed_pem
+        else:
+            raise ValueError(f"unsupported JWT alg: {alg}")
+
+        header = {"alg": alg, "kid": kid, "typ": "JWT"}
+        h_b64 = b64url_encode(json.dumps(header, separators=(",", ":")).encode("utf-8"))
+        p_b64 = b64url_encode(json.dumps(claims, separators=(",", ":")).encode("utf-8"))
+        signing_input = f"{h_b64}.{p_b64}".encode("ascii")
+
+        with self._lock:
+            self._counter += 1
+            msg_path = self.workdir / f"jwt_input_{self._counter}.bin"
+        try:
+            msg_path.write_bytes(signing_input)
+            if alg == "RS256":
+                sig = subprocess.check_output(
+                    [self.openssl, "dgst", "-sha256", "-sign", str(key_path), str(msg_path)]
+                )
+            else:
+                sig = subprocess.check_output(
+                    [self.openssl, "pkeyutl", "-sign", "-inkey", str(key_path), "-rawin", "-in", str(msg_path)]
+                )
+        finally:
+            msg_path.unlink(missing_ok=True)
+        return f"{h_b64}.{p_b64}.{b64url_encode(sig)}"
+
+
+class MockOidcIdp:
+    def __init__(self, workdir: Path, client_id: str, client_secret: str):
+        self.keyring = OidcKeyring(workdir)
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.pending_codes: dict[str, dict] = {}
+        self._lock = threading.Lock()
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def _send_json(self, status: int, obj: dict) -> None:
+                raw = json.dumps(obj).encode("utf-8")
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                if self.path == "/jwks.json":
+                    self._send_json(200, parent.keyring.jwks_payload())
+                    return
+                self._send_json(404, {"error": "not_found"})
+
+            def do_POST(self):
+                if self.path != "/token":
+                    self._send_json(404, {"error": "not_found"})
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                form = urllib.parse.parse_qs(raw, keep_blank_values=True)
+                if form.get("grant_type") != ["authorization_code"]:
+                    self._send_json(400, {"error": "unsupported_grant_type"})
+                    return
+                if form.get("client_id") != [parent.client_id]:
+                    self._send_json(401, {"error": "invalid_client"})
+                    return
+                if form.get("client_secret") != [parent.client_secret]:
+                    self._send_json(401, {"error": "invalid_client_secret"})
+                    return
+                if form.get("redirect_uri") != [parent.redirect_uri]:
+                    self._send_json(400, {"error": "invalid_redirect_uri"})
+                    return
+                code = (form.get("code") or [""])[0]
+                code_verifier = (form.get("code_verifier") or [""])[0]
+                with parent._lock:
+                    record = parent.pending_codes.pop(code, None)
+                if record is None:
+                    self._send_json(400, {"error": "invalid_grant"})
+                    return
+                computed_challenge = b64url_encode(
+                    hashlib.sha256(code_verifier.encode("ascii")).digest()
+                )
+                if not hmac.compare_digest(computed_challenge, record["code_challenge"]):
+                    self._send_json(400, {"error": "invalid_pkce"})
+                    return
+                now = int(time.time())
+                claims = {
+                    "iss": parent.issuer,
+                    "sub": record["sub"],
+                    "aud": parent.client_id,
+                    "nonce": record["nonce"],
+                    "iat": now,
+                    "exp": now + 300,
+                    "email": record["email"],
+                    "email_verified": record["email_verified"],
+                    "jti": secrets.token_hex(16),
+                }
+                id_token = parent.keyring.sign_jwt(record["alg"], claims)
+                self._send_json(
+                    200,
+                    {
+                        "token_type": "Bearer",
+                        "access_token": f"mock-access-{secrets.token_hex(8)}",
+                        "id_token": id_token,
+                    },
+                )
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_port
+        self.issuer = f"http://127.0.0.1:{self.port}"
+        self.redirect_uri = f"{self.issuer}/callback"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def issue_code(
+        self,
+        authorization_url: str,
+        *,
+        email: str,
+        sub: str,
+        alg: str = "RS256",
+        email_verified: bool = True,
+    ) -> str:
+        parsed = urllib.parse.urlparse(authorization_url)
+        params = urllib.parse.parse_qs(parsed.query)
+        assert params.get("response_type") == ["code"], f"unexpected response_type: {params}"
+        assert params.get("client_id") == [self.client_id], f"unexpected client_id: {params}"
+        assert params.get("redirect_uri") == [self.redirect_uri], f"unexpected redirect_uri: {params}"
+        assert params.get("code_challenge_method") == ["S256"], f"unexpected PKCE method: {params}"
+        code_challenge = (params.get("code_challenge") or [""])[0]
+        nonce = (params.get("nonce") or [""])[0]
+        state = (params.get("state") or [""])[0]
+        assert code_challenge and nonce and state, f"missing OIDC start query params: {params}"
+
+        code = f"auth-code-{secrets.token_urlsafe(16)}"
+        with self._lock:
+            self.pending_codes[code] = {
+                "code_challenge": code_challenge,
+                "nonce": nonce,
+                "email": email,
+                "sub": sub,
+                "alg": alg,
+                "email_verified": email_verified,
+            }
+        return code
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
 
 
 def self_test() -> None:
@@ -400,10 +693,17 @@ def self_test() -> None:
             if "not caught" in str(exc):
                 raise
 
-    # 5. Loopback HTTP harness helper roundtrip
+    # 5. Loopback HTTP harness helper roundtrip & OIDC key/JWT crypto self-test
     _run_http_client_self_test()
+    with tempfile.TemporaryDirectory(prefix="xcast-oidc-selftest-", dir="/tmp") as td:
+        ring = OidcKeyring(Path(td))
+        assert ring.rsa_jwk["kty"] == "RSA" and ring.rsa_jwk["alg"] == "RS256"
+        assert ring.ed_jwk["kty"] == "OKP" and ring.ed_jwk["crv"] == "Ed25519"
+        for alg in ("RS256", "EdDSA"):
+            tok = ring.sign_jwt(alg, {"iss": "https://idp.example", "sub": "u1", "nonce": "n1"})
+            assert len(tok.split(".")) == 3
 
-    # 6. SQL migration static sanity + Track 4 schema tokens
+    # 6. SQL migration static sanity + Track 4/OIDC/SCIM schema tokens
     count = check_sql_migrations()
     print(f"R9_R10_R12_SELF_TEST_OK migrations={count}")
 
@@ -443,7 +743,7 @@ def wait_http(url: str, seconds: float = 30.0) -> None:
     raise RuntimeError(f"timed out waiting for {url}")
 
 
-def http_req(
+def http_req_full(
     base_url: str,
     method: str,
     path: str,
@@ -454,7 +754,7 @@ def http_req(
 ):
     data = None if body is None else json.dumps(body).encode("utf-8")
     headers: dict[str, str] = {}
-    if data is not None:
+    if data is not None and "Content-Type" not in (extra_headers or {}):
         headers["Content-Type"] = "application/json"
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -463,18 +763,51 @@ def http_req(
     req = urllib.request.Request(f"{base_url}{path}", data=data, headers=headers, method=method)
     try:
         with _DIRECT_OPENER.open(req, timeout=10) as resp:
-            status, raw = resp.status, resp.read()
+            status, raw, resp_headers = resp.status, resp.read(), {k.lower(): v for k, v in resp.headers.items()}
     except urllib.error.HTTPError as err:
-        status, raw = err.code, err.read()
+        status, raw, resp_headers = err.code, err.read(), {k.lower(): v for k, v in err.headers.items()}
     if expected is not None:
         allowed = (expected,) if isinstance(expected, int) else expected
         assert status in allowed, f"{method} {path}: expected {allowed}, got {status}: {raw!r}"
     if not raw:
-        return status, None
+        return status, None, resp_headers
     try:
-        return status, json.loads(raw)
+        return status, json.loads(raw), resp_headers
     except json.JSONDecodeError:
-        return status, raw.decode("utf-8", errors="replace")
+        return status, raw.decode("utf-8", errors="replace"), resp_headers
+
+
+def http_req(
+    base_url: str,
+    method: str,
+    path: str,
+    body=None,
+    token: str | None = None,
+    extra_headers: dict[str, str] | None = None,
+    expected: int | tuple[int, ...] | None = None,
+):
+    status, parsed, _ = http_req_full(
+        base_url,
+        method,
+        path,
+        body=body,
+        token=token,
+        extra_headers=extra_headers,
+        expected=expected,
+    )
+    return status, parsed
+
+
+def assert_scim_headers(resp_headers: dict[str, str], label: str) -> None:
+    ct = resp_headers.get("content-type", "").lower()
+    cc = resp_headers.get("cache-control", "").lower()
+    assert "application/scim+json" in ct, f"{label}: expected application/scim+json Content-Type, got {ct!r}"
+    assert "no-store" in cc, f"{label}: expected Cache-Control no-store, got {cc!r}"
+
+
+def assert_no_store_headers(resp_headers: dict[str, str], label: str) -> None:
+    cc = resp_headers.get("cache-control", "").lower()
+    assert "no-store" in cc, f"{label}: expected Cache-Control no-store, got {cc!r}"
 
 
 def register_and_login(base_url: str, email: str, password: str) -> tuple[str, str]:
@@ -503,6 +836,7 @@ def run_live(database_url_arg: str | None) -> None:
 
     docker_id = None
     mail = None
+    idp = None
     server_proc = None
     artifacts = Path(tempfile.mkdtemp(prefix="xcast-live-r9-12-", dir="/tmp"))
     server_port = int(os.environ.get("XCAST_LIVE_PORT", "18791"))
@@ -517,8 +851,9 @@ def run_live(database_url_arg: str | None) -> None:
         else:
             if shutil.which("docker") is None:
                 raise SystemExit("docker or --database-url is required for live mode")
+            pg_image = os.environ.get("XCAST_PG_IMAGE", "postgres:17-alpine")
             docker_id = subprocess.check_output(
-                ["docker", "run", "-d", "-P", "-e", "POSTGRES_PASSWORD=postgres", "postgres:17-alpine"],
+                ["docker", "run", "-d", "-P", "-e", "POSTGRES_PASSWORD=postgres", pg_image],
                 text=True,
             ).strip()
             for _ in range(80):
@@ -546,6 +881,7 @@ def run_live(database_url_arg: str | None) -> None:
             "XCAST_PUBLIC_URL": base_url,
             "XCAST_TRUST_PROXY": "1",
             "XCAST_ALLOW_TOKEN_DOMAIN_VERIFY": "1",
+            "XCAST_ALLOW_INSECURE_OIDC_LOOPBACK": "1",
         }
         log_path = artifacts / "server.log"
         server_proc = subprocess.Popen([str(SERVER)], env=env, stdout=log_path.open("w"), stderr=subprocess.STDOUT)
@@ -736,6 +1072,236 @@ def run_live(database_url_arg: str | None) -> None:
         )
         http_req(base_url, "GET", "/v1/teams", token=sso_user_tok, expected=401)
 
+        # SCIM 2.0 Users GET/filter & Groups CRUD/PATCH + user-delete group cleanup
+        scim_user_id = str(scim_created["id"])
+        _, scim_get, scim_get_hdrs = http_req_full(base_url, "GET", f"/v1/scim/v2/Users/{scim_user_id}", token=scim_tok, expected=200)
+        assert_scim_headers(scim_get_hdrs, "GET /v1/scim/v2/Users/{id}")
+        assert scim_get["id"] == scim_user_id and scim_get["userName"] == "scim-user@corp.example"
+
+        _, scim_filt, scim_filt_hdrs = http_req_full(
+            base_url,
+            "GET",
+            "/v1/scim/v2/Users?filter=userName%20eq%20%22scim-user%40corp.example%22",
+            token=scim_tok,
+            expected=200,
+        )
+        assert_scim_headers(scim_filt_hdrs, "GET /v1/scim/v2/Users?filter=...")
+        assert scim_filt["totalResults"] == 1 and scim_filt["Resources"][0]["id"] == scim_user_id
+
+        _, scim_bad_filt, scim_bad_hdrs = http_req_full(
+            base_url,
+            "GET",
+            "/v1/scim/v2/Users?filter=invalid",
+            token=scim_tok,
+            expected=400,
+        )
+        assert_scim_headers(scim_bad_hdrs, "GET /v1/scim/v2/Users?filter=invalid")
+        assert scim_bad_filt.get("scimType") == "invalidFilter", f"unexpected invalid filter error: {scim_bad_filt}"
+
+        _, grp_created, grp_created_hdrs = http_req_full(
+            base_url,
+            "POST",
+            "/v1/scim/v2/Groups",
+            {
+                "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+                "displayName": "Engineering",
+                "externalId": "grp-eng-1",
+                "members": [{"value": member_id}, {"value": scim_user_id}],
+            },
+            scim_tok,
+            extra_headers={"Content-Type": "application/scim+json"},
+            expected=201,
+        )
+        assert_scim_headers(grp_created_hdrs, "POST /v1/scim/v2/Groups")
+        group_id = str(grp_created["id"])
+        assert {m["value"] for m in grp_created["members"]} == {member_id, scim_user_id}
+
+        _, grp_dup, grp_dup_hdrs = http_req_full(
+            base_url,
+            "POST",
+            "/v1/scim/v2/Groups",
+            {"displayName": "Engineering"},
+            scim_tok,
+            expected=409,
+        )
+        assert_scim_headers(grp_dup_hdrs, "POST /v1/scim/v2/Groups duplicate")
+        assert grp_dup.get("scimType") == "uniqueness", f"unexpected duplicate group error: {grp_dup}"
+
+        _, grp_list, grp_list_hdrs = http_req_full(base_url, "GET", "/v1/scim/v2/Groups", token=scim_tok, expected=200)
+        assert_scim_headers(grp_list_hdrs, "GET /v1/scim/v2/Groups")
+        assert grp_list["totalResults"] == 1 and grp_list["Resources"][0]["id"] == group_id
+
+        _, grp_filt, _ = http_req_full(
+            base_url,
+            "GET",
+            "/v1/scim/v2/Groups?filter=displayName%20eq%20%22Engineering%22",
+            token=scim_tok,
+            expected=200,
+        )
+        assert grp_filt["totalResults"] == 1 and grp_filt["Resources"][0]["id"] == group_id
+
+        _, grp_get, grp_get_hdrs = http_req_full(base_url, "GET", f"/v1/scim/v2/Groups/{group_id}", token=scim_tok, expected=200)
+        assert_scim_headers(grp_get_hdrs, "GET /v1/scim/v2/Groups/{id}")
+        assert grp_get["displayName"] == "Engineering"
+
+        _, grp_patched, grp_patched_hdrs = http_req_full(
+            base_url,
+            "PATCH",
+            f"/v1/scim/v2/Groups/{group_id}",
+            {
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+                "Operations": [
+                    {"op": "replace", "path": "displayName", "value": "Platform Engineering"},
+                    {"op": "add", "path": "members", "value": [{"value": auditor_id}]},
+                    {"op": "remove", "path": f'members[value eq "{member_id}"]'},
+                ],
+            },
+            scim_tok,
+            expected=200,
+        )
+        assert_scim_headers(grp_patched_hdrs, "PATCH /v1/scim/v2/Groups/{id} add/remove")
+        assert grp_patched["displayName"] == "Platform Engineering"
+        assert {m["value"] for m in grp_patched["members"]} == {scim_user_id, auditor_id}
+
+        _, grp_replaced_members, _ = http_req_full(
+            base_url,
+            "PATCH",
+            f"/v1/scim/v2/Groups/{group_id}",
+            {
+                "Operations": [
+                    {"op": "replace", "path": "members", "value": [{"value": member_id}, {"value": scim_user_id}]},
+                ]
+            },
+            scim_tok,
+            expected=200,
+        )
+        assert {m["value"] for m in grp_replaced_members["members"]} == {member_id, scim_user_id}
+
+        _, grp_put, grp_put_hdrs = http_req_full(
+            base_url,
+            "PUT",
+            f"/v1/scim/v2/Groups/{group_id}",
+            {
+                "displayName": "Core Engineering",
+                "externalId": "grp-core-1",
+                "members": [{"value": member_id}, {"value": scim_user_id}],
+            },
+            scim_tok,
+            expected=200,
+        )
+        assert_scim_headers(grp_put_hdrs, "PUT /v1/scim/v2/Groups/{id}")
+        assert grp_put["displayName"] == "Core Engineering" and grp_put["externalId"] == "grp-core-1"
+        assert {m["value"] for m in grp_put["members"]} == {member_id, scim_user_id}
+
+        http_req(base_url, "DELETE", f"/v1/scim/v2/Users/{scim_user_id}", token=scim_tok, expected=204)
+        _, grp_after_user_del = http_req(base_url, "GET", f"/v1/scim/v2/Groups/{group_id}", token=scim_tok, expected=200)
+        assert {m["value"] for m in grp_after_user_del["members"]} == {member_id}, (
+            f"expected deleted user removed from group members, got {grp_after_user_del['members']}"
+        )
+
+        http_req(base_url, "DELETE", f"/v1/scim/v2/Groups/{group_id}", token=scim_tok, expected=204)
+        http_req(base_url, "GET", f"/v1/scim/v2/Groups/{group_id}", token=scim_tok, expected=404)
+
+        # R12: OIDC PKCE + RS256/EdDSA JWKS SSO verification (after SAML ACS check above)
+        oidc_client_id = "xcast-oidc-live-client"
+        oidc_client_secret = "oidc-live-client-secret-987654"
+        idp = MockOidcIdp(artifacts, oidc_client_id, oidc_client_secret)
+        oidc_cfg_base = {
+            "protocol": "oidc",
+            "enforced": True,
+            "default_role": "member",
+            "oidc_issuer": idp.issuer,
+            "oidc_client_id": oidc_client_id,
+            "oidc_authorization_endpoint": f"{idp.issuer}/authorize",
+            "oidc_token_endpoint": f"{idp.issuer}/token",
+            "oidc_jwks_uri": f"{idp.issuer}/jwks.json",
+            "oidc_redirect_uri": idp.redirect_uri,
+        }
+        http_req(
+            base_url,
+            "PUT",
+            f"/v1/teams/{team_id}/sso",
+            {**oidc_cfg_base, "oidc_client_secret": oidc_client_secret},
+            owner_tok,
+            expected=204,
+        )
+        _, sso_cfg_1 = http_req(base_url, "GET", f"/v1/teams/{team_id}/sso", token=owner_tok, expected=200)
+        assert "oidc_client_secret" not in sso_cfg_1
+        assert sso_cfg_1["protocol"] == "oidc" and sso_cfg_1["oidc_has_client_secret"] is True
+
+        # Second PUT omitting oidc_client_secret must preserve existing secret (verified by mock IdP /token)
+        http_req(base_url, "PUT", f"/v1/teams/{team_id}/sso", oidc_cfg_base, owner_tok, expected=204)
+        _, sso_cfg_2 = http_req(base_url, "GET", f"/v1/teams/{team_id}/sso", token=owner_tok, expected=200)
+        assert "oidc_client_secret" not in sso_cfg_2 and sso_cfg_2["oidc_has_client_secret"] is True
+
+        # Flow 1: RS256 ID token + state replay prevention
+        _, start_rsa, start_rsa_hdrs = http_req_full(base_url, "POST", f"/v1/sso/{team_id}/oidc/start", {}, expected=200)
+        assert_no_store_headers(start_rsa_hdrs, "POST /v1/sso/{team}/oidc/start")
+        code_rsa = idp.issue_code(start_rsa["authorization_url"], email="oidc-rsa@corp.example", sub="sub-rsa-1", alg="RS256")
+        _, cb_rsa, cb_rsa_hdrs = http_req_full(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/oidc/callback",
+            {"code": code_rsa, "state": start_rsa["state"]},
+            expected=200,
+        )
+        assert_no_store_headers(cb_rsa_hdrs, "POST /v1/sso/{team}/oidc/callback")
+        assert cb_rsa["email"] == "oidc-rsa@corp.example" and str(cb_rsa["team_id"]) == team_id
+        _, oidc_rsa_acct = http_req(base_url, "GET", "/v1/account", token=cb_rsa["token"], expected=200)
+        assert oidc_rsa_acct["email"] == "oidc-rsa@corp.example"
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/oidc/callback",
+            {"code": code_rsa, "state": start_rsa["state"]},
+            expected=401,
+        )
+
+        # Flow 2: EdDSA ID token
+        _, start_ed, start_ed_hdrs = http_req_full(base_url, "POST", f"/v1/sso/{team_id}/oidc/start", {}, expected=200)
+        assert_no_store_headers(start_ed_hdrs, "POST /v1/sso/{team}/oidc/start (EdDSA)")
+        code_ed = idp.issue_code(start_ed["authorization_url"], email="oidc-ed@corp.example", sub="sub-ed-1", alg="EdDSA")
+        _, cb_ed, cb_ed_hdrs = http_req_full(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/oidc/callback",
+            {"code": code_ed, "state": start_ed["state"]},
+            expected=200,
+        )
+        assert_no_store_headers(cb_ed_hdrs, "POST /v1/sso/{team}/oidc/callback (EdDSA)")
+        assert cb_ed["email"] == "oidc-ed@corp.example"
+        http_req(base_url, "GET", "/v1/account", token=cb_ed["token"], expected=200)
+
+        # Flow 3: Unverified domain rejected (403)
+        _, start_unv = http_req(base_url, "POST", f"/v1/sso/{team_id}/oidc/start", {}, expected=200)
+        code_unv = idp.issue_code(start_unv["authorization_url"], email="outsider@unverified.example", sub="sub-unv-1", alg="RS256")
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/oidc/callback",
+            {"code": code_unv, "state": start_unv["state"]},
+            expected=403,
+        )
+
+        # Flow 4: Disabled team member rejected (403)
+        http_req(
+            base_url,
+            "PATCH",
+            f"/v1/scim/v2/Users/{cb_rsa['account_id']}",
+            {"Operations": [{"op": "replace", "path": "active", "value": False}]},
+            scim_tok,
+            expected=200,
+        )
+        _, start_dis = http_req(base_url, "POST", f"/v1/sso/{team_id}/oidc/start", {}, expected=200)
+        code_dis = idp.issue_code(start_dis["authorization_url"], email="oidc-rsa@corp.example", sub="sub-rsa-1", alg="RS256")
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/oidc/callback",
+            {"code": code_dis, "state": start_dis["state"]},
+            expected=403,
+        )
+
         # Policy + IP allowlist
         http_req(base_url, "PUT", f"/v1/teams/{team_id}/policy", {"org_id": "live-corp", "ip_allowlist": ["203.0.113.0/24"], "sync_require_e2ee": True, "audit_retention_days": 90}, owner_tok, expected=200)
         http_req(base_url, "GET", f"/v1/teams/{team_id}/policy", token=owner_tok, extra_headers={"X-Real-Ip": "198.51.100.5"}, expected=403)
@@ -758,6 +1324,12 @@ def run_live(database_url_arg: str | None) -> None:
             and row["details"] == {"retention_days": 90, "pruned": prune_resp["pruned"]}
             for row in asc
         ), f"missing audit.prune event in {asc}"
+        assert any(row["action"].startswith("scim.group") for row in asc), (
+            f"missing scim.group.* audit events in {[r['action'] for r in asc]}"
+        )
+        assert any(row["action"].startswith("sso.oidc") for row in asc), (
+            f"missing sso.oidc.* audit events in {[r['action'] for r in asc]}"
+        )
         _, auditor_audit = http_req(base_url, "GET", f"/v1/teams/{team_id}/audit-logs?limit=500", token=auditor_tok, expected=200)
         auditor_asc = parse_and_verify_audit_response(auditor_audit, team_id)
         assert len(auditor_asc) == len(asc)
@@ -771,6 +1343,8 @@ def run_live(database_url_arg: str | None) -> None:
                 server_proc.kill()
         if docker_id:
             subprocess.run(["docker", "rm", "-f", docker_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if idp is not None:
+            idp.close()
         if mail is not None:
             mail.shutdown()
         shutil.rmtree(artifacts, ignore_errors=True)
