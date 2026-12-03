@@ -12,6 +12,16 @@ function connect() {
           ? await getContent(request.options ?? {})
           : request.method === 'get_content_batch'
             ? await getContentBatch(request.options ?? {})
+          : request.method === 'close_tab'
+            ? await closeTab(request.options ?? {})
+          : request.method === 'open_tab'
+            ? await openTab(request.options ?? {})
+          : request.method === 'focus_tab'
+            ? await focusTab(request.options ?? {})
+          : request.method === 'search_history'
+            ? await searchHistory(request.options ?? {})
+          : request.method === 'search_bookmarks'
+            ? await searchBookmarks(request.options ?? {})
           : (() => { throw new Error('unsupported browser request'); })();
       if (port === connection) connection.postMessage({ id: request.id, ok: true, value });
     } catch (error) {
@@ -106,6 +116,117 @@ async function extractContent(tabId, requests, limit) {
     throw new Error('invalid browser content response');
   }
   return result;
+}
+
+async function closeTab(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw new TypeError('invalid close_tab options');
+  }
+  if (!Number.isSafeInteger(options.tabId) || options.tabId < 0) {
+    throw new TypeError('tabId must be a nonnegative integer');
+  }
+  await chrome.tabs.remove(options.tabId);
+  return { closed: true, tabId: options.tabId };
+}
+
+async function openTab(options) {
+  if (typeof options?.url !== 'string' || !options.url.trim() || options.url.length > 2048) {
+    throw new Error('open_tab requires an HTTP(S) URL up to 2048 characters');
+  }
+  let parsed;
+  try {
+    parsed = new URL(options.url.trim());
+  } catch {
+    throw new Error('open_tab received an invalid URL');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('open_tab only allows http:// or https:// URLs');
+  }
+  const active = options.active === undefined ? true : Boolean(options.active);
+  const tab = await chrome.tabs.create({ url: parsed.toString(), active });
+  return {
+    tabId: tab?.id ?? null,
+    url: tab?.url ?? parsed.toString(),
+    title: tab?.title ?? '',
+  };
+}
+
+async function focusTab(options) {
+  if (!Number.isSafeInteger(options?.tabId) || options.tabId < 0) {
+    throw new Error('focus_tab requires a valid integer tabId');
+  }
+  const tab = await chrome.tabs.get(options.tabId);
+  await chrome.tabs.update(options.tabId, { active: true });
+  if (Number.isSafeInteger(tab?.windowId) && tab.windowId >= 0 && chrome.windows?.update) {
+    await chrome.windows.update(tab.windowId, { focused: true });
+  }
+  return { focused: true, tabId: options.tabId };
+}
+
+async function ensureOptionalPermission(permission) {
+  if (chrome.permissions?.contains) {
+    const granted = await chrome.permissions.contains({ permissions: [permission] });
+    if (!granted) {
+      throw new Error(`Optional Chrome permission "${permission}" is not granted`);
+    }
+  }
+  if (!chrome[permission]?.search) {
+    throw new Error(`Optional Chrome permission "${permission}" is not available`);
+  }
+}
+
+function capText(value, maxChars = 240) {
+  const s = typeof value === 'string' ? value.trim() : '';
+  return s.length <= maxChars ? s : s.slice(0, maxChars);
+}
+
+async function searchHistory(options) {
+  await ensureOptionalPermission('history');
+  const text = typeof options?.text === 'string' ? options.text.trim() : '';
+  if (text.length > 512) {
+    throw new Error('search_history query exceeds 512 characters');
+  }
+  const rawMax = options?.maxResults;
+  const maxResults = Number.isInteger(rawMax) ? Math.min(Math.max(rawMax, 1), 50) : 20;
+  const query = { text, maxResults };
+  if (Number.isFinite(options?.startTime) && options.startTime >= 0) {
+    query.startTime = options.startTime;
+  }
+  const items = await chrome.history.search(query);
+  const out = items.slice(0, maxResults).map(item => ({
+    url: capText(item.url, 512),
+    title: capText(item.title, 240),
+    lastVisitTime: item.lastVisitTime ?? null,
+    visitCount: item.visitCount ?? 0,
+  }));
+  if (new TextEncoder().encode(JSON.stringify(out)).length > 40_000) {
+    throw new Error('search_history response exceeds 40000 bytes');
+  }
+  return out;
+}
+
+async function searchBookmarks(options) {
+  await ensureOptionalPermission('bookmarks');
+  const query = typeof options?.query === 'string' ? options.query.trim() : '';
+  if (!query || query.length > 512) {
+    throw new Error('search_bookmarks requires a query between 1 and 512 characters');
+  }
+  const rawMax = options?.maxResults;
+  const maxResults = Number.isInteger(rawMax) ? Math.min(Math.max(rawMax, 1), 50) : 20;
+  const items = await chrome.bookmarks.search(query);
+  const out = items
+    .filter(item => typeof item.url === 'string' && item.url.length > 0)
+    .slice(0, maxResults)
+    .map(item => ({
+      id: capText(item.id, 64),
+      title: capText(item.title, 240),
+      url: capText(item.url, 512),
+      dateAdded: item.dateAdded ?? null,
+    }));
+  if (new TextEncoder().encode(JSON.stringify(out)).length > 40_000) {
+    throw new Error('search_bookmarks response exceeds 40000 bytes');
+  }
+  return out;
 }
 
 connect();
