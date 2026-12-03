@@ -15,7 +15,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
-from PIL import Image, ImageCms
+try:
+    from PIL import Image, ImageCms
+except ImportError as error:
+    raise SystemExit(
+        "Pillow (PIL) is required for action-panel-window.py footer icon pixel checks "
+        "(install pillow or invoke with an interpreter that has Pillow, e.g. python3.14)"
+    ) from error
+
+OCR_TIMEOUT = 60
 
 ROOT = Path(__file__).resolve().parents[2]
 BINARY = ROOT / "target/debug/bundle/XCast.app/Contents/MacOS/xcast-desktop"
@@ -195,6 +203,16 @@ def open_panel():
     time.sleep(.25)
 
 
+def return_to_root(label):
+    key(53)
+    # navigate_back restores the previous root search query; verify root search
+    # is active, then clear the search bar before checking the placeholder.
+    capture(f"{label}-returned", ["Open", "Extension"])
+    osa('tell p to key code 0 using {command down}')
+    key(51)
+    capture(label, ["Search apps and commands"])
+
+
 def screen_text(label):
     image = ARTIFACTS / f"{label}.png"
     window = None
@@ -212,7 +230,7 @@ def screen_text(label):
     except subprocess.CalledProcessError:
         return ""
     try:
-        return subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=8).lower()
+        return subprocess.check_output([str(OCR), "--read", str(image)], text=True, timeout=OCR_TIMEOUT).lower()
     except subprocess.TimeoutExpired:
         return ""
 
@@ -242,7 +260,7 @@ def screen_text_content(label):
     try:
         return subprocess.check_output(
             [str(OCR), "--read-region", str(image), "0,0.09,1,0.91"],
-            text=True, timeout=8,
+            text=True, timeout=OCR_TIMEOUT,
         ).lower()
     except subprocess.TimeoutExpired:
         return ""
@@ -254,7 +272,7 @@ def capture(label, expected):
         text = screen_text(label)
         compact = "".join(text.split()).lower()
         return all("".join(value.split()).lower() in compact for value in expected)
-    wait_for(visible, f"OCR {label}")
+    wait_for(visible, f"OCR {label}", seconds=OCR_TIMEOUT + 15)
 
 
 def capture_content(label, expected):
@@ -263,7 +281,7 @@ def capture_content(label, expected):
         text = screen_text_content(label)
         compact = "".join(text.split()).lower()
         return all("".join(value.split()).lower() in compact for value in expected)
-    wait_for(visible, f"content OCR {label}")
+    wait_for(visible, f"content OCR {label}", seconds=OCR_TIMEOUT + 15)
 
 
 def capture_absent(label, forbidden):
@@ -271,7 +289,7 @@ def capture_absent(label, forbidden):
         text = screen_text_content(label)
         compact = "".join(text.split()).lower()
         return all("".join(value.split()).lower() not in compact for value in forbidden)
-    wait_for(absent, f"OCR {label} still contains {forbidden!r}")
+    wait_for(absent, f"OCR {label} still contains {forbidden!r}", seconds=OCR_TIMEOUT + 15)
 
 
 def footer_icon(label, expected):
@@ -308,7 +326,7 @@ try:
         compact = "".join(text.split()).lower()
         return "searchappsandcommands" in compact
 
-    wait_for(root_ready, "root command readiness")
+    wait_for(root_ready, "root command readiness", seconds=OCR_TIMEOUT + 30)
     # The unfiltered root list is populated from SaaS/system entries, so the
     # extension is not necessarily visible or selected. Search it through the
     # same focused input a user would use, then launch exactly once.
@@ -318,7 +336,7 @@ try:
         compact = "".join(text.split()).lower()
         return "actionpanelacceptance" in compact and "action-panel-acceptance" in compact and "extension" in compact
 
-    wait_for(command_ready, "root command search result")
+    wait_for(command_ready, "root command search result", seconds=OCR_TIMEOUT + 15)
     osa('perform action "AXRaise" of window 1 of p')
     key(36)
     wait_for(lambda: state().get("overridden") is False, "fixture mount")
@@ -337,7 +355,7 @@ try:
     # The left side of the main list must remain visible at the same position.
     def list_text(label):
         return subprocess.check_output([str(OCR), "--read-region", str(ARTIFACTS / f"{label}.png"),
-                                        "0.02,0.78,0.46,0.09"], text=True).strip()
+                                        "0.02,0.78,0.46,0.09"], text=True, timeout=OCR_TIMEOUT).strip()
     initial_list = list_text("initial")
     assert "PANEL READY" in initial_list, initial_list
     assert initial_list == list_text("opened"), "popup moved or covered the left list"
@@ -364,7 +382,7 @@ try:
     for attempt in range(3):
         label = "mouse" if attempt == 0 else f"mouse-{attempt + 1}"
         open_panel(); capture_content(f"{label}-before", ["Mouse Action"])
-        click_window(430, 309)
+        click_window(479, 224)
         screen_text_content(f"{label}-after")
         wait_for(lambda: state().get("mouse") == attempt + 1, "mouse action callback")
 
@@ -477,9 +495,7 @@ try:
     key(36); wait_for(lambda: state().get("overridden") is True, "useActionPanel override")
     open_panel(); capture_content("override", ["Override Only Action"])
     key(36); wait_for(lambda: state().get("override") == 1, "override callback")
-    key(53)
-
-    capture("back-to-root", ["Search apps and commands"])
+    return_to_root("back-to-root")
     type_text("Action Search Form Acceptance")
     capture("form-root-result", ["Action Search Form Acceptance", "extension"])
     key(36)
@@ -515,8 +531,7 @@ try:
     result = {**state(), "mainQuery": main_query(), "formSubmitted": storage_value("formSubmitted"),
               "formDraft": storage_value("formDraft"), "formWrongAction": storage_value("formWrongAction")}
     for kind in ("choice", "empty"):
-        key(53)
-        capture(f"{kind}-root", ["Search apps and commands"])
+        return_to_root(f"{kind}-root")
         type_text(f"{kind.title()} Form Acceptance")
         capture(f"{kind}-command", [f"{kind.title()} Form Acceptance", "extension"])
         key(36)
@@ -535,8 +550,7 @@ try:
         key(36)
         wait_for(lambda: form_state().get("count") == 2, f"{kind} form action dispatch")
         result[f"{kind}Form"] = form_state()
-    key(53)
-    capture("diagnostics-root", ["Search apps and commands"])
+    return_to_root("diagnostics-root")
     type_text("Developer Diagnostics")
     capture("diagnostics-command", ["Developer Diagnostics"])
     key(36)
