@@ -12,8 +12,17 @@ use std::{
 };
 use xcast_core::{Entry, EntryKind};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortOrder {
+    #[default]
+    Relevance,
+    Name,
+    ModifiedNewest,
+}
+
 const MAX_BYTES: u64 = 1024 * 1024;
 pub const MAX_RESULTS: usize = 1000;
+const MAX_RECENT_RESULTS: usize = 100;
 
 pub fn roots() -> Result<Vec<PathBuf>> {
     configured_roots(&settings_path())
@@ -191,6 +200,114 @@ fn entries(bytes: &[u8], roots: &[PathBuf]) -> Vec<Entry> {
         .collect()
 }
 
+pub fn sort_entries(entries: &mut [Entry], sort: SortOrder) {
+    match sort {
+        SortOrder::Relevance => {}
+        SortOrder::Name => {
+            entries.sort_by(|a, b| {
+                a.title
+                    .to_lowercase()
+                    .cmp(&b.title.to_lowercase())
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+        }
+        SortOrder::ModifiedNewest => {
+            entries.sort_by_cached_key(|entry| {
+                let modified = std::fs::symlink_metadata(&entry.target)
+                    .and_then(|meta| meta.modified())
+                    .ok();
+                (
+                    std::cmp::Reverse(modified),
+                    entry.title.to_lowercase(),
+                    entry.id.clone(),
+                )
+            });
+        }
+    }
+}
+
+fn recent_command(root: &std::path::Path) -> Command {
+    let mut command = Command::new("/usr/bin/mdfind");
+    command
+        .args(["-0", "-onlyin"])
+        .arg(root)
+        .arg("kMDItemFSContentChangeDate >= $time.today(-7)");
+    command
+}
+
+pub fn recent(generation: Arc<AtomicU64>, expected: u64) -> Result<Vec<Entry>> {
+    let roots = roots()?;
+    let mut results = Vec::new();
+    for root in &roots {
+        let bytes = output(recent_command(root), &generation, expected)?;
+        results.extend(entries(&bytes, &roots));
+    }
+    let mut seen = HashSet::new();
+    results.retain(|entry| seen.insert(entry.id.clone()));
+    sort_entries(&mut results, SortOrder::ModifiedNewest);
+    results.truncate(MAX_RECENT_RESULTS);
+    Ok(results)
+}
+
+pub fn list_directory(
+    directory: &std::path::Path,
+    filter: &str,
+    sort: SortOrder,
+) -> Result<Vec<Entry>> {
+    let meta = std::fs::metadata(directory).context("Open folder")?;
+    anyhow::ensure!(meta.is_dir(), "Target is not a folder");
+    let query = filter.trim().to_lowercase();
+    let mut items: Vec<(bool, Entry)> = Vec::new();
+    for item in std::fs::read_dir(directory)? {
+        let item = item?;
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !query.is_empty() && !name.to_lowercase().contains(&query) {
+            continue;
+        }
+        let child_meta = std::fs::symlink_metadata(&path)?;
+        let file_type = child_meta.file_type();
+        let is_dir = if file_type.is_symlink() {
+            std::fs::metadata(&path).is_ok_and(|target| target.is_dir())
+        } else {
+            file_type.is_dir()
+        };
+        let kind = if file_type.is_symlink() {
+            "Symlink"
+        } else if is_dir {
+            "Folder"
+        } else {
+            "File"
+        };
+        let target = path.to_string_lossy().into_owned();
+        items.push((
+            is_dir,
+            Entry {
+                id: format!("file:{target}"),
+                kind: EntryKind::File,
+                title: name,
+                subtitle: format!("{kind} · {target}"),
+                target,
+            },
+        ));
+    }
+    if sort == SortOrder::Relevance {
+        items.sort_by(|(a_dir, a), (b_dir, b)| {
+            b_dir
+                .cmp(a_dir)
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let mut results: Vec<Entry> = items.into_iter().map(|(_, entry)| entry).collect();
+        results.truncate(MAX_RESULTS);
+        return Ok(results);
+    }
+    let mut results: Vec<Entry> = items.into_iter().map(|(_, entry)| entry).collect();
+    sort_entries(&mut results, sort);
+    results.truncate(MAX_RESULTS);
+    Ok(results)
+}
+
 pub fn search(query: &str, generation: Arc<AtomicU64>, expected: u64) -> Result<Vec<Entry>> {
     let roots = roots()?;
     let query = query.trim();
@@ -326,5 +443,51 @@ mod tests {
             .to_string()
             .contains("timed out"));
         assert!(start.elapsed() < Duration::from_secs(7));
+    }
+
+    #[test]
+    fn recent_command_uses_seven_day_spotlight_predicate() {
+        let root = std::path::Path::new("/Users/test user");
+        let cmd = recent_command(root);
+        let args: Vec<_> = cmd
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-0",
+                "-onlyin",
+                "/Users/test user",
+                "kMDItemFSContentChangeDate >= $time.today(-7)"
+            ]
+        );
+    }
+
+    #[test]
+    fn list_directory_filters_sorts_and_marks_kinds() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("beta-dir");
+        std::fs::create_dir(&sub).unwrap();
+        let alpha = dir.path().join("alpha.txt");
+        let zeta = dir.path().join("Zeta.md");
+        std::fs::write(&alpha, "a").unwrap();
+        std::fs::write(&zeta, "z").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("missing"), dir.path().join("broken-link"))
+            .unwrap();
+
+        let all = list_directory(dir.path(), "", SortOrder::Relevance).unwrap();
+        assert_eq!(all.len(), 4);
+        assert_eq!(all[0].title, "beta-dir");
+        assert!(all[0].subtitle.starts_with("Folder · "));
+        assert!(all.iter().any(|e| e.title == "broken-link" && e.subtitle.starts_with("Symlink · ")));
+
+        let by_name = list_directory(dir.path(), "", SortOrder::Name).unwrap();
+        let titles: Vec<_> = by_name.iter().map(|e| e.title.as_str()).collect();
+        assert_eq!(titles, ["alpha.txt", "beta-dir", "broken-link", "Zeta.md"]);
+
+        let filtered = list_directory(dir.path(), "zeta", SortOrder::Name).unwrap();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].title, "Zeta.md");
     }
 }

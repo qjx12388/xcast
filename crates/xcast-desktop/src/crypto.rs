@@ -186,6 +186,16 @@ impl Key {
             anyhow::anyhow!("invalid Keychain recovery key")
         })?))
     }
+    pub fn delete(scope: &str) -> Result<()> {
+        match security_framework::passwords::delete_generic_password(
+            &crate::session::service(),
+            &Self::keychain_account(scope),
+        ) {
+            Ok(()) => Ok(()),
+            Err(error) if error.code() == -25300 => Ok(()),
+            Err(error) => Err(error).context("private sync key Keychain removal failed"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -238,5 +248,18 @@ mod tests {
             .is_err());
         key.verify("account", &key.verifier("account").unwrap())
             .unwrap();
+    }
+
+    #[test]
+    fn cross_platform_ios_crypto_vector_matches_spec() {
+        let key = Key([0x42u8; 32]);
+        assert_eq!(
+            key.id(),
+            "425ed4e4a36b30ea21b90e21c712c649e8214c29b7eaf68089d1039c6e55384c"
+        );
+        assert_eq!(
+            key.remote_id("acct-1", "notes", "note:hello/world"),
+            "enc:7aa1109e93a67e466709ee16193fd7a563b94f5afeff070538758baa1018e672"
+        );
     }
 }

@@ -247,6 +247,20 @@ pub(crate) fn installed() -> Result<Vec<InstalledPackage>> {
     Ok(packages)
 }
 
+pub(crate) fn installed_manifest_for(directory: &Path) -> Option<StorePackageManifest> {
+    let root = root().ok()?;
+    let managed = root.join("extensions").canonicalize().ok()?;
+    let canonical = directory.canonicalize().ok()?;
+    if canonical.parent()? != managed.as_path() {
+        return None;
+    }
+    let name = canonical.file_name()?.to_str()?;
+    let receipt = root.join("receipts").join(format!("{name}.json"));
+    let manifest: StorePackageManifest = serde_json::from_slice(&fs::read(receipt).ok()?).ok()?;
+    manifest.validate().ok()?;
+    (manifest.name == name).then_some(manifest)
+}
+
 #[derive(Serialize, Deserialize)]
 struct Journal {
     name: String,

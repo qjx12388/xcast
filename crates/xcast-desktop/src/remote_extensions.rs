@@ -60,11 +60,20 @@ pub struct Client {
     managed_image: Option<(String, String)>,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct RemoteTool {
+    pub name: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
 #[derive(Clone, Debug, Deserialize)]
 pub struct RemoteExtension {
     pub id: String,
     pub title: String,
     pub commands: Vec<RemoteCommand>,
+    #[serde(default)]
+    pub tools: Vec<RemoteTool>,
     #[serde(default)]
     pub permissions: Vec<String>,
     #[serde(default)]
@@ -75,6 +84,10 @@ pub struct RemoteCommand {
     pub name: String,
     pub title: String,
     pub mode: String,
+    #[serde(default)]
+    pub interval: Option<String>,
+    #[serde(default, rename = "intervalSeconds")]
+    pub interval_seconds: Option<u64>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RemoteTarget {
@@ -85,6 +98,10 @@ pub struct RemoteTarget {
     #[serde(rename = "remoteExtensionId")]
     pub remote_extension_id: String,
     pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(rename = "intervalSeconds", default, skip_serializing_if = "Option::is_none")]
+    pub interval_seconds: Option<u64>,
 }
 
 fn legacy_runtime() -> String {
@@ -176,12 +193,48 @@ impl Client {
                             || c.title.len() > 512
                             || !matches!(c.mode.as_str(), "view" | "no-view" | "menu-bar")
                     })
+                    || e.tools.len() > 64
+                    || e.tools.iter().any(|t| {
+                        !valid_id(&t.name)
+                            || t.title.len() > 512
+                            || t.description.as_deref().is_some_and(|d| d.len() > 2048)
+                    })
             })
         {
             bail!("invalid extension catalog");
         }
         for extension in &extensions { crate::remote_oauth::validate(&extension.oauth)?; }
         Ok(extensions)
+    }
+
+    pub fn invoke_tool(&self, extension_id: &str, tool: &str, input: Value) -> Result<Value> {
+        if !valid_id(extension_id) || !valid_id(tool) {
+            bail!("invalid extension or tool identifier");
+        }
+        if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
+            managed.enforce_extension(extension_id, None, xcast_core::enterprise_policy::unix_now())?;
+        }
+        if !input.is_object() {
+            bail!("tool input must be a JSON object");
+        }
+        let body = json!({
+            "extensionId": extension_id,
+            "tool": tool,
+            "input": input,
+        });
+        let resp = self.request_with_timeout(
+            reqwest::Method::POST,
+            "v1/tools",
+            Some(&body),
+            Some(Duration::from_secs(12)),
+        )?;
+        if resp["ok"] == true {
+            return Ok(resp["value"].clone());
+        }
+        bail!(
+            "remote tool failed: {}",
+            resp["error"].as_str().unwrap_or("unknown error")
+        );
     }
 }
 pub fn config_path() -> std::path::PathBuf {
@@ -493,6 +546,13 @@ pub fn run_interactive(
 ) -> Result<()> {
     if !extension.commands.iter().any(|c| c.name == command) {
         bail!("unknown remote command");
+    }
+    if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
+        managed.enforce_extension(
+            &extension.id,
+            None,
+            xcast_core::enterprise_policy::unix_now(),
+        )?;
     }
     let reply = client.request(
         reqwest::Method::POST,
@@ -1182,7 +1242,7 @@ mod tests {
     #[test]
     fn remote_reads_require_selection_declaration_and_fresh_consent() -> Result<()> {
         let (_sender, controls) = mpsc::channel();
-        let mut extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], oauth: vec![], permissions: vec![] };
+        let mut extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], tools: vec![], oauth: vec![], permissions: vec![] };
         let empty = crate::remote_files::SessionFiles::new(&[]);
         let message = json!({"method":"clipboard_read","payload":{"offset":0}});
         let never_confirm = |_: &str, _: &str, _: &mpsc::Receiver<Value>, _: &mut VecDeque<Value>, _: &mut bool| -> Result<bool> { panic!("unexpected confirmation") };
@@ -1225,7 +1285,7 @@ mod tests {
     #[test]
     fn remote_read_approval_cannot_outlive_session() {
         let (sender, controls) = mpsc::channel();
-        let extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], oauth: vec![], permissions: vec!["clipboard.read".into()] };
+        let extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], tools: vec![], oauth: vec![], permissions: vec!["clipboard.read".into()] };
         let mut cancelled = false;
         let result = read_host_value_with(&json!({"method":"clipboard_read","payload":{}}), &extension, "runtime",
             &crate::remote_files::SessionFiles::new(&[]), &controls, &mut VecDeque::new(), &mut cancelled,
@@ -1241,6 +1301,7 @@ mod tests {
             id: "demo".into(),
             title: "Demo".into(),
             commands: vec![],
+            tools: vec![],
             permissions: vec![],
             oauth: vec![],
         };
@@ -1287,7 +1348,7 @@ mod tests {
     #[test]
     fn https_open_requires_permission_and_safe_target() {
         let (_sender, controls) = mpsc::channel();
-        let mut extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], oauth: vec![], permissions: vec![] };
+        let mut extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], tools: vec![], oauth: vec![], permissions: vec![] };
         let attempt = |payload: Value, extension: &RemoteExtension| {
             open_https_with(&json!({"payload": payload}), extension, "runtime identity", &controls,
                 &mut VecDeque::new(), &mut false,
@@ -1307,7 +1368,7 @@ mod tests {
     #[test]
     fn https_open_confirms_every_invocation_and_close_cancels() {
         let (sender, controls) = mpsc::channel();
-        let extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], oauth: vec![], permissions: vec!["browser.open".into()] };
+        let extension = RemoteExtension { id: "demo".into(), title: "Demo".into(), commands: vec![], tools: vec![], oauth: vec![], permissions: vec!["browser.open".into()] };
         let message = json!({"payload":{"target":"https://example.com/path?q=1#section"}});
         let mut pending = VecDeque::new();
         let mut cancelled = false;
@@ -1455,6 +1516,31 @@ mod tests {
         worker
             .join()
             .map_err(|_| anyhow::anyhow!("extension client panicked"))??;
+        Ok(())
+    }
+
+    #[test]
+    fn remote_catalog_deserializes_tools_intervals_and_validates_tool_calls() -> Result<()> {
+        let ext: RemoteExtension = serde_json::from_value(json!({
+            "id": "npm-registry",
+            "title": "npm Registry",
+            "commands": [
+                {"name": "search", "title": "Search", "mode": "view"},
+                {"name": "status", "title": "Status", "mode": "menu-bar", "interval": "5m", "intervalSeconds": 300}
+            ],
+            "tools": [
+                {"name": "lookup-package", "title": "Lookup Package", "description": "Fetch npm metadata"}
+            ]
+        }))?;
+        assert_eq!(ext.tools.len(), 1);
+        assert_eq!(ext.tools[0].name, "lookup-package");
+        assert_eq!(ext.commands[1].interval.as_deref(), Some("5m"));
+        assert_eq!(ext.commands[1].interval_seconds, Some(300));
+
+        let client = Client::new("http://127.0.0.1:8790", "test-token-with-sufficient-length-0123")?;
+        assert!(client.invoke_tool("../bad", "lookup-package", json!({})).is_err());
+        assert!(client.invoke_tool("npm-registry", "bad/tool", json!({})).is_err());
+        assert!(client.invoke_tool("npm-registry", "lookup-package", json!(["array"])).is_err());
         Ok(())
     }
 }

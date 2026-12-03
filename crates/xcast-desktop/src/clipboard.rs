@@ -197,6 +197,24 @@ pub fn write_item(item: &ClipboardItem) -> Result<()> {
     Ok(())
 }
 
+pub fn plain_text_for_item(item: &ClipboardItem) -> Result<String> {
+    if let Some(text) = item.text.as_deref() {
+        return Ok(text.to_owned());
+    }
+    if !item.file_paths.is_empty() {
+        return Ok(item.file_paths.join("\n"));
+    }
+    if let Some(path) = item.file_path.as_deref() {
+        return Ok(path.to_owned());
+    }
+    bail!("clipboard item has no plain text to copy");
+}
+
+pub fn write_item_plain(item: &ClipboardItem) -> Result<()> {
+    request(&json!({"method":"write","text":plain_text_for_item(item)?}))?;
+    Ok(())
+}
+
 pub fn read(store: &Store, payload: &Value) -> Result<Value> {
     let offset = match payload.get("offset") {
         None => 0,
@@ -573,6 +591,29 @@ mod binary_path_tests {
             ])
         );
         assert_eq!(content["pngBase64"], "iVBORw0KGgo=");
+        Ok(())
+    }
+
+    #[test]
+    fn plain_text_extraction_prefers_text_falls_back_to_paths_and_rejects_image_only() -> Result<()> {
+        let rich = ClipboardItem {
+            text: Some("plain body".into()),
+            html: Some("<b>plain body</b>".into()),
+            ..Default::default()
+        };
+        assert_eq!(plain_text_for_item(&rich)?, "plain body");
+
+        let files = ClipboardItem {
+            file_paths: vec!["/tmp/a.txt".into(), "/tmp/b.txt".into()],
+            ..Default::default()
+        };
+        assert_eq!(plain_text_for_item(&files)?, "/tmp/a.txt\n/tmp/b.txt");
+
+        let img = ClipboardItem {
+            png_base64: Some("iVBORw0KGgo=".into()),
+            ..Default::default()
+        };
+        assert!(plain_text_for_item(&img).is_err());
         Ok(())
     }
 }

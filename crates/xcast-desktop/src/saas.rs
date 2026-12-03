@@ -187,14 +187,27 @@ pub fn login(email: &str) -> Result<()> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn login_with_password(email: &str, password: &str) -> Result<()> {
+    login_with_password_and_totp(email, password, None)
+}
+
+pub fn login_with_password_and_totp(
+    email: &str,
+    password: &str,
+    totp_code: Option<&str>,
+) -> Result<()> {
     let base = base_url()?;
     if email.trim().is_empty() || password.is_empty() {
         bail!("email and password are required");
     }
+    let mut payload = json!({"email":email,"password":password});
+    if let Some(code) = totp_code.map(str::trim).filter(|s| !s.is_empty()) {
+        payload["totp_code"] = Value::String(code.to_owned());
+    }
     let value: Value = client()?
         .post(endpoint(&base, &["v1", "login"])?)
-        .json(&json!({"email":email,"password":password}))
+        .json(&payload)
         .send()?
         .error_for_status()?
         .json()?;
@@ -204,10 +217,31 @@ pub fn login_with_password(email: &str, password: &str) -> Result<()> {
             .as_str()
             .context("login response has no token")?,
     )?;
+    if let Ok(effective) = get_json(&["v1", "enterprise", "policy"]) {
+        if effective["managed"].as_bool() == Some(true) {
+            if let Ok(policy) = serde_json::from_value::<xcast_core::enterprise_policy::EnterprisePolicy>(
+                effective["policy"].clone(),
+            ) {
+                let _ = xcast_core::enterprise_policy::save_cached_policy_at(
+                    &xcast_core::enterprise_policy::default_policy_cache_path(),
+                    &policy,
+                    xcast_core::enterprise_policy::unix_now(),
+                );
+            }
+        } else if effective["managed"].as_bool() == Some(false) {
+            let _ = std::fs::remove_file(xcast_core::enterprise_policy::default_policy_cache_path());
+        }
+    }
     Ok(())
 }
 
 pub fn post_json_body(segments: &[&str], body: Value) -> Result<Value> {
+    let mut value = post_json_body_raw(segments, body)?;
+    redact_sensitive(&mut value);
+    Ok(value)
+}
+
+pub fn post_json_body_raw(segments: &[&str], body: Value) -> Result<Value> {
     let base = base_url()?;
     let response = client()?
         .post(endpoint(&base, segments)?)
@@ -215,9 +249,7 @@ pub fn post_json_body(segments: &[&str], body: Value) -> Result<Value> {
         .json(&body)
         .send()?
         .error_for_status()?;
-    let mut value: Value = response.json().unwrap_or_else(|_| json!({}));
-    redact_sensitive(&mut value);
-    Ok(value)
+    Ok(response.json().unwrap_or_else(|_| json!({})))
 }
 pub fn auth_post_json(segments: &[&str], body: Value) -> Result<Value> {
     let response = client()?
@@ -306,6 +338,7 @@ pub fn logout(store: &xcast_core::Store) -> Result<()> {
     store.set_sync_enabled(false)?;
     let remote = mutate_json(reqwest::Method::DELETE, &["v1", "tokens", "current"], None);
     session::clear()?;
+    let _ = std::fs::remove_file(xcast_core::enterprise_policy::default_policy_cache_path());
     if remote.is_err() {
         bail!("Logged out locally; remote session revocation failed. Revoke it from another signed-in device. Environment tokens must also be unset.");
     }
@@ -355,12 +388,16 @@ pub fn chat_stream(server: &str, team: &str, model: &str, messages: &[xcast_core
     anyhow::ensure!(base.as_str() == server, "Cloud server changed; start a new conversation");
     xcast_core::ai_history::validate_messages(messages)?;
     anyhow::ensure!(!messages.is_empty(), "AI conversation is empty");
+    if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
+        managed.enforce_ai_request("saas", base.as_str(), model, xcast_core::enterprise_policy::unix_now())?;
+    }
     let mut response = client()?
         .post(endpoint(
             &base,
             &["v1", "teams", team, "ai", "chat"],
         )?)
         .bearer_auth(token(&base)?)
+        .header("Idempotency-Key", uuid::Uuid::new_v4().to_string())
         .json(&json!({"messages":messages,"model":model}))
         .send()?
         .error_for_status()?;
@@ -382,12 +419,16 @@ pub fn chat(team: &str) -> Result<()> {
     if prompt.trim().is_empty() {
         bail!("AI prompt must be supplied on stdin");
     }
+    if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
+        managed.enforce_ai_request("saas", base.as_str(), "", xcast_core::enterprise_policy::unix_now())?;
+    }
     let mut response = client()?
         .post(endpoint(
             &base,
             &["v1", "teams", team, "ai", "chat"],
         )?)
         .bearer_auth(token(&base)?)
+        .header("Idempotency-Key", uuid::Uuid::new_v4().to_string())
         .json(&json!({"messages":[{"role":"user","content":prompt}]}))
         .send()?
         .error_for_status()?;

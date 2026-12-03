@@ -40,7 +40,7 @@ use xcast_core::{
 };
 mod accessibility;
 mod ai_views;
-use xcast_core::{ai as core_ai, ai_history};
+use xcast_core::{ai as core_ai, ai_history, ai_workspace, mcp};
 mod cloud;
 mod i18n;
 mod app_catalog;
@@ -63,9 +63,14 @@ mod extension_store_ui;
 mod file_actions;
 mod file_picker;
 mod file_search;
+mod hyper_key;
+mod native_apple;
+mod p1_views;
+mod screenshots;
 mod file_icon;
 use file_icon::resolve as resolve_file_icon;
 mod input;
+mod keep_awake;
 mod launcher_hotkey;
 mod launcher_search;
 use launcher_search::{primary_action as launcher_primary_action, rank as rank_launcher_entries, section as launcher_section};
@@ -75,6 +80,7 @@ mod oauth;
 mod remote_image;
 mod remote_files;
 mod remote_oauth;
+mod run_command;
 mod oauth_accounts;
 mod oauth_broker;
 mod saas;
@@ -83,6 +89,7 @@ mod script_commands;
 mod session;
 mod sharing;
 mod snippet_json;
+mod system_commands;
 mod quicklink_json;
 mod sync;
 mod text_expansion;
@@ -90,6 +97,10 @@ mod tinted_image;
 mod theme;
 mod updater;
 mod window_lifecycle;
+mod window_workflows;
+mod focus_enforcer;
+mod notes_window;
+mod ai_chat_window;
 use extension::remote_extensions;
 use input::TextInput;
 use notification::Notification;
@@ -101,9 +112,11 @@ fn remote_extension_entries(
     let mut entries = Vec::new();
     for extension in client.extensions()? {
         for command in extension.commands {
-            if command.mode == "menu-bar" {
-                continue;
-            }
+            let kind_label = if command.mode == "menu-bar" {
+                "Docker menu-bar extension"
+            } else {
+                "Docker extension"
+            };
             entries.push(Entry {
                 id: format!(
                     "remote-extension:{}:{}:{}",
@@ -111,12 +124,14 @@ fn remote_extension_entries(
                 ),
                 kind: EntryKind::Extension,
                 title: command.title,
-                subtitle: format!("{} · {} · Docker extension", extension.title, runtime.name),
+                subtitle: format!("{} · {} · {kind_label}", extension.title, runtime.name),
                 target: serde_json::to_string(&remote_extensions::RemoteTarget {
                     runtime_id: runtime.id.clone(),
                     runtime_url: Some(runtime.url.clone()),
                     remote_extension_id: extension.id.clone(),
                     command: command.name,
+                    mode: Some(command.mode),
+                    interval_seconds: command.interval_seconds,
                 })?,
             });
         }
@@ -164,8 +179,12 @@ fn remove_remote_extension_entries(store: &Store, id: &str) -> Result<()> {
 }
 
 fn mcp_registry_files(data: &Path) -> Result<Vec<PathBuf>> {
-    let root = data.join("extensions");
     let mut files = Vec::new();
+    let user_file = data.join("mcp-servers.json");
+    if user_file.is_file() {
+        files.push(user_file);
+    }
+    let root = data.join("extensions");
     if !root.is_dir() {
         return Ok(files);
     }
@@ -204,9 +223,9 @@ fn mcp_standard_config(server: &serde_json::Value) -> Result<serde_json::Value> 
             "args": server["args"].as_array().cloned().unwrap_or_default(),
             "env": server["env"].as_object().cloned().unwrap_or_default(),
         })),
-        "sse" => Ok(serde_json::json!({
-            "type": "sse",
-            "url": server["url"].as_str().context("SSE URL missing")?,
+        "sse" | "http" | "streamable_http" => Ok(serde_json::json!({
+            "type": transport,
+            "url": server["url"].as_str().context("MCP URL missing")?,
             "headers": server["headers"].as_object().cloned().unwrap_or_default(),
         })),
         _ => bail!("unsupported MCP transport for export: {transport}"),
@@ -304,6 +323,7 @@ fn mcp_write_registry(path: &Path, servers: &[serde_json::Value]) -> Result<()> 
 fn settings_view() -> serde_json::Value {
     let items = [
         ("general", "General", "Language · appearance · window behavior", "cog-16"),
+        ("xcast:themes", "Themes", "Built-in presets and custom color themes", "brush-16"),
         ("xcast:saas-ai", "Conversations", "Encrypted local history · privacy controls", "terminal-16"),
         ("xcast:oauth-accounts", "Extension Authorizations", "Connections · disconnect · retry revocation", "lock-16"),
         ("files", "File Search", "Search directories · Spotlight indexing", "magnifying-glass-16"),
@@ -314,11 +334,42 @@ fn settings_view() -> serde_json::Value {
         ("xcast:docker-extensions", "Docker Extensions", "Connections · containers · permissions", "box-16"),
         ("xcast:automatic-updates", "Automatic Updates", "Signed updates · installation preferences", "arrow-clockwise-16"),
         ("xcast:private-sync", "Private Sync", "Optional account sync · local features work offline", "cloud-16"),
+        ("xcast:backup-export", "Export Local Backup", "Export selected local snippets, quicklinks, notes, and settings", "save-document-16"),
+        ("xcast:backup-import", "Import Local Backup", "Preview and restore a local XCast backup", "download-16"),
+        ("xcast:win-gaps", "Window Gaps", "Outer screen margins and inner spacing between tiled windows", "app-window-grid-2x2-16"),
+        ("xcast:window-layouts", "Window Layouts", "Capture and apply multi-app window arrangements", "app-window-list-16"),
+        ("xcast:notes", "Floating Notes", "Independent pinnable Notes window with Markdown, checklists and images", "blank-document-16"),
+        ("xcast:focus-status", "Focus", "Block distracting apps and websites during sleep-aware sessions", "bulls-eye-16"),
+        ("xcast:ai-chat", "AI Chat", "Floating AI Chat window with streaming, reasoning, compaction and history", "terminal-16"),
+        ("xcast:ai-library", "Saved AI Commands", "Reusable custom and preset AI commands with placeholders", "code-16"),
+        ("xcast:ai-profiles", "AI Providers & Models", "Local and cloud AI profiles, reasoning effort and auto routing", "cog-16"),
+        ("xcast:mcp-servers", "MCP Servers", "Discover tools and manage explicit per-tool AI approvals", "box-16"),
+        ("xcast:ai-agents", "AI Agents", "Named AI agents with instructions, tools and MCP scopes", "terminal-16"),
+        ("xcast:ai-projects", "AI Projects", "Project-scoped instructions, files and AI conversations", "blank-document-16"),
+        ("xcast:ai-memory", "AI Memory & Personalization", "Review, add, delete or disable AI memory and instructions", "pencil-16"),
+        ("xcast:ai-skills", "AI Skills", "Local Markdown skills invoked via @skill mentions", "code-16"),
+        ("xcast:ai-automations", "AI Automations", "Schedule hourly, daily or one-shot AI workflows", "clock-16"),
+        ("xcast:games", "Search Games", "Discover and launch Steam, Epic, Heroic and Lutris games", "app-window-grid-2x2-16"),
+        ("xcast:translate", "Translator", "Translate text between languages using your AI provider", "text-16"),
+        ("xcast:contacts", "Search Contacts", "Search macOS Contacts for emails and phone numbers", "magnifying-glass-16"),
+        ("xcast:calendar", "My Schedule", "View upcoming Calendar events and join meetings", "clock-16"),
+        ("xcast:screenshots", "Search Screenshots", "Browse screenshots, extract text/QR (OCR), copy or trash", "copy-clipboard-16"),
+        ("xcast:open-camera", "Open Camera", "Inspect video cameras, remember preference and launch preview", "app-window-grid-2x2-16"),
+        ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder", "cog-16"),
+        ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore", "keyboard-16"),
+        ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks", "code-16"),
+        ("xcast:backup-schedule", "Scheduled Backups", "Configure automatic daily or weekly local v1 backups", "save-document-16"),
+        ("xcast:online-calculator", "Online Calculator Settings", "Opt-in weather, forecast, distance and flight queries", "cog-16"),
+        ("xcast:dictate", "Dictate", "Speech-to-text capture, formatting styles, AI cleanup and history", "pencil-16"),
+        ("xcast:generate-image", "Generate Image", "Generate AI images into local storage with OpenAI-compatible profiles", "app-window-grid-2x2-16"),
+        ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles", "terminal-16"),
+        ("xcast:enterprise-policy", "Enterprise Policy", "Inspect local MDM or organization compliance policy boundaries", "lock-16"),
         ("commands", "Command Settings", "Aliases · global shortcuts · local preferences", "terminal-16"),
     ].into_iter().map(|(id, title, subtitle, icon)| serde_json::json!({
         "id":id, "title":i18n::text(title), "subtitle":i18n::text(subtitle),
         "keywords":[title, subtitle, match id {
             "general" => "theme dark light language appearance 主题 外观 深色 浅色 语言 主題 外觀 語言 テーマ 言語",
+            "xcast:themes" => "theme preset custom colors dark light 主题 配色 外观 主題 配色 外觀 テーマ カラー",
             "cloud" => "server account login 服务器 账号 登录 伺服器 帳號 登入 サーバー アカウント",
             "xcast:launcher-shortcut" => "hotkey keyboard 快捷键 热键 快捷鍵 熱鍵 ホットキー ショートカット",
             "xcast:clipboard-history" => "copy paste clipboard 复制 粘贴 剪贴板 複製 貼上 剪貼簿 コピー 貼り付け",
@@ -326,6 +377,36 @@ fn settings_view() -> serde_json::Value {
             "xcast:docker-extensions" => "docker container extension 容器 扩展 容器 擴展 コンテナ 拡張",
             "xcast:automatic-updates" => "version update 版本 更新 アップデート",
             "xcast:private-sync" => "sync backup 同步 备份 備份 同期 バックアップ",
+            "xcast:backup-export" => "backup export json snippet quicklink note 备份 导出 備份 匯出 バックアップ エクスポート",
+            "xcast:backup-import" => "backup import restore json snippet quicklink 备份 导入 恢复 備份 匯入 還原 バックアップ インポート 復元",
+            "xcast:win-gaps" => "window gap margin spacing tile 窗口 间距 边距 視窗 間距 邊距 ウィンドウ 余白",
+            "xcast:window-layouts" => "window layout workspace arrange monitor 窗口 布局 多屏 視窗 佈局 ウィンドウ レイアウト",
+            "xcast:notes" => "notes markdown checklist image gif float pin 笔记 便签 清单 筆記 便籤 清單 ノート メモ",
+            "xcast:focus-status" => "focus session block allow timer pomodoro deep work 专注 屏蔽 免打扰 專注 封鎖 集中 フォーカス",
+            "xcast:ai-chat" => "ai chat float stream reasoning compact history 对话 聊天 推理 压缩 對話 聊天 推論 壓縮 AIチャット 推論",
+            "xcast:ai-library" => "ai command prompt preset template saved 命令 提示词 模板 指令 提示詞 範本 AIコマンド プロンプト",
+            "xcast:ai-profiles" => "ai provider model ollama lmstudio openai anthropic reasoning 模型 配置 本地 推理 モデル 設定 ローカル",
+            "xcast:mcp-servers" => "mcp server tool approve protocol stdio http 工具 授权 协议 工具 授權 協定 ツール 承認",
+            "xcast:ai-agents" => "ai agent assistant role instructions 智能体 助手 代理 角色 AIエージェント",
+            "xcast:ai-projects" => "ai project workspace files instructions 项目 工作区 文件 專案 工作區 檔案 プロジェクト",
+            "xcast:ai-memory" => "ai memory personalization facts 记忆 个性化 偏好 記憶 個人化 メモリ パーソナライズ",
+            "xcast:ai-skills" => "ai skill markdown mention 技能 规范 提示 技能 規範 スキル",
+            "xcast:ai-automations" => "ai automation schedule cron task 自动化 定时 任务 自動化 排程 オートメーション 定期実行",
+            "xcast:games" => "game steam epic heroic lutris play launch 游戏 启动 遊戲 啟動 ゲーム 起動",
+            "xcast:translate" => "translate language dictionary 翻译 语言 翻譯 語言 翻訳 言語",
+            "xcast:contacts" => "contact phone email address book 联系人 电话 邮箱 聯絡人 電話 連絡先",
+            "xcast:calendar" => "calendar schedule meeting event zoom meet 日历 日程 会议 行事曆 會議 カレンダー 予定",
+            "xcast:screenshots" => "screenshot ocr qr image picture capture 截图 截屏 识别 截圖 辨識 スクリーンショット",
+            "xcast:open-camera" => "camera video webcam photo booth facetime 相机 摄像头 相機 攝影機 カメラ",
+            "xcast:auto-quit" => "auto quit idle app close terminate 自动退出 空闲 自動結束 自動終了",
+            "xcast:hyper-key" => "hyper key capslock hidutil remap shortcut 超级键 大写锁定 鍵位",
+            "xcast:quicklink-library" => "quicklink library preset template install 快捷链接 模板 快速連結 クイックリンク",
+            "xcast:backup-schedule" => "backup schedule daily weekly retention 定时备份 排程備份 スケジュールバックアップ",
+            "xcast:online-calculator" => "online calculator weather distance flight 天气 距离 航班 天氣 距離 天気 距離 フライト",
+            "xcast:dictate" => "dictate speech voice microphone transcript cleanup 听写 语音 转写 聽寫 語音 ディクテーション 音声入力",
+            "xcast:generate-image" => "generate image ai art dall-e gpt-image picture 生成图片 绘图 生成圖片 畫圖 画像生成 AI画像",
+            "xcast:cli-providers" => "claude code codex cli subscription oauth agent 订阅 cli 命令行 訂閱 cli サブスクリプション",
+            "xcast:enterprise-policy" => "enterprise mdm policy sso scim 2fa audit compliance 企业 策略 合规 审计 企業 政策 合規 審計 エンタープライズ ポリシー 監査",
             _ => "alias hotkey keyboard 别名 快捷键 別名 快捷鍵 エイリアス ショートカット",
         }],
         "icon_path":resolve_quicklink_icon(Some(icon)),
@@ -1857,6 +1938,104 @@ fn extension_rgba(color: [u8; 4]) -> gpui::Rgba {
     )
 }
 
+fn parse_csv_tokens(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for token in raw.split(',') {
+        let trimmed = token.trim();
+        if !trimmed.is_empty() && !out.iter().any(|existing| existing == trimmed) {
+            out.push(trimmed.to_owned());
+        }
+    }
+    out
+}
+
+fn parse_kv_pairs(raw: &str) -> Result<BTreeMap<String, String>> {
+    let mut map = BTreeMap::new();
+    for item in raw.split([',', '\n']) {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (key, val) = trimmed
+            .split_once('=')
+            .with_context(|| format!("Invalid KEY=VALUE entry: {trimmed}"))?;
+        let key = key.trim();
+        let val = val.trim();
+        anyhow::ensure!(!key.is_empty(), "Empty key in KEY=VALUE entry");
+        map.insert(key.to_owned(), val.to_owned());
+    }
+    Ok(map)
+}
+
+fn parse_automation_schedule(
+    kind: &str,
+    spec: &str,
+    now_unix: i64,
+) -> Result<ai_workspace::AutomationSchedule> {
+    let spec = spec.trim();
+    anyhow::ensure!(!spec.is_empty(), "Schedule time is required");
+    match kind.trim() {
+        "hourly" => {
+            let minute: u8 = spec
+                .strip_prefix(':')
+                .unwrap_or(spec)
+                .parse()
+                .context("Hourly minute must be a number 0–59")?;
+            anyhow::ensure!(minute <= 59, "Hourly minute must be between 0 and 59");
+            Ok(ai_workspace::AutomationSchedule::Hourly { minute })
+        }
+        "daily" => {
+            let (h, m) = spec
+                .split_once(':')
+                .context("Daily schedule must use HH:MM format (e.g. 09:00)")?;
+            let hour: u8 = h.trim().parse().context("Invalid daily hour (0–23)")?;
+            let minute: u8 = m.trim().parse().context("Invalid daily minute (0–59)")?;
+            anyhow::ensure!(hour <= 23 && minute <= 59, "Daily time out of range");
+            Ok(ai_workspace::AutomationSchedule::Daily { hour, minute })
+        }
+        "once" => {
+            let run_at_unix = if let Some(rest) = spec.strip_prefix('+') {
+                let (digits, mul) = if let Some(d) = rest.strip_suffix('m') {
+                    (d, 60i64)
+                } else if let Some(d) = rest.strip_suffix('h') {
+                    (d, 3600i64)
+                } else if let Some(d) = rest.strip_suffix('s') {
+                    (d, 1i64)
+                } else {
+                    bail!("Relative Once schedule must end in s, m, or h (e.g. +30m)");
+                };
+                let count: i64 = digits
+                    .trim()
+                    .parse()
+                    .context("Invalid relative Once offset")?;
+                anyhow::ensure!(count > 0, "Once offset must be greater than zero");
+                now_unix
+                    .checked_add(count.saturating_mul(mul))
+                    .context("Schedule timestamp overflow")?
+            } else {
+                let ts: i64 = spec
+                    .parse()
+                    .context("Once schedule must be +Nm/+Nh/+Ns or a Unix timestamp")?;
+                anyhow::ensure!(ts > 0, "Unix timestamp must be positive");
+                ts
+            };
+            Ok(ai_workspace::AutomationSchedule::Once { run_at_unix })
+        }
+        other => bail!("Unsupported schedule kind: {other}"),
+    }
+}
+
+fn truncate_summary(text: &str, max_chars: usize) -> String {
+    let normalized = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut iter = normalized.chars();
+    let prefix: String = iter.by_ref().take(max_chars).collect();
+    if iter.next().is_some() {
+        format!("{prefix}…")
+    } else {
+        prefix
+    }
+}
+
 #[cfg(test)]
 mod action_tests {
     #[test]
@@ -2047,6 +2226,41 @@ mod action_tests {
                 0o600
             );
         }
+    }
+
+    #[test]
+    fn r7_workspace_parsers_handle_csv_kv_and_automation_schedules() {
+        assert_eq!(
+            super::parse_csv_tokens(" fs, github , fs ,, notes "),
+            vec!["fs".to_owned(), "github".to_owned(), "notes".to_owned()]
+        );
+        let kv = super::parse_kv_pairs("Authorization=Bearer tok=123, X-Org = acme\n\n").unwrap();
+        assert_eq!(kv.get("Authorization").map(String::as_str), Some("Bearer tok=123"));
+        assert_eq!(kv.get("X-Org").map(String::as_str), Some("acme"));
+        assert!(super::parse_kv_pairs("").unwrap().is_empty());
+        assert!(super::parse_kv_pairs("MISSING_EQUALS").is_err());
+
+        use xcast_core::ai_workspace::AutomationSchedule;
+        assert_eq!(
+            super::parse_automation_schedule("hourly", ":15", 1_000).unwrap(),
+            AutomationSchedule::Hourly { minute: 15 }
+        );
+        assert_eq!(
+            super::parse_automation_schedule("daily", "09:30", 1_000).unwrap(),
+            AutomationSchedule::Daily { hour: 9, minute: 30 }
+        );
+        assert_eq!(
+            super::parse_automation_schedule("once", "+30m", 1_000).unwrap(),
+            AutomationSchedule::Once { run_at_unix: 2_800 }
+        );
+        assert_eq!(
+            super::parse_automation_schedule("once", "+2h", 1_000).unwrap(),
+            AutomationSchedule::Once { run_at_unix: 8_200 }
+        );
+        assert!(super::parse_automation_schedule("hourly", "75", 1_000).is_err());
+        assert!(super::parse_automation_schedule("daily", "25:00", 1_000).is_err());
+        assert!(super::parse_automation_schedule("once", "+0m", 1_000).is_err());
+        assert_eq!(super::truncate_summary("  hello   world  ", 7), "hello w…");
     }
 
     #[test]
@@ -3361,6 +3575,7 @@ struct Launcher {
     entries: Vec<Entry>,
     launcher_usage: HashMap<String, LauncherUsage>,
     launcher_preferences: HashMap<String, xcast_core::LauncherPreference>,
+    content_tags: HashMap<String, Vec<String>>,
     search_index: xcast_core::SearchIndex,
     hotkeys: Option<launcher_hotkey::Registry>,
     settings_parent: Option<(String, usize)>,
@@ -3425,21 +3640,78 @@ struct Launcher {
     currency: currency::Currency,
     file_generation: Arc<std::sync::atomic::AtomicU64>,
     file_preview: file_actions::Preview,
+    file_browse_dir: Option<PathBuf>,
+    file_sort: file_search::SortOrder,
+    file_query: String,
+    file_pending_select: Option<String>,
+    file_info_return: Option<(String, Option<PathBuf>, Option<String>)>,
     script_generation: Arc<std::sync::atomic::AtomicU64>,
     container_operation: bool,
     clipboard_watcher: Option<clipboard::Watcher>,
     clipboard_items: Vec<xcast_core::ClipboardItem>,
     clipboard_settings: xcast_core::ClipboardSettings,
     clipboard_confirm_clear: bool,
+    clipboard_confirm_clear_unpinned: bool,
+    clipboard_filter: xcast_core::ClipboardFilter,
+    clipboard_queue: Vec<String>,
     clipboard_query: String,
     text_expander: text_expansion::Expander,
+    keep_awake: keep_awake::KeepAwake,
+    window_undo: Arc<Mutex<window_workflows::WindowUndoHistory>>,
+    window_gaps: window_workflows::WindowGaps,
+    notes_window: Option<gpui::WindowHandle<notes_window::NotesWindow>>,
+    notes_revision: Arc<std::sync::atomic::AtomicU64>,
+    notes_seen_revision: u64,
+    ai_chat_window: Option<gpui::WindowHandle<ai_chat_window::AiChatWindow>>,
+    ai_chat_revision: Arc<std::sync::atomic::AtomicU64>,
+    ai_chat_seen_revision: u64,
+    ai_chat_hud: Arc<Mutex<Option<String>>>,
+    ai_history_filter: ai_history::ConversationFilter,
+    ai_automation_last_check: std::time::Instant,
+    ai_automation_inflight: Arc<AtomicBool>,
+    ai_automation_queue: std::collections::VecDeque<ai_workspace::AiAutomation>,
+    focus_session: Option<xcast_core::focus::FocusSession>,
+    focus_owns_keep_awake: bool,
+    focus_last_enforce: std::time::Instant,
+    focus_browser_inflight: Arc<AtomicBool>,
+    focus_notified_apps: HashMap<String, std::time::Instant>,
     expansion_request: Option<String>,
     expansion_result: Option<String>,
     pop_to_root_suspended: bool,
+    auto_quit_config: xcast_core::auto_quit::AutoQuitConfig,
+    auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker,
+    auto_quit_last_check: std::time::Instant,
+    backup_schedule_last_check: std::time::Instant,
+    online_calc_settings: xcast_core::calculator_online::OnlineCalculatorSettings,
+    online_calc_cache: HashMap<String, xcast_core::calculator_online::OnlineCalcResult>,
+    online_calc_pending: HashSet<String>,
+    translator_source: String,
+    translator_target: String,
+    translator_input: String,
+    translator_result: String,
+    dictation_preview: String,
+    last_generated_image_path: Option<String>,
+    clipboard_ocr_pending: bool,
 }
 
 enum HostForm {
     Clipboard,
+    ClipboardEdit(String),
+    ContentTags(String),
+    CustomTheme,
+    ThemeImport,
+    ThemeExport(theme::CustomTheme),
+    BackupExport,
+    BackupImport,
+    BackupImportConfirm {
+        doc: xcast_core::BackupDocument,
+        selection: xcast_core::BackupSelection,
+    },
+    KeepAwake,
+    RunCommand,
+    WindowGaps,
+    CaptureWindowLayout,
+    FocusStart(bool),
     Snippet(Option<String>),
     EmojiKeywords { query: String, target: String },
     Docker(String),
@@ -3452,6 +3724,27 @@ enum HostForm {
     CommandPreferences(Entry),
     Preferences,
     Cloud,
+    AiCommandEditor(Option<String>),
+    AiProfileEditor(Option<String>),
+    McpServerEditor(bool),
+    AiAgentEditor(Option<String>),
+    AiProjectEditor(Option<String>),
+    AiMemoryItemEditor,
+    AiPersonalizationEditor,
+    AiAutomationEditor(Option<String>),
+    Translator,
+    CreateContact,
+    CreateEvent,
+    HyperKey,
+    AutoQuitAdd,
+    BackupSchedule,
+    OnlineCalculator,
+    Dictation,
+    ImageGeneration,
+    McpOAuth {
+        server_name: String,
+        pkce: mcp::McpOAuthPkce,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -3517,8 +3810,17 @@ impl MenuSession {
 enum ClipboardAction {
     Copy,
     Paste,
+    PastePlain,
+    CopyPlain,
+    QueueToggle,
+    PasteNextQueued,
+    ClearQueue,
+    EditItem,
+    AskAi,
+    Ocr,
     Pin,
     Delete,
+    DeleteUnpinned,
     Clear,
     Toggle,
     Retention,
@@ -3531,8 +3833,28 @@ impl Drop for Launcher {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.file_generation
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if self.focus_owns_keep_awake {
+            self.keep_awake.stop();
+        }
         let _ = std::fs::remove_dir_all(&self.image_cache_dir);
     }
+}
+
+fn expand_home_path(raw: &str) -> Result<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        bail!("File path is required");
+    }
+    if trimmed == "~" {
+        return Ok(PathBuf::from(
+            std::env::var_os("HOME").context("HOME directory is unavailable")?,
+        ));
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        let home = std::env::var_os("HOME").context("HOME directory is unavailable")?;
+        return Ok(PathBuf::from(home).join(rest));
+    }
+    Ok(PathBuf::from(trimmed))
 }
 
 impl Launcher {
@@ -3540,11 +3862,38 @@ impl Launcher {
         match &self.mode {
             Mode::ExtensionView { view, .. } => extension_actions(view, self.selected).clone(),
             Mode::EmojiSearch => self.emoji_actions(),
-            Mode::FileSearch => self.entries.get(self.selected).map(|_| serde_json::json!([
-                {"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}},
-                {"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}},
-                {"id":"quick_look", "title":crate::i18n::text("Quick Look")},
-            ])).unwrap_or_else(|| serde_json::json!([])),
+            Mode::FileSearch => self.entries.get(self.selected).map(|entry| {
+                let is_dir = Path::new(&entry.target).is_dir();
+                let mut actions = vec![
+                    serde_json::json!({"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}}),
+                    serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}),
+                    serde_json::json!({"id":"quick_look", "title":crate::i18n::text("Quick Look")}),
+                ];
+                if is_dir {
+                    actions.push(serde_json::json!({"id":"browse_folder", "title":crate::i18n::text("Browse Folder")}));
+                }
+                actions.extend([
+                    serde_json::json!({"id":"file_info", "title":crate::i18n::text("Show File Info")}),
+                    serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path")}),
+                    serde_json::json!({"id":"copy_name", "title":crate::i18n::text("Copy Name")}),
+                    serde_json::json!({"id":"open_terminal", "title":crate::i18n::text("Open in Terminal")}),
+                    serde_json::json!({"id":"duplicate", "title":crate::i18n::text("Duplicate")}),
+                ]);
+                if !is_dir {
+                    actions.push(serde_json::json!({"id":"ask_ai_file", "title":crate::i18n::text("Ask AI About File")}));
+                }
+                actions.push(serde_json::json!({"id":"trash_file", "title":crate::i18n::text("Move to Trash"), "style":"destructive"}));
+                if self.file_browse_dir.is_some() {
+                    actions.push(serde_json::json!({"id":"browse_parent", "title":crate::i18n::text("Go to Parent Folder"), "section_title":crate::i18n::text("Navigation")}));
+                    actions.push(serde_json::json!({"id":"exit_browse", "title":crate::i18n::text("Return to Spotlight Search")}));
+                }
+                actions.extend([
+                    serde_json::json!({"id":"file_sort_relevance", "title":crate::i18n::text("Sort by Relevance"), "section_title":crate::i18n::text("Sort")}),
+                    serde_json::json!({"id":"file_sort_name", "title":crate::i18n::text("Sort by Name")}),
+                    serde_json::json!({"id":"file_sort_modified", "title":crate::i18n::text("Sort by Modified Date")}),
+                ]);
+                serde_json::Value::Array(actions)
+            }).unwrap_or_else(|| serde_json::json!([])),
             Mode::Search => self.entries.get(self.selected).map(|entry| {
                 let favorite = self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite);
                 let mut actions = vec![
@@ -3554,13 +3903,23 @@ impl Launcher {
                 ];
                 if matches!(entry.kind, EntryKind::Application | EntryKind::File) {
                     actions.push(serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder")}));
+                    actions.push(serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path")}));
                 }
                 if entry.kind == EntryKind::Application {
                     actions.push(serde_json::json!({"id":"hide_app", "title":crate::i18n::text("Hide Application")}));
                     actions.push(serde_json::json!({"id":"quit_app", "title":crate::i18n::text("Quit Application")}));
+                    actions.push(serde_json::json!({"id":"force_quit_app", "title":crate::i18n::text("Force Quit Application"), "style":"destructive"}));
+                    actions.push(serde_json::json!({"id":"hide_other_apps", "title":crate::i18n::text("Hide Other Applications")}));
+                    actions.push(serde_json::json!({"id":"copy_bundle_id", "title":crate::i18n::text("Copy Bundle ID")}));
                 }
                 if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note) {
                     actions.push(serde_json::json!({"id":"edit", "title":crate::i18n::text("Edit"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
+                    if entry.kind == EntryKind::Note {
+                        actions.push(serde_json::json!({"id":"open_floating_notes", "title":crate::i18n::text("Open in Floating Notes")}));
+                    }
+                    if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
+                        actions.push(serde_json::json!({"id":"edit_tags", "title":crate::i18n::text("Edit Tags…")}));
+                    }
                     if entry.kind == EntryKind::Snippet {
                         actions.push(serde_json::json!({"id":"keyword", "title":crate::i18n::text("Set Snippet Keyword"), "shortcut":{"modifiers":["cmd","shift"],"key":"k"}}));
                     }
@@ -3568,6 +3927,59 @@ impl Launcher {
                 }
                 serde_json::Value::Array(actions)
             }).unwrap_or_else(|| serde_json::json!([])),
+            Mode::ClipboardHistory => {
+                let mut actions = Vec::new();
+                if let Some(item) = self.clipboard_items.get(self.selected) {
+                    actions.extend([
+                        serde_json::json!({"id":"paste", "title":crate::i18n::text("Paste"), "shortcut":{"modifiers":[],"key":"enter"}}),
+                        serde_json::json!({"id":"copy", "title":crate::i18n::text("Copy to Clipboard"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}),
+                    ]);
+                    if clipboard::plain_text_for_item(item).is_ok() {
+                        actions.extend([
+                            serde_json::json!({"id":"paste_plain", "title":crate::i18n::text("Paste as Plain Text")}),
+                            serde_json::json!({"id":"copy_plain", "title":crate::i18n::text("Copy as Plain Text")}),
+                        ]);
+                    }
+                    let queued = self.clipboard_queue.iter().any(|id| id == &item.id);
+                    actions.extend([
+                        serde_json::json!({"id":"queue_toggle", "title":crate::i18n::text(if queued { "Remove from Paste Queue" } else { "Add to Paste Queue" })}),
+                        serde_json::json!({"id":"edit_item", "title":crate::i18n::text("Edit / Rename Item…")}),
+                        serde_json::json!({"id":"pin", "title":crate::i18n::text(if item.pinned { "Unpin" } else { "Pin" }), "shortcut":{"modifiers":["cmd"],"key":"p"}}),
+                    ]);
+                    if clipboard::plain_text_for_item(item).is_ok() || item.is_file() {
+                        actions.push(serde_json::json!({"id":"ask_ai", "title":crate::i18n::text("Ask AI About Clipboard Item")}));
+                    }
+                    if item.is_image() {
+                        actions.push(serde_json::json!({"id":"ocr", "title":crate::i18n::text("Extract Text / QR (OCR)")}));
+                    }
+                    actions.push(serde_json::json!({"id":"delete", "title":crate::i18n::text("Delete Item"), "style":"destructive", "shortcut":{"modifiers":["cmd"],"key":"d"}}));
+                }
+                if !self.clipboard_queue.is_empty() {
+                    actions.push(serde_json::json!({
+                        "id":"paste_next_queued",
+                        "title":crate::i18n::text(&format!("Paste Next Queued Item ({} left)", self.clipboard_queue.len())),
+                        "section_title":crate::i18n::text("History & Queue"),
+                    }));
+                    actions.push(serde_json::json!({"id":"clear_queue", "title":crate::i18n::text("Clear Paste Queue")}));
+                }
+                let queue_section_started = !self.clipboard_queue.is_empty();
+                let mut toggle_action = serde_json::json!({
+                    "id":"toggle",
+                    "title":crate::i18n::text(if self.clipboard_settings.enabled { "Pause Capture" } else { "Enable Capture" }),
+                    "shortcut":{"modifiers":["cmd"],"key":"e"},
+                });
+                if !queue_section_started {
+                    toggle_action["section_title"] = crate::i18n::text("History & Queue").into();
+                }
+                actions.extend([
+                    toggle_action,
+                    serde_json::json!({"id":"retention", "title":crate::i18n::text(&format!("Retention: {} days / {} items", self.clipboard_settings.max_age_days, self.clipboard_settings.max_count)), "shortcut":{"modifiers":["cmd"],"key":"r"}}),
+                    serde_json::json!({"id":"exclusions", "title":crate::i18n::text("Application Exclusions…")}),
+                    serde_json::json!({"id":"delete_unpinned", "title":crate::i18n::text(if self.clipboard_confirm_clear_unpinned { "Confirm Delete Unpinned Items" } else { "Delete Unpinned Items" }), "style":"destructive"}),
+                    serde_json::json!({"id":"clear", "title":crate::i18n::text(if self.clipboard_confirm_clear { "Confirm Clear All History" } else { "Clear All History" }), "style":"destructive", "shortcut":{"modifiers":["cmd","shift"],"key":"d"}}),
+                ]);
+                serde_json::Value::Array(actions)
+            }
             _ => serde_json::json!([]),
         }
     }
@@ -3694,12 +4106,12 @@ impl Launcher {
     }
 
     fn toggle_action_panel(&mut self, cx: &mut Context<Self>) {
-        if !matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }) { return; }
+        if !matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory | Mode::ExtensionView { .. }) { return; }
         self.action_panel_open = !self.action_panel_open;
         self.emoji_menu = None;
         self.ax_focus = None;
         if self.action_panel_open {
-            if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
+            if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) {
                 self.action_selection = 0;
             }
             self.action_query.clear();
@@ -3946,18 +4358,199 @@ impl Launcher {
         Ok(())
     }
 
+    fn copy_text_to_clipboard(
+        &mut self,
+        value: String,
+        hud_title: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        self.status = Some(i18n::text("Copying…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    clipboard::request(&serde_json::json!({"method":"write", "text":value}))
+                        .map(|_| ())
+                        .map_err(|error| error.to_string())
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match result {
+                    Ok(()) => {
+                        let translated = i18n::text(hud_title);
+                        launcher.status = Some(translated.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type":"hud", "title":translated}),
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        launcher.status =
+                            Some(i18n::text(&format!("Clipboard write failed: {error}")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_app_action(&mut self, target: String, action: app_actions::Action, cx: &mut Context<Self>) {
+        if self.app_action_pending {
+            self.status = Some("An application action is already in progress".into());
+            return;
+        }
+        self.app_action_pending = true;
+        self.status = Some("Checking running applications…".into());
+        let instances = app_actions::snapshot();
+        cx.spawn(async move |this, cx| {
+            let matches = cx
+                .background_executor()
+                .spawn(async move { app_actions::matching(&target, instances) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                let result = matches.and_then(|instances| app_actions::perform(instances, action));
+                launcher.app_action_pending = false;
+                launcher.status = result
+                    .err()
+                    .map(|error| i18n::text(&format!("Action failed: {error}")));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     fn run_file_action(&mut self, path: PathBuf, action: file_actions::FileAction, cx: &mut Context<Self>) {
         let generation = self.file_generation.load(Ordering::Relaxed);
+        let in_file_search = matches!(self.mode, Mode::FileSearch);
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { file_actions::perform(action, &path) }).await;
             let _ = this.update(cx, |launcher, cx| {
-                if matches!(launcher.mode, Mode::FileSearch) && launcher.file_generation.load(Ordering::Relaxed) == generation {
-                    let label = match action { file_actions::FileAction::Open => "Open", file_actions::FileAction::Reveal => "Reveal" };
-                    launcher.status = result.err().map(|error| format!("{label} failed: {error}"));
+                let same_file_search = matches!(launcher.mode, Mode::FileSearch)
+                    && launcher.file_generation.load(Ordering::Relaxed) == generation;
+                let in_file_info = matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastFileInfo"] == true);
+                if (!in_file_search && in_file_info) || same_file_search {
+                    let label = match action {
+                        file_actions::FileAction::Open => "Open",
+                        file_actions::FileAction::Reveal => "Reveal",
+                        file_actions::FileAction::OpenInTerminal => "Open in Terminal",
+                    };
+                    launcher.status = result
+                        .err()
+                        .map(|error| i18n::text(&format!("{label} failed: {error}")));
                     cx.notify();
                 }
             });
         }).detach();
+    }
+
+    fn duplicate_file_action(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Duplicating…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { file_actions::duplicate(&path) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match result {
+                    Ok(dest) => {
+                        let name = dest
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| dest.display().to_string());
+                        let message = format!("{} {name}", i18n::text("Duplicated to"));
+                        launcher.status = Some(message.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type":"hud", "title":message}),
+                            cx,
+                        );
+                        if matches!(launcher.mode, Mode::FileSearch) {
+                            let query = launcher.input.read(cx).text().to_owned();
+                            launcher.request_files(query, cx);
+                        }
+                    }
+                    Err(error) => {
+                        launcher.status = Some(i18n::text(&format!("Duplicate failed: {error}")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn confirm_and_trash_file(&mut self, path: PathBuf, title: String, cx: &mut Context<Self>) -> Result<()> {
+        let window = cx
+            .active_window()
+            .context("No window available for Trash confirmation")?;
+        let prompt_title = i18n::text("Move to Trash?");
+        let message = format!("{}\n\n\"{}\"", i18n::text("Move selected item to Trash?"), title);
+        let confirm = i18n::text("Move to Trash");
+        let cancel = i18n::text("Cancel");
+        cx.spawn(async move |this, cx| {
+            let Ok(answer) = cx.update_window(window, |_, window, cx| {
+                window.prompt(
+                    PromptLevel::Warning,
+                    &prompt_title,
+                    Some(&message),
+                    &[PromptButton::ok(confirm), PromptButton::cancel(cancel)],
+                    cx,
+                )
+            }) else {
+                return;
+            };
+            if answer.await != Ok(0) {
+                return;
+            }
+            let target_str = path.to_string_lossy().into_owned();
+            let result = cx
+                .background_executor()
+                .spawn(async move { file_actions::trash(&path) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match result {
+                    Ok(()) => {
+                        let msg = i18n::text("Moved to Trash");
+                        launcher.show_notification(
+                            serde_json::json!({"type":"hud", "title":msg}),
+                            cx,
+                        );
+                        if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastFileInfo"] == true) {
+                            launcher.return_from_file_info(cx);
+                        } else if matches!(launcher.mode, Mode::FileSearch) {
+                            launcher.entries.retain(|item| item.target != target_str);
+                            launcher.selected = launcher
+                                .selected
+                                .min(launcher.entries.len().saturating_sub(1));
+                        }
+                        launcher.status = Some(msg);
+                    }
+                    Err(error) => {
+                        launcher.status =
+                            Some(i18n::text(&format!("Move to Trash failed: {error}")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    fn return_from_file_info(&mut self, cx: &mut Context<Self>) {
+        if let Some((query, browse_dir, selected_id)) = self.file_info_return.take() {
+            self.file_browse_dir = browse_dir;
+            self.file_pending_select = selected_id;
+            self.set_mode(
+                Mode::FileSearch,
+                &query,
+                "Filename · content: indexed contents",
+                cx,
+            );
+            self.request_files(query, cx);
+        } else {
+            self.return_to_search(cx);
+        }
     }
 
     fn submit_launcher_action(&mut self, index: usize, cx: &mut Context<Self>) -> Result<()> {
@@ -3980,6 +4573,34 @@ impl Launcher {
             self.emoji_menu = None;
             self.toggle_emoji_ai(id == "emoji_ai_save_toggle", cx)?;
             return Ok(());
+        }
+        if matches!(self.mode, Mode::ClipboardHistory) {
+            self.action_panel_open = false;
+            self.action_selection = 0;
+            if id == "exclusions" {
+                self.edit_clipboard_exclusions(cx);
+                return Ok(());
+            }
+            let action = match id {
+                "paste" => ClipboardAction::Paste,
+                "copy" => ClipboardAction::Copy,
+                "paste_plain" => ClipboardAction::PastePlain,
+                "copy_plain" => ClipboardAction::CopyPlain,
+                "queue_toggle" => ClipboardAction::QueueToggle,
+                "paste_next_queued" => ClipboardAction::PasteNextQueued,
+                "clear_queue" => ClipboardAction::ClearQueue,
+                "edit_item" => ClipboardAction::EditItem,
+                "ask_ai" => ClipboardAction::AskAi,
+                "ocr" => ClipboardAction::Ocr,
+                "pin" => ClipboardAction::Pin,
+                "delete" => ClipboardAction::Delete,
+                "delete_unpinned" => ClipboardAction::DeleteUnpinned,
+                "clear" => ClipboardAction::Clear,
+                "toggle" => ClipboardAction::Toggle,
+                "retention" => ClipboardAction::Retention,
+                _ => return Ok(()),
+            };
+            return self.clipboard_action(action, cx);
         }
         let Some(entry) = self.entries.get(self.selected).cloned() else { return Ok(()); };
         self.action_panel_open = false;
@@ -4037,6 +4658,160 @@ impl Launcher {
             "emoji_columns" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_open_menu(EmojiMenu::Columns, cx),
             "reveal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::Reveal, cx),
             "reveal" => { Command::new("/usr/bin/open").arg("-R").arg(&entry.target).spawn()?; }
+            "open_terminal" if matches!(self.mode, Mode::FileSearch) => self.run_file_action(PathBuf::from(&entry.target), file_actions::FileAction::OpenInTerminal, cx),
+            "browse_folder" if matches!(self.mode, Mode::FileSearch) => {
+                let target = PathBuf::from(&entry.target);
+                if target.is_dir() {
+                    self.file_browse_dir = Some(target);
+                    self.file_query.clear();
+                    self.input.update(cx, |input, cx| input.set_text("", cx));
+                    self.request_files(String::new(), cx);
+                } else {
+                    self.status = Some(i18n::text("Selected item is not a folder"));
+                }
+            }
+            "browse_parent" if matches!(self.mode, Mode::FileSearch) => {
+                if let Some(dir) = self.file_browse_dir.take() {
+                    self.file_browse_dir = dir.parent().map(Path::to_path_buf);
+                    self.file_query.clear();
+                    self.input.update(cx, |input, cx| input.set_text("", cx));
+                    self.request_files(String::new(), cx);
+                }
+            }
+            "exit_browse" if matches!(self.mode, Mode::FileSearch) => {
+                self.file_browse_dir = None;
+                self.file_query.clear();
+                self.input.update(cx, |input, cx| input.set_text("", cx));
+                self.request_files(String::new(), cx);
+            }
+            "file_sort_relevance" | "file_sort_name" | "file_sort_modified" if matches!(self.mode, Mode::FileSearch) => {
+                let sort = match id {
+                    "file_sort_name" => file_search::SortOrder::Name,
+                    "file_sort_modified" => file_search::SortOrder::ModifiedNewest,
+                    _ => file_search::SortOrder::Relevance,
+                };
+                self.file_sort = sort;
+                if sort == file_search::SortOrder::Relevance {
+                    let query = self.input.read(cx).text().to_owned();
+                    self.request_files(query, cx);
+                } else {
+                    let selected_id = self.entries.get(self.selected).map(|item| item.id.clone());
+                    file_search::sort_entries(&mut self.entries, sort);
+                    self.selected = selected_id
+                        .and_then(|id| self.entries.iter().position(|item| item.id == id))
+                        .unwrap_or(0);
+                    self.results_scroll.scroll_to_item(self.selected);
+                }
+            }
+            "copy_name" if matches!(self.mode, Mode::FileSearch) => {
+                self.copy_text_to_clipboard(entry.title, "Copied to clipboard", cx);
+            }
+            "duplicate" if matches!(self.mode, Mode::FileSearch) => {
+                self.duplicate_file_action(PathBuf::from(&entry.target), cx);
+            }
+            "file_info" if matches!(self.mode, Mode::FileSearch) => {
+                let path = PathBuf::from(&entry.target);
+                let generation = self.file_generation.load(Ordering::Relaxed);
+                let saved_return = (
+                    self.input.read(cx).text().to_owned(),
+                    self.file_browse_dir.clone(),
+                    Some(entry.id.clone()),
+                );
+                self.status = Some(i18n::text("Loading file info…"));
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { file_actions::inspect(&path) })
+                        .await;
+                    let _ = this.update(cx, |launcher, cx| {
+                        if !matches!(launcher.mode, Mode::FileSearch)
+                            || launcher.file_generation.load(Ordering::Relaxed) != generation
+                        {
+                            return;
+                        }
+                        match result {
+                            Ok(info) => {
+                                launcher.status = None;
+                                let markdown = file_actions::format_info_markdown(&info);
+                                launcher.set_mode(
+                                    Mode::ExtensionView {
+                                        title: info.name,
+                                        view: serde_json::json!({
+                                            "kind": "detail",
+                                            "xcastFileInfo": true,
+                                            "path": info.path,
+                                            "markdown": markdown,
+                                            "actions": [
+                                                {"id":"open", "title":crate::i18n::text("Open File")},
+                                                {"id":"reveal", "title":crate::i18n::text("Show in Finder")},
+                                                {"id":"copy_path", "title":crate::i18n::text("Copy Path")},
+                                                {"id":"open_terminal", "title":crate::i18n::text("Open in Terminal")},
+                                                {"id":"duplicate", "title":crate::i18n::text("Duplicate")},
+                                                {"id":"trash_file", "title":crate::i18n::text("Move to Trash"), "style":"destructive"}
+                                            ]
+                                        }),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                launcher.file_info_return = Some(saved_return);
+                            }
+                            Err(error) => {
+                                launcher.status = Some(i18n::text(&format!("File info failed: {error}")));
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            "ask_ai_file" if matches!(self.mode, Mode::FileSearch) => {
+                let path = PathBuf::from(&entry.target);
+                let generation = self.file_generation.load(Ordering::Relaxed);
+                self.status = Some(i18n::text("Preparing file for AI…"));
+                cx.spawn(async move |this, cx| {
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let docs = ai_views::documents(&[path])?;
+                            let settings = core_ai::load().unwrap_or_default();
+                            Ok::<_, anyhow::Error>((docs, settings))
+                        })
+                        .await;
+                    let _ = this.update(cx, |launcher, cx| {
+                        if !matches!(launcher.mode, Mode::FileSearch)
+                            || launcher.file_generation.load(Ordering::Relaxed) != generation
+                        {
+                            return;
+                        }
+                        match result {
+                            Ok((docs, settings)) => {
+                                launcher.status = None;
+                                let mut form = ai_views::form(&settings);
+                                ai_views::attach(&mut form, docs);
+                                launcher.set_mode(
+                                    Mode::ExtensionView {
+                                        title: i18n::text("AI Commands"),
+                                        view: form,
+                                    },
+                                    "",
+                                    "",
+                                    cx,
+                                );
+                            }
+                            Err(error) => {
+                                launcher.status = Some(error.to_string());
+                            }
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+            "trash_file" if matches!(self.mode, Mode::FileSearch) => {
+                self.confirm_and_trash_file(PathBuf::from(&entry.target), entry.title, cx)?;
+            }
             "quick_look" if matches!(self.mode, Mode::FileSearch) => {
                 let receiver = self.file_preview.toggle(PathBuf::from(&entry.target)).map_err(anyhow::Error::msg)?;
                 let generation = self.file_generation.load(Ordering::Relaxed);
@@ -4055,25 +4830,81 @@ impl Launcher {
                     }
                 }).detach();
             }
-            "hide_app" | "quit_app" => {
-                if self.app_action_pending { self.status = Some("An application action is already in progress".into()); return Ok(()); }
-                self.app_action_pending = true;
-                self.status = Some("Checking running applications…".into());
-                let action = if id == "hide_app" { app_actions::Action::Hide } else { app_actions::Action::Quit };
-                let instances = app_actions::snapshot();
-                let target = entry.target.clone();
+            "copy_path" => {
+                self.copy_text_to_clipboard(entry.target, "Copied to clipboard", cx);
+            }
+            "copy_bundle_id" => {
+                let path = PathBuf::from(&entry.target);
+                self.status = Some(i18n::text("Reading bundle metadata…"));
                 cx.spawn(async move |this, cx| {
-                    let matches = cx.background_executor().spawn(async move { app_actions::matching(&target, instances) }).await;
+                    let result = cx
+                        .background_executor()
+                        .spawn(async move { app_actions::bundle_identifier(&path) })
+                        .await;
                     let _ = this.update(cx, |launcher, cx| {
-                        let result = matches.and_then(|instances| app_actions::perform(instances, action));
-                        launcher.app_action_pending = false;
-                        launcher.status = result.err().map(|error| format!("Action failed: {error}"));
+                        match result {
+                            Ok(bundle_id) => {
+                                launcher.copy_text_to_clipboard(bundle_id, "Copied bundle ID", cx);
+                            }
+                            Err(error) => {
+                                launcher.status = Some(i18n::text(&format!("Action failed: {error}")));
+                            }
+                        }
                         cx.notify();
                     });
-                }).detach();
-            },
+                })
+                .detach();
+            }
+            "hide_app" | "quit_app" | "hide_other_apps" => {
+                let action = match id {
+                    "hide_app" => app_actions::Action::Hide,
+                    "hide_other_apps" => app_actions::Action::HideOthers,
+                    _ => app_actions::Action::Quit,
+                };
+                self.run_app_action(entry.target, action, cx);
+            }
+            "force_quit_app" => {
+                if self.app_action_pending {
+                    self.status = Some("An application action is already in progress".into());
+                    return Ok(());
+                }
+                let window = cx
+                    .active_window()
+                    .context("No window available for Force Quit confirmation")?;
+                let title = i18n::text("Force Quit Application?");
+                let message = i18n::text(&format!(
+                    "Force quit {}? Unsaved changes in this application may be lost.",
+                    entry.title
+                ));
+                let confirm = i18n::text("Force Quit");
+                let cancel = i18n::text("Cancel");
+                let target = entry.target;
+                cx.spawn(async move |this, cx| {
+                    let Ok(answer) = cx.update_window(window, |_, window, cx| {
+                        window.prompt(
+                            PromptLevel::Warning,
+                            &title,
+                            Some(&message),
+                            &[PromptButton::ok(confirm), PromptButton::cancel(cancel)],
+                            cx,
+                        )
+                    }) else {
+                        return;
+                    };
+                    if answer.await != Ok(0) {
+                        return;
+                    }
+                    let _ = this.update(cx, |launcher, cx| {
+                        launcher.run_app_action(target, app_actions::Action::ForceQuit, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
             "preferences" => self.open_command_preferences(entry, cx),
             "edit" => self.begin_edit(cx),
+            "open_floating_notes" => self.open_notes_window(Some(entry.id), false, cx),
+            "edit_tags" => self.open_content_tags_form(entry, cx),
             "keyword" => self.begin_snippet_keyword(cx)?,
             "delete" => self.begin_delete(cx),
             _ => {}
@@ -4084,7 +4915,12 @@ impl Launcher {
     fn mode_label(&self) -> String {
         let label = match &self.mode {
             Mode::Search => "Search".to_owned(),
-            Mode::FileSearch => "Search Files · Spotlight".to_owned(),
+            Mode::FileSearch => {
+                if let Some(directory) = &self.file_browse_dir {
+                    return format!("{} · {}", i18n::text("Search Files"), directory.display());
+                }
+                "Search Files · Spotlight".to_owned()
+            }
             Mode::EmojiSearch => "Search Emoji & Symbols · Offline catalog".to_owned(),
             Mode::ClipboardHistory => "Clipboard History · local only".to_owned(),
             Mode::TextExpansion => "Text Expansion · excluded applications".to_owned(),
@@ -4213,7 +5049,7 @@ impl Launcher {
                 return;
             }
         }
-        if matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. })
+        if matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory | Mode::ExtensionView { .. })
             && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
             && event.keystroke.key == "k"
         {
@@ -4260,7 +5096,7 @@ impl Launcher {
             if event.keystroke.key == "enter" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.alt || event.keystroke.modifiers.control || event.keystroke.modifiers.shift) { return; }
         }
         if self.action_panel_open {
-            if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
+            if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) {
                 let actions = self.current_actions();
                 let view = serde_json::json!({"kind":"launcher", "actions":actions});
                 if let Some(id) = extension_shortcut_action(&view, 0, &event.keystroke, true) {
@@ -4382,7 +5218,7 @@ impl Launcher {
                 }
             }
         }
-        if matches!(self.mode, Mode::ClipboardHistory) && event.keystroke.modifiers.platform {
+        if matches!(self.mode, Mode::ClipboardHistory) && !self.action_panel_open && event.keystroke.modifiers.platform {
             let action = match event.keystroke.key.as_str() {
                 "enter" => Some(ClipboardAction::Copy),
                 "p" => Some(ClipboardAction::Pin),
@@ -4422,7 +5258,7 @@ impl Launcher {
                 }
                 "enter"
                     if matches!(&self.mode, Mode::Note { .. } | Mode::Arguments { .. })
-                        || matches!(self.host_form, Some(HostForm::Snippet(_)))
+                        || matches!(self.host_form, Some(HostForm::Snippet(_) | HostForm::ClipboardEdit(_)))
                         || matches!(&self.mode, Mode::ExtensionView { view, .. }
                             if view["kind"] == "form" && view["fields"][self.selected]["kind"] == "textarea") =>
                 {
@@ -4866,7 +5702,13 @@ impl Launcher {
             return;
         }
         self.sync_pending = true;
-        self.sync_message = if operation == "export-file" { "Exporting recovery key…" } else { "Synchronizing…" }.into();
+        self.sync_message = match operation {
+            "export-file" => "Exporting recovery key…",
+            "rotate" => "Rotating recovery key…",
+            "wipe" => "Wiping cloud sync data…",
+            _ => "Synchronizing…",
+        }
+        .into();
         self.refresh_private_sync(cx);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -4894,6 +5736,10 @@ impl Launcher {
                         launcher.sync_message = match result {
                             Ok(()) if operation == "export-file" => "Recovery key exported. Keep this file private.".into(),
                             Err(error) if operation == "export-file" => format!("Recovery key export failed: {error}"),
+                            Ok(()) if operation == "rotate" => "Recovery key rotated. Export a fresh backup.".into(),
+                            Err(error) if operation == "rotate" => format!("Recovery key rotation failed: {error}"),
+                            Ok(()) if operation == "wipe" => "Cloud sync data wiped. Local data preserved.".into(),
+                            Err(error) if operation == "wipe" => format!("Cloud sync wipe failed: {error}"),
                             Ok(()) => format!(
                                 "Last sync succeeded at {}.",
                                 format_native_date(
@@ -5177,7 +6023,9 @@ impl Launcher {
             .clipboard_items
             .get(self.selected)
             .map(|item| item.id.clone());
-        self.clipboard_items = self.store.clipboard_history(query, 1000)?;
+        self.clipboard_items =
+            self.store
+                .clipboard_history_filtered(query, self.clipboard_filter, 1000)?;
         self.selected = selected
             .and_then(|id| self.clipboard_items.iter().position(|item| item.id == id))
             .unwrap_or(self.selected)
@@ -5598,7 +6446,164 @@ impl Launcher {
         Ok(())
     }
 
+    fn paste_clipboard_item(
+        &mut self,
+        item: &xcast_core::ClipboardItem,
+        plain: bool,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if plain {
+            clipboard::write_item_plain(item)?;
+        } else {
+            clipboard::write_item(item)?;
+        }
+        // Let the main run loop finish hiding before automation sends keys.
+        // Waiting for osascript here can deliver Command+V into our search input.
+        cx.hide();
+        self.status = Some(crate::i18n::text("Pasting…"));
+        cx.spawn(async move |this, cx| {
+            Timer::after(Duration::from_millis(50)).await;
+            let result = cx
+                .background_executor()
+                .spawn(async { clipboard::paste() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.status = Some(match result {
+                    Ok(()) => crate::i18n::text("Paste sent to the previous application"),
+                    Err(error) => error.to_string(),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    fn edit_clipboard_item(&mut self, item: &xcast_core::ClipboardItem, cx: &mut Context<Self>) {
+        let title_val = item.title.clone().unwrap_or_default();
+        let mut fields = vec![serde_json::json!({
+            "id": "title",
+            "kind": "textfield",
+            "title": crate::i18n::text("Title"),
+            "value": title_val,
+            "placeholder": crate::i18n::text("Optional custom title"),
+        })];
+        if item.text.is_some() || (!item.is_file() && !item.is_image()) {
+            fields.push(serde_json::json!({
+                "id": "text",
+                "kind": "textarea",
+                "title": crate::i18n::text("Content"),
+                "value": item.text.clone().unwrap_or_default(),
+                "placeholder": crate::i18n::text("Clipboard text"),
+            }));
+        }
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::ClipboardEdit(item.id.clone()),
+            Mode::ExtensionView {
+                title: crate::i18n::text("Edit Clipboard Item"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": fields,
+                    "actions": [{"id":"save","title":crate::i18n::text("Save Item")}],
+                }),
+            },
+            &title_val,
+            "Optional custom title",
+            cx,
+        );
+    }
+
+    fn ask_ai_clipboard_item(
+        &mut self,
+        item: &xcast_core::ClipboardItem,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if !item.is_file() {
+            let text = clipboard::plain_text_for_item(item)
+                .ok()
+                .filter(|s| !s.trim().is_empty())
+                .context("Selected clipboard item has no text or file attachment for AI")?;
+            if text.len() > 40_000 {
+                bail!("Clipboard text exceeds 40000-byte AI input limit");
+            }
+            let settings = core_ai::load().unwrap_or_default();
+            let mut form = ai_views::form(&settings);
+            ai_views::set_field(&mut form, "input", text.into());
+            self.set_mode(
+                Mode::ExtensionView {
+                    title: i18n::text("AI Commands"),
+                    view: form,
+                },
+                "",
+                "",
+                cx,
+            );
+            return Ok(());
+        }
+        let raw_paths = if !item.file_paths.is_empty() {
+            item.file_paths.clone()
+        } else {
+            item.file_path.iter().cloned().collect()
+        };
+        let paths = raw_paths
+            .into_iter()
+            .map(|p| {
+                if p.starts_with("file://") {
+                    extension::path_from_file_url(&p)
+                } else {
+                    Ok(PathBuf::from(p))
+                }
+            })
+            .collect::<Result<Vec<_>>>()?;
+        self.status = Some(i18n::text("Preparing clipboard files for AI…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let docs = ai_views::documents(&paths)?;
+                    let settings = core_ai::load().unwrap_or_default();
+                    Ok::<_, anyhow::Error>((docs, settings))
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(launcher.mode, Mode::ClipboardHistory) {
+                    return;
+                }
+                match result {
+                    Ok((docs, settings)) => {
+                        launcher.status = None;
+                        let mut form = ai_views::form(&settings);
+                        ai_views::attach(&mut form, docs);
+                        launcher.set_mode(
+                            Mode::ExtensionView {
+                                title: i18n::text("AI Commands"),
+                                view: form,
+                            },
+                            "",
+                            "",
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        launcher.status = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
     fn clipboard_action(&mut self, action: ClipboardAction, cx: &mut Context<Self>) -> Result<()> {
+        if !matches!(action, ClipboardAction::Clear) {
+            self.clipboard_confirm_clear = false;
+        }
+        if !matches!(action, ClipboardAction::DeleteUnpinned) {
+            self.clipboard_confirm_clear_unpinned = false;
+        }
         match action {
             ClipboardAction::Toggle => {
                 let mut settings = self.clipboard_settings.clone();
@@ -5621,52 +6626,149 @@ impl Launcher {
                 };
                 self.store.set_clipboard_settings(&settings)?;
                 self.clipboard_settings = settings;
-                self.status = Some(crate::i18n::text("Retention updated · pinned items are exempt").into());
+                self.status = Some(crate::i18n::text("Retention updated · pinned items are exempt"));
             }
             ClipboardAction::Clear if !self.clipboard_confirm_clear => {
                 self.clipboard_confirm_clear = true;
-                self.status = Some(crate::i18n::text("Clear all saved history, including pinned items? Click Confirm clear or press ⌘⇧D again. Esc cancels.").into());
+                self.status = Some(crate::i18n::text("Clear all saved history, including pinned items? Click Confirm clear or press ⌘⇧D again. Esc cancels."));
             }
             ClipboardAction::Clear => {
                 self.store.clear_clipboard_history()?;
+                self.clipboard_queue.clear();
                 self.clipboard_confirm_clear = false;
                 self.status =
-                    Some(crate::i18n::text("Saved history cleared. The system clipboard is unchanged.").into());
+                    Some(crate::i18n::text("Saved history cleared. The system clipboard is unchanged."));
+            }
+            ClipboardAction::DeleteUnpinned if !self.clipboard_confirm_clear_unpinned => {
+                self.clipboard_confirm_clear_unpinned = true;
+                self.status = Some(crate::i18n::text("Delete all unpinned items? Pinned items stay saved. Click Confirm unpinned again. Esc cancels."));
+            }
+            ClipboardAction::DeleteUnpinned => {
+                let deleted = self.store.delete_unpinned_clipboard_history()?;
+                self.clipboard_confirm_clear_unpinned = false;
+                let remaining: std::collections::HashSet<String> = self
+                    .store
+                    .clipboard_history("", 10_000)?
+                    .into_iter()
+                    .map(|item| item.id)
+                    .collect();
+                self.clipboard_queue.retain(|id| remaining.contains(id));
+                self.status = Some(crate::i18n::text(&format!(
+                    "Deleted {deleted} unpinned items · pinned items kept"
+                )));
+            }
+            ClipboardAction::PasteNextQueued => {
+                let all = self.store.clipboard_history("", 10_000)?;
+                let mut next_item = None;
+                while !self.clipboard_queue.is_empty() {
+                    let id = self.clipboard_queue.remove(0);
+                    if let Some(found) = all.iter().find(|item| item.id == id).cloned() {
+                        next_item = Some(found);
+                        break;
+                    }
+                }
+                let item = next_item.context("Clipboard paste queue is empty")?;
+                self.paste_clipboard_item(&item, false, cx)?;
+                if !self.clipboard_queue.is_empty() {
+                    self.status = Some(crate::i18n::text(&format!(
+                        "Pasting queued item · {} remaining in queue",
+                        self.clipboard_queue.len()
+                    )));
+                }
+            }
+            ClipboardAction::ClearQueue => {
+                self.clipboard_queue.clear();
+                self.status = Some(crate::i18n::text("Clipboard paste queue cleared"));
             }
             _ => {
                 let item = self
                     .clipboard_items
                     .get(self.selected)
+                    .cloned()
                     .context("No clipboard item selected")?;
                 match action {
-                    ClipboardAction::Copy | ClipboardAction::Paste => {
-                        clipboard::write_item(item)?;
-                        if matches!(action, ClipboardAction::Paste) {
-                            // Let the main run loop finish hiding before automation sends keys.
-                            // Waiting for osascript here can deliver Command+V into our search input.
-                            cx.hide();
-                            self.status = Some(crate::i18n::text("Pasting…").into());
-                            cx.spawn(async move |this, cx| {
-                                Timer::after(Duration::from_millis(50)).await;
-                                let result = cx
-                                    .background_executor()
-                                    .spawn(async { clipboard::paste() })
-                                    .await;
-                                let _ = this.update(cx, |launcher, cx| {
-                                    launcher.status = Some(match result {
-                                        Ok(()) => "Paste sent to the previous application".into(),
-                                        Err(error) => error.to_string(),
-                                    });
-                                    cx.notify();
-                                });
-                            })
-                            .detach();
+                    ClipboardAction::Copy => {
+                        clipboard::write_item(&item)?;
+                        self.status = Some(crate::i18n::text("Copied to clipboard"));
+                    }
+                    ClipboardAction::Paste => self.paste_clipboard_item(&item, false, cx)?,
+                    ClipboardAction::CopyPlain => {
+                        clipboard::write_item_plain(&item)?;
+                        self.status = Some(crate::i18n::text("Copied plain text to clipboard"));
+                    }
+                    ClipboardAction::PastePlain => self.paste_clipboard_item(&item, true, cx)?,
+                    ClipboardAction::QueueToggle => {
+                        if let Some(pos) = self.clipboard_queue.iter().position(|id| id == &item.id) {
+                            self.clipboard_queue.remove(pos);
+                            self.status = Some(crate::i18n::text("Removed item from paste queue"));
                         } else {
-                            self.status = Some(crate::i18n::text("Copied to clipboard").into());
+                            self.clipboard_queue.push(item.id.clone());
+                            self.status = Some(crate::i18n::text(&format!(
+                                "Added item to paste queue (#{})",
+                                self.clipboard_queue.len()
+                            )));
                         }
                     }
+                    ClipboardAction::EditItem => {
+                        self.edit_clipboard_item(&item, cx);
+                        return Ok(());
+                    }
+                    ClipboardAction::AskAi => {
+                        self.ask_ai_clipboard_item(&item, cx)?;
+                        return Ok(());
+                    }
+                    ClipboardAction::Ocr => {
+                        let b64 = item
+                            .png_base64
+                            .as_deref()
+                            .context("Select an image clipboard item for OCR")?;
+                        use base64::Engine as _;
+                        let bytes = base64::engine::general_purpose::STANDARD
+                            .decode(b64)
+                            .context("Invalid PNG clipboard payload")?;
+                        if self.clipboard_ocr_pending {
+                            self.status = Some(i18n::text("OCR is already running…"));
+                            return Ok(());
+                        }
+                        self.clipboard_ocr_pending = true;
+                        self.status = Some(i18n::text("Extracting text & QR codes…"));
+                        cx.notify();
+                        cx.spawn(async move |this, cx| {
+                            let res = cx
+                                .background_executor()
+                                .spawn(async move { screenshots::ocr_temp_png_bytes(&bytes) })
+                                .await;
+                            let _ = this.update(cx, |launcher, cx| {
+                                launcher.clipboard_ocr_pending = false;
+                                match res {
+                                    Ok(ocr) => {
+                                        let mut parts = Vec::new();
+                                        if !ocr.text.trim().is_empty() {
+                                            parts.push(ocr.text.trim().to_owned());
+                                        }
+                                        if !ocr.barcodes.is_empty() {
+                                            parts.push(ocr.barcodes.join("\n"));
+                                        }
+                                        let combined = parts.join("\n");
+                                        if combined.is_empty() {
+                                            launcher.status = Some(i18n::text("No text or QR code recognized in image"));
+                                        } else {
+                                            launcher.copy_text_to_clipboard(combined, "Copied recognized OCR text", cx);
+                                        }
+                                    }
+                                    Err(err) => launcher.status = Some(format!("{}: {err}", i18n::text("OCR failed"))),
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        return Ok(());
+                    }
                     ClipboardAction::Pin => self.store.pin_clipboard(&item.id, !item.pinned)?,
-                    ClipboardAction::Delete => self.store.delete_clipboard(&item.id)?,
+                    ClipboardAction::Delete => {
+                        self.store.delete_clipboard(&item.id)?;
+                        self.clipboard_queue.retain(|id| id != &item.id);
+                    }
                     _ => unreachable!(),
                 }
             }
@@ -5723,7 +6825,7 @@ impl Launcher {
                 return Ok(());
             },
             "local-send" | "local-send-preview" => {
-                let (preview_prompt, settings) = if action == "local-send-preview" {
+                let (preview_prompt, mut settings) = if action == "local-send-preview" {
                     let draft = self.ai_command_draft.as_ref().context("AI command draft unavailable")?;
                     let current = ai_views::settings(&draft.form)?;
                     anyhow::ensure!(current.protocol == draft.settings.protocol && current.base_url == draft.settings.base_url && current.model == draft.settings.model && current.api_key == draft.settings.api_key, "AI configuration changed; prepare a new preview");
@@ -5733,19 +6835,69 @@ impl Launcher {
                 let prompt = match preview_prompt { Some(prompt) => prompt, None => core_ai::prompt(ai_views::field(&view,"command").as_str().unwrap_or("ask"), ai_views::field(&view,"prompt").as_str().unwrap_or(""), ai_views::field(&view,"input").as_str().unwrap_or(""))? };
                 let documents: Vec<core_ai::Document> = serde_json::from_value(view["documents"].clone())?;
                 let tools = ai_views::field(&view,"tools").as_bool().unwrap_or(false);
+                let mut reasoning = core_ai::ReasoningEffort::parse_str(ai_views::field(&view,"reasoning").as_str().unwrap_or("off"));
+                let auto_routing = ai_views::field(&view,"auto_routing").as_bool().unwrap_or(false);
+                let mut auto_selected_model = String::new();
+                if auto_routing {
+                    let (_, active_profile) = core_ai::resolve_active_settings().unwrap_or((settings.clone(), None));
+                    let (fast_model, reasoning_model) = active_profile
+                        .as_ref()
+                        .map(|p| (p.fast_model.as_str(), p.reasoning_model.as_str()))
+                        .unwrap_or(("", ""));
+                    let decision = core_ai::route_model(&settings.model, fast_model, reasoning_model, &prompt, !documents.is_empty(), reasoning);
+                    settings.model = decision.model.clone();
+                    reasoning = decision.reasoning;
+                    auto_selected_model = decision.model;
+                }
                 core_ai::validate_documents(&documents)?;
                 let id = if let Some(id) = view["conversationId"].as_str() {
                     let chat = self.ai_history.get_mut(id)?;
-                    core_ai::check_conversation(&settings,chat)?;
+                    if !(auto_routing && settings.protocol == chat.protocol && settings.base_url == chat.server) {
+                        core_ai::check_conversation(&settings,chat)?;
+                    }
+                    chat.model = settings.model.clone();
                     chat.tools = tools; chat.documents = documents;
+                    chat.reasoning_effort = reasoning.as_str().into();
+                    chat.auto_routing = auto_routing;
+                    chat.auto_selected_model = auto_selected_model;
                     id.to_owned()
                 } else {
                     let id = self.ai_history.start_provider(&settings,tools,documents)?;
-                    self.ai_history.get_mut(&id)?.team_name = i18n::text("AI Commands");
+                    let chat = self.ai_history.get_mut(&id)?;
+                    chat.team_name = i18n::text("AI Commands");
+                    chat.reasoning_effort = reasoning.as_str().into();
+                    chat.auto_routing = auto_routing;
+                    chat.auto_selected_model = auto_selected_model;
                     id
                 };
                 self.ai_command_draft = None;
                 return self.send_ai_with_settings(id,prompt,Some(settings),cx);
+            },
+            "local-open-chat" => {
+                let select_id = view["conversationId"].as_str().map(str::to_owned);
+                let handoff = select_id.as_deref().and_then(|id| self.ai_history.get(id).ok().cloned());
+                let staged_prompt = if select_id.is_none() {
+                    let p = ai_views::field(&view, "prompt").as_str().unwrap_or("").trim();
+                    let inp = ai_views::field(&view, "input").as_str().unwrap_or("").trim();
+                    match (p.is_empty(), inp.is_empty()) {
+                        (false, false) => Some(format!("{p}\n\n{inp}")),
+                        (false, true) => Some(p.to_owned()),
+                        (true, false) => Some(inp.to_owned()),
+                        (true, true) => None,
+                    }
+                } else {
+                    None
+                };
+                self.open_ai_chat_window(select_id, handoff, staged_prompt, cx);
+                return Ok(());
+            },
+            "local-library" => {
+                self.open_ai_library_view("", cx);
+                return Ok(());
+            },
+            "local-profiles" => {
+                self.open_ai_profiles_view(cx);
+                return Ok(());
             },
             "local-selected" | "local-clipboard" => {
                 let input = if action == "local-selected" {self.selected_text.clone().context("No selected text captured")?} else {
@@ -5807,6 +6959,53 @@ impl Launcher {
         };
         let messages = self.ai_history.send(&id, &prompt)?;
         let chat = self.ai_history.get(&id)?.clone();
+        let agents =
+            ai_workspace::load_all_agents().unwrap_or_else(|_| ai_workspace::builtin_agents());
+        let projects = ai_workspace::load_projects().unwrap_or_default();
+        let agent = (!chat.agent_id.is_empty())
+            .then(|| agents.iter().find(|a| a.id == chat.agent_id))
+            .flatten();
+        let project = (!chat.project_id.is_empty())
+            .then(|| projects.iter().find(|p| p.id == chat.project_id))
+            .flatten();
+        let memory = ai_workspace::load_memory().unwrap_or_default();
+        let skills = ai_workspace::discover_skills().unwrap_or_default();
+        let data_dir = default_db_path()
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let servers = mcp::load_all_servers(&data_dir).unwrap_or_default();
+        let approvals = mcp::load_approvals().unwrap_or_default();
+        let workspace = ai_views::compose_workspace_context(
+            agent,
+            project,
+            &memory,
+            &skills,
+            &prompt,
+            &chat.documents,
+            &servers,
+            &approvals,
+            self.ai_history.is_private(),
+            false,
+        );
+        let search_pool = self.ai_history.search_sources(Some(&id));
+        let tool_log = Arc::new(Mutex::new(Vec::<mcp::ToolCallRecord>::new()));
+        let options = core_ai::RunOptions {
+            reasoning_effort: core_ai::ReasoningEffort::parse_str(&chat.reasoning_effort),
+            compacted_summary: (!chat.compacted_summary.trim().is_empty())
+                .then(|| chat.compacted_summary.clone()),
+            search_pool,
+            system_instructions: workspace.system_instructions,
+            allow_web_fetch: chat.tools && workspace.allow_web_fetch,
+            mcp_tools: if chat.tools {
+                workspace.active_mcp_tools
+            } else {
+                Vec::new()
+            },
+            tool_log: Some(tool_log.clone()),
+            ..core_ai::RunOptions::default()
+        };
+        let docs = workspace.documents;
         self.set_mode(Mode::ExtensionView {title:i18n::text(if chat.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:ai_views::view(&self.ai_history,&id,true)?}, "", "Escape to return",cx);
         let generation = self.ai_generation.load(Ordering::Relaxed);
         let guard = self.ai_generation.clone();
@@ -5818,8 +7017,18 @@ impl Launcher {
                 tx.send(Ok(Some(chunk.into()))).context("AI view closed")?;
                 Ok(())
             };
-            let result = if let Some(settings) = provider { core_ai::run(&settings, &messages, &chat.documents, chat.tools, &core_ai::RunLabels { shared_sources: &i18n::text("Shared Sources"), read_only_tool: &i18n::text("Read-only Tool") }, active, output) }
-                else {crate::saas::chat_stream(&chat.server, &chat.team, &chat.model, &messages, output)};
+            let result = if let Some(settings) = provider {
+                core_ai::run_with_options(
+                    &settings,
+                    &messages,
+                    &docs,
+                    chat.tools,
+                    &options,
+                    &core_ai::RunLabels { shared_sources: &i18n::text("Shared Sources"), read_only_tool: &i18n::text("Read-only Tool") },
+                    active,
+                    output,
+                )
+            } else {crate::saas::chat_stream(&chat.server, &chat.team, &chat.model, &messages, output)};
             let _ = tx.send(result.map(|_|None));
         });
         self.status = Some(i18n::text("Generating AI response…"));
@@ -5842,13 +7051,29 @@ impl Launcher {
                 if chunks.is_empty() && completed.is_none() { return true; }
                 if let Err(error) = launcher.ai_history.append(&id,&chunks) {completed=Some(Err(error));}
                 let running = completed.is_none();
+                if !running {
+                    let records = tool_log
+                        .lock()
+                        .map(|mut guard| std::mem::take(&mut *guard))
+                        .unwrap_or_default();
+                    if !records.is_empty() {
+                        let _ = launcher.ai_history.append_tool_calls(&id, records);
+                    }
+                }
                 if let Ok(model) = ai_views::view(&launcher.ai_history,&id,running) {
                     if let Mode::ExtensionView {view,..} = &mut launcher.mode { *view=model; }
                 }
                 if let Some(result) = completed.take() {
                     launcher.ai_generation.fetch_add(1,Ordering::Relaxed);
+                    let ok = result.is_ok();
                     launcher.status = result.err().map(|error|error.to_string());
-                    if let Err(error) = launcher.ai_history.save(&ai_history::path()) {launcher.status=Some(error.to_string());}
+                    if let Err(error) = launcher.ai_history.save(&ai_history::path()) {
+                        launcher.status = Some(error.to_string());
+                    } else if ok {
+                        launcher.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                        let ready = i18n::text("AI reply ready");
+                        launcher.show_notification(serde_json::json!({"type":"hud","title":ready}), cx);
+                    }
                 }
                 cx.notify(); running
             }).unwrap_or(false);
@@ -5862,23 +7087,43 @@ impl Launcher {
         self.file_preview.close();
         use std::sync::atomic::Ordering;
         let generation = self.file_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        self.file_query = query.clone();
         self.entries.clear();
         self.selected = 0;
-        self.status = Some(if query.trim().is_empty() {
-            "Search indexed filenames · content: searches indexed contents".into()
+        let browse_dir = self.file_browse_dir.clone();
+        let sort = self.file_sort;
+        let recent_mode = browse_dir.is_none() && query.trim().is_empty();
+        self.status = Some(if let Some(dir) = &browse_dir {
+            format!("{} {}", i18n::text("Browsing"), dir.display())
+        } else if recent_mode {
+            i18n::text("Loading recent files…")
         } else {
             "Searching Spotlight…".into()
         });
-        if query.trim().is_empty() {
-            return;
-        }
         let guard = self.file_generation.clone();
         cx.spawn(async move |this, cx| {
-            Timer::after(Duration::from_millis(180)).await;
-            if guard.load(Ordering::Relaxed) != generation { return; }
+            if !recent_mode && browse_dir.is_none() {
+                Timer::after(Duration::from_millis(180)).await;
+                if guard.load(Ordering::Relaxed) != generation { return; }
+            }
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
-                let _ = tx.send(file_search::search(&query, guard, generation));
+                let result = if let Some(dir) = &browse_dir {
+                    file_search::list_directory(dir, &query, sort)
+                } else if recent_mode {
+                    file_search::recent(guard, generation).map(|mut items| {
+                        if sort != file_search::SortOrder::Relevance {
+                            file_search::sort_entries(&mut items, sort);
+                        }
+                        items
+                    })
+                } else {
+                    file_search::search(&query, guard, generation).map(|mut items| {
+                        file_search::sort_entries(&mut items, sort);
+                        items
+                    })
+                };
+                let _ = tx.send(result);
             });
             loop {
                 match rx.try_recv() {
@@ -5886,14 +7131,35 @@ impl Launcher {
                         let _ = this.update(cx, |launcher, cx| {
                             if launcher.file_generation.load(Ordering::Relaxed) != generation
                                 || !matches!(launcher.mode, Mode::FileSearch) { return; }
+                            let pending_select = launcher.file_pending_select.take();
                             match result {
                                 Ok(entries) => {
                                     launcher.status = Some(if entries.is_empty() {
-                                        "No indexed matches · check Spotlight indexing and directory access".into()
+                                        if launcher.file_browse_dir.is_some() {
+                                            i18n::text("No matching items in folder")
+                                        } else if recent_mode {
+                                            i18n::text("Search indexed filenames · content: searches indexed contents")
+                                        } else {
+                                            "No indexed matches · check Spotlight indexing and directory access".into()
+                                        }
+                                    } else if launcher.file_browse_dir.is_some() {
+                                        i18n::text(&format!(
+                                            "{} items in folder · Return open · ⌘K actions",
+                                            entries.len()
+                                        ))
+                                    } else if recent_mode {
+                                        i18n::text(&format!(
+                                            "{} recent files (last 7 days) · type to search Spotlight",
+                                            entries.len()
+                                        ))
                                     } else {
                                         format!("{} results (up to 1000) · Return open · ⌘Return reveal in Finder", entries.len())
                                     });
+                                    launcher.selected = pending_select
+                                        .and_then(|id| entries.iter().position(|entry| entry.id == id))
+                                        .unwrap_or(0);
                                     launcher.entries = entries;
+                                    launcher.results_scroll.scroll_to_item(launcher.selected);
                                 }
                                 Err(error) => launcher.status = Some(crate::i18n::text(&format!("File search failed: {error}"))),
                             }
@@ -5938,6 +7204,55 @@ impl Launcher {
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
             }
+        })
+        .detach();
+    }
+
+    fn request_online_calculator(&mut self, cx: &mut Context<Self>) {
+        if !self.online_calc_settings.enabled {
+            return;
+        }
+        let query = self.query.trim().to_owned();
+        if xcast_core::calculator_online::parse_online_query(&query).is_none() {
+            return;
+        }
+        let key = query.to_ascii_lowercase();
+        if let Some(hit) = self.online_calc_cache.get(&key) {
+            if xcast_core::focus::unix_now().saturating_sub(hit.fetched_at) < 600 {
+                return;
+            }
+        }
+        if !self.online_calc_pending.insert(key.clone()) {
+            return;
+        }
+        let settings = self.online_calc_settings.clone();
+        self.status = Some(i18n::text("Querying online calculator…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    xcast_core::calculator_online::evaluate_online_query(&settings, &query)
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                launcher.online_calc_pending.remove(&key);
+                match result {
+                    Ok(Some(answer)) => {
+                        launcher.online_calc_cache.insert(key.clone(), answer);
+                        if matches!(launcher.mode, Mode::Search) {
+                            launcher.status = None;
+                            launcher.refresh();
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        if matches!(launcher.mode, Mode::Search) {
+                            launcher.status = Some(format!("{}: {err}", i18n::text("Online calculator unavailable")));
+                        }
+                    }
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -6169,6 +7484,152 @@ impl Launcher {
                         }
                         cx.notify();
                     });
+            }
+            Timer::after(Duration::from_millis(50)).await;
+        })
+        .detach();
+        Ok(())
+    }
+
+    fn start_remote_menu_session(
+        &mut self,
+        remote: remote_extensions::RemoteTarget,
+        launch: Option<serde_json::Value>,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let key = serde_json::to_string(&remote)?;
+        if let Some(id) = self
+            .menu_sessions
+            .iter()
+            .find_map(|(id, session)| (session.target == key).then_some(*id))
+        {
+            if launch.is_none() {
+                return Ok(());
+            }
+            if let Some(control) = self.menu_controls.lock().unwrap().remove(&id) {
+                let _ = control.send(serde_json::json!({"type":"close"}));
+            }
+            self.menu_sessions.remove(&id);
+        }
+        self.next_menu_id += 1;
+        let id = self.next_menu_id;
+        let (control, controls) = std::sync::mpsc::channel();
+        self.menu_controls.lock().unwrap().insert(id, control);
+        self.menu_sessions.insert(
+            id,
+            MenuSession {
+                target: key,
+                root: PathBuf::new(),
+                view: None,
+                tray: None,
+            },
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        let remote_for_worker = remote.clone();
+        let args = launch
+            .as_ref()
+            .and_then(|v| v.get("arguments").cloned())
+            .unwrap_or_else(|| serde_json::json!({}));
+        std::thread::spawn(move || {
+            let res = (|| -> Result<()> {
+                let client = remote_extensions::client_for_target(&remote_for_worker)?;
+                let extension = client
+                    .extensions()?
+                    .into_iter()
+                    .find(|e| e.id == remote_for_worker.remote_extension_id)
+                    .context("Docker extension is no longer available")?;
+                remote_extensions::run_interactive(
+                    client,
+                    extension,
+                    &remote_for_worker.command,
+                    args,
+                    controls,
+                    tx.clone(),
+                )
+            })();
+            if let Err(error) = res {
+                let _ = tx.send(serde_json::json!({"type":"error", "error":error.to_string()}));
+            }
+        });
+        let refresh_secs = remote.interval_seconds.map(|s| s.max(60));
+        let started_at = std::time::Instant::now();
+        cx.spawn(async move |this, cx| loop {
+            loop {
+                let event = match rx.try_recv() {
+                    Ok(event) => event,
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        if let Some(this) = this.upgrade() {
+                            let _ = this.update(cx, |launcher, cx| {
+                                launcher.menu_sessions.remove(&id);
+                                launcher.menu_controls.lock().unwrap().remove(&id);
+                                cx.notify();
+                            });
+                        }
+                        return;
+                    }
+                };
+                let Some(this) = this.upgrade() else {
+                    return;
+                };
+                let _ = this.update(cx, |launcher, cx| {
+                    if let Some(view) = event.get("view") {
+                        if view["kind"] == "menu-bar" {
+                            if let Some(session) = launcher.menu_sessions.get_mut(&id) {
+                                session.view = Some(view.clone());
+                                match session.render(
+                                    id,
+                                    &launcher.image_paths,
+                                    &launcher.image_cache_dir,
+                                ) {
+                                    Ok(requests) => {
+                                        for source in requests {
+                                            launcher.request_remote_image(source, cx);
+                                        }
+                                    }
+                                    Err(error) => {
+                                        launcher.status = Some(crate::i18n::text(&format!(
+                                            "Menu bar failed: {error}"
+                                        )))
+                                    }
+                                }
+                            }
+                        }
+                    } else if event["type"] == "error" {
+                        launcher.menu_sessions.remove(&id);
+                        launcher.menu_controls.lock().unwrap().remove(&id);
+                        launcher.status = Some(crate::i18n::text(&format!(
+                            "Menu bar failed: {}",
+                            event["error"].as_str().unwrap_or("unknown error")
+                        )));
+                    }
+                    cx.notify();
+                });
+            }
+            if let Some(secs) = refresh_secs {
+                if started_at.elapsed() >= Duration::from_secs(secs) {
+                    if let Some(this) = this.upgrade() {
+                        let still_active = this
+                            .update(cx, |launcher, cx| {
+                                if launcher.menu_sessions.contains_key(&id) {
+                                    let _ = launcher.start_remote_menu_session(
+                                        remote.clone(),
+                                        Some(serde_json::json!({"backgroundRefresh":true})),
+                                        cx,
+                                    );
+                                    true
+                                } else {
+                                    false
+                                }
+                            })
+                            .unwrap_or(false);
+                        if !still_active {
+                            return;
+                        }
+                        return;
+                    }
+                    return;
+                }
             }
             Timer::after(Duration::from_millis(50)).await;
         })
@@ -6721,17 +8182,78 @@ impl Launcher {
             cx.hide();
         } else if self.emoji_snippet_return.is_some() && (matches!(self.mode, Mode::Name { .. } | Mode::Value { .. }) || matches!(self.host_form, Some(HostForm::Snippet(_)))) {
             self.return_to_emoji_snippet_parent(cx);
-        } else if matches!(self.mode, Mode::ClipboardHistory) && self.clipboard_confirm_clear {
+        } else if matches!(self.mode, Mode::ClipboardHistory)
+            && (self.clipboard_confirm_clear || self.clipboard_confirm_clear_unpinned)
+        {
             self.clipboard_confirm_clear = false;
+            self.clipboard_confirm_clear_unpinned = false;
+        } else if matches!(self.host_form, Some(HostForm::ClipboardEdit(_))) {
+            let query = self.clipboard_query.clone();
+            self.set_mode(Mode::ClipboardHistory, &query, "Search clipboard history", cx);
+            if let Err(error) = self.refresh_clipboard(&query) {
+                self.status = Some(error.to_string());
+            }
         } else if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
             let (query, target) = (query.clone(), target.clone());
             self.return_to_emoji(&query, &target, cx);
         } else if matches!(self.host_form, Some(HostForm::CommandPreferences(_))) && self.command_settings_parent.is_some() {
             self.return_to_command_settings(cx);
+        } else if matches!(
+            self.host_form,
+            Some(HostForm::CustomTheme | HostForm::ThemeImport | HostForm::ThemeExport(_))
+        ) {
+            self.open_themes_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::BackupImportConfirm { .. })) {
+            self.open_backup_import_form(cx);
+        } else if matches!(self.host_form, Some(HostForm::CaptureWindowLayout)) {
+            self.open_window_layouts_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::FocusStart(true))) {
+            self.open_focus_status_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::AiCommandEditor(_))) {
+            self.open_ai_library_view("", cx);
+        } else if matches!(self.host_form, Some(HostForm::AiProfileEditor(_))) {
+            self.open_ai_profiles_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::McpServerEditor(_) | HostForm::McpOAuth { .. })) {
+            let _ = self.open_mcp_servers_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::AiAgentEditor(_))) {
+            self.open_ai_agents_view("", cx);
+        } else if matches!(self.host_form, Some(HostForm::AiProjectEditor(_))) {
+            self.open_ai_projects_view("", cx);
+        } else if matches!(
+            self.host_form,
+            Some(HostForm::AiMemoryItemEditor | HostForm::AiPersonalizationEditor)
+        ) {
+            self.open_ai_memory_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::AiAutomationEditor(_))) {
+            self.open_ai_automations_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::CreateContact)) {
+            self.open_contacts_view("", cx);
+        } else if matches!(self.host_form, Some(HostForm::CreateEvent)) {
+            self.open_calendar_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::AutoQuitAdd)) {
+            self.open_auto_quit_view(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastTranslationHistory"] == true) {
+            self.open_translator_view(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastMcpTools"].is_string()) {
+            let _ = self.open_mcp_servers_view(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAiSkillDetail"].is_string()) {
+            self.open_ai_skills_view("", cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAiAutomationRuns"] == true) {
+            self.open_ai_automations_view(cx);
         } else if self.settings_parent.is_some() {
             self.return_to_settings(cx);
         } else if matches!(self.host_form, Some(HostForm::Preferences)) {
             self.open_settings(cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastFileInfo"] == true)
+            && self.file_info_return.is_some()
+        {
+            self.return_from_file_info(cx);
+        } else if matches!(self.mode, Mode::FileSearch) && self.file_browse_dir.take().is_some() {
+            self.file_query.clear();
+            self.input.update(cx, |input, cx| input.set_text("", cx));
+            self.request_files(String::new(), cx);
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastTagBrowser"] == "items") {
+            self.open_tag_browser(None, cx);
         } else if matches!(self.mode, Mode::ExtensionView { .. }) {
             if self.extension_depth > 1 || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["submenuOpen"] == true) {
                 if let Some(control) = self.extension_control.as_ref() {
@@ -6888,6 +8410,10 @@ impl Launcher {
             self.settings_parent = None;
             self.command_settings_parent = None;
             self.search_parent = None;
+            self.file_browse_dir = None;
+            self.file_query.clear();
+            self.file_pending_select = None;
+            self.file_info_return = None;
         }
         self.mode = mode;
         if self.extension_control.is_none() {
@@ -7295,7 +8821,14 @@ impl Launcher {
         cx: &mut Context<Self>,
     ) {
         if kind == EntryKind::Snippet {
-            self.open_snippet_form(None, name, value, keyword.unwrap_or_default(), cx);
+            self.open_snippet_form(
+                None,
+                name,
+                value,
+                keyword.unwrap_or_default(),
+                xcast_core::SnippetFormat::Plain,
+                cx,
+            );
             return;
         }
         let placeholder = if kind == EntryKind::Quicklink {
@@ -7319,14 +8852,39 @@ impl Launcher {
         self.status = None;
     }
 
-    fn open_snippet_form(&mut self, id: Option<String>, name: String, body: String, keyword: String, cx: &mut Context<Self>) {
+    fn open_snippet_form(
+        &mut self,
+        id: Option<String>,
+        name: String,
+        body: String,
+        keyword: String,
+        snippet_format: xcast_core::SnippetFormat,
+        cx: &mut Context<Self>,
+    ) {
         let editing = id.is_some();
+        let tags_csv = id
+            .as_deref()
+            .and_then(|id| self.content_tags.get(id))
+            .map(|tags| tags.join(", "))
+            .unwrap_or_default();
         self.set_host_form(HostForm::Snippet(id), Mode::ExtensionView {
             title: i18n::text(if editing { "Edit Snippet" } else { "Create Snippet" }),
             view: serde_json::json!({"kind":"form", "xcastSnippet":true, "fields":[
                 {"id":"name", "kind":"textfield", "title":i18n::text("Name"), "value":name},
                 {"id":"body", "kind":"textarea", "title":i18n::text("Text"), "value":body},
-                {"id":"keyword", "kind":"textfield", "title":i18n::text("Keyword"), "value":keyword}
+                {"id":"keyword", "kind":"textfield", "title":i18n::text("Keyword"), "value":keyword},
+                {"id":"tags", "kind":"textfield", "title":i18n::text("Tags"), "value":tags_csv, "placeholder":i18n::text("work, dev, template")},
+                {
+                    "id":"format",
+                    "kind":"dropdown",
+                    "title":i18n::text("Format"),
+                    "value":snippet_format.as_str(),
+                    "options":[
+                        {"value":"plain", "title":i18n::text("Plain Text")},
+                        {"value":"markdown", "title":i18n::text("Markdown")},
+                        {"value":"html", "title":i18n::text("HTML")}
+                    ]
+                }
             ], "actions":[{"id":"save", "title":i18n::text("Save Snippet")}]}),
         }, &name, "Name", cx);
         self.selected = usize::from(editing);
@@ -7338,6 +8896,2012 @@ impl Launcher {
             });
         }
         self.status = None;
+    }
+
+    fn open_content_tags_form(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        let tags = self
+            .content_tags
+            .get(&entry.id)
+            .map(|items| items.join(", "))
+            .unwrap_or_default();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::ContentTags(entry.id),
+            Mode::ExtensionView {
+                title: i18n::text(&format!("Edit Tags · {}", entry.title)),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [{
+                        "id": "tags",
+                        "kind": "textfield",
+                        "title": i18n::text("Tags"),
+                        "value": tags,
+                        "placeholder": i18n::text("Comma-separated tags (e.g. work, docs)"),
+                    }],
+                    "actions": [{"id":"save","title":i18n::text("Save Tags")}],
+                }),
+            },
+            &tags,
+            "Comma-separated tags",
+            cx,
+        );
+    }
+
+    fn open_tag_browser(&mut self, selected_tag: Option<&str>, cx: &mut Context<Self>) {
+        let entries = self.store.list().unwrap_or_default();
+        let all_tags = self.store.all_content_tags().unwrap_or_default();
+        self.content_tags = all_tags.clone();
+        if let Some(tag) = selected_tag {
+            let items = entries
+                .iter()
+                .filter(|entry| {
+                    matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet)
+                        && all_tags
+                            .get(&entry.id)
+                            .is_some_and(|tags| tags.iter().any(|t| t == tag))
+                })
+                .map(|entry| {
+                    let entry_val = serde_json::to_value(entry).unwrap_or_default();
+                    let kind_label = if entry.kind == EntryKind::Snippet {
+                        "Snippet"
+                    } else {
+                        "Quicklink"
+                    };
+                    serde_json::json!({
+                        "id": entry.id,
+                        "title": i18n::entry_title(entry),
+                        "subtitle": i18n::entry_subtitle(entry),
+                        "accessories": [{"text": i18n::text(kind_label)}],
+                        "entry": entry_val,
+                        "actions": [
+                            {"id":"open","title":launcher_primary_action(entry.kind)},
+                            {"id":"edit_tags","title":i18n::text("Edit Tags…")}
+                        ],
+                    })
+                })
+                .collect::<Vec<_>>();
+            self.set_mode(
+                Mode::ExtensionView {
+                    title: format!("#{tag}"),
+                    view: serde_json::json!({
+                        "kind": "list",
+                        "xcastTagBrowser": "items",
+                        "tag": tag,
+                        "items": items,
+                        "empty": i18n::text("No items with this tag"),
+                    }),
+                },
+                "",
+                "Search tagged items",
+                cx,
+            );
+            return;
+        }
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        for entry in &entries {
+            if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
+                if let Some(tags) = all_tags.get(&entry.id) {
+                    for tag in tags {
+                        *counts.entry(tag.clone()).or_default() += 1;
+                    }
+                }
+            }
+        }
+        let items = counts
+            .into_iter()
+            .map(|(tag, count)| {
+                serde_json::json!({
+                    "id": tag,
+                    "title": format!("#{tag}"),
+                    "subtitle": i18n::text(&format!("{count} items")),
+                    "keywords": [tag],
+                    "actions": [{"id":"open","title":i18n::text("Browse Tagged Items")}],
+                })
+            })
+            .collect::<Vec<_>>();
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Filter by Tag"),
+                view: serde_json::json!({
+                    "kind": "list",
+                    "xcastTagBrowser": "tags",
+                    "items": items,
+                    "empty": i18n::text("No tagged snippets or quicklinks yet. Use Edit Tags… on any snippet or quicklink."),
+                }),
+            },
+            "",
+            "Search tags",
+            cx,
+        );
+    }
+
+    fn open_themes_view(&mut self, cx: &mut Context<Self>) {
+        let active = cx.try_global::<theme::Theme>().and_then(|t| t.custom.clone());
+        let presets = theme::CustomTheme::presets();
+        let default_base = presets
+            .first()
+            .cloned()
+            .expect("built-in custom theme presets are non-empty");
+        let theme_actions = |include_export: bool| {
+            let mut list = vec![
+                serde_json::json!({"id":"apply", "title":i18n::text("Apply Theme")}),
+                serde_json::json!({"id":"customize", "title":i18n::text("Customize Colors…")}),
+            ];
+            if include_export {
+                list.push(serde_json::json!({"id":"export", "title":i18n::text("Export Theme JSON…")}));
+            }
+            list.extend([
+                serde_json::json!({"id":"import", "title":i18n::text("Import Theme JSON…")}),
+                serde_json::json!({"id":"reset", "title":i18n::text("Reset to Default Appearance")}),
+            ]);
+            list
+        };
+        let mut items = vec![serde_json::json!({
+            "id": "default",
+            "title": i18n::text("Default Appearance"),
+            "subtitle": i18n::text(if active.is_none() {
+                "Active · follows General Appearance setting"
+            } else {
+                "Use General Appearance Light / Dark setting"
+            }),
+            "preset": default_base.clone(),
+            "actions": theme_actions(false),
+        })];
+        if let Some(custom) = active.as_ref().filter(|c| !presets.iter().any(|p| p == *c)) {
+            items.push(serde_json::json!({
+                "id": "active-custom",
+                "title": custom.name,
+                "subtitle": i18n::text("Active custom theme"),
+                "preset": custom,
+                "actions": theme_actions(true),
+            }));
+        }
+        for preset in presets {
+            let is_active = active.as_ref() == Some(&preset);
+            let subtitle = match (preset.dark, is_active) {
+                (true, true) => "Dark preset · Active",
+                (true, false) => "Dark preset",
+                (false, true) => "Light preset · Active",
+                (false, false) => "Light preset",
+            };
+            items.push(serde_json::json!({
+                "id": format!("preset:{}", preset.name),
+                "title": preset.name,
+                "subtitle": i18n::text(subtitle),
+                "preset": preset,
+                "actions": theme_actions(true),
+            }));
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Themes"),
+                view: serde_json::json!({
+                    "kind": "list",
+                    "xcastThemes": true,
+                    "items": items,
+                }),
+            },
+            "",
+            "Search themes",
+            cx,
+        );
+    }
+
+    fn open_custom_theme_form(&mut self, base: theme::CustomTheme, cx: &mut Context<Self>) {
+        let mode_value = if base.dark { "dark" } else { "light" };
+        let name = base.name.clone();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::CustomTheme,
+            Mode::ExtensionView {
+                title: i18n::text("Customize Theme Colors"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [
+                        {"id":"name", "kind":"textfield", "title":i18n::text("Theme Name"), "value":name},
+                        {"id":"mode", "kind":"dropdown", "title":i18n::text("Base Mode"), "value":mode_value, "options":[
+                            {"value":"dark", "title":i18n::text("Dark")},
+                            {"value":"light", "title":i18n::text("Light")}
+                        ]},
+                        {"id":"background", "kind":"textfield", "title":i18n::text("Background Color"), "value":base.background},
+                        {"id":"surface", "kind":"textfield", "title":i18n::text("Surface Color"), "value":base.surface},
+                        {"id":"text", "kind":"textfield", "title":i18n::text("Text Color"), "value":base.text},
+                        {"id":"muted", "kind":"textfield", "title":i18n::text("Muted Text Color"), "value":base.muted},
+                        {"id":"accent", "kind":"textfield", "title":i18n::text("Accent Color"), "value":base.accent},
+                        {"id":"danger", "kind":"textfield", "title":i18n::text("Danger Color"), "value":base.danger}
+                    ],
+                    "actions": [{"id":"save", "title":i18n::text("Apply Custom Theme")}],
+                }),
+            },
+            &base.name,
+            "Theme name",
+            cx,
+        );
+    }
+
+    fn open_theme_path_form(
+        &mut self,
+        import: bool,
+        export_theme: Option<theme::CustomTheme>,
+        cx: &mut Context<Self>,
+    ) {
+        let default_path = xcast_core::default_db_path()
+            .with_file_name("xcast-theme.json")
+            .to_string_lossy()
+            .into_owned();
+        let (form, title, action_title) = if import {
+            (
+                HostForm::ThemeImport,
+                i18n::text("Import Theme JSON"),
+                i18n::text("Import & Apply Theme"),
+            )
+        } else {
+            let theme = export_theme.unwrap_or_else(|| {
+                theme::CustomTheme::presets()
+                    .into_iter()
+                    .next()
+                    .expect("preset exists")
+            });
+            (
+                HostForm::ThemeExport(theme),
+                i18n::text("Export Theme JSON"),
+                i18n::text("Export Theme"),
+            )
+        };
+        self.selected = 0;
+        self.set_host_form(
+            form,
+            Mode::ExtensionView {
+                title,
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [{
+                        "id": "path",
+                        "kind": "textfield",
+                        "title": i18n::text("JSON File Path"),
+                        "value": default_path,
+                        "placeholder": "/path/to/xcast-theme.json",
+                    }],
+                    "actions": [{"id":"save", "title":action_title}],
+                }),
+            },
+            &default_path,
+            "/path/to/xcast-theme.json",
+            cx,
+        );
+    }
+
+    fn backup_form_fields(default_path: &str, import: bool) -> serde_json::Value {
+        serde_json::json!([
+            {
+                "id": "path",
+                "kind": "textfield",
+                "title": i18n::text("Backup File Path"),
+                "value": default_path,
+                "placeholder": "/path/to/xcast-backup.json",
+            },
+            {"id":"snippets", "kind":"checkbox", "title":i18n::text("Include Snippets"), "label":i18n::text("Snippets, keywords, and tags"), "value":true},
+            {"id":"quicklinks", "kind":"checkbox", "title":i18n::text("Include Quicklinks"), "label":i18n::text("Quicklinks, metadata, and tags"), "value":true},
+            {"id":"notes", "kind":"checkbox", "title":i18n::text("Include Notes"), "label":i18n::text("Saved Markdown notes"), "value":true},
+            {"id":"preferences", "kind":"checkbox", "title":i18n::text("Include Command Preferences"), "label":i18n::text("Aliases and global shortcuts"), "value":true},
+            {"id":"favorites", "kind":"checkbox", "title":i18n::text("Include Favorites"), "label":i18n::text("Pinned root search favorites"), "value":true},
+            {
+                "id": "privacy",
+                "kind": "description",
+                "title": i18n::text("Privacy Boundary"),
+                "text": i18n::text(if import {
+                    "Only selected snippets, quicklinks, notes, command preferences, and favorites are restored. Secrets, API keys, clipboard history, and AI history are ignored."
+                } else {
+                    "Only selected local items are exported. Secrets, API keys, cloud/OAuth tokens, clipboard history, and AI conversation history are never included."
+                }),
+            }
+        ])
+    }
+
+    fn open_window_gaps_form(&mut self, cx: &mut Context<Self>) {
+        let outer = self.window_gaps.outer.to_string();
+        let inner = self.window_gaps.inner.to_string();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::WindowGaps,
+            Mode::ExtensionView {
+                title: i18n::text("Window Gaps"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [
+                        {"id":"outer", "kind":"textfield", "title":i18n::text("Outer Gap (px)"), "value":outer, "placeholder":"0..64"},
+                        {"id":"inner", "kind":"textfield", "title":i18n::text("Inner Gap (px)"), "value":inner, "placeholder":"0..64"},
+                        {"kind":"description", "title":i18n::text("Spacing"), "text":i18n::text("Apply outer margins around displays and inner padding between adjacent tiled windows (0 to 64 px).")}
+                    ],
+                    "actions": [{"id":"save", "title":i18n::text("Save Window Gaps")}],
+                }),
+            },
+            &self.window_gaps.outer.to_string(),
+            "0..64",
+            cx,
+        );
+    }
+
+    fn open_window_switcher(&mut self, cx: &mut Context<Self>) {
+        let expected = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let empty_view = serde_json::json!({
+            "kind": "list",
+            "xcastWindowSwitcher": true,
+            "items": [],
+            "empty": i18n::text("Loading open windows…"),
+            "actions": [{"id":"refresh", "title":i18n::text("Refresh Window List")}],
+        });
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Switch Windows"),
+                view: empty_view,
+            },
+            "",
+            "Search open windows by title or application",
+            cx,
+        );
+        self.status = Some(i18n::text("Loading open windows…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async {
+                    let (windows, desktops) = window_workflows::list_windows_and_desktops()?;
+                    let active_desktops = window_workflows::usable_active_desktops(&desktops);
+                    let items = windows
+                        .into_iter()
+                        .map(|window| {
+                            let title = if window.title.is_empty() {
+                                window.app_name.clone()
+                            } else {
+                                window.title.clone()
+                            };
+                            let display_num = active_desktops
+                                .iter()
+                                .position(|d| d.id == window.desktop_id)
+                                .map(|idx| idx + 1)
+                                .unwrap_or(1);
+                            let bounds_label = match window.bounds {
+                                Some(rect) => format!("{}×{}", rect.width.round() as i64, rect.height.round() as i64),
+                                None => i18n::text("Fullscreen"),
+                            };
+                            let display_text = i18n::text(&format!("Display {display_num} · {bounds_label}"));
+                            let subtitle = if window.app_name.is_empty() {
+                                display_text
+                            } else {
+                                format!("{} · {display_text}", window.app_name)
+                            };
+                            let icon_path = (!window.app_path.is_empty())
+                                .then(|| resolve_file_icon(&window.app_path))
+                                .flatten()
+                                .or_else(|| resolve_quicklink_icon(Some("app-window-16")));
+                            serde_json::json!({
+                                "id": window.id,
+                                "windowId": window.id,
+                                "title": title,
+                                "subtitle": subtitle,
+                                "keywords": [window.app_name, window.bundle_id, window.title],
+                                "icon_path": icon_path,
+                                "actions": [
+                                    {"id": "focus", "title": i18n::text("Switch to Window")},
+                                    {"id": "tile:xcast:win-left-half", "title": i18n::text("Window: Left Half")},
+                                    {"id": "tile:xcast:win-right-half", "title": i18n::text("Window: Right Half")},
+                                    {"id": "tile:xcast:win-maximize", "title": i18n::text("Window: Maximize")},
+                                    {"id": "tile:xcast:win-center", "title": i18n::text("Window: Center")},
+                                    {"id": "tile:xcast:win-next-display", "title": i18n::text("Window: Next Display")},
+                                    {"id": "refresh", "title": i18n::text("Refresh Window List")},
+                                ],
+                            })
+                        })
+                        .collect::<Vec<_>>();
+                    Ok::<_, anyhow::Error>(items)
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if launcher.script_generation.load(Ordering::Relaxed) != expected
+                    || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastWindowSwitcher"] == true)
+                {
+                    return;
+                }
+                match result {
+                    Ok(items) => {
+                        launcher.status = None;
+                        let query = launcher.extension_query.clone();
+                        let mut view = serde_json::json!({
+                            "kind": "list",
+                            "xcastWindowSwitcher": true,
+                            "items": items,
+                            "empty": i18n::text("No open windows found"),
+                            "actions": [{"id":"refresh", "title":i18n::text("Refresh Window List")}],
+                        });
+                        if !query.is_empty() {
+                            crate::saas_ui::filter(&mut view, &query);
+                        }
+                        let count = view["items"].as_array().map_or(0, Vec::len);
+                        launcher.selected = launcher.selected.min(count.saturating_sub(1));
+                        launcher.mode = Mode::ExtensionView {
+                            title: i18n::text("Switch Windows"),
+                            view,
+                        };
+                    }
+                    Err(error) => {
+                        launcher.status = Some(i18n::text(&window_workflows::format_window_error(error)));
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            view["empty"] = i18n::text("Unable to inspect open windows").into();
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_window_layouts_view(&mut self, cx: &mut Context<Self>) {
+        match window_workflows::load_layouts_from(&window_workflows::layouts_path()) {
+            Ok(layouts) => {
+                let mut items = Vec::new();
+                if layouts.is_empty() {
+                    items.push(serde_json::json!({
+                        "id": "__capture__",
+                        "title": i18n::text("Capture Current Layout…"),
+                        "subtitle": i18n::text("Save positions of visible windows across displays"),
+                        "keywords": ["capture", "save", "layout", "window"],
+                        "icon_path": resolve_quicklink_icon(Some("app-window-list-16")),
+                        "actions": [{"id": "capture", "title": i18n::text("Capture Current Layout…")}],
+                    }));
+                } else {
+                    for layout in layouts {
+                        let count = layout.slots.len();
+                        let apps = layout
+                            .slots
+                            .iter()
+                            .map(|slot| slot.app_name.as_str())
+                            .filter(|name| !name.is_empty())
+                            .collect::<HashSet<_>>()
+                            .into_iter()
+                            .take(4)
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        let count_label = i18n::text(&format!("{count} windows"));
+                        let subtitle = if apps.is_empty() {
+                            count_label
+                        } else {
+                            format!("{count_label} · {apps}")
+                        };
+                        items.push(serde_json::json!({
+                            "id": layout.id,
+                            "title": layout.name,
+                            "subtitle": subtitle,
+                            "keywords": [layout.name, apps],
+                            "icon_path": resolve_quicklink_icon(Some("app-window-list-16")),
+                            "layout": layout,
+                            "actions": [
+                                {"id": "apply", "title": i18n::text("Apply Layout")},
+                                {"id": "capture", "title": i18n::text("Capture Current Layout…")},
+                                {"id": "delete", "title": i18n::text("Delete Layout")},
+                            ],
+                        }));
+                    }
+                }
+                self.set_mode(
+                    Mode::ExtensionView {
+                        title: i18n::text("Window Layouts"),
+                        view: serde_json::json!({
+                            "kind": "list",
+                            "xcastWindowLayouts": true,
+                            "items": items,
+                            "empty": i18n::text("No matching window layouts"),
+                            "actions": [{"id":"capture", "title":i18n::text("Capture Current Layout…")}],
+                        }),
+                    },
+                    "",
+                    "Search saved window layouts",
+                    cx,
+                );
+            }
+            Err(error) => {
+                self.status = Some(i18n::text(&window_workflows::format_window_error(error)));
+            }
+        }
+    }
+
+    fn open_capture_layout_form(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::CaptureWindowLayout,
+            Mode::ExtensionView {
+                title: i18n::text("Capture Window Layout"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [
+                        {"id":"name", "kind":"textfield", "title":i18n::text("Layout Name"), "value":"", "placeholder":i18n::text("Coding, Writing, Meetings")},
+                        {"kind":"description", "title":i18n::text("Captured Scope"), "text":i18n::text("Saves relative window sizes and positions across active displays for multi-app replay.")}
+                    ],
+                    "actions": [{"id":"save", "title":i18n::text("Capture & Save Layout")}],
+                }),
+            },
+            "",
+            "Coding, Writing, Meetings",
+            cx,
+        );
+    }
+
+    fn apply_window_action<F>(&mut self, hide_on_success: bool, action: F, cx: &mut Context<Self>)
+    where
+        F: FnOnce() -> Result<String> + Send + 'static,
+    {
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { action() }).await;
+            let _ = this.update(cx, |launcher, cx| {
+                match result {
+                    Ok(message) => {
+                        let translated = i18n::text(&message);
+                        launcher.status = Some(translated.clone());
+                        if hide_on_success {
+                            launcher.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                            cx.hide();
+                        }
+                        launcher.show_notification(serde_json::json!({"type":"hud", "title":translated}), cx);
+                    }
+                    Err(error) => {
+                        launcher.status = Some(i18n::text(&window_workflows::format_window_error(error)));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn run_window_preset(&mut self, preset: window_workflows::WindowPreset, cx: &mut Context<Self>) {
+        let undo = self.window_undo.clone();
+        let gaps = self.window_gaps;
+        self.apply_window_action(
+            true,
+            move || window_workflows::apply_preset(preset, gaps, &undo),
+            cx,
+        );
+    }
+
+    fn run_window_restore(&mut self, cx: &mut Context<Self>) {
+        let undo = self.window_undo.clone();
+        self.apply_window_action(true, move || window_workflows::restore_window(&undo), cx);
+    }
+
+    fn open_notes_window(
+        &mut self,
+        select_id: Option<String>,
+        create_new: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(handle) = self.notes_window {
+            if handle
+                .update(cx, |win, window, cx| {
+                    win.select_or_create(select_id.as_deref(), create_new, window, cx);
+                    window.activate_window();
+                    cx.activate(true);
+                })
+                .is_ok()
+            {
+                return;
+            }
+            self.notes_window = None;
+        }
+        match notes_window::NotesWindow::open(cx, self.notes_revision.clone(), select_id, create_new)
+        {
+            Ok(handle) => {
+                self.notes_window = Some(handle);
+                cx.activate(true);
+            }
+            Err(error) => {
+                self.status = Some(i18n::text(&format!("Failed to open Notes: {error}")));
+            }
+        }
+    }
+
+    fn open_ai_chat_window(
+        &mut self,
+        select_id: Option<String>,
+        handoff_chat: Option<ai_history::Conversation>,
+        initial_prompt: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.ai_history.is_private() {
+            let _ = self.ai_history.save(&ai_history::path());
+        }
+        if let Some(handle) = self.ai_chat_window {
+            if handle
+                .update(cx, |win, window, cx| {
+                    win.select_or_handoff(
+                        select_id.as_deref(),
+                        handoff_chat.clone(),
+                        initial_prompt.as_deref(),
+                        window,
+                        cx,
+                    );
+                    window.activate_window();
+                    cx.activate(true);
+                })
+                .is_ok()
+            {
+                return;
+            }
+            self.ai_chat_window = None;
+        }
+        match ai_chat_window::AiChatWindow::open(
+            cx,
+            self.ai_chat_revision.clone(),
+            self.ai_chat_hud.clone(),
+            select_id,
+            handoff_chat,
+            initial_prompt,
+        ) {
+            Ok(handle) => {
+                self.ai_chat_window = Some(handle);
+                cx.activate(true);
+            }
+            Err(error) => {
+                self.status = Some(i18n::text(&format!("Failed to open AI Chat: {error}")));
+            }
+        }
+    }
+
+    fn open_ai_history_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Conversations"),
+                view: ai_views::list_filtered(&self.ai_history, self.ai_history_filter, query),
+            },
+            query,
+            "Search conversations…",
+            cx,
+        );
+    }
+
+    fn open_ai_library_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        match xcast_core::ai_commands::load_all_commands() {
+            Ok(commands) => {
+                self.set_mode(
+                    Mode::ExtensionView {
+                        title: i18n::text("Saved AI Commands"),
+                        view: ai_views::commands_list(&commands, query),
+                    },
+                    query,
+                    "Search saved AI commands",
+                    cx,
+                );
+            }
+            Err(error) => {
+                self.status = Some(error.to_string());
+                cx.notify();
+            }
+        }
+    }
+
+    fn open_ai_profiles_view(&mut self, cx: &mut Context<Self>) {
+        let catalog = core_ai::load_profiles().unwrap_or_default();
+        let legacy = core_ai::load().ok().filter(|s| !s.base_url.trim().is_empty());
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("AI Providers & Models"),
+                view: ai_views::profiles_list(&catalog, legacy.as_ref()),
+            },
+            "",
+            "Filter AI providers",
+            cx,
+        );
+    }
+
+    fn open_ai_command_editor(
+        &mut self,
+        existing: Option<&xcast_core::ai_commands::AiCommand>,
+        cx: &mut Context<Self>,
+    ) {
+        let editing_id = existing.map(|c| c.id.clone());
+        self.set_host_form(
+            HostForm::AiCommandEditor(editing_id),
+            Mode::ExtensionView {
+                title: i18n::text(if existing.is_some() {
+                    "Edit Saved AI Command"
+                } else {
+                    "New Saved AI Command"
+                }),
+                view: ai_views::command_form(existing),
+            },
+            "",
+            "",
+            cx,
+        );
+    }
+
+    fn open_ai_profile_editor(
+        &mut self,
+        existing: Option<&core_ai::ProviderProfile>,
+        cx: &mut Context<Self>,
+    ) {
+        let editing_id = existing.map(|p| p.id.clone());
+        self.set_host_form(
+            HostForm::AiProfileEditor(editing_id),
+            Mode::ExtensionView {
+                title: i18n::text(if existing.is_some() {
+                    "Edit AI Profile"
+                } else {
+                    "New AI Profile"
+                }),
+                view: ai_views::profile_form(existing),
+            },
+            "",
+            "",
+            cx,
+        );
+    }
+
+    fn open_ai_chat_for_workspace(
+        &mut self,
+        agent_id: Option<String>,
+        project_id: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_ai_chat_window(None, None, None, cx);
+        if let Some(handle) = self.ai_chat_window {
+            let _ = handle.update(cx, |win, window, cx| {
+                win.select_workspace(agent_id, project_id, window, cx);
+                window.activate_window();
+                cx.activate(true);
+            });
+        }
+    }
+
+    fn open_mcp_servers_view(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let db_path = default_db_path();
+        let data = db_path.parent().context("XCast data directory")?;
+        let servers = mcp::load_all_servers(data)?;
+        let approvals = mcp::load_approvals().unwrap_or_default();
+        self.extension_depth = 1;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("MCP Servers"),
+                view: ai_views::mcp_servers_view(&servers, &approvals),
+            },
+            "",
+            "Filter MCP servers",
+            cx,
+        );
+        Ok(())
+    }
+
+    fn open_mcp_tools_view(
+        &mut self,
+        server_name: &str,
+        tools: &[mcp::McpToolInfo],
+        cx: &mut Context<Self>,
+    ) {
+        let approvals = mcp::load_approvals().unwrap_or_default();
+        self.set_mode(
+            Mode::ExtensionView {
+                title: format!("{}: {server_name}", i18n::text("MCP Tools")),
+                view: ai_views::mcp_tools_list(server_name, tools, &approvals),
+            },
+            "",
+            "Filter MCP tools",
+            cx,
+        );
+    }
+
+    fn open_ai_agents_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let agents =
+            ai_workspace::load_all_agents().unwrap_or_else(|_| ai_workspace::builtin_agents());
+        let mut view = ai_views::agents_list(&agents);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("AI Agents"),
+                view,
+            },
+            query,
+            "Filter AI agents",
+            cx,
+        );
+    }
+
+    fn open_ai_projects_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let projects = ai_workspace::load_projects().unwrap_or_default();
+        let mut view = ai_views::projects_list(&projects);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("AI Projects"),
+                view,
+            },
+            query,
+            "Filter AI projects",
+            cx,
+        );
+    }
+
+    fn open_ai_memory_view(&mut self, cx: &mut Context<Self>) {
+        let store = ai_workspace::load_memory().unwrap_or_default();
+        let title = if store.enabled {
+            format!("{} · {}", i18n::text("AI Memory & Personalization"), i18n::text("Enabled"))
+        } else {
+            format!("{} · {}", i18n::text("AI Memory & Personalization"), i18n::text("Disabled"))
+        };
+        self.set_mode(
+            Mode::ExtensionView {
+                title,
+                view: ai_views::memory_list(&store),
+            },
+            "",
+            "Filter AI memories",
+            cx,
+        );
+    }
+
+    fn open_ai_skills_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let skills = ai_workspace::discover_skills().unwrap_or_default();
+        let mut view = ai_views::skills_list(&skills, &ai_workspace::skills_dir());
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("AI Skills"),
+                view,
+            },
+            query,
+            "Filter AI skills",
+            cx,
+        );
+    }
+
+    fn open_ai_automations_view(&mut self, cx: &mut Context<Self>) {
+        let automations = ai_workspace::load_automations().unwrap_or_default();
+        let runs = ai_workspace::load_automation_runs().unwrap_or_default();
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("AI Automations"),
+                view: ai_views::automations_list(&automations, &runs),
+            },
+            "",
+            "Filter AI automations",
+            cx,
+        );
+    }
+
+    fn open_ai_automation_runs_view(&mut self, cx: &mut Context<Self>) {
+        let runs = ai_workspace::load_automation_runs().unwrap_or_default();
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Automation Run History"),
+                view: ai_views::automation_runs_list(&runs),
+            },
+            "",
+            "Filter automation runs",
+            cx,
+        );
+    }
+
+    fn open_games_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let catalog = xcast_core::games::discover_games();
+        let items = catalog
+            .games
+            .iter()
+            .map(|g| {
+                let state = if g.available {
+                    g.install_dir
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| i18n::text("Ready"))
+                } else {
+                    g.unavailable_reason
+                        .clone()
+                        .unwrap_or_else(|| i18n::text("Drive or folder unavailable"))
+                };
+                let mut actions = vec![serde_json::json!({"id": "launch-game", "title": i18n::text("Launch Game")})];
+                if let Some(dir) = &g.install_dir {
+                    if dir.is_dir() {
+                        actions.push(serde_json::json!({"id": "reveal-game", "title": i18n::text("Reveal Install Folder")}));
+                    }
+                }
+                actions.push(serde_json::json!({"id": "copy-game-uri", "title": i18n::text("Copy Launch URI")}));
+                actions.push(serde_json::json!({"id": "refresh-games", "title": i18n::text("Refresh Game Library")}));
+                serde_json::json!({
+                    "id": g.id,
+                    "title": g.title,
+                    "subtitle": format!("{} · {state}", g.launcher.label()),
+                    "launchUri": g.launch_uri,
+                    "installDir": g.install_dir.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                    "available": g.available,
+                    "unavailableReason": g.unavailable_reason,
+                    "keywords": [g.title, g.launcher.label(), g.app_id],
+                    "actions": actions
+                })
+            })
+            .collect::<Vec<_>>();
+        let unavailable_note = if catalog.unavailable_libraries.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "{}: {}",
+                i18n::text("Unavailable library drives"),
+                catalog
+                    .unavailable_libraries
+                    .iter()
+                    .map(|l| l.path.display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        };
+        let mut view = serde_json::json!({
+            "kind": "list",
+            "xcastGames": true,
+            "items": items,
+            "empty": unavailable_note.clone().unwrap_or_else(|| i18n::text("No Steam, Epic, Heroic or Lutris games found")),
+            "actions": [
+                {"id": "refresh-games", "title": i18n::text("Refresh Game Library")}
+            ]
+        });
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        if let Some(note) = unavailable_note {
+            self.status = Some(note);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Games"),
+                view,
+            },
+            query,
+            "Search installed games",
+            cx,
+        );
+    }
+
+    fn open_translator_view(&mut self, cx: &mut Context<Self>) {
+        let view = p1_views::translator_form(
+            &self.translator_source,
+            &self.translator_target,
+            &self.translator_input,
+            &self.translator_result,
+        );
+        let initial = self.translator_input.clone();
+        self.selected = 2;
+        self.set_host_form(
+            HostForm::Translator,
+            Mode::ExtensionView {
+                title: i18n::text("Translator"),
+                view,
+            },
+            &initial,
+            "Enter text to translate",
+            cx,
+        );
+        self.show_selected_form_field(cx);
+    }
+
+    fn open_contacts_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let q = query.trim().to_owned();
+        self.status = Some(i18n::text("Loading macOS Contacts…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Contacts"),
+                view: p1_views::contacts_view(&[]),
+            },
+            &q,
+            "Search contacts by name",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::contacts_search(&q) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastContacts"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(records) => {
+                        let cur_q = launcher.input.read(cx).text().to_owned();
+                        let mut v = p1_views::contacts_view(&records);
+                        if !cur_q.trim().is_empty() {
+                            crate::saas_ui::filter(&mut v, &cur_q);
+                        }
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = v;
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => {
+                        launcher.status = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_calendar_view(&mut self, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Loading macOS Calendar…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("My Schedule"),
+                view: p1_views::calendar_view(&[]),
+            },
+            "",
+            "Filter upcoming events",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::calendar_upcoming(14) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastCalendar"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(events) => {
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = p1_views::calendar_view(&events);
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => {
+                        launcher.status = Some(err.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_screenshots_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let items = screenshots::list_screenshots(100);
+        let mut view = p1_views::screenshots_view(&items);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Search Screenshots"),
+                view,
+            },
+            query,
+            "Filter screenshots",
+            cx,
+        );
+    }
+
+    fn paste_latest_screenshot(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let latest = screenshots::list_screenshots(1)
+            .into_iter()
+            .next()
+            .context("No screenshots found")?;
+        let target = clipboard::require_paste_target()?;
+        let path_s = latest.path.display().to_string();
+        let name = latest.name.clone();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    clipboard::request(&serde_json::json!({"method": "write", "file": path_s}))?;
+                    clipboard::paste_to_captured_target(target)
+                })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match res {
+                    Ok(()) => {
+                        let msg = format!("{}: {name}", i18n::text("Pasted latest screenshot"));
+                        launcher.status = Some(msg.clone());
+                        launcher.show_notification(serde_json::json!({"type": "hud", "title": msg}), cx);
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        Ok(())
+    }
+
+    fn open_camera_view(&mut self, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Detecting cameras…"));
+        let prefs = native_apple::CameraPreferences::load_from(&native_apple::CameraPreferences::default_path())
+            .unwrap_or_default();
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Open Camera"),
+                view: p1_views::cameras_view(&[], &prefs),
+            },
+            "",
+            "Filter cameras",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::cameras_list() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastCameras"] == true) {
+                    return;
+                }
+                let prefs = native_apple::CameraPreferences::load_from(&native_apple::CameraPreferences::default_path())
+                    .unwrap_or_default();
+                match res {
+                    Ok(devices) => {
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = p1_views::cameras_view(&devices, &prefs);
+                        }
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_auto_quit_view(&mut self, cx: &mut Context<Self>) {
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Auto Quit Applications"),
+                view: p1_views::auto_quit_view(&self.auto_quit_config),
+            },
+            "",
+            "Filter auto-quit rules",
+            cx,
+        );
+    }
+
+    fn open_hyper_key_view(&mut self, cx: &mut Context<Self>) {
+        let cfg = hyper_key::HyperKeyConfig::load_from(&hyper_key::HyperKeyConfig::default_path())
+            .unwrap_or_default();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::HyperKey,
+            Mode::ExtensionView {
+                title: i18n::text("Hyper Key"),
+                view: p1_views::hyper_key_form(&cfg),
+            },
+            "",
+            "",
+            cx,
+        );
+    }
+
+    fn open_quicklink_library_view(&mut self, query: &str, cx: &mut Context<Self>) {
+        let presets = xcast_core::quicklink_library::search_presets(query);
+        let mut view = p1_views::quicklink_library_view(&presets);
+        if !query.trim().is_empty() {
+            crate::saas_ui::filter(&mut view, query);
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Quicklink Library"),
+                view,
+            },
+            query,
+            "Filter quicklink presets",
+            cx,
+        );
+    }
+
+    fn open_quicklink_from_active_tab(&mut self, cx: &mut Context<Self>) {
+        if !browser_bridge::available() {
+            self.status = Some(i18n::text("Connect the XCast Chromium extension first to autofill active tab Quicklinks"));
+            return;
+        }
+        self.status = Some(i18n::text("Reading active browser tab…"));
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { browser_bridge::request("get_tabs", &serde_json::json!({})) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| match res {
+                Ok(val) => {
+                    let active = val
+                        .as_array()
+                        .and_then(|tabs| tabs.iter().find(|t| t["active"] == true).or_else(|| tabs.first()));
+                    if let Some(tab) = active {
+                        let url = tab["url"].as_str().unwrap_or("").to_owned();
+                        let title = tab["title"].as_str().unwrap_or("Quicklink").to_owned();
+                        if !url.is_empty() {
+                            launcher.begin_create_prefilled(EntryKind::Quicklink, title, url, cx);
+                            return;
+                        }
+                    }
+                    launcher.status = Some(i18n::text("No active browser tab URL found"));
+                    cx.notify();
+                }
+                Err(err) => {
+                    launcher.status = Some(format!("{}: {err}", i18n::text("Browser bridge error")));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn open_backup_schedule_view(&mut self, cx: &mut Context<Self>) {
+        let cfg = xcast_core::BackupScheduleConfig::load_from(&xcast_core::BackupScheduleConfig::default_path())
+            .unwrap_or_default();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::BackupSchedule,
+            Mode::ExtensionView {
+                title: i18n::text("Scheduled Backups"),
+                view: p1_views::backup_schedule_form(&cfg),
+            },
+            "",
+            "",
+            cx,
+        );
+    }
+
+    fn open_online_calculator_view(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::OnlineCalculator,
+            Mode::ExtensionView {
+                title: i18n::text("Online Calculator Settings"),
+                view: p1_views::online_calculator_form(&self.online_calc_settings),
+            },
+            "",
+            "",
+            cx,
+        );
+    }
+
+    fn open_dictation_view(&mut self, cx: &mut Context<Self>) {
+        let settings = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+        let history = xcast_core::dictation::load_dictation_history().unwrap_or_default();
+        let audio_inputs = native_apple::audio_inputs().unwrap_or_default();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::Dictation,
+            Mode::ExtensionView {
+                title: i18n::text("Dictate"),
+                view: p1_views::dictation_view(&settings, &history, &audio_inputs, &self.dictation_preview),
+            },
+            "",
+            "",
+            cx,
+        );
+    }
+
+    fn open_image_generation_view(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::ImageGeneration,
+            Mode::ExtensionView {
+                title: i18n::text("Generate Image"),
+                view: p1_views::image_generation_form(self.last_generated_image_path.as_deref()),
+            },
+            "",
+            "Describe the image to generate…",
+            cx,
+        );
+    }
+
+    fn open_cli_providers_view(&mut self, cx: &mut Context<Self>) {
+        let statuses = xcast_core::ai_cli_providers::detect_cli_providers();
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("CLI AI Providers"),
+                view: p1_views::cli_providers_view(&statuses),
+            },
+            "",
+            "Filter CLI providers",
+            cx,
+        );
+    }
+
+    fn refresh_automation_view_if_open(&mut self) {
+        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+            if view["xcastAiAutomations"] == true {
+                let automations = ai_workspace::load_automations().unwrap_or_default();
+                let runs = ai_workspace::load_automation_runs().unwrap_or_default();
+                *view = ai_views::automations_list(&automations, &runs);
+            }
+        }
+    }
+
+    fn record_automation_conversation(
+        &mut self,
+        automation: &ai_workspace::AiAutomation,
+        settings: &core_ai::Settings,
+        reasoning_effort: &str,
+        docs: &[core_ai::Document],
+        reply: &str,
+        records: Vec<mcp::ToolCallRecord>,
+    ) -> Option<String> {
+        if self.ai_history.is_private() {
+            return None;
+        }
+        let existing_cid = match &automation.delivery {
+            ai_workspace::AutomationDelivery::ExistingConversation { conversation_id }
+                if self.ai_history.get(conversation_id).is_ok() =>
+            {
+                Some(conversation_id.clone())
+            }
+            _ => None,
+        };
+        let cid = if let Some(cid) = existing_cid {
+            cid
+        } else {
+            let cid = self
+                .ai_history
+                .start_provider(settings, automation.allow_tools, docs.to_vec())
+                .ok()?;
+            if let Ok(chat) = self.ai_history.get_mut(&cid) {
+                chat.title = format!("[Automation] {}", automation.name);
+                chat.agent_id = automation.agent_id.clone().unwrap_or_default();
+                chat.project_id = automation.project_id.clone().unwrap_or_default();
+                chat.reasoning_effort = reasoning_effort.to_owned();
+            }
+            cid
+        };
+        self.ai_history.send(&cid, &automation.prompt).ok()?;
+        if !reply.is_empty() {
+            let _ = self.ai_history.append(&cid, reply);
+        }
+        if !records.is_empty() {
+            let _ = self.ai_history.append_tool_calls(&cid, records);
+        }
+        if self.ai_history.save(&ai_history::path()).is_ok() {
+            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+        }
+        Some(cid)
+    }
+
+    fn poll_due_automations(&mut self, cx: &mut Context<Self>) {
+        if self.ai_automation_inflight.load(Ordering::Relaxed) {
+            return;
+        }
+        if let Some(next) = self.ai_automation_queue.pop_front() {
+            self.start_automation_execution(next, false, cx);
+            return;
+        }
+        if self.ai_automation_last_check.elapsed() < Duration::from_secs(15) {
+            return;
+        }
+        self.ai_automation_last_check = std::time::Instant::now();
+        if let Ok(due) = ai_workspace::claim_due_automations(ai_history::unix_now()) {
+            self.ai_automation_queue.extend(due);
+            if let Some(next) = self.ai_automation_queue.pop_front() {
+                self.start_automation_execution(next, false, cx);
+            }
+        }
+    }
+
+    fn start_automation_execution(
+        &mut self,
+        automation: ai_workspace::AiAutomation,
+        _manual: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai_automation_inflight.store(true, Ordering::Relaxed);
+        let started_at_unix = ai_history::unix_now();
+        let (settings, active_profile) = match core_ai::resolve_active_settings() {
+            Ok((settings, profile)) => (settings, profile),
+            Err(error) => {
+                let err_msg = error.to_string();
+                let _ = ai_workspace::record_automation_run(ai_workspace::AutomationRunRecord {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    automation_id: automation.id.clone(),
+                    automation_name: automation.name.clone(),
+                    started_at_unix,
+                    finished_at_unix: started_at_unix,
+                    success: false,
+                    conversation_id: None,
+                    summary: String::new(),
+                    error: Some(err_msg.clone()),
+                });
+                self.ai_automation_inflight.store(false, Ordering::Relaxed);
+                self.status = Some(format!("{}: {err_msg}", automation.name));
+                self.refresh_automation_view_if_open();
+                cx.notify();
+                if let Some(next) = self.ai_automation_queue.pop_front() {
+                    self.start_automation_execution(next, false, cx);
+                }
+                return;
+            }
+        };
+
+        let agents =
+            ai_workspace::load_all_agents().unwrap_or_else(|_| ai_workspace::builtin_agents());
+        let projects = ai_workspace::load_projects().unwrap_or_default();
+        let project = automation
+            .project_id
+            .as_deref()
+            .and_then(|pid| projects.iter().find(|p| p.id == pid));
+        let resolved_agent_id = automation
+            .agent_id
+            .as_deref()
+            .or_else(|| project.and_then(|p| p.agent_id.as_deref()));
+        let agent = resolved_agent_id.and_then(|aid| agents.iter().find(|a| a.id == aid));
+        let memory = ai_workspace::load_memory().unwrap_or_default();
+        let skills = ai_workspace::discover_skills().unwrap_or_default();
+        let data_dir = default_db_path()
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let servers = mcp::load_all_servers(&data_dir).unwrap_or_default();
+        let approvals = mcp::load_approvals().unwrap_or_default();
+        let workspace = ai_views::compose_workspace_context(
+            agent,
+            project,
+            &memory,
+            &skills,
+            &automation.prompt,
+            &[],
+            &servers,
+            &approvals,
+            self.ai_history.is_private(),
+            automation.allow_tools && automation.allow_web_fetch,
+        );
+
+        let allow_tools = automation.allow_tools;
+        let reasoning_effort = agent
+            .map(|a| a.reasoning_effort)
+            .or_else(|| active_profile.as_ref().map(|p| p.default_reasoning))
+            .unwrap_or(core_ai::ReasoningEffort::Off);
+        let reasoning_str = reasoning_effort.as_str().to_owned();
+
+        let (existing_cid, mut request_messages, compacted_summary) = match &automation.delivery {
+            ai_workspace::AutomationDelivery::ExistingConversation { conversation_id } => {
+                if let Ok(chat) = self.ai_history.get(conversation_id) {
+                    (
+                        Some(conversation_id.clone()),
+                        chat.messages.clone(),
+                        (!chat.compacted_summary.trim().is_empty())
+                            .then(|| chat.compacted_summary.clone()),
+                    )
+                } else {
+                    (None, Vec::new(), None)
+                }
+            }
+            ai_workspace::AutomationDelivery::NewConversation => (None, Vec::new(), None),
+        };
+        request_messages.push(ai_history::Message {
+            role: "user".into(),
+            content: automation.prompt.clone(),
+        });
+
+        let search_pool = if allow_tools {
+            self.ai_history.search_sources(existing_cid.as_deref())
+        } else {
+            Vec::new()
+        };
+        let tool_log = Arc::new(Mutex::new(Vec::<mcp::ToolCallRecord>::new()));
+        let options = core_ai::RunOptions {
+            reasoning_effort,
+            compacted_summary,
+            search_pool,
+            system_instructions: workspace.system_instructions,
+            allow_web_fetch: allow_tools
+                && (automation.allow_web_fetch || workspace.allow_web_fetch),
+            mcp_tools: if allow_tools {
+                workspace.active_mcp_tools
+            } else {
+                Vec::new()
+            },
+            tool_log: Some(tool_log.clone()),
+            ..core_ai::RunOptions::default()
+        };
+
+        let docs_for_run = workspace.documents.clone();
+        let docs_for_history = workspace.documents;
+        let settings_for_run = settings.clone();
+        let shared_sources_label = i18n::text("Shared Sources");
+        let read_only_tool_label = i18n::text("Read-only Tool");
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(String, Vec<mcp::ToolCallRecord>)>>();
+
+        self.status = Some(format!(
+            "{}: {}",
+            i18n::text("Running automation…"),
+            automation.name
+        ));
+        cx.notify();
+
+        std::thread::spawn(move || {
+            let mut reply = String::new();
+            let result = core_ai::run_with_options(
+                &settings_for_run,
+                &request_messages,
+                &docs_for_run,
+                allow_tools,
+                &options,
+                &core_ai::RunLabels {
+                    shared_sources: &shared_sources_label,
+                    read_only_tool: &read_only_tool_label,
+                },
+                || true,
+                |chunk| {
+                    reply.push_str(chunk);
+                    Ok(())
+                },
+            );
+            let records = tool_log
+                .lock()
+                .map(|mut guard| std::mem::take(&mut *guard))
+                .unwrap_or_default();
+            let _ = tx.send(result.map(|_| (reply, records)));
+        });
+
+        cx.spawn(async move |this, cx| loop {
+            match rx.try_recv() {
+                Ok(result) => {
+                    let finished_at_unix = ai_history::unix_now();
+                    let _ = this.update(cx, |launcher, cx| {
+                        let (success, conversation_id, summary, error) = match result {
+                            Ok((reply, records)) => {
+                                let cid = launcher.record_automation_conversation(
+                                    &automation,
+                                    &settings,
+                                    &reasoning_str,
+                                    &docs_for_history,
+                                    &reply,
+                                    records,
+                                );
+                                (true, cid, truncate_summary(&reply, 160), None)
+                            }
+                            Err(err) => (false, None, String::new(), Some(err.to_string())),
+                        };
+                        let _ = ai_workspace::record_automation_run(
+                            ai_workspace::AutomationRunRecord {
+                                id: uuid::Uuid::new_v4().to_string(),
+                                automation_id: automation.id.clone(),
+                                automation_name: automation.name.clone(),
+                                started_at_unix,
+                                finished_at_unix,
+                                success,
+                                conversation_id,
+                                summary,
+                                error: error.clone(),
+                            },
+                        );
+                        launcher
+                            .ai_automation_inflight
+                            .store(false, Ordering::Relaxed);
+                        launcher.refresh_automation_view_if_open();
+                        let title = if success {
+                            format!(
+                                "{}: {}",
+                                i18n::text("Automation completed"),
+                                automation.name
+                            )
+                        } else {
+                            format!(
+                                "{}: {} — {}",
+                                i18n::text("Automation failed"),
+                                automation.name,
+                                error.as_deref().unwrap_or("")
+                            )
+                        };
+                        launcher.status = Some(title.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type":"hud","title":title}),
+                            cx,
+                        );
+                        cx.notify();
+                        if let Some(next) = launcher.ai_automation_queue.pop_front() {
+                            launcher.start_automation_execution(next, false, cx);
+                        }
+                    });
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    let finished_at_unix = ai_history::unix_now();
+                    let _ = this.update(cx, |launcher, cx| {
+                        let err = i18n::text("Automation worker disconnected");
+                        let _ = ai_workspace::record_automation_run(
+                            ai_workspace::AutomationRunRecord {
+                                id: uuid::Uuid::new_v4().to_string(),
+                                automation_id: automation.id.clone(),
+                                automation_name: automation.name.clone(),
+                                started_at_unix,
+                                finished_at_unix,
+                                success: false,
+                                conversation_id: None,
+                                summary: String::new(),
+                                error: Some(err.clone()),
+                            },
+                        );
+                        launcher
+                            .ai_automation_inflight
+                            .store(false, Ordering::Relaxed);
+                        launcher.refresh_automation_view_if_open();
+                        launcher.status = Some(err);
+                        cx.notify();
+                        if let Some(next) = launcher.ai_automation_queue.pop_front() {
+                            launcher.start_automation_execution(next, false, cx);
+                        }
+                    });
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    Timer::after(Duration::from_millis(100)).await;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn open_focus_start_form(&mut self, from_status: bool, cx: &mut Context<Self>) {
+        let mut fields = vec![
+            serde_json::json!({
+                "id": "goal",
+                "kind": "textfield",
+                "title": i18n::text("Goal"),
+                "value": "",
+                "placeholder": i18n::text("Deep Work, Writing, Coding"),
+            }),
+            serde_json::json!({
+                "id": "duration",
+                "kind": "dropdown",
+                "title": i18n::text("Duration"),
+                "value": "25m",
+                "options": [
+                    {"value": "15m", "title": i18n::text("15 minutes")},
+                    {"value": "25m", "title": i18n::text("25 minutes")},
+                    {"value": "45m", "title": i18n::text("45 minutes")},
+                    {"value": "1h", "title": i18n::text("1 hour")},
+                    {"value": "2h", "title": i18n::text("2 hours")},
+                    {"value": "4h", "title": i18n::text("4 hours")},
+                    {"value": "custom", "title": i18n::text("Custom duration")},
+                ],
+            }),
+            serde_json::json!({
+                "id": "custom_duration",
+                "kind": "textfield",
+                "title": i18n::text("Custom Duration"),
+                "value": "",
+                "placeholder": i18n::text("25m, 1h30m, or 45m"),
+            }),
+            serde_json::json!({
+                "id": "mode",
+                "kind": "dropdown",
+                "title": i18n::text("Rule Mode"),
+                "value": "block",
+                "options": [
+                    {"value": "block", "title": i18n::text("Block Distractions")},
+                    {"value": "allow", "title": i18n::text("Allow Only Listed")},
+                ],
+            }),
+        ];
+        for cat in xcast_core::focus::builtin_categories() {
+            let default_checked = matches!(cat.id, "social" | "video");
+            fields.push(serde_json::json!({
+                "id": format!("cat:{}", cat.id),
+                "kind": "checkbox",
+                "title": i18n::text(cat.name),
+                "label": cat.domains.iter().take(4).copied().collect::<Vec<_>>().join(", "),
+                "value": default_checked,
+            }));
+        }
+        fields.push(serde_json::json!({
+            "id": "apps",
+            "kind": "textfield",
+            "title": i18n::text("Apps (comma-separated)"),
+            "value": "",
+            "placeholder": "Slack, Music, com.apple.TV",
+        }));
+        fields.push(serde_json::json!({
+            "id": "domains",
+            "kind": "textfield",
+            "title": i18n::text("Websites (comma-separated)"),
+            "value": "",
+            "placeholder": "reddit.com, news.ycombinator.com",
+        }));
+        fields.push(serde_json::json!({
+            "id": "keep_awake",
+            "kind": "checkbox",
+            "title": i18n::text("Keep Awake"),
+            "label": i18n::text("Prevent display and system sleep during this session"),
+            "value": false,
+        }));
+        fields.push(serde_json::json!({
+            "kind": "description",
+            "title": i18n::text("Enforcement Scope"),
+            "text": i18n::text("Hides blocked apps, closes blocked browser tabs when the XCast browser extension is connected, and completes automatically across sleep."),
+        }));
+
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::FocusStart(from_status),
+            Mode::ExtensionView {
+                title: i18n::text("Start Focus Session"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": fields,
+                    "actions": [{"id": "start", "title": i18n::text("Start Focus Session")}],
+                }),
+            },
+            "",
+            "Deep Work, Writing, Coding",
+            cx,
+        );
+    }
+
+    fn open_focus_status_view(&mut self, cx: &mut Context<Self>) {
+        let now = xcast_core::focus::unix_now();
+        let mut items = Vec::new();
+        if let Some(session) = &self.focus_session {
+            let rem = keep_awake::format_remaining(Duration::from_secs(session.remaining_secs(now)));
+            let state_label = if session.is_paused() {
+                i18n::text(&format!("Paused · {rem} left"))
+            } else {
+                i18n::text(&format!("Active · {rem} remaining"))
+            };
+            let browser_note = if browser_bridge::available() {
+                i18n::text("Browser bridge connected")
+            } else {
+                i18n::text("Browser bridge disconnected (app blocking only)")
+            };
+            let summary = format!(
+                "{state_label} · {} · {} · {browser_note}",
+                xcast_core::focus::rule_summary(&session.rules),
+                i18n::text(&format!(
+                    "{} apps / {} sites blocked",
+                    session.blocked_app_events, session.blocked_site_events
+                )),
+            );
+            let pause_title = if session.is_paused() {
+                "Resume Focus Session"
+            } else {
+                "Pause Focus Session"
+            };
+            items.push(serde_json::json!({
+                "id": "toggle-pause",
+                "title": session.goal,
+                "subtitle": summary,
+                "keywords": ["focus", "active", "pause", "resume", session.goal],
+                "icon_path": resolve_quicklink_icon(Some("bulls-eye-16")),
+                "actions": [
+                    {"id": "toggle-pause", "title": i18n::text(pause_title)},
+                    {"id": "extend-15m", "title": i18n::text("Extend by 15 Minutes")},
+                    {"id": "stop", "title": i18n::text("Stop Focus Session")},
+                    {"id": "start", "title": i18n::text("Start New Focus Session…")},
+                ],
+            }));
+            items.push(serde_json::json!({
+                "id": "extend-15m",
+                "title": i18n::text("Extend by 15 Minutes"),
+                "subtitle": i18n::text("Add 15 minutes to the active Focus timer"),
+                "keywords": ["extend", "add", "time", "focus"],
+                "icon_path": resolve_quicklink_icon(Some("clock-16")),
+                "actions": [{"id": "extend-15m", "title": i18n::text("Extend by 15 Minutes")}],
+            }));
+            items.push(serde_json::json!({
+                "id": "stop",
+                "title": i18n::text("Stop Focus Session"),
+                "subtitle": i18n::text("Release rules and record session history"),
+                "keywords": ["stop", "end", "focus"],
+                "icon_path": resolve_quicklink_icon(Some("bulls-eye-missed-16")),
+                "actions": [{"id": "stop", "title": i18n::text("Stop Focus Session")}],
+            }));
+        } else {
+            items.push(serde_json::json!({
+                "id": "start",
+                "title": i18n::text("Start New Focus Session…"),
+                "subtitle": i18n::text("Block distracting apps and browser sites on a timer"),
+                "keywords": ["start", "new", "focus", "block"],
+                "icon_path": resolve_quicklink_icon(Some("bulls-eye-16")),
+                "actions": [{"id": "start", "title": i18n::text("Start New Focus Session…")}],
+            }));
+        }
+
+        let history = xcast_core::focus::load_history(&xcast_core::focus::history_path())
+            .unwrap_or_default();
+        for (idx, entry) in history.into_iter().take(20).enumerate() {
+            let status_label = i18n::text(if entry.completed { "Completed" } else { "Stopped" });
+            let duration = keep_awake::format_remaining(Duration::from_secs(entry.actual_secs));
+            let blocked = i18n::text(&format!(
+                "{} apps / {} sites blocked",
+                entry.blocked_app_events, entry.blocked_site_events
+            ));
+            items.push(serde_json::json!({
+                "id": format!("history:{idx}"),
+                "title": entry.goal,
+                "subtitle": format!("{status_label} · {duration} · {blocked}"),
+                "keywords": [entry.goal, status_label],
+                "icon_path": resolve_quicklink_icon(Some("check-circle-16")),
+                "actions": [{"id": "start", "title": i18n::text("Start New Focus Session…")}],
+            }));
+        }
+
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Focus"),
+                view: serde_json::json!({
+                    "kind": "list",
+                    "xcastFocusStatus": true,
+                    "items": items,
+                    "empty": i18n::text("No focus sessions recorded yet"),
+                    "actions": [{"id": "start", "title": i18n::text("Start New Focus Session…")}],
+                }),
+            },
+            "",
+            "Search Focus status and history",
+            cx,
+        );
+    }
+
+    fn start_focus_session(
+        &mut self,
+        mut session: xcast_core::focus::FocusSession,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        if let Some(prev) = self.focus_session.take() {
+            let _ = xcast_core::focus::record_history(
+                &xcast_core::focus::history_path(),
+                prev.into_history_entry(xcast_core::focus::unix_now(), false),
+            );
+            if self.focus_owns_keep_awake {
+                self.keep_awake.stop();
+                self.focus_owns_keep_awake = false;
+            }
+        }
+        let hidden = focus_enforcer::enforce_apps(&session.rules, std::process::id() as i32);
+        if !hidden.is_empty() {
+            session.blocked_app_events += hidden.len() as u64;
+        }
+        session.save_to(&xcast_core::focus::session_path())?;
+        if session.keep_awake && self.keep_awake.start(keep_awake::DurationSpec::Indefinite).is_ok() {
+            self.focus_owns_keep_awake = true;
+        }
+        let rem = keep_awake::format_remaining(Duration::from_secs(session.planned_secs));
+        let hud = i18n::text(&format!("Focus started · {} ({rem})", session.goal));
+        self.focus_session = Some(session);
+        self.focus_notified_apps.clear();
+        self.focus_last_enforce = std::time::Instant::now();
+        self.status = Some(hud.clone());
+        self.show_notification(serde_json::json!({"type":"hud", "title":hud}), cx);
+        Ok(())
+    }
+
+    fn finish_focus_session(&mut self, completed: bool, cx: &mut Context<Self>) {
+        let Some(session) = self.focus_session.take() else {
+            return;
+        };
+        let _ = xcast_core::focus::FocusSession::clear_file(&xcast_core::focus::session_path());
+        let _ = xcast_core::focus::record_history(
+            &xcast_core::focus::history_path(),
+            session.into_history_entry(xcast_core::focus::unix_now(), completed),
+        );
+        if self.focus_owns_keep_awake {
+            self.keep_awake.stop();
+            self.focus_owns_keep_awake = false;
+        }
+        self.focus_notified_apps.clear();
+        let msg = i18n::text(if completed {
+            "Focus session completed"
+        } else {
+            "Focus session stopped"
+        });
+        self.status = Some(msg.clone());
+        self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+        if matches!(self.mode, Mode::Search) {
+            self.refresh();
+        }
+        cx.notify();
+    }
+
+    fn toggle_focus_pause(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let now = xcast_core::focus::unix_now();
+        let Some(session) = self.focus_session.as_mut() else {
+            bail!("Focus session is not active");
+        };
+        let paused = if session.is_paused() {
+            session.resume(now)?;
+            if session.keep_awake && self.keep_awake.start(keep_awake::DurationSpec::Indefinite).is_ok() {
+                self.focus_owns_keep_awake = true;
+            }
+            false
+        } else {
+            session.pause(now)?;
+            if self.focus_owns_keep_awake {
+                self.keep_awake.stop();
+                self.focus_owns_keep_awake = false;
+            }
+            true
+        };
+        session.save_to(&xcast_core::focus::session_path())?;
+        if !paused {
+            let rules = session.rules.clone();
+            let hidden = focus_enforcer::enforce_apps(&rules, std::process::id() as i32);
+            if !hidden.is_empty() {
+                if let Some(session) = self.focus_session.as_mut() {
+                    session.blocked_app_events += hidden.len() as u64;
+                    let _ = session.save_to(&xcast_core::focus::session_path());
+                }
+            }
+        }
+        let msg = i18n::text(if paused {
+            "Focus session paused"
+        } else {
+            "Focus session resumed"
+        });
+        self.status = Some(msg.clone());
+        self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+        Ok(())
+    }
+
+    fn extend_focus_15m(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let now = xcast_core::focus::unix_now();
+        let Some(session) = self.focus_session.as_mut() else {
+            bail!("Focus session is not active");
+        };
+        session.extend(15 * 60, now);
+        session.save_to(&xcast_core::focus::session_path())?;
+        let msg = i18n::text("Extended Focus session by 15 minutes");
+        self.status = Some(msg.clone());
+        self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+        Ok(())
+    }
+
+    fn open_backup_export_form(&mut self, cx: &mut Context<Self>) {
+        let default_path = xcast_core::default_db_path()
+            .with_file_name("xcast-backup.json")
+            .to_string_lossy()
+            .into_owned();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::BackupExport,
+            Mode::ExtensionView {
+                title: i18n::text("Export Local Backup"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": Self::backup_form_fields(&default_path, false),
+                    "actions": [{"id":"save", "title":i18n::text("Export Backup")}],
+                }),
+            },
+            &default_path,
+            "/path/to/xcast-backup.json",
+            cx,
+        );
+    }
+
+    fn open_backup_import_form(&mut self, cx: &mut Context<Self>) {
+        let default_path = xcast_core::default_db_path()
+            .with_file_name("xcast-backup.json")
+            .to_string_lossy()
+            .into_owned();
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::BackupImport,
+            Mode::ExtensionView {
+                title: i18n::text("Import Local Backup"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": Self::backup_form_fields(&default_path, true),
+                    "actions": [{"id":"review", "title":i18n::text("Review Backup…")}],
+                }),
+            },
+            &default_path,
+            "/path/to/xcast-backup.json",
+            cx,
+        );
     }
 
     fn begin_edit(&mut self, cx: &mut Context<Self>) {
@@ -7352,10 +10916,21 @@ impl Launcher {
             match self.store.content_document(&entry.id).and_then(|document| {
                 let document = document.context("Snippet not found")?;
                 let inactive = crate::sharing::keyword_inactive(&self.store, &document)?;
-                Ok((document.metadata.snippet_keyword, inactive))
+                Ok((
+                    document.metadata.snippet_keyword,
+                    document.metadata.snippet_format,
+                    inactive,
+                ))
             }) {
-                Ok((keyword, inactive)) => {
-                    self.open_snippet_form(Some(entry.id), entry.title, entry.target, keyword, cx);
+                Ok((keyword, snippet_format, inactive)) => {
+                    self.open_snippet_form(
+                        Some(entry.id),
+                        entry.title,
+                        entry.target,
+                        keyword,
+                        snippet_format,
+                        cx,
+                    );
                     if inactive {
                         self.status = Some("Keyword inactive because it is already in use · Choose another keyword".into());
                     }
@@ -7523,7 +11098,7 @@ impl Launcher {
         action_selection: usize,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        if self.action_panel_open && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) {
+        if self.action_panel_open && matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) {
             return self.submit_launcher_action(action_selection, cx);
         }
         if self.form_date_action_blocked(cx) {
@@ -7731,15 +11306,217 @@ impl Launcher {
                 }
                 if let Some(HostForm::Snippet(id)) = &self.host_form {
                     let field = |index: usize| if self.selected == index { raw_value.as_str() } else { view["fields"][index]["value"].as_str().unwrap_or("") };
-                    let name = field(0).trim();
-                    let body = field(1);
-                    let keyword = field(2);
+                    let name = field(0).trim().to_owned();
+                    let body = field(1).to_owned();
+                    let keyword = field(2).to_owned();
+                    let tags = xcast_core::parse_tags_csv(field(3))?;
+                    let snippet_format = xcast_core::SnippetFormat::parse_str(
+                        view["fields"][4]["value"].as_str().unwrap_or("plain"),
+                    );
                     if name.is_empty() { bail!("Name is required"); }
                     if body.trim().is_empty() { bail!("Value is required"); }
                     let id = id.clone().unwrap_or_else(new_emoji_snippet_id);
-                    self.store.upsert_snippet_with_keyword(&Entry { id, kind: EntryKind::Snippet, title: name.to_owned(), subtitle: "Copy snippet".into(), target: body.to_owned() }, keyword)?;
+                    let doc = xcast_core::ContentDocument {
+                        entry: Entry {
+                            id: id.clone(),
+                            kind: EntryKind::Snippet,
+                            title: name,
+                            subtitle: "Copy snippet".into(),
+                            target: body,
+                        },
+                        metadata: xcast_core::ContentMetadata {
+                            tags,
+                            snippet_keyword: keyword,
+                            snippet_format,
+                        },
+                    };
+                    self.store.upsert_content_document(&doc)?;
                     if self.emoji_snippet_return.is_some() { self.return_to_emoji_snippet_parent(cx); }
                     else { self.set_mode(Mode::Search, "", "Search apps and commands", cx); self.refresh(); }
+                    return Ok(());
+                }
+                if let Some(HostForm::ContentTags(id)) = &self.host_form {
+                    let id = id.clone();
+                    let tags = xcast_core::parse_tags_csv(&raw_value)?;
+                    self.store.set_content_tags(&id, &tags)?;
+                    self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                    self.refresh();
+                    self.status = Some(crate::i18n::text("Tags updated"));
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::CustomTheme)) {
+                    let field = |index: usize| {
+                        if self.selected == index {
+                            raw_value.as_str()
+                        } else {
+                            view["fields"][index]["value"].as_str().unwrap_or("")
+                        }
+                    };
+                    let custom = theme::CustomTheme {
+                        name: field(0).trim().to_owned(),
+                        dark: field(1) != "light",
+                        background: field(2).trim().to_owned(),
+                        surface: field(3).trim().to_owned(),
+                        text: field(4).trim().to_owned(),
+                        muted: field(5).trim().to_owned(),
+                        accent: field(6).trim().to_owned(),
+                        danger: field(7).trim().to_owned(),
+                    };
+                    custom.validate()?;
+                    theme::CustomTheme::save_active(Some(&custom))?;
+                    cx.global_mut::<theme::Theme>().custom = Some(custom);
+                    cx.refresh_windows();
+                    self.open_themes_view(cx);
+                    self.status = Some(crate::i18n::text("Custom theme applied"));
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::ThemeImport)) {
+                    let path = expand_home_path(raw_value.trim())?;
+                    let custom = theme::CustomTheme::import_json(&path)?;
+                    theme::CustomTheme::save_active(Some(&custom))?;
+                    cx.global_mut::<theme::Theme>().custom = Some(custom);
+                    cx.refresh_windows();
+                    self.open_themes_view(cx);
+                    self.status = Some(crate::i18n::text("Custom theme imported and applied"));
+                    return Ok(());
+                }
+                if let Some(HostForm::ThemeExport(theme)) = &self.host_form {
+                    let theme = theme.clone();
+                    let path = expand_home_path(raw_value.trim())?;
+                    theme.export_json(&path)?;
+                    self.open_themes_view(cx);
+                    self.status = Some(crate::i18n::text(&format!(
+                        "Theme exported to {}",
+                        path.display()
+                    )));
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::BackupExport | HostForm::BackupImport)) {
+                    let export = matches!(self.host_form, Some(HostForm::BackupExport));
+                    let path_text = if self.selected == 0 {
+                        raw_value.trim().to_owned()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").trim().to_owned()
+                    };
+                    let path = expand_home_path(&path_text)?;
+                    let selection = xcast_core::BackupSelection {
+                        snippets: view["fields"][1]["value"].as_bool().unwrap_or(true),
+                        quicklinks: view["fields"][2]["value"].as_bool().unwrap_or(true),
+                        notes: view["fields"][3]["value"].as_bool().unwrap_or(true),
+                        launcher_preferences: view["fields"][4]["value"].as_bool().unwrap_or(true),
+                        favorites: view["fields"][5]["value"].as_bool().unwrap_or(true),
+                    };
+                    anyhow::ensure!(
+                        selection.any_selected(),
+                        "Select at least one backup category"
+                    );
+                    if export {
+                        let doc = self.store.export_backup(&selection)?;
+                        xcast_core::write_backup_file(&doc, &path)?;
+                        let count = doc.documents.len()
+                            + doc.launcher_preferences.len()
+                            + doc.favorites.len();
+                        if self.settings_parent.is_some() {
+                            self.return_to_settings(cx);
+                        } else {
+                            self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                        }
+                        self.status = Some(i18n::text(&format!(
+                            "Exported {count} items to {}",
+                            path.display()
+                        )));
+                        return Ok(());
+                    }
+                    let doc = xcast_core::read_backup_file(&path)?;
+                    let snippet_count = doc.documents.iter().filter(|d| d.entry.kind == EntryKind::Snippet && selection.snippets).count();
+                    let quicklink_count = doc.documents.iter().filter(|d| d.entry.kind == EntryKind::Quicklink && selection.quicklinks).count();
+                    let note_count = doc.documents.iter().filter(|d| d.entry.kind == EntryKind::Note && selection.notes).count();
+                    let pref_count = if selection.launcher_preferences { doc.launcher_preferences.len() } else { 0 };
+                    let fav_count = if selection.favorites { doc.favorites.len() } else { 0 };
+                    let markdown = format!(
+                        "# {}\n\n- **{}:** {}\n- **{}:** {}\n- **{}:** {}\n- **{}:** {}\n- **{}:** {}\n- **{}:** {}\n\n{}",
+                        i18n::text("Review Local Backup"),
+                        i18n::text("File"),
+                        path.display(),
+                        i18n::text("Snippets"),
+                        snippet_count,
+                        i18n::text("Quicklinks"),
+                        quicklink_count,
+                        i18n::text("Notes"),
+                        note_count,
+                        i18n::text("Command Preferences"),
+                        pref_count,
+                        i18n::text("Favorites"),
+                        fav_count,
+                        i18n::text("Selected local items will be restored. Secrets, clipboard history, and AI history are never overwritten.")
+                    );
+                    self.selected = 0;
+                    self.set_host_form(
+                        HostForm::BackupImportConfirm { doc, selection },
+                        Mode::ExtensionView {
+                            title: i18n::text("Review Local Backup"),
+                            view: serde_json::json!({
+                                "kind": "detail",
+                                "xcastBackupImportReview": true,
+                                "markdown": markdown,
+                                "actions": [
+                                    {"id":"confirm", "title":i18n::text("Confirm Restore")},
+                                    {"id":"cancel", "title":i18n::text("Cancel")}
+                                ],
+                            }),
+                        },
+                        "",
+                        "Escape to cancel",
+                        cx,
+                    );
+                    return Ok(());
+                }
+                if let Some(HostForm::BackupImportConfirm { doc, selection }) = &self.host_form {
+                    let cancel = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        == Some("cancel");
+                    if cancel {
+                        self.navigate_back(cx);
+                        return Ok(());
+                    }
+                    let doc = doc.clone();
+                    let selection = *selection;
+                    let summary = self.store.restore_backup(&doc, &selection)?;
+                    self.launcher_preferences = self.store.launcher_preferences()?;
+                    self.launcher_usage = self.store.launcher_usage()?;
+                    self.content_tags = self.store.all_content_tags()?;
+                    self.refresh();
+                    let expander_err = self
+                        .text_expander
+                        .sync(&self.store, &Self::expansion_data())
+                        .err();
+                    if self.settings_parent.is_some() {
+                        self.return_to_settings(cx);
+                    } else {
+                        self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                    }
+                    let mut msg = i18n::text(&format!(
+                        "Restored {} snippets, {} quicklinks, {} notes, {} preferences, {} favorites",
+                        summary.snippets,
+                        summary.quicklinks,
+                        summary.notes,
+                        summary.launcher_preferences,
+                        summary.favorites
+                    ));
+                    if summary.deferred_keywords > 0 {
+                        msg.push_str(&format!(
+                            " · {}",
+                            i18n::text(&format!(
+                                "{} snippet keywords deferred due to collision",
+                                summary.deferred_keywords
+                            ))
+                        ));
+                    }
+                    if let Some(error) = expander_err {
+                        msg.push_str(&format!(" ({error})"));
+                    }
+                    self.status = Some(msg);
                     return Ok(());
                 }
                 if let Some(HostForm::EmojiKeywords { query, target }) = &self.host_form {
@@ -7755,6 +11532,347 @@ impl Launcher {
                         self.emoji_preferences_error = None;
                     }
                     self.return_to_emoji(&query, &target, cx);
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::RunCommand)) {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|value| value["id"].as_str())
+                        .unwrap_or("run")
+                        .to_owned();
+                    if action == "cancel" {
+                        self.navigate_back(cx);
+                        return Ok(());
+                    }
+                    let target_text = if self.selected == 0 {
+                        raw_value
+                    } else {
+                        view["fields"][0]["value"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_owned()
+                    };
+                    let home = std::env::var_os("HOME").map(PathBuf::from);
+                    let target = run_command::classify(&target_text, home.as_deref())?;
+                    match target {
+                        run_command::Target::Path(_) | run_command::Target::Url(_) => {
+                            self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                            self.refresh();
+                            self.status = Some(i18n::text("Opening target…"));
+                            cx.spawn(async move |this, cx| {
+                                let result = cx
+                                    .background_executor()
+                                    .spawn(async move { run_command::open_target(&target) })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match result {
+                                        Ok(message) => {
+                                            let translated = i18n::text(&message);
+                                            launcher.status = Some(translated.clone());
+                                            launcher.show_notification(
+                                                serde_json::json!({"type":"hud", "title":translated}),
+                                                cx,
+                                            );
+                                        }
+                                        Err(error) => {
+                                            launcher.status =
+                                                Some(i18n::text(&format!("Run failed: {error}")));
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                        run_command::Target::Shell(cmd) => {
+                            let window = cx
+                                .active_window()
+                                .context("No window available for command confirmation")?;
+                            let prompt_title = i18n::text("Run Shell Command?");
+                            let message = i18n::text(&format!(
+                                "Run this command with /bin/sh -c?\n\n{cmd}\n\nIt runs with your user permissions and can read or modify local files."
+                            ));
+                            let confirm = i18n::text("Run Command");
+                            let cancel = i18n::text("Cancel");
+                            cx.spawn(async move |this, cx| {
+                                let Ok(answer) = cx.update_window(window, |_, window, cx| {
+                                    window.prompt(
+                                        PromptLevel::Warning,
+                                        &prompt_title,
+                                        Some(&message),
+                                        &[PromptButton::ok(confirm), PromptButton::cancel(cancel)],
+                                        cx,
+                                    )
+                                }) else {
+                                    return;
+                                };
+                                if answer.await != Ok(0) {
+                                    return;
+                                }
+                                let expected = match this.update(cx, |launcher, cx| {
+                                    let gen = launcher
+                                        .script_generation
+                                        .fetch_add(1, Ordering::Relaxed)
+                                        + 1;
+                                    launcher.status = Some(i18n::text("Running command…"));
+                                    cx.notify();
+                                    gen
+                                }) {
+                                    Ok(gen) => gen,
+                                    Err(_) => return,
+                                };
+                                let command_display = cmd.clone();
+                                let result = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        run_command::run_shell(
+                                            &cmd,
+                                            Duration::from_secs(15),
+                                            256 * 1024,
+                                        )
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    if launcher.script_generation.load(Ordering::Relaxed) != expected
+                                    {
+                                        return;
+                                    }
+                                    launcher.status = None;
+                                    match result {
+                                        Ok(output) => {
+                                            let markdown = run_command::format_output_markdown(
+                                                &command_display,
+                                                &output,
+                                            );
+                                            let raw_output =
+                                                run_command::combined_plain_output(&output);
+                                            launcher.extension_depth = 1;
+                                            launcher.set_mode(
+                                                Mode::ExtensionView {
+                                                    title: i18n::text("Run Command"),
+                                                    view: serde_json::json!({
+                                                        "kind": "detail",
+                                                        "xcastRunOutput": true,
+                                                        "rawOutput": raw_output,
+                                                        "markdown": markdown,
+                                                        "actions": [
+                                                            {"id":"copy_output", "title":crate::i18n::text("Copy Output")},
+                                                            {"id":"run_again", "title":crate::i18n::text("Run Another Command")}
+                                                        ]
+                                                    }),
+                                                },
+                                                "",
+                                                "Escape to return",
+                                                cx,
+                                            );
+                                        }
+                                        Err(error) => {
+                                            launcher.status =
+                                                Some(i18n::text(&format!("Run failed: {error}")));
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastRunOutput"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|value| value["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let raw_output = view["rawOutput"].as_str().unwrap_or("").to_owned();
+                    self.action_panel_open = false;
+                    self.action_selection = 0;
+                    match action.as_str() {
+                        "copy_output" => {
+                            if raw_output.is_empty() {
+                                self.status = Some(i18n::text("No output to copy"));
+                            } else {
+                                self.copy_text_to_clipboard(raw_output, "Copied to clipboard", cx);
+                            }
+                        }
+                        "run_again" => self.open_run_command(cx),
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::WindowGaps)) {
+                    let outer = if self.selected == 0 {
+                        raw_value.as_str()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("")
+                    };
+                    let inner = if self.selected == 1 {
+                        raw_value.as_str()
+                    } else {
+                        view["fields"][1]["value"].as_str().unwrap_or("")
+                    };
+                    let gaps = window_workflows::WindowGaps::parse_input(outer, inner)?;
+                    gaps.save_to(&window_workflows::WindowGaps::path())?;
+                    self.window_gaps = gaps;
+                    if self.settings_parent.is_some() {
+                        self.return_to_settings(cx);
+                    } else {
+                        self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                    }
+                    self.refresh();
+                    let message = i18n::text("Window gaps saved");
+                    self.status = Some(message.clone());
+                    self.show_notification(
+                        serde_json::json!({"type":"hud", "title":message}),
+                        cx,
+                    );
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::CaptureWindowLayout)) {
+                    let name = if self.selected == 0 {
+                        raw_value.trim().to_owned()
+                    } else {
+                        view["fields"][0]["value"]
+                            .as_str()
+                            .unwrap_or("")
+                            .trim()
+                            .to_owned()
+                    };
+                    anyhow::ensure!(!name.is_empty(), "Layout name is required");
+                    let expected = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                    self.status = Some(i18n::text("Capturing window layout…"));
+                    cx.spawn(async move |this, cx| {
+                        let result = cx
+                            .background_executor()
+                            .spawn(async move {
+                                window_workflows::capture_current_layout(
+                                    &name,
+                                    &window_workflows::layouts_path(),
+                                )
+                            })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            if launcher.script_generation.load(Ordering::Relaxed) != expected {
+                                return;
+                            }
+                            match result {
+                                Ok(layout) => {
+                                    launcher.host_form = None;
+                                    launcher.open_window_layouts_view(cx);
+                                    let count = layout.slots.len();
+                                    let name = layout.name;
+                                    launcher.status = Some(i18n::text(&format!(
+                                        "Saved layout \"{name}\" ({count} windows)"
+                                    )));
+                                }
+                                Err(error) => {
+                                    launcher.status = Some(i18n::text(
+                                        &window_workflows::format_window_error(error),
+                                    ));
+                                }
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::FocusStart(_))) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let goal = read_text(0);
+                    let preset = view["fields"][1]["value"].as_str().unwrap_or("25m");
+                    let custom = read_text(2);
+                    let raw_spec = if preset == "custom" || !custom.trim().is_empty() {
+                        if custom.trim().is_empty() {
+                            bail!("Enter a custom duration such as 25m or 1h30m");
+                        }
+                        custom
+                    } else {
+                        preset.to_owned()
+                    };
+                    let duration_secs = match keep_awake::parse_duration(&raw_spec)? {
+                        keep_awake::DurationSpec::Seconds(secs) => secs,
+                        keep_awake::DurationSpec::Indefinite => {
+                            bail!("Focus sessions require a finite duration (e.g. 25m or 1h)")
+                        }
+                    };
+                    let mode = match view["fields"][3]["value"].as_str() {
+                        Some("allow") => xcast_core::focus::FocusMode::Allow,
+                        _ => xcast_core::focus::FocusMode::Block,
+                    };
+                    let mut categories = Vec::new();
+                    for (offset, cat) in xcast_core::focus::builtin_categories().iter().enumerate() {
+                        if view["fields"][4 + offset]["value"] == true {
+                            categories.push(cat.id.to_owned());
+                        }
+                    }
+                    let apps_idx = 4 + xcast_core::focus::builtin_categories().len();
+                    let domains_idx = apps_idx + 1;
+                    let keep_awake_idx = apps_idx + 2;
+                    let rules = xcast_core::focus::FocusRuleSet {
+                        mode,
+                        categories,
+                        apps: xcast_core::focus::parse_csv_list(&read_text(apps_idx)),
+                        domains: xcast_core::focus::parse_csv_list(&read_text(domains_idx)),
+                    };
+                    let keep_awake_flag = view["fields"][keep_awake_idx]["value"] == true;
+                    let session = xcast_core::focus::FocusSession::start(
+                        &goal,
+                        duration_secs,
+                        rules,
+                        keep_awake_flag,
+                        xcast_core::focus::unix_now(),
+                    )?;
+                    self.start_focus_session(session, cx)?;
+                    self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                    self.refresh();
+                    cx.hide();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::KeepAwake)) {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|value| value["id"].as_str())
+                        .unwrap_or("start")
+                        .to_owned();
+                    let status_text = if action == "stop" {
+                        if self.keep_awake.stop() {
+                            i18n::text("Keep Awake stopped")
+                        } else {
+                            i18n::text("Keep Awake is not active")
+                        }
+                    } else {
+                        let preset = view["fields"][0]["value"].as_str().unwrap_or("30m");
+                        let custom = if self.selected == 1 {
+                            raw_value.as_str()
+                        } else {
+                            view["fields"][1]["value"].as_str().unwrap_or("")
+                        };
+                        let raw_spec = if preset == "custom" || !custom.trim().is_empty() {
+                            if custom.trim().is_empty() {
+                                bail!("Enter a custom duration such as 30m, 1h30m, or indefinite");
+                            }
+                            custom
+                        } else {
+                            preset
+                        };
+                        let spec = keep_awake::parse_duration(raw_spec)?;
+                        i18n::text(&self.keep_awake.start(spec)?)
+                    };
+                    self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+                    self.refresh();
+                    self.status = Some(status_text.clone());
+                    self.show_notification(
+                        serde_json::json!({"type":"hud", "title":status_text}),
+                        cx,
+                    );
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::Cloud)) {
@@ -7784,6 +11902,849 @@ impl Launcher {
                     self.return_to_settings(cx);
                     self.status = Some(crate::i18n::text("Preferences saved on this Mac").into());
                     cx.refresh_windows();
+                    return Ok(());
+                }
+                if let Some(HostForm::AiCommandEditor(editing_id)) = &self.host_form {
+                    let editing_id = editing_id.clone();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-cmd")
+                        .to_owned();
+                    if action_id == "back-ai-library" {
+                        self.open_ai_library_view("", cx);
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let cmd = xcast_core::ai_commands::AiCommand {
+                        id: editing_id.unwrap_or_else(|| format!("cmd-{}", uuid::Uuid::new_v4())),
+                        title: read_text(0).trim().to_owned(),
+                        subtitle: read_text(1).trim().to_owned(),
+                        prompt: read_text(2),
+                        model_override: None,
+                        reasoning_effort: core_ai::ReasoningEffort::parse_str(
+                            view["fields"][3]["value"].as_str().unwrap_or("off"),
+                        ),
+                        allow_tools: view["fields"][4]["value"] == true,
+                        builtin: false,
+                        updated_at_unix: xcast_core::ai_history::unix_now(),
+                    };
+                    xcast_core::ai_commands::upsert_command(cmd)?;
+                    self.open_ai_library_view("", cx);
+                    self.status = Some(i18n::text("Saved AI command"));
+                    return Ok(());
+                }
+                if let Some(HostForm::AiProfileEditor(editing_id)) = &self.host_form {
+                    let editing_id = editing_id.clone();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-profile")
+                        .to_owned();
+                    if action_id == "back-ai-profiles" {
+                        self.open_ai_profiles_view(cx);
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let id = editing_id
+                        .clone()
+                        .unwrap_or_else(|| format!("profile-{}", uuid::Uuid::new_v4()));
+                    let entered_key = read_text(4).trim().to_owned();
+                    let api_key = if entered_key.is_empty() {
+                        core_ai::load_profiles()
+                            .ok()
+                            .and_then(|cat| {
+                                editing_id
+                                    .as_deref()
+                                    .and_then(|eid| cat.profiles.into_iter().find(|p| p.id == eid))
+                            })
+                            .map(|p| p.api_key)
+                            .unwrap_or_default()
+                    } else {
+                        entered_key
+                    };
+                    let profile = core_ai::ProviderProfile {
+                        id,
+                        name: read_text(0).trim().to_owned(),
+                        protocol: view["fields"][1]["value"].as_str().unwrap_or("openai").to_owned(),
+                        base_url: read_text(2).trim().to_owned(),
+                        model: read_text(3).trim().to_owned(),
+                        api_key,
+                        fast_model: read_text(5).trim().to_owned(),
+                        reasoning_model: read_text(6).trim().to_owned(),
+                        default_reasoning: core_ai::ReasoningEffort::parse_str(
+                            view["fields"][7]["value"].as_str().unwrap_or("off"),
+                        ),
+                        context_window: None,
+                    };
+                    core_ai::upsert_profile(profile, true)?;
+                    self.open_ai_profiles_view(cx);
+                    self.status = Some(i18n::text("AI provider profile saved"));
+                    return Ok(());
+                }
+                if let Some(HostForm::McpServerEditor(is_http)) = &self.host_form {
+                    let is_http = *is_http;
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-mcp-server")
+                        .to_owned();
+                    if action_id == "back-mcp" {
+                        self.open_mcp_servers_view(cx)?;
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let name = read_text(0).trim().to_owned();
+                    let description = Some(read_text(4).trim().to_owned()).filter(|s| !s.is_empty());
+                    let server = if is_http {
+                        mcp::McpServerConfig {
+                            name,
+                            transport: view["fields"][1]["value"]
+                                .as_str()
+                                .unwrap_or("streamable_http")
+                                .to_owned(),
+                            command: None,
+                            args: Vec::new(),
+                            env: BTreeMap::new(),
+                            url: Some(read_text(2).trim().to_owned()),
+                            headers: parse_kv_pairs(&read_text(3))?,
+                            description,
+                            source: None,
+                        }
+                    } else {
+                        mcp::McpServerConfig {
+                            name,
+                            transport: "stdio".into(),
+                            command: Some(read_text(1).trim().to_owned()),
+                            args: read_text(2).split_whitespace().map(str::to_owned).collect(),
+                            env: parse_kv_pairs(&read_text(3))?,
+                            url: None,
+                            headers: BTreeMap::new(),
+                            description,
+                            source: None,
+                        }
+                    };
+                    mcp::upsert_user_server_at(&mcp::user_servers_path(), server)?;
+                    self.open_mcp_servers_view(cx)?;
+                    self.status = Some(i18n::text("MCP server saved"));
+                    return Ok(());
+                }
+                if let Some(HostForm::AiAgentEditor(editing_id)) = &self.host_form {
+                    let editing_id = editing_id.clone();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-agent")
+                        .to_owned();
+                    if action_id == "back-ai-agents" {
+                        self.open_ai_agents_view("", cx);
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let existing_agent = editing_id.as_deref().and_then(|eid| {
+                        ai_workspace::load_all_agents()
+                            .ok()?
+                            .into_iter()
+                            .find(|a| a.id == eid)
+                    });
+                    let agent = ai_workspace::AiAgent {
+                        id: editing_id.unwrap_or_else(|| format!("agent-{}", uuid::Uuid::new_v4())),
+                        name: read_text(0).trim().to_owned(),
+                        description: read_text(1).trim().to_owned(),
+                        instructions: read_text(2).trim().to_owned(),
+                        model_override: existing_agent.and_then(|a| a.model_override),
+                        reasoning_effort: core_ai::ReasoningEffort::parse_str(
+                            view["fields"][3]["value"].as_str().unwrap_or("off"),
+                        ),
+                        allow_builtin_tools: view["fields"][4]["value"] == true,
+                        allow_web_fetch: view["fields"][5]["value"] == true,
+                        allowed_mcp_servers: parse_csv_tokens(&read_text(7)),
+                        memory_enabled: view["fields"][6]["value"] != false,
+                        builtin: false,
+                        updated_at_unix: ai_history::unix_now(),
+                    };
+                    ai_workspace::upsert_agent(agent)?;
+                    self.open_ai_agents_view("", cx);
+                    self.status = Some(i18n::text("AI agent saved"));
+                    return Ok(());
+                }
+                if let Some(HostForm::AiProjectEditor(editing_id)) = &self.host_form {
+                    let editing_id = editing_id.clone();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-project")
+                        .to_owned();
+                    if action_id == "back-ai-projects" {
+                        self.open_ai_projects_view("", cx);
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let existing_project = editing_id.as_deref().and_then(|eid| {
+                        ai_workspace::load_projects()
+                            .ok()?
+                            .into_iter()
+                            .find(|p| p.id == eid)
+                    });
+                    let agent_val = view["fields"][3]["value"].as_str().unwrap_or("").trim();
+                    let project = ai_workspace::AiProject {
+                        id: editing_id
+                            .unwrap_or_else(|| format!("project-{}", uuid::Uuid::new_v4())),
+                        name: read_text(0).trim().to_owned(),
+                        description: read_text(1).trim().to_owned(),
+                        instructions: read_text(2).trim().to_owned(),
+                        model_override: existing_project
+                            .as_ref()
+                            .and_then(|p| p.model_override.clone()),
+                        agent_id: (!agent_val.is_empty()).then(|| agent_val.to_owned()),
+                        files: existing_project.map(|p| p.files).unwrap_or_default(),
+                        updated_at_unix: ai_history::unix_now(),
+                    };
+                    ai_workspace::upsert_project(project)?;
+                    self.open_ai_projects_view("", cx);
+                    self.status = Some(i18n::text("AI project saved"));
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::AiMemoryItemEditor)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-memory-item")
+                        .to_owned();
+                    if action_id == "back-ai-memory" {
+                        self.open_ai_memory_view(cx);
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    ai_workspace::add_memory_item(
+                        read_text(0).trim(),
+                        read_text(1).trim(),
+                        view["fields"][2]["value"] == true,
+                    )?;
+                    self.open_ai_memory_view(cx);
+                    self.status = Some(i18n::text("Saved AI memory fact"));
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::AiPersonalizationEditor)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-personalization")
+                        .to_owned();
+                    if action_id == "back-ai-memory" {
+                        self.open_ai_memory_view(cx);
+                        return Ok(());
+                    }
+                    let text = if self.selected == 0 && host_text_editable_form_row(&view["fields"][0]) {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    ai_workspace::set_personalization(text.trim())?;
+                    self.open_ai_memory_view(cx);
+                    self.status = Some(i18n::text("Saved AI personalization"));
+                    return Ok(());
+                }
+                if let Some(HostForm::AiAutomationEditor(editing_id)) = &self.host_form {
+                    let editing_id = editing_id.clone();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save-ai-automation")
+                        .to_owned();
+                    if action_id == "back-ai-automations" {
+                        self.open_ai_automations_view(cx);
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let now = ai_history::unix_now();
+                    let existing = editing_id.as_deref().and_then(|eid| {
+                        ai_workspace::load_automations()
+                            .ok()?
+                            .into_iter()
+                            .find(|a| a.id == eid)
+                    });
+                    let schedule = parse_automation_schedule(
+                        view["fields"][2]["value"].as_str().unwrap_or("daily"),
+                        &read_text(3),
+                        now,
+                    )?;
+                    let agent_val = view["fields"][4]["value"].as_str().unwrap_or("").trim();
+                    let project_val = view["fields"][5]["value"].as_str().unwrap_or("").trim();
+                    let automation = ai_workspace::AiAutomation {
+                        id: editing_id
+                            .unwrap_or_else(|| format!("auto-{}", uuid::Uuid::new_v4())),
+                        name: read_text(0).trim().to_owned(),
+                        prompt: read_text(1).trim().to_owned(),
+                        agent_id: (!agent_val.is_empty()).then(|| agent_val.to_owned()),
+                        project_id: (!project_val.is_empty()).then(|| project_val.to_owned()),
+                        schedule,
+                        delivery: existing
+                            .as_ref()
+                            .map(|a| a.delivery.clone())
+                            .unwrap_or(ai_workspace::AutomationDelivery::NewConversation),
+                        enabled: view["fields"][7]["value"] != false,
+                        allow_tools: view["fields"][6]["value"] == true,
+                        allow_web_fetch: existing.as_ref().is_some_and(|a| a.allow_web_fetch),
+                        last_run_unix: existing.as_ref().and_then(|a| a.last_run_unix),
+                        next_run_unix: None,
+                        last_status: existing
+                            .as_ref()
+                            .map(|a| a.last_status.clone())
+                            .unwrap_or_else(|| i18n::text("Scheduled")),
+                        updated_at_unix: now,
+                    };
+                    ai_workspace::upsert_automation(automation)?;
+                    self.open_ai_automations_view(cx);
+                    self.status = Some(i18n::text("AI automation saved"));
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::Translator)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("translate")
+                        .to_owned();
+                    let source_lang = view["fields"][0]["value"].as_str().unwrap_or("auto").to_owned();
+                    let target_lang = view["fields"][1]["value"].as_str().unwrap_or("en").to_owned();
+                    let text = if self.selected == 2 {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][2]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    self.translator_source = source_lang.clone();
+                    self.translator_target = target_lang.clone();
+                    self.translator_input = text.clone();
+                    match action_id.as_str() {
+                        "swap" => {
+                            if self.translator_source != "auto" {
+                                std::mem::swap(&mut self.translator_source, &mut self.translator_target);
+                            }
+                            self.open_translator_view(cx);
+                        }
+                        "copy" => {
+                            if self.translator_result.trim().is_empty() {
+                                bail!("Translate text before copying");
+                            }
+                            self.copy_text_to_clipboard(self.translator_result.clone(), "Copied translation", cx);
+                        }
+                        "history" => {
+                            let history = xcast_core::translator::TranslationHistory::load_from(
+                                &xcast_core::translator::TranslationHistory::default_path(),
+                            )
+                            .unwrap_or_default();
+                            self.set_mode(
+                                Mode::ExtensionView {
+                                    title: i18n::text("Translation History"),
+                                    view: p1_views::translation_history_view(history.list()),
+                                },
+                                "",
+                                "Filter translation history",
+                                cx,
+                            );
+                        }
+                        _ => {
+                            xcast_core::translator::build_translation_prompt(&source_lang, &target_lang, &text)?;
+                            let (settings, active_profile) = core_ai::resolve_active_settings()?;
+                            let provider_label = active_profile
+                                .as_ref()
+                                .map(|p| p.name.clone())
+                                .filter(|n| !n.trim().is_empty())
+                                .unwrap_or_else(|| settings.model.clone());
+                            self.status = Some(i18n::text("Translating…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        xcast_core::translator::translate_with_settings(
+                                            &settings,
+                                            &source_lang,
+                                            &target_lang,
+                                            &text,
+                                        )
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(translated) => {
+                                            launcher.translator_result = translated.clone();
+                                            let hist_path = xcast_core::translator::TranslationHistory::default_path();
+                                            let mut history = xcast_core::translator::TranslationHistory::load_from(&hist_path)
+                                                .unwrap_or_default();
+                                            history.add(
+                                                &launcher.translator_source,
+                                                &launcher.translator_target,
+                                                &launcher.translator_input,
+                                                &translated,
+                                                &provider_label,
+                                            );
+                                            let _ = history.save_to(&hist_path);
+                                            launcher.status = Some(i18n::text("Translation complete"));
+                                            if matches!(launcher.host_form, Some(HostForm::Translator)) {
+                                                launcher.open_translator_view(cx);
+                                            }
+                                        }
+                                        Err(err) => launcher.status = Some(format!("{}: {err}", i18n::text("Translation failed"))),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::CreateContact)) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let input = native_apple::CreateContactInput {
+                        given_name: read_text(0),
+                        family_name: read_text(1),
+                        email: read_text(2),
+                        phone: read_text(3),
+                        organization: read_text(4),
+                    };
+                    if input.given_name.trim().is_empty() && input.family_name.trim().is_empty() && input.organization.trim().is_empty() {
+                        bail!("Enter a contact name or organization");
+                    }
+                    self.status = Some(i18n::text("Saving contact…"));
+                    cx.spawn(async move |this, cx| {
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { native_apple::contacts_create(&input) })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(rec) => {
+                                    launcher.status = Some(format!("{}: {}", i18n::text("Saved contact"), rec.name));
+                                    launcher.open_contacts_view("", cx);
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::CreateEvent)) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let input = native_apple::CreateEventInput {
+                        title: read_text(0),
+                        start_iso: read_text(1),
+                        end_iso: read_text(2),
+                        location: read_text(3),
+                        notes: read_text(4),
+                    };
+                    if input.title.trim().is_empty() {
+                        bail!("Event title is required");
+                    }
+                    self.status = Some(i18n::text("Creating calendar event…"));
+                    cx.spawn(async move |this, cx| {
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { native_apple::calendar_create(&input) })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(_) => {
+                                    launcher.status = Some(i18n::text("Calendar event created"));
+                                    launcher.open_calendar_view(cx);
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::HyperKey)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save")
+                        .to_owned();
+                    let enable = if action_id == "restore" {
+                        false
+                    } else {
+                        view["fields"][0]["value"].as_str() == Some("enabled")
+                    };
+                    let msg = hyper_key::apply_hyper_key(enable)?;
+                    let cfg = hyper_key::HyperKeyConfig {
+                        enabled: enable,
+                        ..Default::default()
+                    };
+                    cfg.save_to(&hyper_key::HyperKeyConfig::default_path())?;
+                    self.status = Some(i18n::text(&msg));
+                    self.open_hyper_key_view(cx);
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::AutoQuitAdd)) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let mins: u32 = read_text(2)
+                        .trim()
+                        .parse()
+                        .context("Idle timeout must be a whole number of minutes (1–1440)")?;
+                    let rule = xcast_core::auto_quit::AutoQuitRule::clamped(
+                        &read_text(0),
+                        &read_text(1),
+                        mins,
+                        true,
+                    )?;
+                    self.auto_quit_config.upsert_rule(rule)?;
+                    self.auto_quit_config
+                        .save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
+                    self.status = Some(i18n::text("Auto Quit rule saved"));
+                    self.open_auto_quit_view(cx);
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::BackupSchedule)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save")
+                        .to_owned();
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let freq = match view["fields"][0]["value"].as_str().unwrap_or("off") {
+                        "daily" => xcast_core::BackupScheduleFrequency::Daily,
+                        "weekly" => xcast_core::BackupScheduleFrequency::Weekly,
+                        _ => xcast_core::BackupScheduleFrequency::Off,
+                    };
+                    let dir = expand_home_path(&read_text(1))?;
+                    let retention: usize = read_text(2)
+                        .trim()
+                        .parse()
+                        .context("Retention count must be between 1 and 30")?;
+                    let path = xcast_core::BackupScheduleConfig::default_path();
+                    let prev = xcast_core::BackupScheduleConfig::load_from(&path).unwrap_or_default();
+                    let cfg = xcast_core::BackupScheduleConfig {
+                        frequency: freq,
+                        directory: dir.display().to_string(),
+                        retention_count: retention.clamp(1, 30),
+                        selection: prev.selection,
+                        last_run_at: prev.last_run_at,
+                    };
+                    cfg.save_to(&path)?;
+                    if action_id == "run-now" {
+                        if let Some(created) = xcast_core::run_scheduled_backup_if_due(
+                            &self.store,
+                            &path,
+                            xcast_core::focus::unix_now(),
+                            true,
+                        )? {
+                            self.status = Some(format!(
+                                "{}: {}",
+                                i18n::text("Scheduled backup created"),
+                                created.display()
+                            ));
+                        }
+                    } else {
+                        self.status = Some(i18n::text("Backup schedule saved"));
+                    }
+                    self.open_backup_schedule_view(cx);
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::OnlineCalculator)) {
+                    let flight_raw = if self.selected == 2 {
+                        raw_value.trim().to_owned()
+                    } else {
+                        view["fields"][2]["value"].as_str().unwrap_or("").trim().to_owned()
+                    };
+                    let next = xcast_core::calculator_online::OnlineCalculatorSettings {
+                        enabled: view["fields"][0]["value"].as_str() == Some("enabled"),
+                        metric: view["fields"][1]["value"].as_str() != Some("imperial"),
+                        flight_api_url: (!flight_raw.is_empty()).then_some(flight_raw),
+                    };
+                    next.save_to(&xcast_core::calculator_online::OnlineCalculatorSettings::default_path())?;
+                    self.online_calc_settings = next;
+                    self.online_calc_cache.clear();
+                    self.status = Some(i18n::text("Online calculator settings saved"));
+                    self.open_online_calculator_view(cx);
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::Dictation)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("dictate-capture")
+                        .to_owned();
+                    let style_id = view["fields"][0]["value"].as_str().unwrap_or("default");
+                    let style = xcast_core::dictation::DictationStyle::ALL
+                        .into_iter()
+                        .find(|s| s.id() == style_id)
+                        .unwrap_or_default();
+                    let ai_cleanup = view["fields"][1]["value"] == true;
+                    let history_enabled = view["fields"][2]["value"] == true;
+                    let draft = if self.selected == 3 {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][3]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    let dict_cfg = xcast_core::dictation::DictationSettings {
+                        style,
+                        ai_cleanup,
+                        history_enabled,
+                        audio_input_id: None,
+                    };
+                    xcast_core::dictation::save_dictation_settings(&dict_cfg)?;
+                    match action_id.as_str() {
+                        "clear-history" => {
+                            xcast_core::dictation::clear_dictation_history()?;
+                            self.status = Some(i18n::text("Cleared dictation history"));
+                            self.open_dictation_view(cx);
+                        }
+                        "copy" => {
+                            anyhow::ensure!(!self.dictation_preview.trim().is_empty(), "Dictate or format text before copying");
+                            self.copy_text_to_clipboard(self.dictation_preview.clone(), "Copied formatted dictation", cx);
+                        }
+                        "format-only" => {
+                            anyhow::ensure!(!draft.trim().is_empty(), "Enter draft text to format");
+                            if ai_cleanup {
+                                if let Ok((settings, _)) = core_ai::resolve_active_settings() {
+                                    self.status = Some(i18n::text("Formatting transcript with AI…"));
+                                    cx.notify();
+                                    cx.spawn(async move |this, cx| {
+                                        let draft_clone = draft.clone();
+                                        let res = cx.background_executor().spawn(async move {
+                                            xcast_core::dictation::post_process_transcript(&settings, &draft_clone, style, || true)
+                                        }).await;
+                                        let _ = this.update(cx, |launcher, cx| {
+                                            let (formatted, used_ai) = match res {
+                                                Ok(cleaned) if !cleaned.trim().is_empty() => (cleaned, true),
+                                                _ => (xcast_core::dictation::format_transcript_offline(&draft, style), false),
+                                            };
+                                            launcher.dictation_preview = formatted.clone();
+                                            if history_enabled {
+                                                let _ = xcast_core::dictation::record_dictation(&draft, &formatted, style, used_ai);
+                                            }
+                                            launcher.status = Some(i18n::text("Formatted transcript"));
+                                            if matches!(launcher.host_form, Some(HostForm::Dictation)) {
+                                                launcher.open_dictation_view(cx);
+                                            }
+                                            cx.notify();
+                                        });
+                                    }).detach();
+                                    return Ok(());
+                                }
+                            }
+                            let formatted = xcast_core::dictation::format_transcript_offline(&draft, style);
+                            self.dictation_preview = formatted.clone();
+                            if history_enabled {
+                                let _ = xcast_core::dictation::record_dictation(&draft, &formatted, style, false);
+                            }
+                            self.status = Some(i18n::text("Formatted transcript"));
+                            self.open_dictation_view(cx);
+                        }
+                        "save" => {
+                            self.status = Some(i18n::text("Dictation settings saved"));
+                            self.open_dictation_view(cx);
+                        }
+                        _ => {
+                            self.status = Some(i18n::text("Listening for speech dictation (up to 8s)…"));
+                            cx.notify();
+                            let active_ai = core_ai::resolve_active_settings().ok().map(|(s, _)| s);
+                            cx.spawn(async move |this, cx| {
+                                let res = cx.background_executor().spawn(async move {
+                                    let capture = native_apple::dictate_once(8)?;
+                                    let (formatted, used_ai) = if ai_cleanup {
+                                        if let Some(ref settings) = active_ai {
+                                            match xcast_core::dictation::post_process_transcript(settings, &capture.text, style, || true) {
+                                                Ok(cleaned) if !cleaned.trim().is_empty() => (cleaned, true),
+                                                _ => (xcast_core::dictation::format_transcript_offline(&capture.text, style), false),
+                                            }
+                                        } else {
+                                            (xcast_core::dictation::format_transcript_offline(&capture.text, style), false)
+                                        }
+                                    } else {
+                                        (xcast_core::dictation::format_transcript_offline(&capture.text, style), false)
+                                    };
+                                    if history_enabled {
+                                        let _ = xcast_core::dictation::record_dictation(&capture.text, &formatted, style, used_ai);
+                                    }
+                                    Ok::<String, anyhow::Error>(formatted)
+                                }).await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(formatted) => {
+                                            launcher.dictation_preview = formatted;
+                                            launcher.status = Some(i18n::text("Speech dictation complete"));
+                                            if matches!(launcher.host_form, Some(HostForm::Dictation)) {
+                                                launcher.open_dictation_view(cx);
+                                            }
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            }).detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::ImageGeneration)) {
+                    let prompt = if self.selected == 0 {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    let size = view["fields"][1]["value"].as_str().unwrap_or("1024x1024").to_owned();
+                    anyhow::ensure!(!prompt.trim().is_empty(), "Enter an image generation prompt");
+                    let (settings, _) = core_ai::resolve_active_settings()?;
+                    self.status = Some(i18n::text("Generating image…"));
+                    cx.notify();
+                    cx.spawn(async move |this, cx| {
+                        let res = cx.background_executor().spawn(async move {
+                            use base64::{engine::general_purpose::STANDARD, Engine as _};
+                            let generated = core_ai::generate_image(&settings, &prompt, &size, || true)?;
+                            let raw = STANDARD.decode(generated.data_base64.as_bytes())?;
+                            let ext = match generated.mime_type.as_str() {
+                                "image/jpeg" => "jpg",
+                                "image/webp" => "webp",
+                                "image/gif" => "gif",
+                                _ => "png",
+                            };
+                            let out_dir = std::env::var_os("HOME")
+                                .map(|h| PathBuf::from(h).join("Pictures"))
+                                .filter(|p| p.exists())
+                                .unwrap_or_else(std::env::temp_dir);
+                            let out_path = out_dir.join(format!(
+                                "XCast-Image-{}.{}",
+                                xcast_core::ai_history::unix_now(),
+                                ext
+                            ));
+                            std::fs::write(&out_path, raw)?;
+                            Ok::<(String, Option<String>), anyhow::Error>((
+                                out_path.to_string_lossy().into_owned(),
+                                generated.revised_prompt,
+                            ))
+                        }).await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok((saved_path, revised)) => {
+                                    launcher.last_generated_image_path = Some(saved_path.clone());
+                                    let note = revised.map(|r| format!(" · {r}")).unwrap_or_default();
+                                    launcher.status = Some(format!("{}: {saved_path}{note}", i18n::text("Image saved")));
+                                    let _ = std::process::Command::new("/usr/bin/open").arg(&saved_path).spawn();
+                                    if matches!(launcher.host_form, Some(HostForm::ImageGeneration)) {
+                                        launcher.open_image_generation_view(cx);
+                                    }
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    }).detach();
+                    return Ok(());
+                }
+                if let Some(HostForm::McpOAuth { server_name, pkce }) = &self.host_form {
+                    let server_name = server_name.clone();
+                    let pkce = pkce.clone();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("exchange-code")
+                        .to_owned();
+                    if action_id == "back-mcp" {
+                        self.open_mcp_servers_view(cx)?;
+                        return Ok(());
+                    }
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let scopes: Vec<String> = read_text(4)
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect();
+                    let oauth_cfg = mcp::McpOAuthConfig {
+                        client_id: read_text(0).trim().to_owned(),
+                        authorize_url: read_text(1).trim().to_owned(),
+                        token_url: read_text(2).trim().to_owned(),
+                        redirect_uri: read_text(3).trim().to_owned(),
+                        scopes,
+                    };
+                    if action_id == "open-auth-url" {
+                        let url = mcp::build_oauth_authorize_url(&oauth_cfg, &pkce)?;
+                        Command::new("/usr/bin/open").arg(&url).spawn()?;
+                        self.status = Some(i18n::text("Opened OAuth login URL in browser"));
+                    } else {
+                        let code = read_text(5).trim().to_owned();
+                        let returned_state = read_text(6).trim().to_owned();
+                        let token = mcp::exchange_oauth_code(&server_name, &oauth_cfg, &code, &pkce, &returned_state)?;
+                        mcp::save_oauth_token_at(&mcp::oauth_tokens_path(), token)?;
+                        self.open_mcp_servers_view(cx)?;
+                        self.status = Some(format!("{}: {server_name}", i18n::text("Saved MCP OAuth token")));
+                    }
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastOAuthAccounts"] == true {
@@ -7828,10 +12789,18 @@ impl Launcher {
                 }
                 if self.extension_control.is_none() && (view["xcastAi"].is_string() || view["xcastAiHistory"] == true) {
                     let actions = extension_actions(&view, self.selected);
-                    let action = actions[action_selection]["id"].as_str().unwrap_or("");
+                    let action = actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("");
                     let id = view["xcastAi"].as_str().or_else(|| view["items"][self.selected]["id"].as_str()).unwrap_or("").to_owned();
+                    let active_query = self.input.read(cx).text().to_owned();
                     match action {
                         "new-ai" => return self.execute_entry_inner(Entry {id:"xcast:ai-commands".into(), kind:EntryKind::Command,title:String::new(),subtitle:String::new(),target:String::new()},None,cx),
+                        "open-floating-chat" => {
+                            let select_id = (!id.is_empty()).then_some(id);
+                            let handoff = select_id.as_deref().and_then(|cid| self.ai_history.get(cid).ok().cloned());
+                            self.open_ai_chat_window(select_id, handoff, None, cx);
+                        },
+                        "open-library" => self.open_ai_library_view("", cx),
+                        "open-profiles" => self.open_ai_profiles_view(cx),
                         "open-ai" | "stop-ai" => {
                             self.status = None;
                             self.set_mode(Mode::ExtensionView {title:i18n::text(if self.ai_history.get(&id)?.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:ai_views::view(&self.ai_history,&id,false)?}, "", "Escape to return",cx);
@@ -7845,10 +12814,15 @@ impl Launcher {
                         "continue-ai" => {
                             let chat = self.ai_history.get(&id)?;
                             if !chat.protocol.is_empty() {
-                                let mut form = ai_views::form(&core_ai::load()?);
+                                let settings = core_ai::resolve_active_settings().map(|(s, _)| s).unwrap_or_default();
+                                let mut form = ai_views::form(&settings);
                                 form["conversationId"] = id.into();
                                 ai_views::attach(&mut form,chat.documents.clone());
                                 ai_views::set_field(&mut form,"tools",chat.tools.into());
+                                if !chat.reasoning_effort.is_empty() {
+                                    ai_views::set_field(&mut form,"reasoning",chat.reasoning_effort.clone().into());
+                                }
+                                ai_views::set_field(&mut form,"auto_routing",chat.auto_routing.into());
                                 self.set_mode(Mode::ExtensionView {title:i18n::text("Continue Conversation…"),view:form},"","",cx);
                                 return Ok(());
                             }
@@ -7871,6 +12845,65 @@ impl Launcher {
                                 }).detach();
                             }
                         },
+                        "export-ai" => {
+                            let md = self.ai_history.get(&id)?.to_markdown();
+                            clipboard::request(&serde_json::json!({"method":"write","text":md}))?;
+                            self.status = Some(i18n::text("Markdown transcript copied to clipboard"));
+                        },
+                        "compact-ai" => {
+                            let removed = self.ai_history.compact_conversation(&id, 4)?;
+                            self.ai_history.save(&ai_history::path())?;
+                            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                            self.status = Some(format!("{}: -{removed} msg", i18n::text("Context compacted")));
+                            if view["xcastAi"].is_string() {
+                                self.set_mode(Mode::ExtensionView {title:i18n::text(if self.ai_history.get(&id)?.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:ai_views::view(&self.ai_history,&id,false)?}, "", "Escape to return",cx);
+                            } else {
+                                self.open_ai_history_view(&active_query, cx);
+                            }
+                        },
+                        "pin-ai" => {
+                            let pinned = self.ai_history.toggle_pin(&id)?;
+                            self.ai_history.save(&ai_history::path())?;
+                            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                            self.status = Some(i18n::text(if pinned { "Conversation pinned" } else { "Conversation unpinned" }));
+                            if view["xcastAi"].is_string() {
+                                self.set_mode(Mode::ExtensionView {title:i18n::text(if self.ai_history.get(&id)?.protocol.is_empty() {"SaaS AI"} else {"AI Commands"}),view:ai_views::view(&self.ai_history,&id,false)?}, "", "Escape to return",cx);
+                            } else {
+                                self.open_ai_history_view(&active_query, cx);
+                            }
+                        },
+                        "archive-ai" => {
+                            let next = !self.ai_history.get(&id)?.archived;
+                            self.ai_history.set_archived(&id, next)?;
+                            self.ai_history.save(&ai_history::path())?;
+                            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                            self.status = Some(i18n::text(if next { "Conversation archived" } else { "Conversation unarchived" }));
+                            self.open_ai_history_view(&active_query, cx);
+                        },
+                        "restore-ai" => {
+                            self.ai_history.restore(&id)?;
+                            self.ai_history.save(&ai_history::path())?;
+                            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                            self.ai_history_filter = ai_history::ConversationFilter::Active;
+                            self.status = Some(i18n::text("Conversation restored"));
+                            self.open_ai_history_view("", cx);
+                        },
+                        "purge-ai" => {
+                            self.ai_history.purge_conversation(&id)?;
+                            self.ai_history.save(&ai_history::path())?;
+                            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                            self.status = Some(i18n::text("Conversation permanently deleted"));
+                            self.open_ai_history_view(&active_query, cx);
+                        },
+                        "filter-active" | "filter-pinned" | "filter-archived" | "filter-trash" => {
+                            self.ai_history_filter = match action {
+                                "filter-pinned" => ai_history::ConversationFilter::Pinned,
+                                "filter-archived" => ai_history::ConversationFilter::Archived,
+                                "filter-trash" => ai_history::ConversationFilter::Trash,
+                                _ => ai_history::ConversationFilter::Active,
+                            };
+                            self.open_ai_history_view(&active_query, cx);
+                        },
                         "private-ai" | "clear-ai" => {
                             // Leaving the active conversation cancels its stream before the next update.
                             if action == "private-ai" {
@@ -7881,16 +12914,138 @@ impl Launcher {
                                 self.ai_history.toggle_private(&ai_history::path())?;
                             }
                             else { self.ai_history.clear(&ai_history::path())?; }
-                            self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:ai_views::list(&self.ai_history)}, "", "",cx);
+                            self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                            self.open_ai_history_view("", cx);
                         },
                         "delete-ai" | "ai-history" => {
                             if action == "delete-ai" {
-                                self.ai_history.conversations.retain(|chat|chat.id != id);
+                                if self.ai_history.get(&id).is_ok_and(|c| c.is_trashed()) {
+                                    self.ai_history.purge_conversation(&id)?;
+                                    self.status = Some(i18n::text("Conversation permanently deleted"));
+                                } else {
+                                    self.ai_history.soft_delete(&id, ai_history::unix_now())?;
+                                    self.status = Some(i18n::text("Moved conversation to Trash (60d recovery)"));
+                                }
                                 self.ai_history.save(&ai_history::path())?;
+                                self.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
                             }
-                            self.set_mode(Mode::ExtensionView {title:i18n::text("Conversations"),view:ai_views::list(&self.ai_history)}, "", "",cx);
+                            self.open_ai_history_view(&active_query, cx);
                         },
                         _ => {},
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiLibrary"] == true {
+                    let actions = extension_actions(&view, self.selected);
+                    let action = actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("run-ai-cmd");
+                    let selected_id = view["items"][self.selected]["id"].as_str().unwrap_or("").to_owned();
+                    let commands = xcast_core::ai_commands::load_all_commands()?;
+                    match action {
+                        "new-ai-cmd" => self.open_ai_command_editor(None, cx),
+                        "edit-ai-cmd" => {
+                            let cmd = commands.iter().find(|c| c.id == selected_id).context("Select a custom AI command")?;
+                            anyhow::ensure!(!cmd.builtin, "Built-in AI commands cannot be edited directly; create a custom command instead");
+                            self.open_ai_command_editor(Some(cmd), cx);
+                        }
+                        "delete-ai-cmd" => {
+                            xcast_core::ai_commands::delete_command(&selected_id)?;
+                            self.open_ai_library_view("", cx);
+                            self.status = Some(i18n::text("Deleted saved AI command"));
+                        }
+                        "open-floating-chat" => self.open_ai_chat_window(None, None, None, cx),
+                        _ => {
+                            let cmd = commands.iter().find(|c| c.id == selected_id).context("Select an AI command")?;
+                            let settings = core_ai::resolve_active_settings().map(|(s, _)| s).unwrap_or_default();
+                            let mut form = ai_views::form(&settings);
+                            ai_views::set_field(&mut form, "prompt", cmd.prompt.clone().into());
+                            ai_views::set_field(&mut form, "reasoning", cmd.reasoning_effort.as_str().into());
+                            ai_views::set_field(&mut form, "tools", cmd.allow_tools.into());
+                            if let Some(selected_text) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
+                                ai_views::set_field(&mut form, "input", selected_text.into());
+                            }
+                            self.set_mode(Mode::ExtensionView { title: cmd.title.clone(), view: form }, "", "", cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiProfiles"] == true {
+                    let actions = extension_actions(&view, self.selected);
+                    let action = actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("activate-ai-profile");
+                    let selected_id = view["items"][self.selected]["id"].as_str().unwrap_or("").to_owned();
+                    let catalog = core_ai::load_profiles()?;
+                    match action {
+                        "new-ai-profile" => self.open_ai_profile_editor(None, cx),
+                        "edit-ai-profile" => {
+                            let profile = catalog.profiles.iter().find(|p| p.id == selected_id).context("Select an AI profile to edit")?;
+                            self.open_ai_profile_editor(Some(profile), cx);
+                        }
+                        "add-ollama-profile" => {
+                            let preset = core_ai::starter_presets().into_iter().find(|p| p.id == "ollama-local").context("Ollama preset missing")?;
+                            core_ai::upsert_profile(preset, true)?;
+                            self.open_ai_profiles_view(cx);
+                            self.status = Some(i18n::text("Added and activated Ollama Local preset"));
+                        }
+                        "add-lmstudio-profile" => {
+                            let preset = core_ai::starter_presets().into_iter().find(|p| p.id == "lmstudio-local").context("LM Studio preset missing")?;
+                            core_ai::upsert_profile(preset, true)?;
+                            self.open_ai_profiles_view(cx);
+                            self.status = Some(i18n::text("Added and activated LM Studio Local preset"));
+                        }
+                        "add-claude-cli-profile" => {
+                            let preset = core_ai::starter_presets().into_iter().find(|p| p.id == "claude-cli").context("Claude Code CLI preset missing")?;
+                            core_ai::upsert_profile(preset, true)?;
+                            self.open_ai_profiles_view(cx);
+                            self.status = Some(i18n::text("Added and activated Claude Code CLI profile"));
+                        }
+                        "add-codex-cli-profile" => {
+                            let preset = core_ai::starter_presets().into_iter().find(|p| p.id == "codex-cli").context("Codex CLI preset missing")?;
+                            core_ai::upsert_profile(preset, true)?;
+                            self.open_ai_profiles_view(cx);
+                            self.status = Some(i18n::text("Added and activated Codex CLI profile"));
+                        }
+                        "delete-ai-profile" => {
+                            anyhow::ensure!(selected_id != "__legacy__", "Edit or remove ai-provider.json directly");
+                            core_ai::delete_profile(&selected_id)?;
+                            self.open_ai_profiles_view(cx);
+                            self.status = Some(i18n::text("Deleted AI profile"));
+                        }
+                        "open-floating-chat" => self.open_ai_chat_window(None, None, None, cx),
+                        _ => {
+                            if selected_id == "__legacy__" || selected_id.is_empty() {
+                                self.open_ai_profile_editor(None, cx);
+                            } else {
+                                core_ai::activate_profile(&selected_id)?;
+                                self.open_ai_profiles_view(cx);
+                                let msg = i18n::text("Active AI provider switched");
+                                self.status = Some(msg.clone());
+                                self.show_notification(serde_json::json!({"type":"hud","title":msg}), cx);
+                            }
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastFileInfo"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|value| value["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let path_str = view["path"].as_str().unwrap_or("").to_owned();
+                    let path = PathBuf::from(&path_str);
+                    let title = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path_str.clone());
+                    self.action_panel_open = false;
+                    self.action_selection = 0;
+                    match action.as_str() {
+                        "open" => self.run_file_action(path, file_actions::FileAction::Open, cx),
+                        "reveal" => self.run_file_action(path, file_actions::FileAction::Reveal, cx),
+                        "copy_path" => self.copy_text_to_clipboard(path_str, "Copied to clipboard", cx),
+                        "open_terminal" => self.run_file_action(path, file_actions::FileAction::OpenInTerminal, cx),
+                        "duplicate" => self.duplicate_file_action(path, cx),
+                        "trash_file" => self.confirm_and_trash_file(path, title, cx)?,
+                        _ => {}
                     }
                     return Ok(());
                 }
@@ -7982,6 +13137,206 @@ impl Launcher {
                     }
                     return Ok(());
                 }
+                if view["xcastTagBrowser"] == "tags" {
+                    if let Some(tag) = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .map(str::to_owned)
+                    {
+                        self.open_tag_browser(Some(&tag), cx);
+                    }
+                    return Ok(());
+                }
+                if view["xcastTagBrowser"] == "items" {
+                    if let Some(value) = view["items"].as_array().and_then(|items| items.get(self.selected)) {
+                        let action_id = extension_actions(view, self.selected)
+                            .get(action_selection)
+                            .and_then(|a| a["id"].as_str())
+                            .unwrap_or("open")
+                            .to_owned();
+                        let entry: Entry = serde_json::from_value(value["entry"].clone())?;
+                        if action_id == "edit_tags" {
+                            self.open_content_tags_form(entry, cx);
+                        } else {
+                            return self.execute_entry_inner(entry, None, cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if view["xcastThemes"] == true {
+                    let Some(value) = view["items"].as_array().and_then(|items| items.get(self.selected)) else {
+                        return Ok(());
+                    };
+                    let item_id = value["id"].as_str().unwrap_or_default().to_owned();
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("apply")
+                        .to_owned();
+                    let preset: theme::CustomTheme = serde_json::from_value(value["preset"].clone())
+                        .context("Theme definition missing")?;
+                    match action_id.as_str() {
+                        "customize" => self.open_custom_theme_form(preset, cx),
+                        "export" => self.open_theme_path_form(false, Some(preset), cx),
+                        "import" => self.open_theme_path_form(true, None, cx),
+                        "reset" => {
+                            theme::CustomTheme::save_active(None)?;
+                            cx.global_mut::<theme::Theme>().custom = None;
+                            cx.refresh_windows();
+                            self.open_themes_view(cx);
+                            self.status = Some(i18n::text("Reset to default appearance"));
+                        }
+                        _ if item_id == "default" => {
+                            theme::CustomTheme::save_active(None)?;
+                            cx.global_mut::<theme::Theme>().custom = None;
+                            cx.refresh_windows();
+                            self.open_themes_view(cx);
+                            self.status = Some(i18n::text("Reset to default appearance"));
+                        }
+                        _ => {
+                            preset.validate()?;
+                            theme::CustomTheme::save_active(Some(&preset))?;
+                            cx.global_mut::<theme::Theme>().custom = Some(preset);
+                            cx.refresh_windows();
+                            self.open_themes_view(cx);
+                            self.status = Some(i18n::text("Theme applied"));
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastWindowSwitcher"] == true {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("focus")
+                        .to_owned();
+                    if action_id == "refresh" {
+                        self.open_window_switcher(cx);
+                        return Ok(());
+                    }
+                    let Some(value) = view["items"].as_array().and_then(|items| items.get(self.selected)) else {
+                        return Ok(());
+                    };
+                    let window_id = value["windowId"].as_str().context("Select a window")?.to_owned();
+                    if let Some(preset_id) = action_id.strip_prefix("tile:") {
+                        let preset = window_workflows::WindowPreset::from_id(preset_id)
+                            .context("Unknown window preset")?;
+                        let undo = self.window_undo.clone();
+                        let gaps = self.window_gaps;
+                        let expected = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                        cx.spawn(async move |this, cx| {
+                            let result = cx
+                                .background_executor()
+                                .spawn(async move {
+                                    window_workflows::apply_preset_to_window(&window_id, preset, gaps, &undo)
+                                })
+                                .await;
+                            let _ = this.update(cx, |launcher, cx| {
+                                if launcher.script_generation.load(Ordering::Relaxed) != expected {
+                                    return;
+                                }
+                                match result {
+                                    Ok(label) => {
+                                        launcher.open_window_switcher(cx);
+                                        let msg = i18n::text(&label);
+                                        launcher.status = Some(msg.clone());
+                                        launcher.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+                                    }
+                                    Err(error) => {
+                                        launcher.status = Some(i18n::text(
+                                            &window_workflows::format_window_error(error),
+                                        ));
+                                    }
+                                }
+                                cx.notify();
+                            });
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    self.apply_window_action(
+                        true,
+                        move || {
+                            window_workflows::focus_window(&window_id)?;
+                            Ok("Switched window".to_owned())
+                        },
+                        cx,
+                    );
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastWindowLayouts"] == true {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("apply")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    let item_id = selected_item
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    if action_id == "capture" || item_id == "__capture__" {
+                        self.open_capture_layout_form(cx);
+                        return Ok(());
+                    }
+                    let Some(item) = selected_item else {
+                        return Ok(());
+                    };
+                    if action_id == "delete" {
+                        let path = window_workflows::layouts_path();
+                        let mut layouts = window_workflows::load_layouts_from(&path)?;
+                        layouts.retain(|layout| layout.id != item_id);
+                        window_workflows::save_layouts_to(&path, &layouts)?;
+                        self.open_window_layouts_view(cx);
+                        self.status = Some(i18n::text("Deleted window layout"));
+                        return Ok(());
+                    }
+                    let layout: window_workflows::WindowLayout = serde_json::from_value(item["layout"].clone())
+                        .context("Window layout definition missing")?;
+                    let undo = self.window_undo.clone();
+                    let gaps = self.window_gaps;
+                    self.apply_window_action(
+                        true,
+                        move || {
+                            let (moved, total) = window_workflows::apply_layout(&layout, gaps, &undo)?;
+                            if total == 0 {
+                                bail!("No open windows matched this layout");
+                            }
+                            Ok(format!("Applied layout · {moved}/{total} windows positioned"))
+                        },
+                        cx,
+                    );
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastFocusStatus"] == true {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("start")
+                        .to_owned();
+                    match action_id.as_str() {
+                        "start" => self.open_focus_start_form(true, cx),
+                        "toggle-pause" => {
+                            self.toggle_focus_pause(cx)?;
+                            self.open_focus_status_view(cx);
+                        }
+                        "extend-15m" => {
+                            self.extend_focus_15m(cx)?;
+                            self.open_focus_status_view(cx);
+                        }
+                        "stop" => {
+                            if self.focus_session.is_none() {
+                                self.status = Some(i18n::text("Focus session is not active"));
+                            } else {
+                                self.finish_focus_session(false, cx);
+                                self.open_focus_status_view(cx);
+                            }
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
                 if let Some(HostForm::DockerInstall(id)) = &self.host_form {
                     let id = id.clone();
                     let name = view["fields"][0]["value"].as_str().unwrap_or("").to_owned();
@@ -8016,6 +13371,30 @@ impl Launcher {
                     if self.settings_parent.is_some() { self.return_to_settings(cx); }
                     else { self.set_mode(Mode::Search, "", "Search apps and commands", cx); }
                     self.status = Some(crate::i18n::text("Launcher shortcut is active").into());
+                    return Ok(());
+                }
+                if let Some(HostForm::ClipboardEdit(id)) = &self.host_form {
+                    let id = id.clone();
+                    let field = |index: usize| {
+                        if self.selected == index {
+                            raw_value.as_str()
+                        } else {
+                            view["fields"][index]["value"].as_str().unwrap_or("")
+                        }
+                    };
+                    let title = field(0);
+                    let text_val = view["fields"].get(1).is_some().then(|| field(1));
+                    let updated = self
+                        .store
+                        .update_clipboard_item(&id, Some(title), text_val)?
+                        .context("Clipboard item no longer exists")?;
+                    let query = self.clipboard_query.clone();
+                    self.set_mode(Mode::ClipboardHistory, &query, "Search clipboard history", cx);
+                    self.refresh_clipboard(&query)?;
+                    if let Some(pos) = self.clipboard_items.iter().position(|item| item.id == updated.id) {
+                        self.selected = pos;
+                    }
+                    self.status = Some(crate::i18n::text("Clipboard item updated"));
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::Clipboard)) {
@@ -8181,46 +13560,998 @@ impl Launcher {
                         .and_then(|item| item["source"].as_str())
                         .map(PathBuf::from);
                     let db_path = default_db_path();
-                    let data = db_path.parent().context("XCast data directory")?;
-                    if action == "remove" {
-                        let Some(name) = selected_name else {
+                    let data = db_path.parent().context("XCast data directory")?.to_path_buf();
+                    match action.as_str() {
+                        "discover" => {
+                            let name = selected_name.context("Select an MCP server")?;
+                            let server = mcp::load_all_servers(&data)?
+                                .into_iter()
+                                .find(|s| s.name == name)
+                                .context("MCP server no longer installed")?;
+                            let server_name = server.name.clone();
+                            self.status = Some(format!(
+                                "{}: {server_name}",
+                                i18n::text("Discovering MCP tools…")
+                            ));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let result = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        mcp::list_tools(&server, Duration::from_secs(15))
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match result {
+                                        Ok(tools) => {
+                                            let _ = mcp::cache_discovered_tools(
+                                                &server_name,
+                                                tools.clone(),
+                                            );
+                                            launcher.open_mcp_tools_view(&server_name, &tools, cx);
+                                            launcher.status = Some(format!(
+                                                "{server_name}: {} {}",
+                                                tools.len(),
+                                                i18n::text("tools discovered")
+                                            ));
+                                        }
+                                        Err(err) => {
+                                            launcher.status = Some(format!("{server_name}: {err}"));
+                                        }
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
                             return Ok(());
-                        };
-                        let Some(source) = selected_source else {
+                        }
+                        "add-stdio" | "add-http" => {
+                            let is_http = action == "add-http";
+                            self.set_host_form(
+                                HostForm::McpServerEditor(is_http),
+                                Mode::ExtensionView {
+                                    title: i18n::text(if is_http {
+                                        "Add HTTP MCP Server…"
+                                    } else {
+                                        "Add Stdio MCP Server…"
+                                    }),
+                                    view: ai_views::mcp_server_form(is_http),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
                             return Ok(());
-                        };
-                        let removed = mcp_remove_source(&source, &name)?;
-                        self.status = Some(format!("Removed {removed} MCP server(s)"));
-                        self.set_mode(Mode::Search, "", "Search apps and commands", cx);
-                        self.refresh();
-                        return Ok(());
-                    }
-                    if action == "export" {
-                        let mut configs: BTreeMap<String, (PathBuf, serde_json::Value)> =
-                            BTreeMap::new();
-                        for (source, server) in mcp_servers(data)? {
-                            let name =
-                                server["name"].as_str().context("MCP server name missing")?;
-                            if let Some((previous, _)) = configs.get(name) {
-                                bail!(
-                                    "duplicate MCP server name '{name}' in {} and {}",
-                                    previous.display(),
-                                    source.display()
+                        }
+                        "revoke-server" => {
+                            let name = selected_name.context("Select an MCP server")?;
+                            mcp::revoke_server(&name)?;
+                            self.open_mcp_servers_view(cx)?;
+                            self.status = Some(format!(
+                                "{}: {name}",
+                                i18n::text("Revoked MCP approvals")
+                            ));
+                            return Ok(());
+                        }
+                        "oauth-pkce" => {
+                            let server_name = selected_name.context("Select an HTTP MCP server")?;
+                            let pkce = mcp::generate_pkce()?;
+                            let form = ai_views::mcp_oauth_form(&server_name, &pkce);
+                            self.selected = 0;
+                            self.set_host_form(
+                                HostForm::McpOAuth {
+                                    server_name,
+                                    pkce,
+                                },
+                                Mode::ExtensionView {
+                                    title: i18n::text("MCP OAuth PKCE Connect"),
+                                    view: form,
+                                },
+                                "",
+                                "OAuth Client ID",
+                                cx,
+                            );
+                            return Ok(());
+                        }
+                        "oauth-disconnect" => {
+                            let server_name = selected_name.context("Select an HTTP MCP server")?;
+                            mcp::remove_oauth_token_at(&mcp::oauth_tokens_path(), &server_name)?;
+                            self.open_mcp_servers_view(cx)?;
+                            self.status = Some(format!(
+                                "{}: {server_name}",
+                                i18n::text("Removed MCP OAuth token")
+                            ));
+                            return Ok(());
+                        }
+                        "remove" => {
+                            let Some(name) = selected_name else {
+                                return Ok(());
+                            };
+                            let Some(source) = selected_source else {
+                                return Ok(());
+                            };
+                            let removed = mcp_remove_source(&source, &name)?;
+                            let _ = mcp::revoke_server(&name);
+                            self.open_mcp_servers_view(cx)?;
+                            self.status = Some(format!("Removed {removed} MCP server(s)"));
+                            self.refresh();
+                            return Ok(());
+                        }
+                        "export" => {
+                            let mut configs: BTreeMap<String, (PathBuf, serde_json::Value)> =
+                                BTreeMap::new();
+                            for (source, server) in mcp_servers(&data)? {
+                                let name =
+                                    server["name"].as_str().context("MCP server name missing")?;
+                                if let Some((previous, _)) = configs.get(name) {
+                                    bail!(
+                                        "duplicate MCP server name '{name}' in {} and {}",
+                                        previous.display(),
+                                        source.display()
+                                    );
+                                }
+                                configs.insert(
+                                    name.to_owned(),
+                                    (source, mcp_standard_config(&server)?),
                                 );
                             }
-                            configs
-                                .insert(name.to_owned(), (source, mcp_standard_config(&server)?));
+                            let configs = configs
+                                .into_iter()
+                                .map(|(name, (_, config))| (name, config))
+                                .collect::<BTreeMap<_, _>>();
+                            self.set_mode(
+                                Mode::ExtensionView {
+                                    title: crate::i18n::text("MCP Export"),
+                                    view: serde_json::json!({
+                                        "kind":"detail", "xcastMcp":true,
+                                        "markdown": serde_json::to_string_pretty(&serde_json::json!({"mcpServers":configs}))?
+                                    }),
+                                },
+                                "",
+                                "Escape to return",
+                                cx,
+                            );
+                            return Ok(());
                         }
-                        let configs = configs
-                            .into_iter()
-                            .map(|(name, (_, config))| (name, config))
-                            .collect::<BTreeMap<_, _>>();
-                        self.set_mode(Mode::ExtensionView { title: crate::i18n::text("MCP Export"), view: serde_json::json!({
-                            "kind":"detail", "xcastMcp":true,
-                            "markdown": serde_json::to_string_pretty(&serde_json::json!({"mcpServers":configs}))?
-                        }) }, "", "Escape to return", cx);
-                        return Ok(());
+                        _ => return Ok(()),
                     }
+                }
+                if let Some(server_name) = view["xcastMcpTools"].as_str().map(str::to_owned) {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|v| v["id"].as_str())
+                        .unwrap_or("toggle-approve")
+                        .to_owned();
+                    let tool_name = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    match action.as_str() {
+                        "back-mcp" => {
+                            self.open_mcp_servers_view(cx)?;
+                        }
+                        "revoke-all" => {
+                            let store = mcp::revoke_server(&server_name)?;
+                            let tools = store
+                                .cached_tools
+                                .get(&server_name)
+                                .cloned()
+                                .unwrap_or_default();
+                            self.open_mcp_tools_view(&server_name, &tools, cx);
+                            self.status = Some(format!(
+                                "{}: {server_name}",
+                                i18n::text("Revoked MCP approvals")
+                            ));
+                        }
+                        "toggle-approve" => {
+                            anyhow::ensure!(!tool_name.is_empty(), "Select an MCP tool");
+                            let store = mcp::load_approvals()?;
+                            let updated = if mcp::is_tool_approved(&store, &server_name, &tool_name) {
+                                self.status = Some(format!(
+                                    "{}: {server_name}.{tool_name}",
+                                    i18n::text("Tool approval revoked")
+                                ));
+                                mcp::revoke_tool(&server_name, &tool_name)?
+                            } else {
+                                self.status = Some(format!(
+                                    "{}: {server_name}.{tool_name}",
+                                    i18n::text("Tool approved for AI")
+                                ));
+                                mcp::approve_tool(&server_name, &tool_name)?
+                            };
+                            let tools = updated
+                                .cached_tools
+                                .get(&server_name)
+                                .cloned()
+                                .unwrap_or_default();
+                            self.open_mcp_tools_view(&server_name, &tools, cx);
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiAgents"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("chat-with-agent")
+                        .to_owned();
+                    let selected_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let agents = ai_workspace::load_all_agents()?;
+                    match action.as_str() {
+                        "chat-with-agent" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select an AI agent");
+                            self.open_ai_chat_for_workspace(Some(selected_id), None, cx);
+                        }
+                        "open-floating-chat" => self.open_ai_chat_window(None, None, None, cx),
+                        "new-ai-agent" => {
+                            self.set_host_form(
+                                HostForm::AiAgentEditor(None),
+                                Mode::ExtensionView {
+                                    title: i18n::text("New AI Agent"),
+                                    view: ai_views::agent_form(None),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "edit-ai-agent" => {
+                            let agent = agents
+                                .iter()
+                                .find(|a| a.id == selected_id)
+                                .context("Select an AI agent")?;
+                            anyhow::ensure!(
+                                !agent.builtin,
+                                "Built-in AI agents cannot be edited; create a new custom agent instead"
+                            );
+                            self.set_host_form(
+                                HostForm::AiAgentEditor(Some(agent.id.clone())),
+                                Mode::ExtensionView {
+                                    title: i18n::text("Edit AI Agent"),
+                                    view: ai_views::agent_form(Some(agent)),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "delete-ai-agent" => {
+                            let agent = agents
+                                .iter()
+                                .find(|a| a.id == selected_id)
+                                .context("Select an AI agent")?;
+                            anyhow::ensure!(!agent.builtin, "Built-in AI agents cannot be deleted");
+                            ai_workspace::delete_agent(&selected_id)?;
+                            self.open_ai_agents_view("", cx);
+                            self.status = Some(i18n::text("AI agent deleted"));
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiProjects"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("chat-with-project")
+                        .to_owned();
+                    let selected_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let projects = ai_workspace::load_projects()?;
+                    let agents = ai_workspace::load_all_agents()?;
+                    match action.as_str() {
+                        "chat-with-project" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select an AI project");
+                            self.open_ai_chat_for_workspace(None, Some(selected_id), cx);
+                        }
+                        "open-floating-chat" => self.open_ai_chat_window(None, None, None, cx),
+                        "new-ai-project" => {
+                            self.set_host_form(
+                                HostForm::AiProjectEditor(None),
+                                Mode::ExtensionView {
+                                    title: i18n::text("New AI Project"),
+                                    view: ai_views::project_form(None, &agents),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "edit-ai-project" => {
+                            let project = projects
+                                .iter()
+                                .find(|p| p.id == selected_id)
+                                .context("Select an AI project")?;
+                            self.set_host_form(
+                                HostForm::AiProjectEditor(Some(project.id.clone())),
+                                Mode::ExtensionView {
+                                    title: i18n::text("Edit AI Project"),
+                                    view: ai_views::project_form(Some(project), &agents),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "attach-project-files" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select an AI project");
+                            let existing_files = projects
+                                .iter()
+                                .find(|p| p.id == selected_id)
+                                .map(|p| p.files.clone())
+                                .unwrap_or_default();
+                            let receiver = cx.prompt_for_paths(PathPromptOptions {
+                                files: true,
+                                directories: false,
+                                multiple: true,
+                                prompt: Some(i18n::text("Choose Text Attachments…").into()),
+                            });
+                            cx.spawn(async move |this, cx| {
+                                let paths = match receiver.await {
+                                    Ok(Ok(Some(paths))) => paths,
+                                    _ => return,
+                                };
+                                let result = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        let new_docs = ai_views::documents(&paths)?;
+                                        let mut merged = existing_files;
+                                        for doc in new_docs {
+                                            if !merged.iter().any(|d| d.name == doc.name && d.text == doc.text) {
+                                                merged.push(doc);
+                                            }
+                                        }
+                                        let count = merged.len();
+                                        ai_workspace::set_project_files(&selected_id, merged)?;
+                                        Ok::<usize, anyhow::Error>(count)
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match result {
+                                        Ok(count) => {
+                                            if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastAiProjects"] == true) {
+                                                launcher.open_ai_projects_view("", cx);
+                                            }
+                                            launcher.status = Some(format!(
+                                                "{count} {}",
+                                                i18n::text("project files attached")
+                                            ));
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                        "clear-project-files" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select an AI project");
+                            ai_workspace::set_project_files(&selected_id, Vec::new())?;
+                            self.open_ai_projects_view("", cx);
+                            self.status = Some(i18n::text("Cleared project files"));
+                        }
+                        "delete-ai-project" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select an AI project");
+                            ai_workspace::delete_project(&selected_id)?;
+                            self.open_ai_projects_view("", cx);
+                            self.status = Some(i18n::text("AI project deleted"));
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiMemory"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("add-ai-memory")
+                        .to_owned();
+                    let selected_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    match action.as_str() {
+                        "add-ai-memory" => {
+                            self.set_host_form(
+                                HostForm::AiMemoryItemEditor,
+                                Mode::ExtensionView {
+                                    title: i18n::text("Add Memory Fact…"),
+                                    view: ai_views::memory_item_form(),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "edit-ai-personalization" => {
+                            let current = ai_workspace::load_memory()?.personalization;
+                            self.set_host_form(
+                                HostForm::AiPersonalizationEditor,
+                                Mode::ExtensionView {
+                                    title: i18n::text("Edit Personalization…"),
+                                    view: ai_views::personalization_form(&current),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "toggle-ai-memory" => {
+                            let current = ai_workspace::load_memory()?;
+                            let updated = ai_workspace::set_memory_enabled(!current.enabled)?;
+                            self.open_ai_memory_view(cx);
+                            self.status = Some(i18n::text(if updated.enabled {
+                                "AI Memory enabled"
+                            } else {
+                                "AI Memory disabled"
+                            }));
+                        }
+                        "delete-ai-memory" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select a memory item");
+                            ai_workspace::delete_memory_item(&selected_id)?;
+                            self.open_ai_memory_view(cx);
+                            self.status = Some(i18n::text("Memory fact deleted"));
+                        }
+                        "clear-ai-memory" => {
+                            ai_workspace::clear_memory()?;
+                            self.open_ai_memory_view(cx);
+                            self.status = Some(i18n::text("Cleared all AI memories"));
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiSkills"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("view-ai-skill")
+                        .to_owned();
+                    let selected_slug = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let skills = ai_workspace::discover_skills()?;
+                    match action.as_str() {
+                        "view-ai-skill" => {
+                            let skill = skills
+                                .iter()
+                                .find(|s| s.slug == selected_slug)
+                                .context("Select an AI skill")?;
+                            self.set_mode(
+                                Mode::ExtensionView {
+                                    title: format!("@{} · {}", skill.slug, skill.name),
+                                    view: ai_views::skill_detail(skill),
+                                },
+                                "",
+                                "Escape to return",
+                                cx,
+                            );
+                        }
+                        "toggle-ai-skill" => {
+                            let skill = skills
+                                .iter()
+                                .find(|s| s.slug == selected_slug)
+                                .context("Select an AI skill")?;
+                            ai_workspace::set_skill_enabled(&skill.slug, !skill.enabled)?;
+                            self.open_ai_skills_view("", cx);
+                            self.status = Some(i18n::text(if skill.enabled {
+                                "AI skill disabled"
+                            } else {
+                                "AI skill enabled"
+                            }));
+                        }
+                        "open-skills-folder" => {
+                            let dir = ai_workspace::skills_dir();
+                            std::fs::create_dir_all(&dir)?;
+                            Command::new("/usr/bin/open").arg(&dir).spawn()?;
+                            self.status = Some(format!(
+                                "{}: {}",
+                                i18n::text("Opened Skills folder"),
+                                dir.display()
+                            ));
+                        }
+                        "open-floating-chat" => self.open_ai_chat_window(None, None, None, cx),
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if let Some(slug) = view["xcastAiSkillDetail"].as_str().map(str::to_owned) {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("toggle-ai-skill")
+                        .to_owned();
+                    match action.as_str() {
+                        "back-ai-skills" => self.open_ai_skills_view("", cx),
+                        "toggle-ai-skill" => {
+                            let skills = ai_workspace::discover_skills()?;
+                            let skill = skills
+                                .iter()
+                                .find(|s| s.slug == slug)
+                                .context("AI skill file not found")?;
+                            let next_enabled = !skill.enabled;
+                            ai_workspace::set_skill_enabled(&slug, next_enabled)?;
+                            let updated = ai_workspace::discover_skills()?
+                                .into_iter()
+                                .find(|s| s.slug == slug)
+                                .context("AI skill file not found")?;
+                            self.set_mode(
+                                Mode::ExtensionView {
+                                    title: format!("@{} · {}", updated.slug, updated.name),
+                                    view: ai_views::skill_detail(&updated),
+                                },
+                                "",
+                                "Escape to return",
+                                cx,
+                            );
+                            self.status = Some(i18n::text(if next_enabled {
+                                "AI skill enabled"
+                            } else {
+                                "AI skill disabled"
+                            }));
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiAutomations"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("run-ai-automation")
+                        .to_owned();
+                    let selected_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    let automations = ai_workspace::load_automations()?;
+                    let agents = ai_workspace::load_all_agents()?;
+                    let projects = ai_workspace::load_projects()?;
+                    match action.as_str() {
+                        "run-ai-automation" => {
+                            let automation = automations
+                                .iter()
+                                .find(|a| a.id == selected_id)
+                                .cloned()
+                                .context("Select an AI automation")?;
+                            if self.ai_automation_inflight.load(Ordering::Relaxed) {
+                                let name = automation.name.clone();
+                                self.ai_automation_queue.push_back(automation);
+                                self.status = Some(format!(
+                                    "{}: {name}",
+                                    i18n::text("Queued automation")
+                                ));
+                            } else {
+                                self.start_automation_execution(automation, true, cx);
+                            }
+                        }
+                        "toggle-ai-automation" => {
+                            let mut automation = automations
+                                .iter()
+                                .find(|a| a.id == selected_id)
+                                .cloned()
+                                .context("Select an AI automation")?;
+                            automation.enabled = !automation.enabled;
+                            automation.next_run_unix = None;
+                            let enabled = automation.enabled;
+                            ai_workspace::upsert_automation(automation)?;
+                            self.open_ai_automations_view(cx);
+                            self.status = Some(i18n::text(if enabled {
+                                "AI automation enabled"
+                            } else {
+                                "AI automation disabled"
+                            }));
+                        }
+                        "new-ai-automation" => {
+                            self.set_host_form(
+                                HostForm::AiAutomationEditor(None),
+                                Mode::ExtensionView {
+                                    title: i18n::text("New AI Automation…"),
+                                    view: ai_views::automation_form(None, &agents, &projects),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "edit-ai-automation" => {
+                            let automation = automations
+                                .iter()
+                                .find(|a| a.id == selected_id)
+                                .context("Select an AI automation")?;
+                            self.set_host_form(
+                                HostForm::AiAutomationEditor(Some(automation.id.clone())),
+                                Mode::ExtensionView {
+                                    title: i18n::text("Edit AI Automation…"),
+                                    view: ai_views::automation_form(
+                                        Some(automation),
+                                        &agents,
+                                        &projects,
+                                    ),
+                                },
+                                "",
+                                "",
+                                cx,
+                            );
+                        }
+                        "view-automation-runs" => self.open_ai_automation_runs_view(cx),
+                        "delete-ai-automation" => {
+                            anyhow::ensure!(!selected_id.is_empty(), "Select an AI automation");
+                            ai_workspace::delete_automation(&selected_id)?;
+                            self.open_ai_automations_view(cx);
+                            self.status = Some(i18n::text("AI automation deleted"));
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAiAutomationRuns"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("back-ai-automations")
+                        .to_owned();
+                    match action.as_str() {
+                        "open-automation-run-chat" => {
+                            let cid = view["items"]
+                                .as_array()
+                                .and_then(|items| items.get(self.selected))
+                                .and_then(|item| item["conversationId"].as_str())
+                                .map(str::to_owned)
+                                .context("Run output conversation is unavailable")?;
+                            self.open_ai_chat_window(Some(cid), None, None, cx);
+                        }
+                        "back-ai-automations" => self.open_ai_automations_view(cx),
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastGames"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("refresh-games")
+                        .to_owned();
+                    let selected_item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "launch-game" => {
+                            let item = selected_item.context("Select a game")?;
+                            if item["available"] != true {
+                                bail!(
+                                    "{}",
+                                    item["unavailableReason"]
+                                        .as_str()
+                                        .unwrap_or("Game installation drive or folder is unavailable")
+                                );
+                            }
+                            let uri = item["launchUri"].as_str().context("Missing game URI")?;
+                            xcast_core::games::validate_game_launch_uri(uri)?;
+                            Command::new("/usr/bin/open").arg(uri).spawn()?;
+                            self.status = Some(format!(
+                                "{}: {}",
+                                i18n::text("Launching"),
+                                item["title"].as_str().unwrap_or("Game")
+                            ));
+                        }
+                        "reveal-game" => {
+                            let dir = selected_item
+                                .and_then(|item| item["installDir"].as_str())
+                                .context("Install folder unavailable")?;
+                            anyhow::ensure!(Path::new(dir).exists(), "Install drive or folder is unavailable");
+                            Command::new("/usr/bin/open").args(["-R", dir]).spawn()?;
+                        }
+                        "copy-game-uri" => {
+                            let uri = selected_item
+                                .and_then(|item| item["launchUri"].as_str())
+                                .context("Missing game URI")?;
+                            clipboard::request(&serde_json::json!({"method":"write","text":uri}))?;
+                            self.status = Some(i18n::text("Copied to clipboard"));
+                        }
+                        "refresh-games" => self.open_games_view("", cx),
+                        _ => {}
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastTranslationHistory"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("copy-translation")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    let path = xcast_core::translator::TranslationHistory::default_path();
+                    match action.as_str() {
+                        "back-translator" => self.open_translator_view(cx),
+                        "clear-translations" => {
+                            let mut h = xcast_core::translator::TranslationHistory::default();
+                            h.save_to(&path)?;
+                            self.set_mode(Mode::ExtensionView { title: i18n::text("Translation History"), view: p1_views::translation_history_view(&[]) }, "", "Filter translation history", cx);
+                        }
+                        "delete-translation" => {
+                            let id = selected_item.and_then(|i| i["id"].as_str()).context("Select a translation")?;
+                            let mut h = xcast_core::translator::TranslationHistory::load_from(&path)?;
+                            h.delete(id);
+                            h.save_to(&path)?;
+                            self.set_mode(Mode::ExtensionView { title: i18n::text("Translation History"), view: p1_views::translation_history_view(h.list()) }, "", "Filter translation history", cx);
+                        }
+                        "reuse-translation" => {
+                            let item = selected_item.context("Select a translation")?;
+                            self.translator_source = item["sourceLang"].as_str().unwrap_or("auto").to_owned();
+                            self.translator_target = item["targetLang"].as_str().unwrap_or("en").to_owned();
+                            self.translator_input = item["source"].as_str().unwrap_or("").to_owned();
+                            self.translator_result = item["translated"].as_str().unwrap_or("").to_owned();
+                            self.open_translator_view(cx);
+                        }
+                        _ => {
+                            let text = selected_item.and_then(|i| i["translated"].as_str()).context("Select a translation")?.to_owned();
+                            self.copy_text_to_clipboard(text, "Copied translation", cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastContacts"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("copy-email")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "create-contact" => {
+                            self.selected = 0;
+                            self.set_host_form(HostForm::CreateContact, Mode::ExtensionView { title: i18n::text("Create Contact"), view: p1_views::create_contact_form() }, "", "First name", cx);
+                        }
+                        "refresh-contacts" => {
+                            let q = self.input.read(cx).text().to_owned();
+                            self.open_contacts_view(&q, cx);
+                        }
+                        "copy-phone" => {
+                            let phone = selected_item.and_then(|i| i["phone"].as_str()).filter(|s| !s.is_empty()).context("No phone number on contact")?.to_owned();
+                            self.copy_text_to_clipboard(phone, "Copied phone number", cx);
+                        }
+                        "copy-name" => {
+                            let name = selected_item.and_then(|i| i["title"].as_str()).context("Select a contact")?.to_owned();
+                            self.copy_text_to_clipboard(name, "Copied contact name", cx);
+                        }
+                        _ => {
+                            let val = selected_item
+                                .and_then(|i| i["email"].as_str().filter(|s| !s.is_empty()).or_else(|| i["phone"].as_str().filter(|s| !s.is_empty())))
+                                .context("Contact has no email or phone number")?
+                                .to_owned();
+                            self.copy_text_to_clipboard(val, "Copied contact detail", cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastCalendar"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("join-meeting")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "create-event" => {
+                            self.selected = 0;
+                            self.set_host_form(HostForm::CreateEvent, Mode::ExtensionView { title: i18n::text("Create Calendar Event"), view: p1_views::create_event_form() }, "", "Event title", cx);
+                        }
+                        "refresh-calendar" => self.open_calendar_view(cx),
+                        "join-meeting" => {
+                            let url = selected_item
+                                .and_then(|i| i["meetingUrl"].as_str())
+                                .filter(|u| u.starts_with("https://"))
+                                .context("No HTTPS meeting URL found on event")?;
+                            Command::new("/usr/bin/open").arg(url).spawn()?;
+                            self.status = Some(i18n::text("Opening meeting link…"));
+                        }
+                        _ => {
+                            let item = selected_item.context("Select a calendar event")?;
+                            let summary = format!(
+                                "{}\n{}",
+                                item["title"].as_str().unwrap_or(""),
+                                item["subtitle"].as_str().unwrap_or("")
+                            );
+                            self.copy_text_to_clipboard(summary, "Copied event details", cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastScreenshots"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("copy-screenshot")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "refresh-screenshots" => {
+                            let q = self.input.read(cx).text().to_owned();
+                            self.open_screenshots_view(&q, cx);
+                        }
+                        "paste-screenshot" => self.paste_latest_screenshot(cx)?,
+                        "reveal-screenshot" => {
+                            let path = selected_item.and_then(|i| i["path"].as_str()).context("Select a screenshot")?;
+                            Command::new("/usr/bin/open").args(["-R", path]).spawn()?;
+                        }
+                        "trash-screenshot" => {
+                            let path = selected_item.and_then(|i| i["path"].as_str()).context("Select a screenshot")?.to_owned();
+                            let script = "on run argv\ntell application \"Finder\" to delete (POSIX file (item 1 of argv) as alias)\nend run";
+                            let out = Command::new("/usr/bin/osascript").arg("-e").arg(script).arg(&path).output()?;
+                            if !out.status.success() {
+                                bail!("Failed to move screenshot to Trash");
+                            }
+                            let q = self.input.read(cx).text().to_owned();
+                            self.open_screenshots_view(&q, cx);
+                            self.status = Some(i18n::text("Moved screenshot to Trash"));
+                        }
+                        "ocr-screenshot" => {
+                            let path = PathBuf::from(selected_item.and_then(|i| i["path"].as_str()).context("Select a screenshot")?);
+                            self.status = Some(i18n::text("Extracting text & QR codes…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx.background_executor().spawn(async move { native_apple::ocr_image(&path) }).await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(ocr) => {
+                                            let mut parts = Vec::new();
+                                            if !ocr.text.trim().is_empty() { parts.push(ocr.text.trim().to_owned()); }
+                                            if !ocr.barcodes.is_empty() { parts.push(ocr.barcodes.join("\n")); }
+                                            let combined = parts.join("\n");
+                                            if combined.is_empty() {
+                                                launcher.status = Some(i18n::text("No text or QR code recognized in image"));
+                                            } else {
+                                                launcher.copy_text_to_clipboard(combined, "Copied recognized OCR text", cx);
+                                            }
+                                        }
+                                        Err(err) => launcher.status = Some(format!("{}: {err}", i18n::text("OCR failed"))),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                        _ => {
+                            let path = selected_item.and_then(|i| i["path"].as_str()).context("Select a screenshot")?;
+                            clipboard::request(&serde_json::json!({"method": "write", "file": path}))?;
+                            self.status = Some(i18n::text("Copied screenshot to clipboard"));
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastCameras"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("select-camera")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "refresh-cameras" => self.open_camera_view(cx),
+                        "open-facetime" => {
+                            Command::new("/usr/bin/open").args(["-a", "FaceTime"]).spawn()?;
+                            self.status = Some(i18n::text("Opened FaceTime"));
+                        }
+                        "open-photobooth" => {
+                            Command::new("/usr/bin/open").args(["-a", "Photo Booth"]).spawn()?;
+                            self.status = Some(i18n::text("Opened Photo Booth"));
+                        }
+                        _ => {
+                            let item = selected_item.context("Select a camera")?;
+                            let prefs = native_apple::CameraPreferences {
+                                preferred_id: item["id"].as_str().map(str::to_owned),
+                                preferred_name: item["title"].as_str().map(str::to_owned),
+                            };
+                            prefs.save_to(&native_apple::CameraPreferences::default_path())?;
+                            let _ = Command::new("/usr/bin/open").args(["-a", "Photo Booth"]).spawn();
+                            self.status = Some(format!(
+                                "{}: {}",
+                                i18n::text("Preferred camera saved"),
+                                prefs.preferred_name.as_deref().unwrap_or("")
+                            ));
+                            self.open_camera_view(cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAutoQuit"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("toggle-rule")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    match action.as_str() {
+                        "add-rule" => {
+                            self.selected = 0;
+                            self.set_host_form(HostForm::AutoQuitAdd, Mode::ExtensionView { title: i18n::text("Add Auto Quit Rule"), view: p1_views::auto_quit_add_form() }, "", "Bundle ID or app name", cx);
+                        }
+                        "remove-rule" => {
+                            let id = selected_item.and_then(|i| i["id"].as_str()).context("Select a rule")?.to_owned();
+                            self.auto_quit_config.remove_rule(&id);
+                            self.auto_quit_config.save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
+                            self.open_auto_quit_view(cx);
+                        }
+                        _ => {
+                            let id = selected_item.and_then(|i| i["id"].as_str()).context("Select a rule")?.to_owned();
+                            if let Some(rule) = self.auto_quit_config.rules.iter_mut().find(|r| r.app_id == id) {
+                                rule.enabled = !rule.enabled;
+                            }
+                            self.auto_quit_config.save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
+                            self.open_auto_quit_view(cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastQuicklinkLibrary"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("install-preset")
+                        .to_owned();
+                    let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
+                    if action == "install-all" {
+                        let mut count = 0usize;
+                        for preset in xcast_core::quicklink_library::QUICKLINK_PRESETS {
+                            if xcast_core::quicklink_library::install_preset(&self.store, preset.id).is_ok() {
+                                count += 1;
+                            }
+                        }
+                        self.content_tags = self.store.all_content_tags().unwrap_or_default();
+                        self.refresh();
+                        self.status = Some(format!("{} ({count})", i18n::text("Installed quicklink presets")));
+                    } else {
+                        let id = selected_item.and_then(|i| i["id"].as_str()).context("Select a quicklink preset")?;
+                        let entry = xcast_core::quicklink_library::install_preset(&self.store, id)?;
+                        self.content_tags = self.store.all_content_tags().unwrap_or_default();
+                        self.refresh();
+                        self.status = Some(format!("{}: {}", i18n::text("Installed Quicklink"), entry.title));
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastCliProviders"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("install-preset")
+                        .to_owned();
+                    let selected_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .unwrap_or("")
+                        .to_owned();
+                    if action == "install-preset" {
+                        if let Some(preset) = core_ai::starter_presets()
+                            .into_iter()
+                            .find(|p| p.id == selected_id)
+                        {
+                            let name = preset.name.clone();
+                            core_ai::upsert_profile(preset, true)?;
+                            self.status = Some(format!("{}: {name}", i18n::text("Activated AI profile")));
+                        }
+                    }
+                    self.open_cli_providers_view(cx);
                     return Ok(());
                 }
                 if view["xcastSaas"].is_string() {
@@ -8236,6 +14567,28 @@ impl Launcher {
                     if view["xcastSaas"] == "sync" {
                         match action.as_str() {
                             "sync-now" => self.request_private_sync(cx),
+                            "sync-categories" => {
+                                let settings = xcast_core::SyncCategorySettings::load();
+                                self.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Sync Categories"),
+                                        view: crate::saas_ui::sync_categories(&settings),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                            }
+                            "reset-sync-binding" => {
+                                sync::reset_local_binding(&self.store, &default_db_path())?;
+                                self.sync_message = crate::i18n::text(
+                                    "Local sync binding cleared. Local items preserved.",
+                                );
+                                self.refresh_private_sync(cx);
+                                self.status = Some(crate::i18n::text(
+                                    "Local sync binding cleared. Local items preserved.",
+                                ));
+                            }
                             "encryption-settings" => {
                                 let key_id = self.store.encryption_key_id()?;
                                 self.set_mode(
@@ -8257,6 +14610,49 @@ impl Launcher {
                                 self.refresh_private_sync(cx);
                             }
                             _ => {}
+                        }
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "sync-categories" {
+                        if let Some(col) = action.strip_prefix("toggle-sync-cat:") {
+                            let mut settings = xcast_core::SyncCategorySettings::load();
+                            if let Some(cat) = xcast_core::SyncCategory::from_collection_name(col) {
+                                let next = !settings.is_enabled(cat);
+                                settings.set_enabled(cat, next);
+                                settings.save()?;
+                                self.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Sync Categories"),
+                                        view: crate::saas_ui::sync_categories(&settings),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                self.status = Some(crate::i18n::text(if next {
+                                    "Sync category enabled"
+                                } else {
+                                    "Sync category disabled"
+                                }));
+                            }
+                        } else if action == "reset-sync-cats" {
+                            let settings = xcast_core::SyncCategorySettings::default();
+                            settings.save()?;
+                            self.set_mode(
+                                Mode::ExtensionView {
+                                    title: crate::i18n::text("Sync Categories"),
+                                    view: crate::saas_ui::sync_categories(&settings),
+                                },
+                                "",
+                                "Escape to return",
+                                cx,
+                            );
+                            self.status = Some(crate::i18n::text("Sync categories reset to defaults"));
+                        } else if action == "sync-now" {
+                            self.open_private_sync(cx)?;
+                            self.request_private_sync(cx);
+                        } else if action == "back-sync" {
+                            self.open_private_sync(cx)?;
                         }
                         return Ok(());
                     }
@@ -8287,19 +14683,25 @@ impl Launcher {
                                 };
                                 self.set_mode(Mode::ExtensionView {title:crate::i18n::text("Private Sync Encryption"),view:serde_json::json!({"kind":"form","xcastSaas":"encryption","fields":fields,"actions":[{"id":if import {"import-key"} else {"enable-encryption"},"title":if import {"Import and Sync"} else {"Enable E2EE"}},{"id":"back-sync","title":crate::i18n::text("Cancel")}]})},"","Recovery Key",cx);
                             }
-                            "enable-encryption" | "import-key" => {
+                            "rotate-key-form" => {
+                                let fields = serde_json::json!([{"kind":"description","title":crate::i18n::text("Rotate Recovery Key"),"text":crate::i18n::text("All synced server items will be atomically re-encrypted under a new Keychain recovery key. Export the new recovery key backup after rotation.")}]);
+                                self.set_mode(Mode::ExtensionView {title:crate::i18n::text("Private Sync Encryption"),view:serde_json::json!({"kind":"form","xcastSaas":"encryption","fields":fields,"actions":[{"id":"rotate-key","title":crate::i18n::text("Rotate Recovery Key")},{"id":"back-sync","title":crate::i18n::text("Cancel")}]})},"","Escape to return",cx);
+                            }
+                            "wipe-sync-form" => {
+                                let fields = serde_json::json!([{"kind":"description","title":crate::i18n::text("Wipe Cloud Sync Data"),"text":crate::i18n::text("Deletes synced items and E2EE key metadata from the cloud server and resets local sync cursors. Local Quicklinks, Snippets, Notes, and files remain on this device.")}]);
+                                self.set_mode(Mode::ExtensionView {title:crate::i18n::text("Private Sync Encryption"),view:serde_json::json!({"kind":"form","xcastSaas":"encryption","fields":fields,"actions":[{"id":"wipe-sync","title":crate::i18n::text("Wipe Cloud Sync Data")},{"id":"back-sync","title":crate::i18n::text("Cancel")}]})},"","Escape to return",cx);
+                            }
+                            "enable-encryption" | "import-key" | "rotate-key" | "wipe-sync" => {
                                 let recovery =
                                     view["fields"][0]["value"].as_str().map(str::to_owned);
                                 self.open_private_sync(cx)?;
-                                self.request_private_sync_operation(
-                                    if action == "import-key" {
-                                        "import"
-                                    } else {
-                                        "enable"
-                                    },
-                                    recovery,
-                                    cx,
-                                );
+                                let op = match action.as_str() {
+                                    "import-key" => "import",
+                                    "rotate-key" => "rotate",
+                                    "wipe-sync" => "wipe",
+                                    _ => "enable",
+                                };
+                                self.request_private_sync_operation(op, recovery, cx);
                             }
                             "back-sync" => self.open_private_sync(cx)?,
                             _ => {}
@@ -8399,9 +14801,19 @@ impl Launcher {
                             .and_then(|v| v["value"].as_str())
                             .unwrap_or("")
                             .to_owned();
+                        let totp = fields
+                            .get(2)
+                            .and_then(|v| v["value"].as_str())
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned);
                         let (tx, rx) = std::sync::mpsc::channel();
                         std::thread::spawn(move || {
-                            let r = crate::saas::login_with_password(&email, &password);
+                            let r = crate::saas::login_with_password_and_totp(
+                                &email,
+                                &password,
+                                totp.as_deref(),
+                            );
                             let _ = tx.send(r);
                         });
                         self.status = Some(crate::i18n::text("Signing in…").into());
@@ -8409,6 +14821,159 @@ impl Launcher {
                             Ok(Ok(()))=>{let _=this.update(cx,|l,cx|{l.set_mode(Mode::ExtensionView{title:crate::i18n::text("SaaS Account"),view:serde_json::json!({"kind":"detail","markdown":crate::i18n::text("Signed in successfully.")})},"","Escape to return",cx);l.status=None;});break;},
                             Ok(Err(e))=>{let _=this.update(cx,|l,cx|{l.status=Some(e.to_string());cx.notify();});break;},Err(std::sync::mpsc::TryRecvError::Empty)=>{Timer::after(Duration::from_millis(40)).await;},Err(_)=>break,
                         }}).detach();
+                        return Ok(());
+                    }
+                    if action == "account-2fa" {
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Two-Factor Auth (2FA)"),
+                                view: crate::saas_ui::totp_setup_view(None),
+                            },
+                            "",
+                            "Code",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action == "back-account" {
+                        self.open_saas_resource(
+                            "SaaS Account",
+                            vec!["v1".into(), "account".into()],
+                            "account",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "account-2fa"
+                        && matches!(action.as_str(), "totp-start" | "totp-confirm" | "totp-disable")
+                    {
+                        let code = view["fields"]
+                            .as_array()
+                            .and_then(|arr| arr.iter().find(|f| f["id"] == "code"))
+                            .and_then(|f| f["value"].as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_owned();
+                        let op = action.clone();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let res = match op.as_str() {
+                                "totp-start" => crate::saas::post_json_body(
+                                    &["v1", "account", "2fa", "setup"],
+                                    serde_json::json!({}),
+                                ),
+                                "totp-confirm" => crate::saas::post_json_body(
+                                    &["v1", "account", "2fa", "confirm"],
+                                    serde_json::json!({ "code": code }),
+                                ),
+                                _ => crate::saas::mutate_json(
+                                    reqwest::Method::DELETE,
+                                    &["v1", "account", "2fa"],
+                                    Some(serde_json::json!({ "code": code })),
+                                ),
+                            };
+                            let _ = tx.send(res);
+                        });
+                        self.status = Some(crate::i18n::text("Updating 2FA settings…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(val)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        let next_view = match action.as_str() {
+                                            "totp-start" => crate::saas_ui::totp_setup_view(Some(&val)),
+                                            "totp-confirm" => serde_json::json!({
+                                                "kind": "detail",
+                                                "markdown": crate::i18n::text("Two-factor authentication is now enabled."),
+                                                "actions": [{"id": "back-account", "title": crate::i18n::text("Back to Account")}]
+                                            }),
+                                            _ => serde_json::json!({
+                                                "kind": "detail",
+                                                "markdown": crate::i18n::text("Two-factor authentication has been disabled."),
+                                                "actions": [{"id": "back-account", "title": crate::i18n::text("Back to Account")}]
+                                            }),
+                                        };
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Two-Factor Auth (2FA)"),
+                                                view: next_view,
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = None;
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if action == "sync-effective-policy" {
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let res = (|| {
+                                let value = crate::saas::get_json(&["v1", "enterprise", "policy"])?;
+                                let cache_path = xcast_core::enterprise_policy::default_policy_cache_path();
+                                if value["managed"].as_bool() == Some(true) {
+                                    let policy: xcast_core::enterprise_policy::EnterprisePolicy =
+                                        serde_json::from_value(value["policy"].clone())?;
+                                    xcast_core::enterprise_policy::save_cached_policy_at(
+                                        &cache_path,
+                                        &policy,
+                                        xcast_core::enterprise_policy::unix_now(),
+                                    )?;
+                                } else {
+                                    xcast_core::enterprise_policy::clear_cached_policy_at(&cache_path)?;
+                                }
+                                xcast_core::enterprise_policy::load_effective_managed_policy()
+                            })();
+                            let _ = tx.send(res);
+                        });
+                        self.status = Some(crate::i18n::text("Refreshing enterprise policy…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(envelope)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Enterprise Policy"),
+                                                view: crate::saas_ui::local_managed_policy(envelope.as_ref()),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = None;
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
                         return Ok(());
                     }
                     if view["xcastSaas"] == "account"
@@ -8547,6 +15112,488 @@ impl Launcher {
                             "shared",
                             cx,
                         );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("team-assets:") {
+                        self.open_saas_resource(
+                            "Shared AI & Extensions",
+                            vec!["v1".into(), "teams".into(), team.into(), "assets".into()],
+                            "team-assets",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("invitations:") {
+                        self.open_saas_resource(
+                            "Team Invitations",
+                            vec!["v1".into(), "teams".into(), team.into(), "invitations".into()],
+                            "invitations",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("enterprise-policy:") {
+                        self.open_saas_resource(
+                            "Enterprise Policy",
+                            vec!["v1".into(), "teams".into(), team.into(), "policy".into()],
+                            "enterprise-policy",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("audit-logs:") {
+                        self.open_saas_resource(
+                            "Audit Log",
+                            vec!["v1".into(), "teams".into(), team.into(), "audit-logs".into()],
+                            "audit-logs",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action == "accept-invite-form" {
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Accept Team Invitation"),
+                                view: crate::saas_ui::accept_invitation_form(),
+                            },
+                            "",
+                            "Invitation token",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if action == "back-teams" {
+                        self.open_saas_resource(
+                            "SaaS Teams",
+                            vec!["v1".into(), "teams".into()],
+                            "teams",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "accept-invite" && action == "accept-invite" {
+                        let token = view["fields"][0]["value"].as_str().unwrap_or("").trim().to_owned();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = crate::saas::post_json_body(
+                                &["v1", "invitations", "accept"],
+                                serde_json::json!({"token": token}),
+                            )
+                            .and_then(|_| crate::saas::get_json(&["v1", "teams"]));
+                            let _ = tx.send(r);
+                        });
+                        self.status = Some(crate::i18n::text("Accepting invitation…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(teams)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("SaaS Teams"),
+                                                view: crate::saas_ui::teams(&teams),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = Some(crate::i18n::text("Invitation accepted"));
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "team-assets" && action == "publish-asset-form" {
+                        let team = view["xcastTeam"].as_str().context("team missing")?;
+                        let cmds = xcast_core::ai_commands::load_all_commands().unwrap_or_default();
+                        let agents = xcast_core::ai_workspace::load_all_agents().unwrap_or_default();
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Publish Team AI / Extension"),
+                                view: crate::saas_ui::publish_asset_form(team, &cmds, &agents),
+                            },
+                            "",
+                            "Choose an asset",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "publish-asset" && action == "publish-asset" {
+                        let team = view["xcastTeam"].as_str().context("team missing")?.to_owned();
+                        let source = view["fields"][0]["value"].as_str().unwrap_or("").to_owned();
+                        let (kind, payload) = if let Some(id) = source.strip_prefix("ai_command:") {
+                            let cmd = xcast_core::ai_commands::load_all_commands()?
+                                .into_iter()
+                                .find(|c| c.id == id && !c.builtin)
+                                .context("select a custom AI command")?;
+                            let effort = match cmd.reasoning_effort {
+                                core_ai::ReasoningEffort::Off => "off",
+                                core_ai::ReasoningEffort::Low => "low",
+                                core_ai::ReasoningEffort::Medium => "medium",
+                                core_ai::ReasoningEffort::High => "high",
+                            };
+                            ("ai_command", serde_json::json!({
+                                "title": cmd.title,
+                                "subtitle": cmd.subtitle,
+                                "prompt": cmd.prompt,
+                                "model_override": cmd.model_override,
+                                "reasoning_effort": effort,
+                                "allow_tools": cmd.allow_tools,
+                            }))
+                        } else if let Some(id) = source.strip_prefix("ai_agent:") {
+                            let agent = xcast_core::ai_workspace::load_all_agents()?
+                                .into_iter()
+                                .find(|a| a.id == id && !a.builtin)
+                                .context("select a custom AI agent")?;
+                            let effort = match agent.reasoning_effort {
+                                core_ai::ReasoningEffort::Off => "off",
+                                core_ai::ReasoningEffort::Low => "low",
+                                core_ai::ReasoningEffort::Medium => "medium",
+                                core_ai::ReasoningEffort::High => "high",
+                            };
+                            ("ai_agent", serde_json::json!({
+                                "name": agent.name,
+                                "description": agent.description,
+                                "instructions": agent.instructions,
+                                "model_override": agent.model_override,
+                                "reasoning_effort": effort,
+                                "allow_builtin_tools": agent.allow_builtin_tools,
+                                "allow_web_fetch": agent.allow_web_fetch,
+                                "mcp_servers": agent.allowed_mcp_servers,
+                            }))
+                        } else if let Some(id) = source.strip_prefix("dictation_style:") {
+                            let style = xcast_core::dictation::DictationStyle::ALL
+                                .into_iter()
+                                .find(|s| s.id() == id)
+                                .context("select a dictation style")?;
+                            ("dictation_style", serde_json::json!({
+                                "title": style.label(),
+                                "instruction": style.prompt_instruction(),
+                                "base_style": style.id(),
+                            }))
+                        } else {
+                            anyhow::bail!("choose an AI command, AI agent, or dictation style to publish");
+                        };
+                        let body = serde_json::json!({"kind": kind, "payload": payload});
+                        let request_team = team.clone();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = crate::saas::post_json_body(
+                                &["v1", "teams", &request_team, "assets"],
+                                body,
+                            )
+                            .and_then(|_| crate::saas::get_json(&["v1", "teams", &request_team, "assets"]));
+                            let _ = tx.send(r);
+                        });
+                        self.status = Some(crate::i18n::text("Publishing shared asset…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(value)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Shared AI & Extensions"),
+                                                view: crate::saas_ui::team_assets(&team, &value),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = Some(crate::i18n::text("Shared asset published"));
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "team-assets"
+                        && (action.starts_with("import-asset:") || action.starts_with("remove-asset:"))
+                    {
+                        let team = view["xcastTeam"].as_str().context("team missing")?.to_owned();
+                        let request_team = team.clone();
+                        let asset_id = action
+                            .strip_prefix("import-asset:")
+                            .or_else(|| action.strip_prefix("remove-asset:"))
+                            .unwrap_or_default()
+                            .to_owned();
+                        let removing = action.starts_with("remove-asset:");
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = if removing {
+                                crate::saas::mutate_json(
+                                    reqwest::Method::DELETE,
+                                    &["v1", "teams", &request_team, "assets", &asset_id],
+                                    None,
+                                )
+                                .and_then(|_| crate::saas::get_json(&["v1", "teams", &request_team, "assets"]))
+                                .map(|list| (true, list))
+                            } else {
+                                crate::saas::get_json(&["v1", "teams", &request_team, "assets", &asset_id])
+                                    .map(|item| (false, item))
+                            };
+                            let _ = tx.send(r);
+                        });
+                        self.status = Some(crate::i18n::text(if removing {
+                            "Removing shared asset…"
+                        } else {
+                            "Importing shared asset…"
+                        }));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok((true, list))) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Shared AI & Extensions"),
+                                                view: crate::saas_ui::team_assets(&team, &list),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = Some(crate::i18n::text("Shared asset removed"));
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Ok((false, item))) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        let kind = item["kind"].as_str().unwrap_or("");
+                                        let aid = item["id"].as_str().unwrap_or("shared");
+                                        let payload = &item["payload"];
+                                        let effort = match payload["reasoning_effort"].as_str() {
+                                            Some("low") => core_ai::ReasoningEffort::Low,
+                                            Some("medium") => core_ai::ReasoningEffort::Medium,
+                                            Some("high") => core_ai::ReasoningEffort::High,
+                                            _ => core_ai::ReasoningEffort::Off,
+                                        };
+                                        let outcome: Result<String> = match kind {
+                                            "ai_command" => {
+                                                xcast_core::ai_commands::upsert_command(
+                                                    xcast_core::ai_commands::AiCommand {
+                                                        id: format!("team:{aid}"),
+                                                        title: payload["title"].as_str().unwrap_or("Shared Command").to_owned(),
+                                                        subtitle: payload["subtitle"].as_str().unwrap_or("").to_owned(),
+                                                        prompt: payload["prompt"].as_str().unwrap_or("").to_owned(),
+                                                        model_override: payload["model_override"].as_str().map(str::to_owned),
+                                                        reasoning_effort: effort,
+                                                        allow_tools: payload["allow_tools"].as_bool().unwrap_or(false),
+                                                        builtin: false,
+                                                        updated_at_unix: xcast_core::ai_history::unix_now(),
+                                                    },
+                                                )
+                                                .map(|_| crate::i18n::text("Imported AI Command locally"))
+                                            }
+                                            "ai_agent" => {
+                                                let servers = payload["mcp_servers"]
+                                                    .as_array()
+                                                    .into_iter()
+                                                    .flatten()
+                                                    .filter_map(serde_json::Value::as_str)
+                                                    .map(str::to_owned)
+                                                    .collect();
+                                                xcast_core::ai_workspace::upsert_agent(
+                                                    xcast_core::ai_workspace::AiAgent {
+                                                        id: format!("team:{aid}"),
+                                                        name: payload["name"].as_str().unwrap_or("Shared Agent").to_owned(),
+                                                        description: payload["description"].as_str().unwrap_or("").to_owned(),
+                                                        instructions: payload["instructions"].as_str().unwrap_or("").to_owned(),
+                                                        model_override: payload["model_override"].as_str().map(str::to_owned),
+                                                        reasoning_effort: effort,
+                                                        allow_builtin_tools: payload["allow_builtin_tools"].as_bool().unwrap_or(false),
+                                                        allow_web_fetch: payload["allow_web_fetch"].as_bool().unwrap_or(false),
+                                                        allowed_mcp_servers: servers,
+                                                        memory_enabled: false,
+                                                        builtin: false,
+                                                        updated_at_unix: xcast_core::ai_history::unix_now(),
+                                                    },
+                                                )
+                                                .map(|_| crate::i18n::text("Imported AI Agent locally"))
+                                            }
+                                            "dictation_style" => {
+                                                let style = match payload["base_style"].as_str().unwrap_or("default") {
+                                                    "clean" => xcast_core::dictation::DictationStyle::Clean,
+                                                    "email" => xcast_core::dictation::DictationStyle::Email,
+                                                    "note" => xcast_core::dictation::DictationStyle::Note,
+                                                    "code_comment" => xcast_core::dictation::DictationStyle::CodeComment,
+                                                    _ => xcast_core::dictation::DictationStyle::Default,
+                                                };
+                                                xcast_core::dictation::load_dictation_settings().and_then(|mut s| {
+                                                    s.style = style;
+                                                    xcast_core::dictation::save_dictation_settings(&s)?;
+                                                    Ok(crate::i18n::text("Applied team dictation style locally"))
+                                                })
+                                            }
+                                            "private_extension" => {
+                                                let name = payload["name"].as_str().unwrap_or("extension");
+                                                let ver = payload["version"].as_str().unwrap_or("0.0.0");
+                                                let sha = &payload["sha256"].as_str().unwrap_or("").chars().take(12).collect::<String>();
+                                                Ok(format!("Verified private extension {name}@{ver} (sha256:{sha}…); install via verified store flow."))
+                                            }
+                                            _ => Ok(crate::i18n::text("Unsupported shared asset kind")),
+                                        };
+                                        l.status = Some(match outcome {
+                                            Ok(msg) => msg,
+                                            Err(e) => e.to_string(),
+                                        });
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "invitations" && action == "invite-member-form" {
+                        let team = view["xcastTeam"].as_str().unwrap_or_default();
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Invite Team Member"),
+                                view: crate::saas_ui::invite_member_form(team),
+                            },
+                            "",
+                            "Email",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "invite-member" && action == "send-invite" {
+                        let team = view["xcastTeam"].as_str().unwrap_or_default().to_owned();
+                        let email = view["fields"][0]["value"].as_str().unwrap_or("").to_owned();
+                        let role = view["fields"][1]["value"].as_str().unwrap_or("member").to_owned();
+                        let request_team = team.clone();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = crate::saas::post_json_body_raw(
+                                &["v1", "teams", &request_team, "invitations"],
+                                serde_json::json!({"email": email, "role": role}),
+                            );
+                            let _ = tx.send(r);
+                        });
+                        self.status = Some(crate::i18n::text("Creating invitation…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(created)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        let token = created["token"].as_str().unwrap_or("");
+                                        let email = created["email"].as_str().unwrap_or("");
+                                        let expires = created["expires_at"].as_str().unwrap_or("");
+                                        let detail = serde_json::json!({
+                                            "kind": "detail",
+                                            "xcastSaas": "invite-created",
+                                            "xcastTeam": team,
+                                            "markdown": format!("## Invitation Created\n\nRecipient: **{email}**\nExpires: {expires}\n\nShare this one-time invitation token privately with the recipient:\n\n`{token}`"),
+                                            "actions": [{"id": format!("invitations:{team}"), "title": crate::i18n::text("Back to invitations")}]
+                                        });
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Invitation Token"),
+                                                view: detail,
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = Some(crate::i18n::text("Invitation created"));
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "invitations"
+                        && action.starts_with("revoke-invite:")
+                    {
+                        let team = view["xcastTeam"].as_str().unwrap_or_default().to_owned();
+                        let id = action.strip_prefix("revoke-invite:").unwrap_or_default().to_owned();
+                        let request_team = team.clone();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = crate::saas::mutate_json(
+                                reqwest::Method::DELETE,
+                                &["v1", "teams", &request_team, "invitations", &id],
+                                None,
+                            )
+                            .and_then(|_| crate::saas::get_json(&["v1", "teams", &request_team, "invitations"]));
+                            let _ = tx.send(r);
+                        });
+                        self.status = Some(crate::i18n::text("Revoking invitation…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(list)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Team Invitations"),
+                                                view: crate::saas_ui::invitations(&team, &list),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = Some(crate::i18n::text("Invitation revoked"));
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(40)).await; }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
                         return Ok(());
                     }
                     if action == "sync-shared" {
@@ -8881,6 +15928,156 @@ impl Launcher {
                         .detach();
                         return Ok(());
                     }
+                    if view["xcastSaas"] == "billing" && action == "set-spending-limit" {
+                        let team = view["xcastTeam"].as_str().unwrap_or_default().to_owned();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn({
+                            let team = team.clone();
+                            move || {
+                                let r = crate::saas::get_json(&["v1", "teams", &team, "entitlements"]);
+                                let _ = tx.send(r);
+                            }
+                        });
+                        self.status = Some(crate::i18n::text("Loading billing…").into());
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(value)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        let current = value["limits"]["aiSpendingLimitCents"].as_i64();
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("AI spending limit"),
+                                                view: crate::saas_ui::spending_limit_form(&team, current),
+                                            },
+                                            "",
+                                            "USD amount or blank",
+                                            cx,
+                                        );
+                                        l.status = None;
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "spending-limit" && action == "save-spending-limit" {
+                        let team = view["xcastTeam"].as_str().unwrap_or_default().to_owned();
+                        let raw = view["fields"]
+                            .get(0)
+                            .and_then(|v| v["value"].as_str())
+                            .unwrap_or("")
+                            .to_owned();
+                        let parsed = crate::saas_ui::parse_usd_to_cents_opt(&raw)
+                            .map_err(|msg| anyhow::anyhow!("{msg}"))?;
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn({
+                            let team = team.clone();
+                            move || {
+                                let r = crate::saas::mutate_json(
+                                    reqwest::Method::PUT,
+                                    &["v1", "teams", &team, "ai", "spending-limit"],
+                                    Some(serde_json::json!({ "spendingLimitCents": parsed })),
+                                )
+                                .and_then(|_| {
+                                    crate::saas::get_json(&["v1", "teams", &team, "entitlements"])
+                                });
+                                let _ = tx.send(r);
+                            }
+                        });
+                        self.status = Some(crate::i18n::text("Saving spending limit…").into());
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(value)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("Team billing"),
+                                                view: crate::saas_ui::billing(&team, &value),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = Some(crate::i18n::text("Spending limit updated").into());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "billing" && action == "ai-ledger" {
+                        let team = view["xcastTeam"].as_str().unwrap_or_default().to_owned();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn({
+                            let team = team.clone();
+                            move || {
+                                let r = crate::saas::get_json(&["v1", "teams", &team, "ai", "ledger"]);
+                                let _ = tx.send(r);
+                            }
+                        });
+                        self.status = Some(crate::i18n::text("Loading AI credit ledger…").into());
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(value)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("AI Credit Ledger"),
+                                                view: crate::saas_ui::ai_ledger(&team, &value),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = None;
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
                     if view["xcastSaas"] == "members" && action == "add-member" {
                         let team = view["xcastTeam"].as_str().unwrap_or_default();
                         self.set_mode(Mode::ExtensionView { title: crate::i18n::text("Add member"), view: serde_json::json!({"kind":"form","xcastSaas":"add-member","xcastTeam":team,"fields":[{"id":"email","kind":"textfield","title":crate::i18n::text("Email"),"value":""},{"id":"role","kind":"textfield","title":crate::i18n::text("Role"),"value":"member"}],"actions":[{"id":"submit-member","title":crate::i18n::text("Add")}]}) }, "", "Email", cx);
@@ -8889,29 +16086,38 @@ impl Launcher {
                     if view["xcastSaas"] == "members"
                         && (action.starts_with("remove:")
                             || action.starts_with("role-admin:")
-                            || action.starts_with("role-member:"))
+                            || action.starts_with("role-member:")
+                            || action.starts_with("transfer-owner:"))
                     {
                         let team = view["xcastTeam"].as_str().unwrap_or_default().to_owned();
                         let parts = action.split(':').collect::<Vec<_>>();
                         let member = parts.get(1).copied().unwrap_or_default().to_owned();
-                        let (method, body) = if parts[0] == "remove" {
-                            (reqwest::Method::DELETE, None)
-                        } else {
-                            (
-                                reqwest::Method::PATCH,
-                                Some(
-                                    serde_json::json!({"role":if parts[0]=="role-admin"{"admin"}else{"member"}}),
-                                ),
-                            )
-                        };
+                        let op = parts[0].to_owned();
                         let (tx, rx) = std::sync::mpsc::channel();
                         let request_team = team.clone();
                         std::thread::spawn(move || {
-                            let r = crate::saas::mutate_json(
-                                method,
-                                &["v1", "teams", &request_team, "members", &member],
-                                body,
-                            )
+                            let r = if op == "transfer-owner" {
+                                crate::saas::post_json_body(
+                                    &["v1", "teams", &request_team, "transfer-ownership"],
+                                    serde_json::json!({"member_id": member}),
+                                )
+                            } else {
+                                let (method, body) = if op == "remove" {
+                                    (reqwest::Method::DELETE, None)
+                                } else {
+                                    (
+                                        reqwest::Method::PATCH,
+                                        Some(
+                                            serde_json::json!({"role":if op=="role-admin"{"admin"}else{"member"}}),
+                                        ),
+                                    )
+                                };
+                                crate::saas::mutate_json(
+                                    method,
+                                    &["v1", "teams", &request_team, "members", &member],
+                                    body,
+                                )
+                            }
                             .and_then(|_| {
                                 crate::saas::get_json(&["v1", "teams", &request_team, "members"])
                             });
@@ -9300,6 +16506,7 @@ impl Launcher {
     fn refresh(&mut self) {
         if let Ok(usage) = self.store.launcher_usage() {self.launcher_usage = usage;}
         if let Ok(preferences) = self.store.launcher_preferences() {self.launcher_preferences = preferences;}
+        if let Ok(tags) = self.store.all_content_tags() {self.content_tags = tags;}
         match self.store.list() {
             Ok(entries) => self.entries = entries,
             Err(error) => {
@@ -9372,6 +16579,11 @@ impl Launcher {
         self.entries.insert(0, Entry { id: "xcast:quicklink-export".into(), kind: EntryKind::Command, title: "Export Quicklinks".into(), subtitle: "Export unencrypted Quicklink JSON".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:snippet-import".into(), kind: EntryKind::Command, title: "Import Snippets".into(), subtitle: "Review a snippet JSON file before importing".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:snippet-export".into(), kind: EntryKind::Command, title: "Export Snippets".into(), subtitle: "Export unencrypted snippet JSON".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:browse-tags".into(), kind: EntryKind::Command, title: "Filter by Tag".into(), subtitle: "Browse tagged snippets and quicklinks".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:themes".into(), kind: EntryKind::Command, title: "Themes".into(), subtitle: "Built-in presets and custom color themes".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:enterprise-policy".into(), kind: EntryKind::Command, title: "Enterprise Policy".into(), subtitle: "Inspect active MDM or organization policy boundaries".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:backup-export".into(), kind: EntryKind::Command, title: "Export Local Backup".into(), subtitle: "Export selected local snippets, quicklinks, notes, and settings".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:backup-import".into(), kind: EntryKind::Command, title: "Import Local Backup".into(), subtitle: "Preview and restore a local XCast backup".into(), target: String::new() });
         {
             self.entries.insert(
                 0,
@@ -9415,7 +16627,210 @@ impl Launcher {
                 },
             );
         }
+        {
+            let keep_awake_status = self.keep_awake.status_summary();
+            let toggle_subtitle = match keep_awake_status.as_deref() {
+                Some(active) => format!("{active} · Enter to stop"),
+                None => "Inactive · prevent display and system sleep".to_owned(),
+            };
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:keep-awake-toggle".into(),
+                    kind: EntryKind::Command,
+                    title: "Toggle Keep Awake".into(),
+                    subtitle: toggle_subtitle,
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:run-command".into(),
+                    kind: EntryKind::Command,
+                    title: "Run Command".into(),
+                    subtitle: "Open a path or URL, or run a shell command with confirmation".into(),
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:keep-awake".into(),
+                    kind: EntryKind::Command,
+                    title: "Keep Awake".into(),
+                    subtitle: keep_awake_status.unwrap_or_else(|| {
+                        "Prevent display and system sleep · set duration or toggle".into()
+                    }),
+                    target: String::new(),
+                },
+            );
+        }
+        for system_entry in system_commands::entries().into_iter().rev() {
+            self.entries.insert(0, system_entry);
+        }
+        self.entries.insert(
+            0,
+            Entry {
+                id: "xcast:window-layouts".into(),
+                kind: EntryKind::Command,
+                title: "Window Layouts".into(),
+                subtitle: "Capture and apply multi-app window arrangements".into(),
+                target: String::new(),
+            },
+        );
+        {
+            let focus_subtitle = match &self.focus_session {
+                Some(session) => {
+                    let rem = keep_awake::format_remaining(Duration::from_secs(
+                        session.remaining_secs(xcast_core::focus::unix_now()),
+                    ));
+                    if session.is_paused() {
+                        format!("{} · Paused ({rem} left)", session.goal)
+                    } else {
+                        format!("{} · {rem} remaining", session.goal)
+                    }
+                }
+                None => "Block distracting apps and websites on a timer".to_owned(),
+            };
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:focus-stop".into(),
+                    kind: EntryKind::Command,
+                    title: "Stop Focus Session".into(),
+                    subtitle: "End active Focus session and release restrictions".into(),
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:focus-toggle-pause".into(),
+                    kind: EntryKind::Command,
+                    title: if self.focus_session.as_ref().is_some_and(|s| s.is_paused()) {
+                        "Resume Focus Session".into()
+                    } else {
+                        "Pause Focus Session".into()
+                    },
+                    subtitle: "Pause or resume the active Focus countdown and rules".into(),
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:focus-status".into(),
+                    kind: EntryKind::Command,
+                    title: "Focus Status & History".into(),
+                    subtitle: focus_subtitle.clone(),
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:focus-start".into(),
+                    kind: EntryKind::Command,
+                    title: "Start Focus Session".into(),
+                    subtitle: focus_subtitle,
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:new-note".into(),
+                    kind: EntryKind::Command,
+                    title: "Create Floating Note".into(),
+                    subtitle: "Open a blank Markdown note in the floating Notes window".into(),
+                    target: String::new(),
+                },
+            );
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:notes".into(),
+                    kind: EntryKind::Command,
+                    title: "Floating Notes".into(),
+                    subtitle: "Independent pinnable Notes window with Markdown, checklists and images".into(),
+                    target: String::new(),
+                },
+            );
+        }
+        self.entries.insert(
+            0,
+            Entry {
+                id: "xcast:window-switcher".into(),
+                kind: EntryKind::Command,
+                title: "Switch Windows".into(),
+                subtitle: "Search, focus, or tile open windows across applications".into(),
+                target: String::new(),
+            },
+        );
+        self.entries.insert(
+            0,
+            Entry {
+                id: "xcast:win-gaps".into(),
+                kind: EntryKind::Command,
+                title: "Configure Window Gaps".into(),
+                subtitle: crate::i18n::text(&format!(
+                    "Outer {}px · Inner {}px · adjust margins between tiled windows",
+                    self.window_gaps.outer, self.window_gaps.inner
+                )),
+                target: String::new(),
+            },
+        );
+        self.entries.insert(
+            0,
+            Entry {
+                id: "xcast:win-restore".into(),
+                kind: EntryKind::Command,
+                title: "Window: Restore Previous Size & Position".into(),
+                subtitle: "Undo the last window move or resize".into(),
+                target: String::new(),
+            },
+        );
+        for preset in window_workflows::WindowPreset::ALL.iter().rev() {
+            self.entries.insert(
+                0,
+                Entry {
+                    id: preset.id().into(),
+                    kind: EntryKind::Command,
+                    title: preset.title().into(),
+                    subtitle: preset.subtitle().into(),
+                    target: String::new(),
+                },
+            );
+        }
         let saas_entries = [
+            ("xcast:ai-chat", "AI Chat", "Floating AI Chat · streaming, reasoning, compaction and history"),
+            ("xcast:quick-ai", "Quick AI", "Ask AI inline and hand off to Floating AI Chat"),
+            ("xcast:ai-library", "Saved AI Commands", "Reusable custom and preset AI commands with placeholders"),
+            ("xcast:ai-profiles", "AI Providers & Models", "Local and cloud AI profiles, reasoning effort and auto routing"),
+            ("xcast:ai-agents", "AI Agents", "Custom agent personas, instructions, tool scopes and reasoning"),
+            ("xcast:ai-projects", "AI Projects", "Scoped AI workspaces with project instructions and files"),
+            ("xcast:ai-memory", "AI Memory & Personalization", "Persistent memory facts, personalization and clear controls"),
+            ("xcast:ai-skills", "AI Skills", "Local read-only Markdown @skills directory and toggle state"),
+            ("xcast:ai-automations", "AI Automations", "Scheduled local AI prompts with sleep-coalesced execution"),
+            ("xcast:games", "Search Games", "Discover and launch Steam, Epic, Heroic and Lutris games"),
+            ("xcast:translate", "Translator", "Translate text between languages using your AI provider"),
+            ("xcast:contacts", "Search Contacts", "Search macOS Contacts for emails and phone numbers"),
+            ("xcast:create-contact", "Create Contact", "Add a new contact to macOS Contacts"),
+            ("xcast:calendar", "My Schedule", "View upcoming Calendar events and join meetings"),
+            ("xcast:create-event", "Create Calendar Event", "Add an event to your default macOS Calendar"),
+            ("xcast:screenshots", "Search Screenshots", "Browse screenshots, extract text/QR (OCR), copy or trash"),
+            ("xcast:paste-latest-screenshot", "Paste Latest Screenshot", "Copy and paste the newest screenshot into the active app"),
+            ("xcast:open-camera", "Open Camera", "Inspect video cameras, remember preference and launch preview"),
+            ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder"),
+            ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore"),
+            ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks"),
+            ("xcast:quicklink-from-tab", "Create Quicklink from Active Tab", "Prefill a new Quicklink from your active Chromium tab"),
+            ("xcast:backup-schedule", "Scheduled Backups", "Configure automatic daily or weekly local v1 backups"),
+            ("xcast:online-calculator", "Online Calculator Settings", "Opt-in weather, forecast, distance and flight queries"),
+            ("xcast:dictate", "Dictate", "Speech-to-text capture, formatting styles, AI cleanup and history"),
+            ("xcast:generate-image", "Generate Image", "Generate AI images into local storage with OpenAI-compatible profiles"),
+            ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles"),
             ("xcast:ai-commands", "AI Commands", "Ask, summarize, translate and rewrite with your configured provider"),
             ("xcast:calculator-history", "Calculator History", "Recent results · copy and manage calculations"),
             ("xcast:settings", "XCast Settings", "Preferences · appearance · shortcuts · ⌘,"),
@@ -9499,6 +16914,19 @@ impl Launcher {
             let (entry, message) = self.currency.result(&self.query);
             self.entries = entry.into_iter().collect();
             self.status = message;
+        } else if self.online_calc_settings.enabled
+            && xcast_core::calculator_online::parse_online_query(&self.query).is_some()
+        {
+            let key = self.query.trim().to_ascii_lowercase();
+            if let Some(hit) = self.online_calc_cache.get(&key) {
+                self.entries = vec![Entry {
+                    id: "calculator:online".into(),
+                    kind: EntryKind::Calculator,
+                    title: hit.title.clone(),
+                    subtitle: hit.subtitle.clone(),
+                    target: hit.copy_value.clone(),
+                }];
+            }
         }
         self.selected = self.selected.min(self.entries.len().saturating_sub(1));
     }
@@ -9565,7 +16993,26 @@ impl Launcher {
         let Some(mut entry) = self.entries.get(self.selected).cloned() else {
             return Ok(());
         };
-        let snippet = if matches!(entry.kind, EntryKind::Snippet | EntryKind::Quicklink) {
+        let snippet = if entry.kind == EntryKind::Snippet {
+            let expanded = if entry.target.contains("{snippet") && !entry.target.contains(" | ") {
+                let all_snippets = self
+                    .store
+                    .list()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|e| e.kind == EntryKind::Snippet)
+                    .collect::<Vec<_>>();
+                xcast_core::expand_nested_snippets_bounded(&entry.target, 4, |name| {
+                    let mut m = all_snippets.iter().filter(|e| e.title == name);
+                    let first = m.next();
+                    anyhow::ensure!(m.next().is_none(), "Ambiguous snippet name: {name}");
+                    Ok(first.map(|e| e.target.clone()))
+                })?
+            } else {
+                entry.target.clone()
+            };
+            Some(self.store.prepare_snippet(&expanded)?)
+        } else if entry.kind == EntryKind::Quicklink {
             Some(self.store.prepare_snippet(&entry.target)?)
         } else { None };
         if matches!(self.mode, Mode::FileSearch) && entry.kind == EntryKind::File {
@@ -9805,7 +17252,9 @@ impl Launcher {
                 .collect::<Vec<_>>();
             let result = if kind == "shared" {
                 crate::sharing::list(parts.get(2).copied().unwrap_or_default()).and_then(crate::sharing::view_rows)
-            } else { crate::saas::get_json(&parts) };
+            } else {
+                crate::saas::get_json(&parts)
+            };
             let _ = tx.send(result);
         });
         cx.spawn(async move |this, cx| loop {
@@ -9817,6 +17266,10 @@ impl Launcher {
                         "teams" => crate::saas_ui::teams(&value),
                         "sharing" => crate::saas_ui::sharing_teams(&value),
                         "shared" => crate::saas_ui::shared(&team, &value),
+                        "team-assets" => crate::saas_ui::team_assets(&team, &value),
+                        "invitations" => crate::saas_ui::invitations(&team, &value),
+                        "enterprise-policy" => crate::saas_ui::enterprise_policy(&team, &value),
+                        "audit-logs" => crate::saas_ui::audit_logs(&team, &value),
                         _ => crate::saas_ui::billing("", &value),
                     };
                     let _ = this.update(cx, |launcher, cx| {
@@ -9861,6 +17314,68 @@ impl Launcher {
         .detach();
     }
 
+    fn run_system_command(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.status = Some(i18n::text("Running system command…"));
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { system_commands::execute(id) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                match result {
+                    Ok(message) => {
+                        let translated = i18n::text(&message);
+                        launcher.status = Some(translated.clone());
+                        launcher.show_notification(
+                            serde_json::json!({"type":"hud", "title":translated}),
+                            cx,
+                        );
+                    }
+                    Err(error) => {
+                        launcher.status =
+                            Some(i18n::text(&format!("System command failed: {error}")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_run_command(&mut self, cx: &mut Context<Self>) {
+        self.set_host_form(
+            HostForm::RunCommand,
+            Mode::ExtensionView {
+                title: i18n::text("Run Command"),
+                view: serde_json::json!({
+                    "kind": "form",
+                    "xcastLocalSettings": true,
+                    "fields": [
+                        {
+                            "id": "target",
+                            "kind": "textfield",
+                            "title": i18n::text("Path, URL, or shell command"),
+                            "value": "",
+                            "placeholder": i18n::text("~/Documents, https://example.com, or shell command")
+                        },
+                        {
+                            "kind": "description",
+                            "title": i18n::text("Permissions"),
+                            "text": i18n::text("Paths and HTTP(S) URLs open directly. Shell commands ask for confirmation before running via /bin/sh -c with your user permissions.")
+                        }
+                    ],
+                    "actions": [
+                        {"id":"run", "title":i18n::text("Run")},
+                        {"id":"cancel", "title":i18n::text("Cancel")}
+                    ]
+                }),
+            },
+            "",
+            "~/Documents, https://example.com, or shell command",
+            cx,
+        );
+    }
+
     fn execute_entry(
         &mut self,
         entry: Entry,
@@ -9881,6 +17396,42 @@ impl Launcher {
         launch: Option<serde_json::Value>,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        if let Some(spec) = system_commands::find(&entry.id) {
+            if spec.destructive {
+                let window = cx
+                    .active_window()
+                    .context("No window available for confirmation")?;
+                let title = i18n::text(spec.confirm_title.unwrap_or("Confirm System Action?"));
+                let message = i18n::text(spec.confirm_message.unwrap_or("Are you sure?"));
+                let confirm = i18n::text(spec.confirm_button.unwrap_or("Continue"));
+                let cancel = i18n::text("Cancel");
+                let id = spec.id;
+                cx.spawn(async move |this, cx| {
+                    let Ok(answer) = cx.update_window(window, |_, window, cx| {
+                        window.prompt(
+                            PromptLevel::Warning,
+                            &title,
+                            Some(&message),
+                            &[PromptButton::ok(confirm), PromptButton::cancel(cancel)],
+                            cx,
+                        )
+                    }) else {
+                        return;
+                    };
+                    if answer.await != Ok(0) {
+                        return;
+                    }
+                    let _ = this.update(cx, |launcher, cx| {
+                        launcher.run_system_command(id, cx);
+                        cx.notify();
+                    });
+                })
+                .detach();
+                return Ok(());
+            }
+            self.run_system_command(spec.id, cx);
+            return Ok(());
+        }
         if entry.id == "xcast:settings" {
             self.open_settings(cx);
             return Ok(());
@@ -9963,8 +17514,140 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:calculator-history" { return self.open_calculator_history(cx); }
-        if entry.id == "xcast:ai-commands" {
-            self.set_mode(Mode::ExtensionView {title:i18n::text("AI Commands"),view:ai_views::form(&core_ai::load()?)},"","",cx);
+        if entry.id == "xcast:ai-chat" {
+            self.open_ai_chat_window(None, None, None, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-library" {
+            self.open_ai_library_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-profiles" {
+            self.open_ai_profiles_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-agents" {
+            self.open_ai_agents_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-projects" {
+            self.open_ai_projects_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-memory" {
+            self.open_ai_memory_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-skills" {
+            self.open_ai_skills_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-automations" {
+            self.open_ai_automations_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:games" {
+            self.open_games_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:translate" {
+            self.open_translator_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:contacts" {
+            self.open_contacts_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:create-contact" {
+            self.selected = 0;
+            self.set_host_form(
+                HostForm::CreateContact,
+                Mode::ExtensionView {
+                    title: i18n::text("Create Contact"),
+                    view: p1_views::create_contact_form(),
+                },
+                "",
+                "First name",
+                cx,
+            );
+            return Ok(());
+        }
+        if entry.id == "xcast:calendar" {
+            self.open_calendar_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:create-event" {
+            self.selected = 0;
+            self.set_host_form(
+                HostForm::CreateEvent,
+                Mode::ExtensionView {
+                    title: i18n::text("Create Calendar Event"),
+                    view: p1_views::create_event_form(),
+                },
+                "",
+                "Event title",
+                cx,
+            );
+            return Ok(());
+        }
+        if entry.id == "xcast:screenshots" {
+            self.open_screenshots_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:paste-latest-screenshot" {
+            return self.paste_latest_screenshot(cx);
+        }
+        if entry.id == "xcast:open-camera" {
+            self.open_camera_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:auto-quit" {
+            self.open_auto_quit_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:hyper-key" {
+            self.open_hyper_key_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:quicklink-library" {
+            self.open_quicklink_library_view("", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:quicklink-from-tab" {
+            self.open_quicklink_from_active_tab(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:backup-schedule" {
+            self.open_backup_schedule_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:online-calculator" {
+            self.open_online_calculator_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:dictate" {
+            self.open_dictation_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:generate-image" {
+            self.open_image_generation_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:cli-providers" {
+            self.open_cli_providers_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-commands" || entry.id == "xcast:quick-ai" {
+            let settings = core_ai::resolve_active_settings()
+                .map(|(s, _)| s)
+                .or_else(|_| core_ai::load())
+                .unwrap_or_default();
+            let mut form = ai_views::form(&settings);
+            if let Some(selected) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
+                ai_views::set_field(&mut form, "input", selected.into());
+            }
+            let title = if entry.id == "xcast:quick-ai" { "Quick AI" } else { "AI Commands" };
+            self.set_mode(Mode::ExtensionView {title:i18n::text(title),view:form},"","",cx);
             return Ok(());
         }
         if entry.id == "xcast:saas-ai" {
@@ -10041,6 +17724,76 @@ impl Launcher {
             cx.notify();
             return Ok(());
         }
+        if entry.id == "xcast:run-command" {
+            self.open_run_command(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:keep-awake-toggle" {
+            let message = if self.keep_awake.stop() {
+                i18n::text("Keep Awake stopped")
+            } else {
+                i18n::text(&self.keep_awake.start(keep_awake::DurationSpec::Indefinite)?)
+            };
+            self.refresh();
+            self.status = Some(message.clone());
+            self.show_notification(serde_json::json!({"type":"hud", "title":message}), cx);
+            cx.notify();
+            return Ok(());
+        }
+        if entry.id == "xcast:keep-awake" {
+            let status = self
+                .keep_awake
+                .status_summary()
+                .map(|summary| i18n::text(&summary))
+                .unwrap_or_else(|| i18n::text("Inactive"));
+            self.set_host_form(
+                HostForm::KeepAwake,
+                Mode::ExtensionView {
+                    title: i18n::text("Keep Awake"),
+                    view: serde_json::json!({
+                        "kind": "form",
+                        "xcastLocalSettings": true,
+                        "fields": [
+                            {
+                                "id": "preset",
+                                "kind": "dropdown",
+                                "title": i18n::text("Duration"),
+                                "value": "30m",
+                                "options": [
+                                    {"value":"indefinite", "title":i18n::text("Indefinite")},
+                                    {"value":"15m", "title":i18n::text("15 minutes")},
+                                    {"value":"30m", "title":i18n::text("30 minutes")},
+                                    {"value":"1h", "title":i18n::text("1 hour")},
+                                    {"value":"2h", "title":i18n::text("2 hours")},
+                                    {"value":"4h", "title":i18n::text("4 hours")},
+                                    {"value":"custom", "title":i18n::text("Custom duration")}
+                                ]
+                            },
+                            {
+                                "id": "custom",
+                                "kind": "textfield",
+                                "title": i18n::text("Custom Duration"),
+                                "value": "",
+                                "placeholder": i18n::text("30m, 1h, 1h30m, or indefinite")
+                            },
+                            {
+                                "kind": "description",
+                                "title": i18n::text("Status"),
+                                "text": status
+                            }
+                        ],
+                        "actions": [
+                            {"id":"start", "title":i18n::text("Start Keep Awake")},
+                            {"id":"stop", "title":i18n::text("Stop Keep Awake")}
+                        ]
+                    }),
+                },
+                "",
+                "30m, 1h, 1h30m, or indefinite",
+                cx,
+            );
+            return Ok(());
+        }
         if entry.id == "xcast:quicklink-import" { self.begin_quicklink_import(cx); return Ok(()); }
         if entry.id == "xcast:quicklink-export" { self.begin_quicklink_export(cx); return Ok(()); }
         if entry.id == "xcast:snippet-import" { self.begin_snippet_import(cx); return Ok(()); }
@@ -10056,8 +17809,91 @@ impl Launcher {
             self.status = Some(crate::i18n::text(&self.text_expander.status));
             return Ok(());
         }
+        if entry.id == "xcast:browse-tags" {
+            self.open_tag_browser(None, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:themes" {
+            self.open_themes_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:enterprise-policy" {
+            let envelope = xcast_core::enterprise_policy::load_effective_managed_policy()?;
+            self.set_mode(
+                Mode::ExtensionView {
+                    title: crate::i18n::text("Enterprise Policy"),
+                    view: crate::saas_ui::local_managed_policy(envelope.as_ref()),
+                },
+                "",
+                "Escape to return",
+                cx,
+            );
+            return Ok(());
+        }
+        if entry.id == "xcast:backup-export" {
+            self.open_backup_export_form(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:backup-import" {
+            self.open_backup_import_form(cx);
+            return Ok(());
+        }
+        if let Some(preset) = window_workflows::WindowPreset::from_id(&entry.id) {
+            self.run_window_preset(preset, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:win-restore" {
+            self.run_window_restore(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:win-gaps" {
+            self.open_window_gaps_form(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:window-switcher" {
+            self.open_window_switcher(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:window-layouts" {
+            self.open_window_layouts_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:notes" {
+            self.open_notes_window(None, false, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:new-note" {
+            self.open_notes_window(None, true, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:focus-start" {
+            if self.focus_session.is_some() {
+                self.open_focus_status_view(cx);
+            } else {
+                self.open_focus_start_form(false, cx);
+            }
+            return Ok(());
+        }
+        if entry.id == "xcast:focus-status" {
+            self.open_focus_status_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:focus-toggle-pause" {
+            self.toggle_focus_pause(cx)?;
+            self.refresh();
+            return Ok(());
+        }
+        if entry.id == "xcast:focus-stop" {
+            if self.focus_session.is_none() {
+                bail!("Focus session is not active");
+            }
+            self.finish_focus_session(false, cx);
+            return Ok(());
+        }
         if entry.id == "xcast:clipboard-history" {
+            self.clipboard_filter = xcast_core::ClipboardFilter::All;
             self.clipboard_confirm_clear = false;
+            self.clipboard_confirm_clear_unpinned = false;
             self.set_mode(
                 Mode::ClipboardHistory,
                 "",
@@ -10080,6 +17916,10 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:search-files" {
+            self.file_browse_dir = None;
+            self.file_info_return = None;
+            self.file_pending_select = None;
+            self.file_query.clear();
             self.set_mode(
                 Mode::FileSearch,
                 "",
@@ -10188,37 +18028,7 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:mcp-servers" {
-            let db_path = default_db_path();
-            let data = db_path.parent().context("XCast data directory")?;
-            let items = mcp_servers(data)?
-                .into_iter()
-                .map(|(source, server)| {
-                    let name = server["name"].as_str().unwrap_or("Unnamed");
-                    let transport = server["transport"].as_str().unwrap_or("unknown");
-                    serde_json::json!({
-                        "id": name,
-                        "title": name,
-                        "subtitle": format!("{transport} · {}", source.parent().unwrap_or(data).display()),
-                        "source": source,
-                        "actions": [{"id":"export", "title":crate::i18n::text("Export Standard Config")}, {"id":"remove", "title":crate::i18n::text("Remove")}]
-                    })
-                })
-                .collect::<Vec<_>>();
-            self.extension_depth = 1;
-            self.set_mode(
-                Mode::ExtensionView {
-                    title: crate::i18n::text("MCP Servers"),
-                    view: serde_json::json!({
-                        "kind":"list", "xcastMcp":true, "items":items,
-                        "actions":[{"id":"export", "title":crate::i18n::text("Export Standard Config")}],
-                        "empty":crate::i18n::text("No MCP servers installed")
-                    }),
-                },
-                "",
-                "Escape to return to search",
-                cx,
-            );
-            return Ok(());
+            return self.open_mcp_servers_view(cx);
         }
         match entry.kind {
             EntryKind::Note => {
@@ -10230,20 +18040,40 @@ impl Launcher {
             }
             EntryKind::Quicklink => open_quicklink(&self.store, &entry)?,
             EntryKind::Snippet | EntryKind::Calculator => {
-                let mut child = Command::new("pbcopy")
-                    .stdin(std::process::Stdio::piped())
-                    .spawn()?;
-                use std::io::Write;
-                child
-                    .stdin
-                    .take()
-                    .context("pbcopy stdin")?
-                    .write_all(entry.target.as_bytes())?;
-                let status = child.wait()?;
-                if !status.success() {
-                    bail!("clipboard copy failed: {status}");
+                let snippet_format = if entry.kind == EntryKind::Snippet {
+                    self.store
+                        .content_document(&entry.id)
+                        .ok()
+                        .flatten()
+                        .map(|doc| doc.metadata.snippet_format)
+                        .unwrap_or_default()
+                } else {
+                    xcast_core::SnippetFormat::Plain
+                };
+                if let Some(html) = xcast_core::render_snippet_html(&entry.target, snippet_format) {
+                    clipboard::request(&serde_json::json!({
+                        "method": "write",
+                        "text": entry.target,
+                        "html": html,
+                    }))?;
+                } else {
+                    let mut child = Command::new("pbcopy")
+                        .stdin(std::process::Stdio::piped())
+                        .spawn()?;
+                    use std::io::Write;
+                    child
+                        .stdin
+                        .take()
+                        .context("pbcopy stdin")?
+                        .write_all(entry.target.as_bytes())?;
+                    let status = child.wait()?;
+                    if !status.success() {
+                        bail!("clipboard copy failed: {status}");
+                    }
                 }
-                if entry.kind == EntryKind::Calculator { self.store.record_calculation(&entry)?; }
+                if entry.kind == EntryKind::Calculator && !entry.id.starts_with("calculator:online") {
+                    self.store.record_calculation(&entry)?;
+                }
             }
             EntryKind::ScriptCommand => {
                 let script = script_commands::load(&self.store, &entry)?;
@@ -10269,6 +18099,15 @@ impl Launcher {
                 } else {
                     serde_json::from_slice(&std::fs::read(target.directory.join("package.json"))?)?
                 };
+                if let Some(remote_target) = remote
+                    .as_ref()
+                    .filter(|r| r.mode.as_deref() == Some("menu-bar"))
+                    .cloned()
+                {
+                    self.start_remote_menu_session(remote_target, launch, cx)?;
+                    self.status = Some(crate::i18n::text("Menu bar command running").into());
+                    return Ok(());
+                }
                 if manifest["commands"].as_array().is_some_and(|commands| {
                     commands.iter().any(|command| {
                         command["name"] == target.command && command["mode"] == "menu-bar"
@@ -10782,6 +18621,12 @@ impl Render for Launcher {
                         .when(!entry.subtitle.is_empty() && entry.subtitle != kind, |row| row.child(
                             div().min_w_0().overflow_hidden().text_ellipsis().text_color(colors.muted)
                                 .child(i18n::entry_subtitle(entry)))))
+                    .when_some(self.content_tags.get(&entry.id).filter(|tags| !tags.is_empty()), |row, tags| {
+                        let summary = tags.iter().take(3).map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" ");
+                        let extra = tags.len().saturating_sub(3);
+                        let label = if extra > 0 { format!("{summary} +{extra}") } else { summary };
+                        row.child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().px_1().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
+                    })
                     .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.alias.is_empty()), |row, pref| row.child(
                         div().max_w(px(88.)).overflow_hidden().text_ellipsis().text_size(px(12.)).text_color(colors.muted).child(pref.alias.clone())))
                     .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
@@ -10848,7 +18693,16 @@ impl Render for Launcher {
                         .child(i18n::text(if self.emoji_preferences.save_ai_keywords { "Save AI-generated keywords: On" } else { "Save AI-generated keywords: Off" })))))
         });
         let clipboard_toolbar = matches!(self.mode, Mode::ClipboardHistory).then(|| {
+            use xcast_core::ClipboardFilter;
             let settings = &self.clipboard_settings;
+            let filters = [
+                ("All", ClipboardFilter::All, "all"),
+                ("Text", ClipboardFilter::Text, "text"),
+                ("Images", ClipboardFilter::Images, "images"),
+                ("Links", ClipboardFilter::Links, "links"),
+                ("Files", ClipboardFilter::Files, "files"),
+                ("Pinned", ClipboardFilter::Pinned, "pinned"),
+            ];
             let actions = [
                 (
                     if settings.enabled {
@@ -10868,12 +18722,101 @@ impl Render for Launcher {
                     "retention",
                 ),
             ];
+            let selected_item = self.clipboard_items.get(self.selected);
+            let queued = selected_item
+                .is_some_and(|item| self.clipboard_queue.iter().any(|id| id == &item.id));
+            let mut item_actions: Vec<(String, ClipboardAction, &'static str)> = vec![
+                (i18n::text("Paste"), ClipboardAction::Paste, "paste"),
+                (i18n::text("Copy"), ClipboardAction::Copy, "copy"),
+                (i18n::text("Paste plain"), ClipboardAction::PastePlain, "paste-plain"),
+                (i18n::text("Edit"), ClipboardAction::EditItem, "edit"),
+                (
+                    i18n::text(if queued { "Unqueue" } else { "Queue" }),
+                    ClipboardAction::QueueToggle,
+                    "queue",
+                ),
+                (
+                    i18n::text(if selected_item.is_some_and(|item| item.pinned) {
+                        "Unpin"
+                    } else {
+                        "Pin"
+                    }),
+                    ClipboardAction::Pin,
+                    "pin",
+                ),
+                (i18n::text("Delete"), ClipboardAction::Delete, "delete"),
+                (
+                    i18n::text(if self.clipboard_confirm_clear_unpinned {
+                        "Confirm unpinned"
+                    } else {
+                        "Delete unpinned"
+                    }),
+                    ClipboardAction::DeleteUnpinned,
+                    "delete-unpinned",
+                ),
+                (
+                    i18n::text(if self.clipboard_confirm_clear {
+                        "Confirm clear"
+                    } else {
+                        "Clear all"
+                    }),
+                    ClipboardAction::Clear,
+                    "clear",
+                ),
+            ];
+            if selected_item.is_some_and(|item| item.is_image()) {
+                item_actions.push((
+                    i18n::text("OCR / QR"),
+                    ClipboardAction::Ocr,
+                    "ocr",
+                ));
+            }
+            if !self.clipboard_queue.is_empty() {
+                item_actions.push((
+                    i18n::text(&format!("Paste next ({})", self.clipboard_queue.len())),
+                    ClipboardAction::PasteNextQueued,
+                    "paste-next",
+                ));
+                item_actions.push((
+                    i18n::text("Clear queue"),
+                    ClipboardAction::ClearQueue,
+                    "clear-queue",
+                ));
+            }
             div()
                 .flex()
                 .flex_col()
                 .px_4()
                 .pb_2()
                 .gap_1()
+                .child(div().flex().flex_wrap().gap_1().children(filters.into_iter().map(
+                    |(label, filter, id)| {
+                        let active = self.clipboard_filter == filter;
+                        div()
+                            .relative()
+                            .child(accessibility::frame(format!("clipboard-filter:{id}")))
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .bg(if active { colors.selected } else { colors.surface })
+                            .text_xs()
+                            .text_color(if active { colors.text } else { colors.muted })
+                            .cursor_pointer()
+                            .child(i18n::text(label))
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.clipboard_filter = filter;
+                                    this.selected = 0;
+                                    let query = this.clipboard_query.clone();
+                                    if let Err(error) = this.refresh_clipboard(&query) {
+                                        this.status = Some(error.to_string());
+                                    }
+                                    cx.notify();
+                                }),
+                            )
+                    },
+                )))
                 .child(
                     div()
                         .relative()
@@ -10914,34 +18857,8 @@ impl Render for Launcher {
                     },
                 )))
                 .child(
-                    div().flex().gap_2().children(
-                        [
-                            ("Paste", ClipboardAction::Paste, "paste"),
-                            ("Copy", ClipboardAction::Copy, "copy"),
-                            (
-                                if self
-                                    .clipboard_items
-                                    .get(self.selected)
-                                    .is_some_and(|item| item.pinned)
-                                {
-                                    "Unpin"
-                                } else {
-                                    "Pin"
-                                },
-                                ClipboardAction::Pin,
-                                "pin",
-                            ),
-                            ("Delete", ClipboardAction::Delete, "delete"),
-                            (
-                                if self.clipboard_confirm_clear {
-                                    "Confirm clear"
-                                } else {
-                                    "Clear all"
-                                },
-                                ClipboardAction::Clear,
-                                "clear",
-                            ),
-                        ]
+                    div().flex().flex_wrap().gap_2().children(
+                        item_actions
                         .into_iter()
                         .map(|(label, action, id)| {
                             div()
@@ -10953,7 +18870,7 @@ impl Render for Launcher {
                                 .bg(colors.surface)
                                 .text_sm()
                                 .cursor_pointer()
-                                .child(i18n::text(&label))
+                                .child(label)
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
                                     cx.listener(move |this, _, _, cx| {
@@ -11019,7 +18936,7 @@ impl Render for Launcher {
             .enumerate()
             .filter(|_| matches!(self.mode, Mode::ClipboardHistory))
             .map(|(index, item)| {
-                let title: String = item
+                let preview: String = item
                     .text
                     .as_deref()
                     .or(item.file_path.as_deref())
@@ -11032,8 +18949,19 @@ impl Render for Launcher {
                     .chars()
                     .take(100)
                     .collect();
+                let queue_pos = self
+                    .clipboard_queue
+                    .iter()
+                    .position(|id| id == &item.id)
+                    .map(|idx| idx + 1);
+                let title = match (queue_pos, item.display_title()) {
+                    (Some(pos), Some(custom)) => format!("[Q{pos}] {custom}"),
+                    (Some(pos), None) => format!("[Q{pos}] {preview}"),
+                    (None, Some(custom)) => custom.to_owned(),
+                    (None, None) => preview.clone(),
+                };
                 let subtitle = format!(
-                    "{}{} · {}",
+                    "{}{} · {}{}",
                     if item.pinned { "Pinned · " } else { "" },
                     item.source_app.as_deref().unwrap_or("Unknown source"),
                     if item.file_paths.len() > 1 {
@@ -11046,6 +18974,11 @@ impl Render for Launcher {
                         "HTML + text"
                     } else {
                         "Text"
+                    },
+                    if item.display_title().is_some() && preview != item.display_title().unwrap_or("") {
+                        format!(" · {preview}")
+                    } else {
+                        String::new()
                     }
                 );
                 div()
@@ -11203,6 +19136,101 @@ impl Render for Launcher {
                     })
                 })
             }
+            Mode::ClipboardHistory => self.clipboard_items.get(self.selected).map(|item| {
+                let body = if !item.file_paths.is_empty() {
+                    item.file_paths
+                        .iter()
+                        .take(25)
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else if let Some(path) = item.file_path.as_deref() {
+                    path.to_owned()
+                } else if let Some(text) = item.text.as_deref() {
+                    let preview: String = text.chars().take(4000).collect();
+                    if text.chars().count() > 4000 {
+                        format!("{preview}\n…")
+                    } else {
+                        preview
+                    }
+                } else if item.is_image() {
+                    i18n::text("PNG image captured locally")
+                } else {
+                    i18n::text("HTML content")
+                };
+                let kind_label = if item.is_image() {
+                    "PNG Image"
+                } else if item.is_file() {
+                    "File"
+                } else if item.is_link() {
+                    "Link"
+                } else if item.html.is_some() {
+                    "HTML + Text"
+                } else {
+                    "Text"
+                };
+                let queue_label = self
+                    .clipboard_queue
+                    .iter()
+                    .position(|id| id == &item.id)
+                    .map(|idx| format!("Queued #{}", idx + 1));
+                let meta_chars = item
+                    .text
+                    .as_deref()
+                    .map(|t| format!("{} chars · {} lines", t.chars().count(), t.lines().count().max(1)));
+                div()
+                    .relative()
+                    .child(accessibility::frame("clipboard-detail"))
+                    .id("clipboard-detail-scroll")
+                    .w(gpui::relative(0.45))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .overflow_x_hidden()
+                    .border_l_1()
+                    .border_color(colors.divider)
+                    .px_4()
+                    .py_3()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .when_some(item.display_title(), |pane, custom| {
+                        pane.child(
+                            div()
+                                .text_sm()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(colors.text)
+                                .child(custom.to_owned()),
+                        )
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(colors.text)
+                            .child(body),
+                    )
+                    .child(
+                        div()
+                            .border_t_1()
+                            .border_color(colors.subtle_divider)
+                            .pt_2()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .child(format!("{}: {}", i18n::text("Type"), i18n::text(kind_label)))
+                            .child(format!(
+                                "{}: {}",
+                                i18n::text("Source"),
+                                item.source_app.as_deref().unwrap_or("Unknown source")
+                            ))
+                            .when_some(meta_chars, |meta, counts| meta.child(counts))
+                            .when(item.pinned, |meta| meta.child(i18n::text("Pinned")))
+                            .when_some(queue_label, |meta, q| meta.child(i18n::text(&q))),
+                    )
+            }),
             _ => None,
         };
         let mut extension_rows = match &self.mode {
@@ -12202,7 +20230,11 @@ impl Render for Launcher {
         };
         let panel_view = match &self.mode {
             Mode::ExtensionView { view, .. } => Some(view.clone()),
-            Mode::Search | Mode::FileSearch | Mode::EmojiSearch => Some(serde_json::json!({"kind":"launcher", "actionPanelTitle":match self.emoji_menu { Some(EmojiMenu::CopyTone) => i18n::text("Copy with Skin Tone"), Some(EmojiMenu::PasteTone) => i18n::text("Paste with Skin Tone"), _ => self.entries.get(self.selected).map(|entry| entry.title.clone()).unwrap_or_else(|| "Actions".into()) }})),
+            Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory => Some(serde_json::json!({"kind":"launcher", "actionPanelTitle": if matches!(self.mode, Mode::ClipboardHistory) {
+                self.clipboard_items.get(self.selected).and_then(|item| item.display_title().map(str::to_owned).or_else(|| item.text.as_deref().map(|t| t.replace(['\n', '\r'], " ").chars().take(40).collect()))).unwrap_or_else(|| i18n::text("Clipboard Actions"))
+            } else {
+                match self.emoji_menu { Some(EmojiMenu::CopyTone) => i18n::text("Copy with Skin Tone"), Some(EmojiMenu::PasteTone) => i18n::text("Paste with Skin Tone"), _ => self.entries.get(self.selected).map(|entry| entry.title.clone()).unwrap_or_else(|| "Actions".into()) }
+            }})),
             _ => None,
         };
         let action_panel = if self.action_panel_open {
@@ -12560,7 +20592,7 @@ impl Render for Launcher {
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings(cx)))
                             ))
                             .when(!matches!(self.mode, Mode::Search), |label| label.child(mode_label.clone())))
-                        .when((!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || !self.entries.is_empty()) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_loading_selected()), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
+                        .when((!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) || (matches!(self.mode, Mode::ClipboardHistory) && !self.clipboard_items.is_empty()) || !self.entries.is_empty()) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_loading_selected()), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
                             .flex().items_center().gap_2().h(px(30.)).px_2().rounded_md().cursor_pointer()
                             .hover(|button| button.bg(colors.surface))
                             .text_size(px(12.)).text_color(colors.text)
@@ -12586,7 +20618,7 @@ impl Render for Launcher {
                                 if let Err(error) = result { this.status = Some(crate::i18n::text(&format!("Action failed: {error}"))); }
                                 cx.notify();
                             })))))
-                    .when(matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !self.entries.is_empty(), |row| row.child(
+                    .when((matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !self.entries.is_empty()) || matches!(self.mode, Mode::ClipboardHistory), |row| row.child(
                         div().id("launcher-actions").relative().child(accessibility::frame("actions"))
                             .border_l_1().border_color(colors.divider).pl_3().flex().items_center().gap_2()
                             .h(px(28.)).cursor_pointer().text_size(px(12.)).child(crate::i18n::text("Actions")).child(shortcut_badges("⌘K", colors))
@@ -13210,7 +21242,7 @@ fn main() -> Result<()> {
     });
     application.run(move |cx: &mut App| {
         input::bind_keys(cx);
-        cx.set_global(theme::Theme { appearance: theme::Appearance::load(&appearance_settings_path()), system: gpui::WindowAppearance::Dark });
+        cx.set_global(theme::Theme { appearance: theme::Appearance::load(&appearance_settings_path()), system: gpui::WindowAppearance::Dark, custom: theme::CustomTheme::load_active() });
         if let Err(error) = updater::start() {
             eprintln!("Automatic updates unavailable: {error}");
         }
@@ -13261,6 +21293,18 @@ fn main() -> Result<()> {
                             cx.global_mut::<theme::Theme>().system = window.appearance();
                             cx.refresh_windows();
                         }).detach();
+                        let (initial_focus_session, expired_focus_entry) =
+                            xcast_core::focus::FocusSession::load_active(
+                                &xcast_core::focus::session_path(),
+                                xcast_core::focus::unix_now(),
+                            )
+                            .unwrap_or((None, None));
+                        if let Some(entry) = expired_focus_entry {
+                            let _ = xcast_core::focus::record_history(
+                                &xcast_core::focus::history_path(),
+                                entry,
+                            );
+                        }
                         let mut launcher = Launcher {
                             ai_command_draft: None,
                             host_form: None,
@@ -13274,6 +21318,7 @@ fn main() -> Result<()> {
                             notification_generation: 0,
                             launcher_usage: store.launcher_usage().unwrap_or_default(),
                             launcher_preferences: store.launcher_preferences().unwrap_or_default(),
+                            content_tags: store.all_content_tags().unwrap_or_default(),
                             search_index: Default::default(),
                             hotkeys: hotkey_manager.ok().map(|manager| launcher_hotkey::Registry::from_registered(manager, hotkey)),
                             settings_parent: None,
@@ -13338,19 +21383,69 @@ fn main() -> Result<()> {
                             ai_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             file_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             file_preview: file_actions::Preview::new(),
+                            file_browse_dir: None,
+                            file_sort: file_search::SortOrder::Relevance,
+                            file_query: String::new(),
+                            file_pending_select: None,
+                            file_info_return: None,
                             script_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             container_operation: false,
                             clipboard_watcher: None,
                             clipboard_items: Vec::new(),
                             clipboard_settings: xcast_core::ClipboardSettings::default(),
                             clipboard_confirm_clear: false,
+                            clipboard_confirm_clear_unpinned: false,
+                            clipboard_filter: xcast_core::ClipboardFilter::All,
+                            clipboard_queue: Vec::new(),
                             clipboard_query: String::new(),
                             text_expander: text_expansion::Expander::default(),
+                            keep_awake: keep_awake::KeepAwake::default(),
+                            window_undo: Arc::new(Mutex::new(window_workflows::WindowUndoHistory::default())),
+                            window_gaps: window_workflows::WindowGaps::load_from(
+                                &window_workflows::WindowGaps::path(),
+                            )
+                            .unwrap_or_default(),
+                            notes_window: None,
+                            notes_revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                            notes_seen_revision: 0,
+                            ai_chat_window: None,
+                            ai_chat_revision: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+                            ai_chat_seen_revision: 0,
+                            ai_chat_hud: Arc::new(Mutex::new(None)),
+                            ai_history_filter: ai_history::ConversationFilter::Active,
+                            ai_automation_last_check: std::time::Instant::now() - Duration::from_secs(60),
+                            ai_automation_inflight: Arc::new(AtomicBool::new(false)),
+                            ai_automation_queue: std::collections::VecDeque::new(),
+                            focus_session: initial_focus_session,
+                            focus_owns_keep_awake: false,
+                            focus_last_enforce: std::time::Instant::now(),
+                            focus_browser_inflight: Arc::new(AtomicBool::new(false)),
+                            focus_notified_apps: HashMap::new(),
                             expansion_request: None,
                             expansion_result: None,
                             pop_to_root_suspended: load_pop_to_root_suspended(
                                 &pop_to_root_settings_path(),
                             ),
+                            auto_quit_config: xcast_core::auto_quit::AutoQuitConfig::load_from(
+                                &xcast_core::auto_quit::AutoQuitConfig::default_path(),
+                            )
+                            .unwrap_or_default(),
+                            auto_quit_tracker: Default::default(),
+                            auto_quit_last_check: std::time::Instant::now(),
+                            backup_schedule_last_check: std::time::Instant::now(),
+                            online_calc_settings: xcast_core::calculator_online::OnlineCalculatorSettings::load_from(
+                                &xcast_core::calculator_online::OnlineCalculatorSettings::default_path(),
+                            )
+                            .unwrap_or_default(),
+                            online_calc_cache: HashMap::new(),
+                            online_calc_pending: HashSet::new(),
+                            translator_source: "auto".into(),
+                            translator_target: "en".into(),
+                            translator_input: String::new(),
+                            translator_result: String::new(),
+                            dictation_preview: String::new(),
+                            last_generated_image_path: None,
+                            clipboard_ocr_pending: false,
                         };
                         if let Err(error) = launcher.start_clipboard() { launcher.status = Some(error.to_string()); }
                         if let Err(error) = launcher.text_expander.sync(&launcher.store, &Launcher::expansion_data()) { launcher.status = Some(error.to_string()); }
@@ -13529,10 +21624,13 @@ fn main() -> Result<()> {
                     launcher.query = query;
                     launcher.refresh();
                     launcher.request_currency(cx);
+                    launcher.request_online_calculator(cx);
                 } else if matches!(launcher.mode, Mode::ClipboardHistory) {
                     if let Err(error) = launcher.refresh_clipboard(&query) { launcher.status = Some(error.to_string()); }
                 } else if matches!(launcher.mode, Mode::FileSearch) {
-                    launcher.request_files(query, cx);
+                    if launcher.file_query != query {
+                        launcher.request_files(query, cx);
+                    }
                 } else if matches!(launcher.mode, Mode::EmojiSearch) {
                     launcher.refresh_emoji(&query, cx);
                     cx.notify();
@@ -13546,13 +21644,47 @@ fn main() -> Result<()> {
                         return;
                     }
                     if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
-                        if view["xcastStore"] == true {
+                        if view["xcastAiHistory"] == true && view["kind"] == "list" {
+                            if composing { return; }
+                            *view = ai_views::list_filtered(&launcher.ai_history, launcher.ai_history_filter, &query);
+                            launcher.selected = if user_edited { 0 } else {
+                                launcher.selected.min(view["items"].as_array().map_or(0, |items| items.len().saturating_sub(1)))
+                            };
+                            launcher.action_selection = 0;
+                            launcher.results_scroll.scroll_to_item(launcher.selected);
+                        } else if view["xcastStore"] == true {
                             if composing { return; }
                             extension_store_ui::filter(view, &query);
                             launcher.selected = 0;
                             launcher.action_selection = 0;
                             launcher.results_scroll.scroll_to_item(0);
-                        } else if (view["xcastSaas"].is_string() || view["xcastDockerVolumes"] == true || view["xcastSettings"] == true || view["xcastCommandSettings"] == true) && view["kind"] == "list" {
+                        } else if (view["xcastSaas"].is_string()
+                            || view["xcastDockerVolumes"] == true
+                            || view["xcastSettings"] == true
+                            || view["xcastCommandSettings"] == true
+                            || view["xcastWindowSwitcher"] == true
+                            || view["xcastWindowLayouts"] == true
+                            || view["xcastFocusStatus"] == true
+                            || view["xcastAiLibrary"] == true
+                            || view["xcastAiProfiles"] == true
+                            || view["xcastMcp"] == true
+                            || view["xcastMcpTools"].is_string()
+                            || view["xcastAiAgents"] == true
+                            || view["xcastAiProjects"] == true
+                            || view["xcastAiMemory"] == true
+                            || view["xcastAiSkills"] == true
+                            || view["xcastAiAutomations"] == true
+                            || view["xcastAiAutomationRuns"] == true
+                            || view["xcastGames"] == true
+                            || view["xcastTranslationHistory"] == true
+                            || view["xcastContacts"] == true
+                            || view["xcastCalendar"] == true
+                            || view["xcastScreenshots"] == true
+                            || view["xcastCameras"] == true
+                            || view["xcastAutoQuit"] == true
+                            || view["xcastQuicklinkLibrary"] == true)
+                            && view["kind"] == "list"
+                        {
                             if composing { return; }
                             crate::saas_ui::filter(view, &query);
                             launcher.selected = if user_edited { 0 } else {
@@ -13621,7 +21753,15 @@ fn main() -> Result<()> {
                 let mut changed = false;
                 let mut message = None;
                 if last_sync_check.elapsed() >= Duration::from_secs(1) {
-                    if launcher.store.sync_enabled().unwrap_or(false)
+                    let sync_allowed = xcast_core::enterprise_policy::load_effective_managed_policy()
+                        .ok()
+                        .flatten()
+                        .is_none_or(|m| {
+                            m.policy.sync_allowed
+                                && !m.is_stale(xcast_core::enterprise_policy::unix_now())
+                        });
+                    if sync_allowed
+                        && launcher.store.sync_enabled().unwrap_or(false)
                         && launcher.sync_next.is_none_or(|next| std::time::Instant::now() >= next) {
                         launcher.request_private_sync(cx);
                     }
@@ -13640,12 +21780,190 @@ fn main() -> Result<()> {
                     last_expansion_sync = std::time::Instant::now();
                 }
                 launcher.expansion_events(window, cx);
+                if launcher.keep_awake.poll() {
+                    launcher.focus_owns_keep_awake = false;
+                    let ended = i18n::text("Keep Awake ended");
+                    launcher.status = Some(ended.clone());
+                    launcher.show_notification(
+                        serde_json::json!({"type":"hud", "title":ended}),
+                        cx,
+                    );
+                    if matches!(launcher.mode, Mode::Search) {
+                        launcher.refresh();
+                    }
+                    cx.notify();
+                }
+                let latest_notes_rev = launcher.notes_revision.load(Ordering::Relaxed);
+                if latest_notes_rev != launcher.notes_seen_revision {
+                    launcher.notes_seen_revision = latest_notes_rev;
+                    if matches!(launcher.mode, Mode::Search) {
+                        launcher.refresh();
+                        cx.notify();
+                    }
+                }
+                let latest_ai_rev = launcher.ai_chat_revision.load(Ordering::Relaxed);
+                if latest_ai_rev != launcher.ai_chat_seen_revision {
+                    launcher.ai_chat_seen_revision = latest_ai_rev;
+                    if !launcher.ai_history.is_private() {
+                        launcher.ai_history = ai_views::load_history_preserving_errors(&ai_history::path());
+                    }
+                    if matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastAiHistory"] == true) {
+                        let query = launcher.input.read(cx).text().to_owned();
+                        launcher.open_ai_history_view(&query, cx);
+                    }
+                    cx.notify();
+                }
+                let pending_ai_hud = launcher
+                    .ai_chat_hud
+                    .lock()
+                    .ok()
+                    .and_then(|mut outbox| outbox.take());
+                if let Some(title) = pending_ai_hud {
+                    launcher.status = Some(title.clone());
+                    launcher.show_notification(serde_json::json!({"type":"hud","title":title}), cx);
+                    cx.notify();
+                }
+                launcher.poll_due_automations(cx);
+                if launcher.focus_session.is_some() {
+                    let now_unix = xcast_core::focus::unix_now();
+                    if launcher
+                        .focus_session
+                        .as_ref()
+                        .is_some_and(|session| session.is_expired(now_unix))
+                    {
+                        launcher.finish_focus_session(true, cx);
+                    } else if launcher
+                        .focus_session
+                        .as_ref()
+                        .is_some_and(|session| !session.is_paused())
+                        && launcher.focus_last_enforce.elapsed() >= Duration::from_millis(1500)
+                    {
+                        launcher.focus_last_enforce = std::time::Instant::now();
+                        let rules = launcher
+                            .focus_session
+                            .as_ref()
+                            .map(|session| session.rules.clone());
+                        if let Some(rules) = rules {
+                            let hidden = focus_enforcer::enforce_apps(
+                                &rules,
+                                std::process::id() as i32,
+                            );
+                            let mut app_hud = None;
+                            if !hidden.is_empty() {
+                                if let Some(session) = launcher.focus_session.as_mut() {
+                                    session.blocked_app_events += hidden.len() as u64;
+                                    let _ = session.save_to(&xcast_core::focus::session_path());
+                                }
+                                let now = std::time::Instant::now();
+                                let mut notify_list = Vec::new();
+                                for name in hidden {
+                                    let should_notify = launcher
+                                        .focus_notified_apps
+                                        .get(&name)
+                                        .is_none_or(|last| now.duration_since(*last) >= Duration::from_secs(10));
+                                    if should_notify {
+                                        launcher.focus_notified_apps.insert(name.clone(), now);
+                                        notify_list.push(name);
+                                    }
+                                }
+                                if !notify_list.is_empty() {
+                                    app_hud = Some(i18n::text(&format!(
+                                        "Focus hid {}",
+                                        notify_list.join(", ")
+                                    )));
+                                }
+                            }
+                            if let Some(msg) = app_hud {
+                                launcher.show_notification(
+                                    serde_json::json!({"type":"hud", "title":msg}),
+                                    cx,
+                                );
+                            }
+                            if browser_bridge::available()
+                                && !launcher.focus_browser_inflight.swap(true, Ordering::AcqRel)
+                            {
+                                let inflight = launcher.focus_browser_inflight.clone();
+                                cx.spawn(async move |this, cx| {
+                                    let result = cx
+                                        .background_executor()
+                                        .spawn(async move {
+                                            let res = focus_enforcer::enforce_browser_tabs(&rules);
+                                            inflight.store(false, Ordering::Release);
+                                            res
+                                        })
+                                        .await;
+                                    if let Ok(closed) = result {
+                                        if !closed.is_empty() {
+                                            let _ = this.update(cx, |launcher, cx| {
+                                                if let Some(session) = launcher.focus_session.as_mut() {
+                                                    session.blocked_site_events += closed.len() as u64;
+                                                    let _ = session.save_to(&xcast_core::focus::session_path());
+                                                }
+                                                let msg = i18n::text(&format!(
+                                                    "Focus blocked {}",
+                                                    closed.join(", ")
+                                                ));
+                                                launcher.show_notification(
+                                                    serde_json::json!({"type":"hud", "title":msg}),
+                                                    cx,
+                                                );
+                                                cx.notify();
+                                            });
+                                        }
+                                    }
+                                })
+                                .detach();
+                            }
+                        }
+                    }
+                }
                 if last_prune.elapsed() >= Duration::from_secs(60) {
                     if let Err(error) = launcher.store.prune_clipboard(
                         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64
                     ) { message = Some(error.to_string()); }
                     changed = true;
                     last_prune = std::time::Instant::now();
+                }
+                if !launcher.auto_quit_config.rules.is_empty()
+                    && launcher.auto_quit_last_check.elapsed() >= Duration::from_secs(30)
+                {
+                    launcher.auto_quit_last_check = std::time::Instant::now();
+                    let running = app_actions::running_apps();
+                    let front = app_actions::frontmost_bundle_id();
+                    let ids: Vec<String> = running
+                        .iter()
+                        .filter(|a| !a.bundle_id.is_empty())
+                        .map(|a| a.bundle_id.clone())
+                        .collect();
+                    let due = launcher.auto_quit_tracker.due_to_quit(
+                        &launcher.auto_quit_config,
+                        xcast_core::focus::unix_now(),
+                        front.as_deref(),
+                        &ids,
+                    );
+                    if !due.is_empty() {
+                        let self_pid = std::process::id() as i32;
+                        let instances: Vec<app_actions::Instance> = running
+                            .into_iter()
+                            .filter(|a| {
+                                a.instance.pid() != self_pid
+                                    && due.iter().any(|d| d.eq_ignore_ascii_case(&a.bundle_id))
+                            })
+                            .map(|a| a.instance)
+                            .collect();
+                        if !instances.is_empty() {
+                            let _ = app_actions::perform(instances, app_actions::Action::Quit);
+                        }
+                    }
+                }
+                if launcher.backup_schedule_last_check.elapsed() >= Duration::from_secs(300) {
+                    launcher.backup_schedule_last_check = std::time::Instant::now();
+                    let _ = xcast_core::run_scheduled_backup_if_due(
+                        &launcher.store,
+                        &xcast_core::BackupScheduleConfig::default_path(),
+                        xcast_core::focus::unix_now(),
+                        false,
+                    );
                 }
                 if let Some(watcher) = &launcher.clipboard_watcher {
                     while let Ok(event) = watcher.events.try_recv() {

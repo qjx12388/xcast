@@ -6,10 +6,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Hide,
     Quit,
+    ForceQuit,
+    HideOthers,
 }
 
 #[derive(Clone)]
@@ -19,8 +21,52 @@ pub struct Instance {
     launch: u64,
 }
 
-// AppKit objects remain on the UI thread; only owned paths and PIDs leave it.
-pub fn snapshot() -> Vec<Instance> {
+impl Instance {
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+}
+
+#[derive(Clone)]
+pub struct RunningApp {
+    pub instance: Instance,
+    pub bundle_id: String,
+    pub name: String,
+    pub hidden: bool,
+    pub regular: bool,
+}
+
+#[cfg(test)]
+impl RunningApp {
+    pub(crate) fn for_test(pid: i32, bundle_id: &str, name: &str, hidden: bool, regular: bool) -> Self {
+        Self {
+            instance: Instance {
+                pid,
+                path: PathBuf::from(format!("/Applications/{name}.app")),
+                launch: 1,
+            },
+            bundle_id: bundle_id.to_owned(),
+            name: name.to_owned(),
+            hidden,
+            regular,
+        }
+    }
+}
+
+unsafe fn nsstring_to_string(value: id) -> String {
+    if value == nil {
+        return String::new();
+    }
+    let raw: *const std::os::raw::c_char = msg_send![value, UTF8String];
+    if raw.is_null() {
+        String::new()
+    } else {
+        CStr::from_ptr(raw).to_string_lossy().into_owned()
+    }
+}
+
+// AppKit objects remain on the UI thread; only owned metadata and PIDs leave it.
+pub fn running_apps() -> Vec<RunningApp> {
     let mut result = Vec::new();
     unsafe {
         let pool: id = msg_send![class!(NSAutoreleasePool), new];
@@ -54,15 +100,45 @@ pub fn snapshot() -> Vec<Instance> {
                 continue;
             }
             let launch: f64 = msg_send![date, timeIntervalSinceReferenceDate];
-            result.push(Instance {
-                pid,
-                path,
-                launch: launch.to_bits(),
+            let bundle_id = nsstring_to_string(msg_send![app, bundleIdentifier]);
+            let name = nsstring_to_string(msg_send![app, localizedName]);
+            let hidden_flag: BOOL = msg_send![app, isHidden];
+            let policy: isize = msg_send![app, activationPolicy];
+            result.push(RunningApp {
+                instance: Instance {
+                    pid,
+                    path,
+                    launch: launch.to_bits(),
+                },
+                bundle_id,
+                name,
+                hidden: hidden_flag != NO,
+                regular: policy == 0,
             });
         }
         let _: () = msg_send![pool, drain];
     }
     result
+}
+
+pub fn snapshot() -> Vec<Instance> {
+    running_apps().into_iter().map(|app| app.instance).collect()
+}
+
+pub fn frontmost_bundle_id() -> Option<String> {
+    unsafe {
+        let pool: id = msg_send![class!(NSAutoreleasePool), new];
+        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let front: id = msg_send![workspace, frontmostApplication];
+        let bundle = if front != nil {
+            let value = nsstring_to_string(msg_send![front, bundleIdentifier]);
+            (!value.is_empty()).then_some(value)
+        } else {
+            None
+        };
+        let _: () = msg_send![pool, drain];
+        bundle
+    }
 }
 
 pub fn matching(target: &str, instances: Vec<Instance>) -> Result<Vec<Instance>> {
@@ -79,14 +155,56 @@ fn matches_bundle(target: &Path, candidate: &Path) -> bool {
     candidate.canonicalize().is_ok_and(|path| path == target)
 }
 
+fn other_instances_to_hide(
+    live: &[Instance],
+    keep: &[Instance],
+    self_pid: i32,
+) -> Vec<Instance> {
+    live.iter()
+        .filter(|instance| {
+            instance.pid != self_pid && !keep.iter().any(|kept| kept.pid == instance.pid)
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn bundle_identifier(bundle_path: &Path) -> Result<String> {
+    let plist = bundle_path
+        .join("Contents/Info.plist")
+        .canonicalize()
+        .with_context(|| format!("Bundle identifier unavailable for {}", bundle_path.display()))?;
+    if !plist.is_file() {
+        bail!("Bundle identifier unavailable for {}", bundle_path.display());
+    }
+    let output = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(&plist)
+        .output()?;
+    if !output.status.success() {
+        bail!("Bundle identifier unavailable for {}", bundle_path.display());
+    }
+    let identifier = String::from_utf8(output.stdout)
+        .with_context(|| format!("Bundle identifier unavailable for {}", bundle_path.display()))?;
+    let identifier = identifier.trim();
+    if identifier.is_empty() {
+        bail!("Bundle identifier unavailable for {}", bundle_path.display());
+    }
+    Ok(identifier.to_owned())
+}
+
 // Recheck PID and original URL before acting, to avoid acting on a reused PID.
 pub fn perform(instances: Vec<Instance>, action: Action) -> Result<()> {
     let live = snapshot();
+    let targets = if action == Action::HideOthers {
+        other_instances_to_hide(&live, &instances, std::process::id() as i32)
+    } else {
+        instances
+    };
     let mut attempted = 0;
     let mut failed = 0;
     unsafe {
         let pool: id = msg_send![class!(NSAutoreleasePool), new];
-        for instance in instances {
+        for instance in targets {
             if !live.iter().any(|item| {
                 item.pid == instance.pid
                     && item.path == instance.path
@@ -110,7 +228,7 @@ pub fn perform(instances: Vec<Instance>, action: Action) -> Result<()> {
             if terminated != NO {
                 continue;
             }
-            if matches!(action, Action::Hide) {
+            if matches!(action, Action::Hide | Action::HideOthers) {
                 let hidden: BOOL = msg_send![app, isHidden];
                 let policy: isize = msg_send![app, activationPolicy];
                 if hidden != NO || policy != 0 {
@@ -119,8 +237,9 @@ pub fn perform(instances: Vec<Instance>, action: Action) -> Result<()> {
             }
             attempted += 1;
             let accepted: BOOL = match action {
-                Action::Hide => msg_send![app, hide],
+                Action::Hide | Action::HideOthers => msg_send![app, hide],
                 Action::Quit => msg_send![app, terminate],
+                Action::ForceQuit => msg_send![app, forceTerminate],
             };
             if accepted == NO {
                 failed += 1;
@@ -129,6 +248,9 @@ pub fn perform(instances: Vec<Instance>, action: Action) -> Result<()> {
         let _: () = msg_send![pool, drain];
     }
     if attempted == 0 {
+        if action == Action::HideOthers {
+            bail!("No other visible applications to hide");
+        }
         bail!("Application is no longer available for this action");
     }
     if failed > 0 {
@@ -157,5 +279,50 @@ mod tests {
             &canonical,
             &dir.path().join("missing/App.app")
         ));
+    }
+
+    #[test]
+    fn bundle_identifier_reads_xml_info_plist_and_rejects_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("京都 App.app");
+        let contents = app.join("Contents");
+        std::fs::create_dir_all(&contents).unwrap();
+        std::fs::write(
+            contents.join("Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>cc.corrin.test.app</string></dict></plist>"#,
+        )
+        .unwrap();
+        assert_eq!(bundle_identifier(&app).unwrap(), "cc.corrin.test.app");
+
+        let no_key = dir.path().join("NoKey.app");
+        std::fs::create_dir_all(no_key.join("Contents")).unwrap();
+        std::fs::write(
+            no_key.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict></dict></plist>"#,
+        )
+        .unwrap();
+        assert!(bundle_identifier(&no_key).is_err());
+        assert!(bundle_identifier(&dir.path().join("Missing.app")).is_err());
+    }
+
+    #[test]
+    fn other_instances_to_hide_excludes_target_and_self() {
+        let mk = |pid: i32, name: &str| Instance {
+            pid,
+            path: PathBuf::from(format!("/Applications/{name}.app")),
+            launch: pid as u64,
+        };
+        let target = mk(101, "Target");
+        let self_app = mk(202, "XCast");
+        let other = mk(303, "Notes");
+        let filtered = other_instances_to_hide(
+            &[target.clone(), self_app, other.clone()],
+            &[target],
+            202,
+        );
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].pid, 303);
     }
 }
