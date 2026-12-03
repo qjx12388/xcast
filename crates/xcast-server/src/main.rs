@@ -19,6 +19,7 @@ use uuid::Uuid;
 mod auth;
 mod enterprise;
 mod saas;
+mod scim;
 mod security;
 mod sharing;
 mod store;
@@ -592,14 +593,16 @@ async fn main() -> Result<()> {
         )
         .route(
             "/v1/scim/v2/Users",
-            get(enterprise::scim_list_users).post(enterprise::scim_create_user),
+            get(scim::list_users).post(enterprise::scim_create_user),
         )
         .route(
             "/v1/scim/v2/Users/{id}",
-            axum::routing::patch(enterprise::scim_patch_user)
+            get(scim::get_user)
+                .patch(enterprise::scim_patch_user)
                 .put(enterprise::scim_patch_user)
                 .delete(enterprise::scim_delete_user),
         )
+        .merge(scim::group_routes())
         .with_state(state);
     let addr: SocketAddr = std::env::var("XCAST_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8787".into())

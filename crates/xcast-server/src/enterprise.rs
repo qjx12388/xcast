@@ -2084,41 +2084,6 @@ pub(crate) fn parse_scim_patch(body: &ScimPatchBody) -> Result<(Option<bool>, Op
     Ok((active, new_role))
 }
 
-pub async fn scim_list_users(
-    State(state): State<AppState>,
-    PeerIp(peer): PeerIp,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let team = scim_team(&headers, &state.db).await?;
-    check_team_ip_policy(&state.db, team, &headers, peer).await?;
-    let rows = sqlx::query(
-        "SELECT a.id,a.email,m.role,m.disabled_at IS NULL AS active,m.scim_external_id
-         FROM team_members m JOIN accounts a ON a.id=m.account_id
-         WHERE m.team_id=$1 ORDER BY a.email LIMIT 500",
-    )
-    .bind(team)
-    .fetch_all(&state.db)
-    .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    let resources: Vec<Value> = rows
-        .into_iter()
-        .map(|r| {
-            scim_user_json(
-                r.get("id"),
-                &r.get::<String, _>("email"),
-                r.get::<Option<String>, _>("scim_external_id").as_deref(),
-                r.get("active"),
-                &r.get::<String, _>("role"),
-            )
-        })
-        .collect();
-    Ok(Json(json!({
-        "schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
-        "totalResults": resources.len(),
-        "Resources": resources,
-    })))
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScimCreateUser {
@@ -2357,6 +2322,15 @@ pub async fn scim_delete_user(
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
     .ok_or_else(|| error(StatusCode::NOT_FOUND, "SCIM user not found or is owner"))?;
+    sqlx::query(
+        "DELETE FROM scim_group_members gm USING scim_groups g
+         WHERE gm.group_id=g.id AND g.team_id=$1 AND gm.account_id=$2",
+    )
+    .bind(team)
+    .bind(member_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     let domain_verified = is_verified_team_domain(&mut tx, team, &email).await?;
     if domain_verified {
         sqlx::query("UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE account_id=$1")
