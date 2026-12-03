@@ -559,7 +559,7 @@ def run_live(database_url_arg: str | None) -> None:
         team_id = str(team["id"])
 
         # R9: AI Metering
-        _, topup = http_req(base_url, "POST", f"/v1/teams/{team_id}/ai/topup", {"idempotencyKey": "topup-1", "amountCents": 1500, "note": "seed"}, owner_tok, expected=200)
+        _, topup = http_req(base_url, "POST", f"/v1/teams/{team_id}/ai/topup", {"idempotencyKey": "topup-live-0001", "amountCents": 1500, "note": "seed"}, owner_tok, expected=200)
         assert topup["balanceCents"] == 1500 and topup["applied"] is True
         _, limit_resp = http_req(base_url, "PUT", f"/v1/teams/{team_id}/ai/spending-limit", {"spendingLimitCents": 2500}, owner_tok, expected=200)
         assert limit_resp["spendingLimitCents"] == 2500
@@ -740,7 +740,8 @@ def run_live(database_url_arg: str | None) -> None:
         http_req(base_url, "PUT", f"/v1/teams/{team_id}/policy", {"org_id": "live-corp", "ip_allowlist": ["203.0.113.0/24"], "sync_require_e2ee": True, "audit_retention_days": 90}, owner_tok, expected=200)
         http_req(base_url, "GET", f"/v1/teams/{team_id}/policy", token=owner_tok, extra_headers={"X-Real-Ip": "198.51.100.5"}, expected=403)
         http_req(base_url, "GET", f"/v1/teams/{team_id}/policy", token=owner_tok, extra_headers={"X-Real-Ip": "203.0.113.10"}, expected=200)
-        _, eff = http_req(base_url, "GET", "/v1/enterprise/policy", token=owner_tok, expected=200)
+        http_req(base_url, "GET", "/v1/enterprise/policy", token=owner_tok, extra_headers={"X-Real-Ip": "198.51.100.5"}, expected=403)
+        _, eff = http_req(base_url, "GET", "/v1/enterprise/policy", token=owner_tok, extra_headers={"X-Real-Ip": "203.0.113.10"}, expected=200)
         assert eff["managed"] is True
 
         # CLI break-glass reset-lockout restores non-IP access cleanly
