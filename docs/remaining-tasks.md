@@ -83,6 +83,78 @@ Windows and unobserved base propagation through `average`, `gcd`, `floor` and
 below absolute zero; the public f64 API and quantity functions retain rejection,
 and native quantity behavior is unobserved.
 
+## 2026-12-02 Slice 14 R12 — enterprise IAM, policy enforcement & audit controls (roadmap R1–R12 implementation complete)
+
+Implemented `R12` (`TEAM-02`) across `xcast-core`, `xcast-server`, `xcast-desktop`, and `xcast-launcher` without modifying `Cargo.toml`/`Cargo.lock` or gating local/BYOK personal use on an account, plus 35 `[zh-CN, zh-TW, ja]` keys (`2,203` total, verified across all static keys; [evidence](evidence/2026-12-02-slice14-r12-enterprise-iam-policy-audit/README.md)):
+- **`xcast-core::enterprise_policy`:** Added `OrgRole` (`owner`/`admin`/`security_admin`/`member`/`auditor`), `IpCidr`, `EnterprisePolicy`, `PolicySource::{Mdm, ServerCache}`, and `ManagedPolicyEnvelope` enforcing AI (`ai::run_with_options`), extensions, sync E2EE/categories, and fail-closed stale caches on managed devices while returning `Ok(None)` on unmanaged personal devices.
+- **`xcast-server`:** Added `011_r12_enterprise_iam_policy.sql` and `enterprise.rs` with pure-Rust RFC 6238 TOTP 2FA + single-use recovery codes, HMAC-SHA256 SSO ACS + nonce anti-replay, consumer-rejecting domain capture, SCIM 2.0 user provisioning/deprovisioning with immediate `api_tokens` revocation, IP allowlist enforcement, break-glass owner & `enterprise reset-lockout` CLI recovery, and SHA-256 hash-chained `enterprise_audit_log`.
+- **`xcast-desktop` & `xcast-launcher`:** Added host extension/sync policy enforcement, optional TOTP login + cache sync, 2FA/policy/audit views in `saas_ui.rs`, and `xcast:enterprise-policy` local managed status inspector across both clients.
+Remaining open external environment gates: live PostgreSQL/IdP/SCIM integration runs, live MDM fleet deployment, physical iPhone/iPad & App Store packaging (`R11`), live Docker daemon checks, and live multi-OS GUI QA.
+
+## 2026-12-02 Slice 13 R11 — iOS/iPadOS core, Swift 6 client & system surfaces
+
+Implemented R11 foundations across `xcast-core::mobile`, `crates/xcast-desktop/src/crypto.rs`, and `mobile/ios/` (`Swift 6`, deployment target `iOS 18.0+`) without modifying `Cargo.toml`/`Cargo.lock` or gating local features on an account ([evidence](evidence/2026-12-02-slice13-r11-ios-ipados-client-surfaces/README.md)):
+- **`xcast-core` (`MOB-01`–`03`):** Added `mobile.rs` with `MobileCapabilityReport` (explicitly rejecting `stdio` MCP & desktop AI Extensions on iOS), `MobileHomeConfig` + `search_mobile_catalog`, `KeyboardSurfacePolicy` (`isSecureTextEntry` lockdown & offline `!hasFullAccess` mode), swipe/completion engine, `xcast://handoff` builder/parser, `ingest_share_payload`, `build_widget_snapshot`, and `validate_shortcut_intent`.
+- **Swift 6 `mobile/ios/` (`XCastMobileCore` & `XCastMobileUI`):** Implemented `XCastMobileStore`, byte-for-byte `CryptoKit` AEAD/HMAC `XCastSyncCrypto` matching `crypto.rs`, `KeyboardTextEngine`, adaptive SwiftUI `XCastMobileHomeView` (iPad Split View, shortcuts, VoiceOver), `XCastKeyboardViewController`, `AppIntents`/`XCastAppShortcuts`/Action Button, `XCastHomeWidget`, iOS 18 `XCastQuickSearchControl`, and `XCastShareExtensionProcessor`.
+Remaining open: physical iPhone/iPad device tests, signed `.xcodeproj` app/extension target bundling, live host-app keyboard switching, TestFlight distribution, and `R12`.
+
+## 2026-12-02 Slice 12 R10 — category-selectable E2EE sync, device/key lifecycle & expanded team sharing
+
+Implemented R10 items across `xcast-core`, `xcast-server`, `xcast-desktop`, and `xcast-launcher` without modifying `Cargo.toml`/`Cargo.lock` or gating local features on an account, plus 96 `[zh-CN, zh-TW, ja]` keys (`2,168` total, placeholder-verified; [evidence](evidence/2026-12-02-slice12-r10-cloud-sync-device-lifecycle-team-sharing/README.md)):
+- **`xcast-core` (`SYNC-01`–`03`):** Added `sync_config.rs` (`SYNC_COLLECTIONS` 13 collections, opt-in `SyncCategorySettings` defaulting extended categories off, `DEVICE_LOCAL_EXCLUSIONS`, MCP secret stripping & local merge, `schema_version` guard, LWW/tombstone merge) plus `Store::rotate_encryption_key_pin` and `Store::reset_sync_state`.
+- **`xcast-server` (`SYNC-01`–`03`, `TEAM-01`, `TEAM-03`):** Added `010_r10_sync_and_teams.sql`, 13-collection sync validation + per-collection payload caps, `PATCH /v1/sessions/{id}`, atomic `POST /v1/sync-encryption/rotate`, `DELETE /v1/sync`, `transfer-ownership`, token-hashed email invitations (`create`/`list`/`revoke`/`accept`), `FREE_SHARED_ASSET_LIMIT` + `privateExtensions` entitlements, and allow-listed `team_shared_assets` (`ai_command`, `ai_agent`, `dictation_style`, `private_extension`).
+- **`xcast-desktop` & `xcast-launcher`:** Added 13-category E2EE sync with `note_assets` SHA-256 checks & MCP secret stripping, `rotate_with_keys`, `wipe_remote_with_base`, `reset_local_binding`, desktop UIs (`Sync Categories…`, `Rotate Recovery Key…`, `Wipe Cloud Sync Data…`, `Reset Local Sync Binding`, `Shared AI & Extensions`, `Invitations`, `Accept Team Invitation…`, `Transfer ownership`), and offline `xcast:sync-categories` in `xcast-launcher`.
+Remaining open: live PostgreSQL multi-device/mixed-version convergence tests, live macOS Keychain/GUI acceptance, and `R11`–`R12`.
+
+## 2026-12-02 Slice 11 R9 — independent extensions, portable scripts, integrations & hosted AI metering
+
+Implemented R9 items across `xcast-core`, `extensions/`, `xcast-server`, `xcast-desktop`, and `xcast-launcher` without modifying `Cargo.toml`/`Cargo.lock` or gating any local feature on an account, plus 35 `[zh-CN, zh-TW, ja]` keys (`2,072` total, placeholder-verified; [evidence](evidence/2026-12-02-slice11-r9-extensions-scripts-integrations-ai-metering/README.md)):
+- **Portable Script Commands (`EXT-03`):** Shared `xcast_core::script_commands` parser/registry/runner with `xcast:scripts` UI in `xcast-launcher` and `@raycast.platform = all` support on macOS `xcast-desktop`.
+- **Docker Runtime Tools, Menu-Bar & AI Bridge (`EXT-01`/`EXT-02`/`EXT-04`/`AI-05`/`AI-22`):** `POST /v1/tools` in `server.mjs` (denying headless `host_call`/`tool_confirmation`), `@xcast/sdk` typings in `index.d.ts`, `Client::invoke_tool` + `start_remote_menu_session` with interval refresh in `xcast-desktop`, and opt-in `Ext Tools` in Floating AI Chat.
+- **Curated Integrations (`EXT-01`/`EXT-02`):** Account-free `github-search` tool + `npm-registry` (`search`, `menu-bar`, `lookup-package` tool), plus preference-keyed `linear-issues` (`search`, `search-issues` tool with credential redaction).
+- **Hosted AI Metering (`AI-10`):** `009_ai_metering.sql`, `xcast-server` `Idempotency-Key` dedup, quota/prepaid credits/spending cap decision engine, atomic upstream refund, topup/spending-limit/ledger endpoints, and `xcast-desktop` billing UI.
+Automated checks passed (`node --test` 27, `xcast-core --all-features` 333, `xcast-server` 12, `xcast-launcher` 42/117, `xcast-desktop` 379). Remaining open: live Docker daemon install/rollback/menu-bar tests, live PostgreSQL migration/handler verification, live GUI acceptance, and `R10`–`R12`.
+
+## 2026-12-02 Slice 10 R7 Completion — multimodal, dictation, browser bridge, host tools, MCP PKCE & CLI providers
+
+Completed remaining local/desktop R7 items across `xcast-core`, `browser/chrome`, `xcast-desktop`, and `xcast-launcher` without modifying `Cargo.toml`/`Cargo.lock` or requiring an account, plus 95 `[zh-CN, zh-TW, ja]` keys (`2,037` total, placeholder-verified; [evidence](evidence/2026-12-02-slice10-r7-multimodal-dictation-browser-cli/README.md)):
+- **`xcast-core`:** Multimodal `ImageAttachment` validation & `read_attachments` (`PNG`/`JPEG`/`WebP`/`GIF` magic bytes + zip-bomb-bounded `FlateDecode` PDF text extraction), `generate_image` / `save_generated_image`, opt-in `HostToolSpec`/`HostToolExecutor`, `extract_verified_citations`, secret-filtering `extract_memory_candidates`, non-shell `claude-cli`/`codex-cli` subscription adapters (`ai_cli_providers.rs`), `dictation` (`DictationStyle`, offline/AI cleanup, `0o600` 100-entry history), and MCP OAuth 2.0 `S256` PKCE + `0o600` token store with automatic Bearer injection.
+- **Browser & `xcast-desktop`:** Chrome extension `open_tab`/`focus_tab`/`search_history`/`search_bookmarks`, multi-client `browser_bridge.rs` with failover, `xcast-native-apple` `PDFKit`/`Speech`/`screen-capture`/`audio-inputs`, Floating AI Chat opt-in `Browser`/`Contacts`/`Voice Tools` + Screen Capture + Dictate + Verified Citations + `Save Memory`/`Dismiss`, plus `xcast:dictate`, `xcast:generate-image`, `xcast:cli-providers`, and MCP OAuth PKCE Connect UI.
+- **`xcast-launcher`:** Multimodal `read_attachments`, Verified Citations, Reviewable Memory candidates in inline `AiState` & `PopoutAiChatWindow`, plus `SubView::Dictation`, `SubView::CliProviders`, and `SubView::ImageGeneration`.
+Automated checks passed after final code & localization edits (`xcast-core` 331, `xcast-launcher` 42 no-default + 116 GPUI, `xcast-desktop` 377, `browser/chrome` 7, `clippy`/`check` exit 0). Remaining open: live hardware/TCC mic & screen capture, live external OAuth/CLI/image-gen endpoints, live Windows/Linux GUI runtime acceptance, and `R9`–`R12`.
+
+## 2026-12-02 Slice 9 P1 utilities, online calculator, cross-platform windows & pop-out windows (partial R2/R3/R4/R5/R8)
+
+Implemented remaining R2–R5 and R8 P1 items across `xcast-core`, `xcast-desktop`, and `xcast-launcher` without requiring an account, plus 197 `[zh-CN, zh-TW, ja]` locale keys (`1,942` total, placeholder-verified; [evidence](evidence/2026-12-02-slice9-p1-utilities-online-calc-windows/README.md)):
+- **`xcast-core`:** `translator`, `quicklink_library` (16 presets), `auto_quit` (`1..=1440` min rules + protected exemptions), `BackupScheduleConfig` (`Off`/`Daily`/`Weekly`, atomic `0o600` exports, retention `1..=30`), `SnippetFormat` (`Plain`/`Markdown`/`Html` + sanitized HTML + bounded depth-8/128 KiB nested `{snippet}` expansion), shared `currency`, opt-in `calculator_online` (`enabled: false` default; weather/forecast, geometric vs OSRM driving route distance, HTTPS flight endpoint), and shared `window_layouts`.
+- **`xcast-desktop` (macOS):** `xcast-native-apple` Swift 6 helper (Contacts, Calendar, Vision OCR, AVFoundation cameras), Screenshot gallery/paste/clipboard OCR (`0o600` temp cleanup), Hyper Key (`hidutil`, opt-in with restore defaults), Auto Quit (30s tick), Translator, Quicklink Library / active-tab autofill, Scheduled Backups (300s tick), Online Calculator opt-in settings/routing, Snippet format dropdown & nested expansion, closed-app layout launch, and media/eject/Wi-Fi/DND system actions.
+- **`xcast-launcher` (Windows/Linux):** Win32 (`EnumWindows`/`SetWindowPos`) and Linux X11 (`wmctrl`/`xdotool`, honest Wayland fallback) window switcher/layouts/21 presets/restore, `KeepAwakeGuard`, Focus 5s non-destructive window minimizer, Auto Quit 30s tracker, shared `Currency` + opt-in `OnlineCalculatorSettings`, `TranslatorDialog`, Rich Snippet format toggle & nesting, AI follow-up queue (max 8) + `Edit & Resend`, and standalone Pop-Out Notes & Pop-Out AI Chat GPUI windows (`cx.open_window`).
+Automated checks passed after final code edits (`xcast-core` 323, `xcast-launcher` 42 no-default + 115 GPUI, `xcast-desktop` 375, `browser/chrome` 6, `clippy`/`check` exit 0). Remaining open: live macOS TCC/AX/GUI acceptance, live Windows/Linux GUI runtime verification, live external online calculator/translation endpoints, and `R7`/`R9`–`R12`.
+
+## 2026-12-02 R8 Game discovery (CORE-18) & cross-platform launcher parity (partial R8)
+
+Added local, account-free `CORE-18` game discovery across Steam, Epic, Heroic (Legendary/GOG), and Lutris (`xcast-core::games`, `xcast:games` in both `xcast-desktop` and `xcast-launcher`) with unavailable-drive detection and allow-listed launch URIs, moved shared `WorkspaceContext` into `xcast-core::ai_workspace`, implemented OS utilities (`platform_ops.rs`), R6/R7 AI Workspace parity (`ai.rs`), and Core Utilities/Clipboard/File Search/Focus/Themes/Tags/Backup/Calculator History in `xcast-launcher` (`actions.rs`, `main.rs`), plus 94 `[zh-CN, zh-TW, ja]` keys (`1,745` total) ([evidence](evidence/2026-12-02-r8-launcher-parity-games/README.md)). Remaining open: live native Windows & Linux X11/Wayland GUI runtime runs, Wayland global hotkeys/window raising, Windows/Linux Focus enforcement adapters & Window Management (`CORE-09`), system text-expansion typing daemon, and `R7`/`R9`–`R12` items below.
+
+## 2026-12-02 R7 MCP execution, web fetch, agents, projects, memory, skills & automations (partial R7)
+
+Added local account-free R7 workspace and tool capabilities in `xcast-core` (`mcp.rs`, `ai_workspace.rs`, `ai_history.rs`, `ai.rs`) and `xcast-desktop` (`ai_views.rs`, `ai_chat_window.rs`, `main.rs`) plus 148 `[zh-CN, zh-TW, ja]` keys ([evidence](evidence/2026-12-02-r7-mcp-agents-memory-automations/README.md)): stdio/HTTP/Streamable HTTP/SSE MCP tool discovery and execution with per-`(server, tool)` `0o600` approvals and `ToolCallRecord` results, SSRF-hardened HTTPS `fetch_url`, built-in/custom AI Agents (`xcast:ai-agents`), scoped AI Projects with UTF-8 files (`xcast:ai-projects`), controllable Memory & Personalization with Private Mode suppression (`xcast:ai-memory`), read-only local Markdown `@skills` (`xcast:ai-skills`), and sleep-coalescing Once/Hourly/DST-aware Daily AI Automations (`xcast:ai-automations`). Remaining open: live external MCP/OAuth/PKCE acceptance, extension tool bridge (`R9`), dictation (`AI-08`), paired browser AI tools (`AI-09`), contacts AI tools (`AI-16`), vision/PDF/screen/image generation (`AI-21`), official CLI subscription adapters (`AI-24`), and Windows/Linux `xcast-launcher` UI parity (`R8`).
+
+## 2026-12-02 R6 AI conversation workspace, saved commands, profiles & floating chat (partial R6)
+
+Added local account-free R6 AI Workspace features in `xcast-core` (`ai_history.rs`, `ai.rs`, `ai_commands.rs`) and `xcast-desktop` (`ai_views.rs`, `ai_chat_window.rs`, `main.rs`) plus 131 `[zh-CN, zh-TW, ja]` keys ([evidence](evidence/2026-12-02-r6-ai-workspace/README.md)): 200-session/200-message encrypted history with priority eviction, 60-day recoverable Trash, pin/archive, full-text search, edit-and-resend rewind, context compaction, Markdown export, opt-in read-only `search_conversations` tool, `ReasoningEffort` controls, `0o600` multi-provider profiles (`ai-profiles.json` + local presets), transparent Auto routing, built-in + custom `ai-commands.json` library (`xcast:ai-library`), `xcast:ai-profiles`, `xcast:quick-ai`, and independent pinnable `"XCast AI Chat"` GPUI window (`xcast:ai-chat`) with follow-up queueing and completion HUD. Remaining open: live GUI provider sessions, multimodal/MCP/agent/voice (`R7`), and Windows/Linux `xcast-launcher` AI workspace UI parity (`R8`).
+
+## 2026-12-02 R5 rich pinnable Notes & sleep-aware Focus (partial R5)
+
+Added lossless `note_metadata` migration, pinning/sorting/manual reordering, Markdown formatting helpers, fenced-code-aware clickable checklists, magic-byte/`5 MiB`/`50 MiB`/path-containment validated local image/GIF attachments (`note-assets/`), and the independent pinnable `"XCast Notes"` GPUI window (`notes_window.rs`); plus sleep-aware UTC wall-clock Focus sessions (`focus.rs`, 5 categories, `Block`/`Allow` modes, pause/resume/+15m/stop, history), non-destructive macOS app hiding (`focus_enforcer.rs`), Focus-owned Keep Awake cleanup, paired Chromium `close_tab` enforcement (`browser/chrome`), and 90 `[zh-CN, zh-TW, ja]` keys ([evidence](evidence/2026-12-02-r5-notes-focus/README.md)). Remaining open: multi-device asset sync (`R10`), live GUI AX checks, Safari/non-Chromium site blocking, Calendar triggers, and Windows/Linux `xcast-launcher` Notes/Focus ports (`R8`).
+
+## 2026-12-02 R4 dates & R5 macOS window workflows (partial R4/R5)
+
+Added account-free offline date, weekday-only workday, calendar-property, Unix timestamp, and DST-aware timezone/city calculation in [`calculator_dates.rs`](../crates/xcast-core/src/calculator_dates.rs); `xcast:calculator-history` UI, copy/delete/clear actions, and Ctrl+K panel in `xcast-launcher`; and Accessibility-gated macOS window positioning (21 commands), per-window bounded undo/restore, `0..=64` px outer/inner gaps, searchable Window Switcher with focus/tiling actions, and multi-app Window Layouts with disconnected-monitor modulo fallback in [`window_management.swift`](../crates/xcast-desktop/src/window_management.swift) and [`window_workflows.rs`](../crates/xcast-desktop/src/window_workflows.rs), plus 122 `[zh-CN, zh-TW, ja]` keys ([evidence](evidence/2026-12-02-r4-r5-dates-windows/README.md)). Remaining open: live GUI Accessibility window acceptance, auto-launching closed apps on layout apply, Windows/Linux `xcast-launcher` window management and currency rates, regional holiday calendars, online R4 calculators (`CALC-05`–`07`), Rich Notes, and Focus.
+
+## 2026-12-02 R2 macOS utilities & app/file actions (partial R2)
+
+Added `xcast-desktop` implementations of Force Quit (confirmed) / Hide Others / Copy Path / Copy Bundle ID; File Search 7-day recent files, folder browsing, sorting, metadata Detail view, Duplicate, Open in Terminal, Ask AI About File and confirmed Move to Trash; 18 macOS system commands with destructive confirmation; timed Keep Awake (`caffeinate` lifecycle/cleanup); and general Run Command with confirmed bounded `/bin/sh -c` execution, plus `[zh-CN, zh-TW, ja]` translations ([evidence](evidence/2026-12-02-r2-native-utilities/README.md)). Remaining open in R2: `xcast-launcher` Windows/Linux equivalents, live macOS GUI AX runs, Calendar, Contacts, Screenshots OCR/gallery, Camera picker, Hyper Key, Auto Quit and dedicated Translator UI.
+
 ## Current planning baseline — 2026-11-14
 
 Use the [Raycast feature audit](raycast-feature-audit-2026-11-14.md) and
@@ -154,6 +226,16 @@ unencrypted export retaining device-local icon/application metadata. Tagged
 entries and custom subtitles fail export; imported targets may exceed each
 client's launch support. Rich/tag-bearing files, `.rayconfig`, Quicklink library
 presets/autofill and exact reference validation/merge/export behavior remain open.
+In a subsequent [2026-12-02 R3 slice](evidence/2026-12-02-r3-clipboard-tags-themes-backup/README.md),
+`xcast-core` and `xcast-desktop` added Snippet/Quicklink tag editing, `#tag` badges,
+and **Filter by Tag** (`xcast:browse-tags`), `{calc}`/`{calculator}` placeholders,
+Clipboard type filters, rename/edit, plain-text copy/paste, FIFO sequential paste
+queue, `⌘K` actions, AI handoff, confirmed delete-unpinned, and detail preview,
+WCAG-validated custom themes with four presets (`custom-theme.json` loaded by both
+desktop entries), and selective local v1 backup export/review/restore excluding
+secrets, clipboard, and AI history; OCR/QR, rich snippets, Quicklink library
+presets/autofill, scheduled backups, `xcast-launcher` UI parity, and live GUI
+acceptance remain open.
 The installed macOS reference matches the latest public ARM64
 download version in the [retained HTTP check](evidence/2026-11-14-raycast-version-reference/reference.md).
 
@@ -187,10 +269,13 @@ macOS Keychain scope and the encryption format remain compatible. See
 loopback and Linux X11 coverage.
 
 Next steps are real Windows desktop focus/picker, real GPU/Wayland compositor,
-physical-input/IME and accessibility acceptance, tray/autostart integration,
-and porting private-sync/extension screens and system tools. Wayland global shortcuts and window raising need compositor/portal
-support. Phone/tablet clients follow desktop work; no mobile client is
-implemented. See the feature matrix for current boundaries.
+physical-input/IME and accessibility acceptance, live Linux/Windows desktop
+verification of the new `Ctrl+K` Action Panel and tray/autostart/background-close
+lifecycle ([2026-12-02 R1 evidence](evidence/2026-12-02-r1-foundations/README.md)),
+and porting private-sync/extension screens and system tools. Wayland global
+shortcuts and window raising need compositor/portal support. Phone/tablet clients
+follow desktop work; no mobile client is implemented. See the feature matrix for
+current boundaries.
 
 ## Scoped domain completion — 2026-11-12
 

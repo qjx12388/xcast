@@ -11,19 +11,21 @@ Mobile and tablet clients follow the desktop work and are not implemented.
 | Capability | macOS `xcast-desktop` | Windows/Linux `xcast-launcher` |
 | --- | --- | --- |
 | Application search, favorites, usage ranking | Yes | Yes, native application catalogs |
-| Command aliases and hotkeys | Preferences | Per-result Alias/Global Shortcut editors; shortcuts on Windows/X11 |
-| Quicklinks, snippets, notes | Yes | Local create/edit/delete; browser launch or clipboard copy |
+| Command aliases and hotkeys | Preferences | Searchable `Ctrl+K` Action Panel, per-result Alias/Global Shortcut editors; shortcuts on Windows/X11 |
+| Quicklinks, snippets, notes | Yes (`#tags`, checklists, pinned float window, rich `Plain`/`Markdown`/`HTML` snippets, Quicklink Library, active-tab autofill) | Local CRUD, `#tags`, `xcast:browse-tags`, Quicklink Library presets, Rich Snippet format toggle & bounded nested `{snippet}` expansion, Note pin & `[done/total]` badges, plus standalone Pop-Out `"XCast Notes"` GPUI window (`xcast:popout-notes`) |
 | Plain snippet JSON import/export | File review/confirmation and unencrypted export | Same shared format; [scope and limits](snippet-json.md) |
 | Quicklink JSON import/export | File review/confirmation, literal metadata preservation and unencrypted export | Same shared format; imported preferred applications fail visibly on launch; [limits](quicklink-json.md) |
-| Calculator | Yes, with history | Results and copy; no history screen |
+| Calculator | Yes, with history, shared currency, and opt-in online calculator (`=weather`/`=distance`/`=flight`, off by default) | Arithmetic/units/dates, `xcast:calculator-history`, shared `xcast_core::currency` exchange rates, and opt-in `xcast:online-calculator` (`enabled: false` default) |
 | English / 简体中文 / 繁體中文 / 日本語 / system | Yes | Yes |
-| System/light/dark appearance | Yes | Yes |
-| Global shortcut | Option+Space, configurable | Ctrl+Alt+Space; Windows and X11 only |
+| System/light/dark appearance & themes | Yes (`xcast:themes` presets/editor/JSON) | Yes (`xcast:themes` 4 contrast-safe presets + `custom-theme.json` import/export) |
+| Global shortcut | Option+Space, configurable; Hyper Key (`hidutil`) | Ctrl+Alt+Space; Windows and X11 only (Wayland unsupported); `KeepAwakeGuard` |
 | Native application icons | Yes | Win32/UWP and Linux icons; initial/favorite fallback |
-| Clipboard history, text expansion, file indexing | Yes | Not connected |
-| Local AI conversations | Templates, selected-text input, streaming, history, attachments and bounded tools | OpenAI/Anthropic streaming, history, attachments and bounded tools; no templates or selected-text capture |
-| Private sync, Docker extensions, account/team screens | Yes | Not connected |
-| Phone/tablet | No | Deferred |
+| Clipboard history, file search, system utilities, windows, backup, Focus | Yes (plus Contacts, Calendar, Screenshots OCR, Camera, Translator, Auto Quit, Scheduled Backups, AX Window Switcher/Layouts) | Opt-in clipboard polling (`xcast:clipboard-history`), `xcast:file-search`, `xcast:system-commands`, confirmed `xcast:run-command`, Translator (`xcast:translate`), Quicklink Library, Win32/X11 Window Switcher/Layouts/21 presets/Restore (honest Wayland fallback), `KeepAwakeGuard`, Auto Quit (`xcast:auto-quit`), Scheduled Backups (`xcast:backup-schedule`), Focus countdown + 5s distraction window minimizer (`xcast:focus`); OS clipboard OCR/image picker & system text-expansion daemon remain open |
+| Game library discovery (`CORE-18`) | `xcast:games` (Steam, Epic, Heroic, Lutris; unavailable-drive reporting & allow-listed URI launch) | `xcast:games` (Steam, Epic, Heroic, Lutris; unavailable-drive reporting & allow-listed URI launch) |
+| Local AI conversations & Workspace | Floating chat window (multimodal text/PDF/image/screen capture, opt-in Browser/Contacts/Voice/`Ext Tools` host tools, Verified Citations, Reviewable Memory, Dictate, `Edit & Resend`, 8-turn queue), Quick AI, commands, BYOK/local/`claude-cli`/`codex-cli` presets, Reasoning/Auto, MCP PKCE OAuth, Agents, Projects, Memory, Skills, Automations, Image Gen | Integrated AI view + standalone Pop-Out `"XCast AI Chat"` GPUI window (`xcast:popout-ai-chat`), multimodal PDF/image attachments, Verified Citations, Reviewable Memory candidates, streaming follow-up queue (`8`), `Edit & Resend`, `WorkspaceContext`, `claude-cli`/`codex-cli` profiles + `xcast:cli-providers`, `xcast:dictate` draft formatter/styles, `xcast:generate-image`, Saved Commands, Agents/Projects/Memory/Skills/MCP OAuth PKCE/Automations |
+| Script commands (`EXT-03`) | `@raycast.*` / `@xcast.*` folder scan & `/usr/bin/sandbox-exec` (Seatbelt) execution | `xcast:scripts` (`SubView::Scripts`, `ScriptDialog`, root `EntryKind::ScriptCommand` launch) with portable process/env/storage isolation, `needsConfirmation`, 1 MiB output cap, timeout/cancel kill, and `inline` refresh |
+| Private sync, Docker extensions, account/team screens | Yes (13 opt-in E2EE categories via **Sync Categories…**, atomic recovery-key rotation, cloud wipe, local binding reset, device rename/revoke, team invitations, ownership transfer, shared AI/dictation/private-ext assets, 2FA TOTP, enterprise policy & audit viewer, Docker `menu-bar`/`POST /v1/tools`, hosted AI billing) | Offline **Sync Categories** (`xcast:sync-categories`) and **Enterprise Policy Status** (`xcast:enterprise-policy` enforcing MDM / org policy cache locally while keeping unmanaged personal devices unrestricted); server sync/account/Docker workflows not connected on `xcast-launcher` |
+| Phone/tablet (`MOB-01`–`MOB-03`) | Separate Swift 6 `XCastMobile` package (`mobile/ios/`, `iOS 18.0+`, `xcast-core::mobile` + `CryptoKit` E2EE wire parity, SwiftUI/iPad Split View Home, `UIInputViewController` keyboard, Share Extension, `WidgetKit` + `ControlWidget`, `AppIntents`/Action Button; account-free local use, remote HTTPS MCP only) | No signed Xcode `.app`/extension bundle or device TestFlight build yet |
 
 Local features require no account or Docker. AI needs a user-configured provider;
 only **Check Models**, **Send to AI** and the equivalent CLI commands make provider
@@ -157,6 +159,7 @@ every installed-UWP packaging variation are not universally supported.
 | Ctrl+Enter / Escape | Save form or send AI input / cancel, leave AI, clear query, or minimize |
 | Tab in a form | Switch title/content focus |
 | Ctrl+R | Refresh applications |
+| Ctrl+K / Cmd+K | Open or close the searchable Action Panel (Root Search and Emoji Picker) |
 | Ctrl+Shift+L | Cycle system, English, 简体中文, 繁體中文, 日本語 |
 | Ctrl+T | Cycle system, dark, light appearance |
 | Ctrl+Q | Quit |
@@ -200,8 +203,32 @@ unverified.
 Set `XCAST_HOTKEY` before launch to replace the default shortcut, for example
 `ctrl+shift+Space`. Registration conflicts are shown in the footer. Wayland
 global shortcuts are not implemented: launch from the desktop menu or use the
-compositor's window switcher. Closing the window quits this preview; tray and
-autostart integration are not implemented.
+compositor's window switcher.
+
+### Lifecycle, close to background, tray and login autostart
+
+By default, closing the `xcast-launcher` window hides/minimizes it to the
+background (`close_to_background: true` in `lifecycle.json`) so single-instance
+activation, global hotkeys (Windows/X11) and tray activation keep running; use
+**Quit XCast** (`Ctrl+Q` / Action Panel) or toggle **Quit When Window Closes**
+to exit on window close. An optional system tray icon uses `StatusNotifierItem`
+(with a 2-second bounded fallback when no desktop tray watcher is available) on
+Linux and `Shell_NotifyIconW` (`Show XCast` / `Quit XCast`) on Windows.
+
+**Enable Start at Login** in the Action Panel (or the `lifecycle` CLI) installs
+or removes a per-user autostart entry:
+- Linux: `$XDG_CONFIG_HOME/autostart/cc.corrin.xcast.desktop` (`~/.config/autostart` fallback)
+- Windows: `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\XCast.lnk`
+- macOS: `~/Library/LaunchAgents/cc.corrin.xcast.launcher.plist`
+
+```sh
+cargo run --locked -p xcast-launcher -- lifecycle status
+cargo run --locked -p xcast-launcher -- lifecycle background-close on|off
+cargo run --locked -p xcast-launcher -- lifecycle autostart on|off
+```
+
+Live Linux desktop tray/autostart acceptance and native Windows runtime/CI
+verification remain open.
 
 ## Single-instance activation
 
@@ -245,9 +272,9 @@ compositor support for xdg-activation.
 | Windows | `%LOCALAPPDATA%\XCast` (`APPDATA` fallback) |
 | Linux | `$XDG_DATA_HOME/xcast` or `~/.local/share/xcast` |
 
-The directory holds `xcast.sqlite`, `language.json`, `appearance.json`, optional
-`ai-provider.json`/encrypted AI history and its platform-protected key, and the
-profile-local `icons` cache.
+The directory holds `xcast.sqlite`, `language.json`, `appearance.json`,
+`lifecycle.json`, optional `ai-provider.json`/encrypted AI history and its
+platform-protected key, and the profile-local `icons` cache.
 `XCAST_DATA_DIR` overrides it for an isolated profile, including tests. The new
 entry does not automatically migrate files across machines and does not sync.
 It shares the existing SQLite schema. Do not copy a live database: quit XCast
