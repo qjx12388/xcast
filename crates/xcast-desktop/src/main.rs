@@ -323,11 +323,35 @@ fn mcp_write_registry(path: &Path, servers: &[serde_json::Value]) -> Result<()> 
     result
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AiEntryRoute {
+    LocalCommands,
+    Conversations,
+    TeamSaasAiForm,
+}
+
+fn ai_entry_route(entry_id: &str) -> Option<AiEntryRoute> {
+    match entry_id {
+        "xcast:ai-commands" | "xcast:quick-ai" => Some(AiEntryRoute::LocalCommands),
+        "xcast:ai-conversations" => Some(AiEntryRoute::Conversations),
+        "xcast:saas-ai" | "xcast:saas-ai-new" => Some(AiEntryRoute::TeamSaasAiForm),
+        _ => None,
+    }
+}
+
+fn conversation_new_entry_id(action: &str) -> Option<&'static str> {
+    match action {
+        "new-ai" => Some("xcast:ai-commands"),
+        "new-saas-ai" => Some("xcast:saas-ai-new"),
+        _ => None,
+    }
+}
+
 fn settings_view() -> serde_json::Value {
     let items = [
         ("general", "General", "Language · appearance · window behavior", "cog-16"),
         ("xcast:themes", "Themes", "Built-in presets and custom color themes", "brush-16"),
-        ("xcast:saas-ai", "Conversations", "Encrypted local history · privacy controls", "terminal-16"),
+        ("xcast:ai-conversations", "Conversations", "Encrypted local history · privacy controls", "terminal-16"),
         ("xcast:oauth-accounts", "Extension Authorizations", "Connections · disconnect · retry revocation", "lock-16"),
         ("files", "File Search", "Search directories · Spotlight indexing", "magnifying-glass-16"),
         ("cloud", "Cloud Services", "Self-hosted account · sync · signed extension catalog", "cloud-16"),
@@ -2544,6 +2568,50 @@ mod action_tests {
             1,
             serde_json::json!("ignored")
         ));
+    }
+
+    #[test]
+    fn saas_ai_and_local_ai_routes_stay_distinct_and_reachable() {
+        assert_eq!(super::ai_entry_route("xcast:saas-ai"), Some(super::AiEntryRoute::TeamSaasAiForm));
+        assert_eq!(super::ai_entry_route("xcast:saas-ai-new"), Some(super::AiEntryRoute::TeamSaasAiForm));
+        assert_eq!(super::ai_entry_route("xcast:ai-commands"), Some(super::AiEntryRoute::LocalCommands));
+        assert_eq!(super::ai_entry_route("xcast:quick-ai"), Some(super::AiEntryRoute::LocalCommands));
+        assert_eq!(super::ai_entry_route("xcast:ai-conversations"), Some(super::AiEntryRoute::Conversations));
+        assert_eq!(super::ai_entry_route("xcast:settings"), None);
+
+        assert_eq!(super::conversation_new_entry_id("new-ai"), Some("xcast:ai-commands"));
+        assert_eq!(super::conversation_new_entry_id("new-saas-ai"), Some("xcast:saas-ai-new"));
+        assert_eq!(super::conversation_new_entry_id("other"), None);
+
+        let settings = super::settings_view();
+        let conversations = settings["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["title"] == "Conversations")
+            .expect("Conversations item in settings");
+        assert_eq!(conversations["id"], "xcast:ai-conversations");
+
+        let history = xcast_core::ai_history::History::default();
+        let list = crate::ai_views::list(&history);
+        let action_ids: Vec<&str> = list["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|action| action["id"].as_str())
+            .collect();
+        assert!(action_ids.contains(&"new-ai"));
+        assert!(action_ids.contains(&"new-saas-ai"));
+
+        let team_form = crate::saas_ui::ai_form_models(
+            &serde_json::json!([{"id": "team-1", "name": "UI Team"}]),
+            &serde_json::json!([]),
+            "",
+        );
+        assert_eq!(team_form["xcastSaas"], "ai");
+        assert_eq!(team_form["fields"][0]["id"], "team");
+        assert_eq!(team_form["fields"][1]["id"], "prompt");
+        assert_eq!(team_form["actions"][0]["id"], "send");
     }
 
     #[test]
@@ -12962,7 +13030,21 @@ impl Launcher {
                     let id = view["xcastAi"].as_str().or_else(|| view["items"][self.selected]["id"].as_str()).unwrap_or("").to_owned();
                     let active_query = self.input.read(cx).text().to_owned();
                     match action {
-                        "new-ai" => return self.execute_entry_inner(Entry {id:"xcast:ai-commands".into(), kind:EntryKind::Command,title:String::new(),subtitle:String::new(),target:String::new()},None,cx),
+                        "new-ai" | "new-saas-ai" => {
+                            if let Some(target_id) = conversation_new_entry_id(action) {
+                                return self.execute_entry_inner(
+                                    Entry {
+                                        id: target_id.into(),
+                                        kind: EntryKind::Command,
+                                        title: String::new(),
+                                        subtitle: String::new(),
+                                        target: String::new(),
+                                    },
+                                    None,
+                                    cx,
+                                );
+                            }
+                        }
                         "open-floating-chat" => {
                             let select_id = (!id.is_empty()).then_some(id);
                             let handoff = select_id.as_deref().and_then(|cid| self.ai_history.get(cid).ok().cloned());
@@ -17806,76 +17888,78 @@ impl Launcher {
             self.open_cli_providers_view(cx);
             return Ok(());
         }
-        if entry.id == "xcast:ai-commands" || entry.id == "xcast:quick-ai" {
-            let settings = core_ai::resolve_active_settings()
-                .map(|(s, _)| s)
-                .or_else(|_| core_ai::load())
-                .unwrap_or_default();
-            let mut form = ai_views::form(&settings);
-            if let Some(selected) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
-                ai_views::set_field(&mut form, "input", selected.into());
-            }
-            let title = if entry.id == "xcast:quick-ai" { "Quick AI" } else { "AI Commands" };
-            self.set_mode(Mode::ExtensionView {title:i18n::text(title),view:form},"","",cx);
-            return Ok(());
-        }
-        if entry.id == "xcast:saas-ai" {
-            self.set_mode(Mode::ExtensionView { title:i18n::text("Conversations"), view:ai_views::list(&self.ai_history) }, "", "", cx);
-            return Ok(());
-        }
-        if entry.id == "xcast:saas-ai-new" {
-            let generation = self.ai_generation.fetch_add(1, Ordering::Relaxed) + 1;
-            let title = "SaaS AI".to_owned();
-            let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || {
-                let result = crate::saas::get_json(&["v1", "teams"]).map(|teams| {
-                    let models = crate::saas::get_json(&["v1", "ai", "models"]).unwrap_or_default();
-                    serde_json::json!({"teams":teams,"models":models["models"]})
-                });
-                let _ = tx.send(result);
-            });
-            self.status = Some(crate::i18n::text("Loading SaaS AI…"));
-            cx.spawn(async move |this, cx| loop {
-                match rx.try_recv() {
-                    Ok(Ok(value)) => {
-                        let _ = this.update(cx, |launcher, cx| {
-                            if launcher.ai_generation.load(Ordering::Relaxed) != generation { return; }
-                            launcher.set_mode(
-                                Mode::ExtensionView {
-                                    title: title.clone(),
-                                    view: crate::saas_ui::ai_form_models(&value["teams"], &value["models"], ""),
-                                },
-                                "",
-                                "Prompt",
-                                cx,
-                            );
-                            launcher.status = None;
-                        });
-                        break;
+        if let Some(route) = ai_entry_route(&entry.id) {
+            match route {
+                AiEntryRoute::LocalCommands => {
+                    let settings = core_ai::resolve_active_settings()
+                        .map(|(s, _)| s)
+                        .or_else(|_| core_ai::load())
+                        .unwrap_or_default();
+                    let mut form = ai_views::form(&settings);
+                    if let Some(selected) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
+                        ai_views::set_field(&mut form, "input", selected.into());
                     }
-                    Ok(Err(error)) => {
-                        let _ = this.update(cx, |launcher, cx| {
-                            if launcher.ai_generation.load(Ordering::Relaxed) != generation { return; }
-                            launcher.set_mode(
-                                Mode::ExtensionView {
-                                    title: title.clone(),
-                                    view: crate::saas_ui::offline(&title, &error.to_string()),
-                                },
-                                "",
-                                "Escape to return",
-                                cx,
-                            );
-                            launcher.status = None;
-                        });
-                        break;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        Timer::after(Duration::from_millis(40)).await;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                    let title = if entry.id == "xcast:quick-ai" { "Quick AI" } else { "AI Commands" };
+                    self.set_mode(Mode::ExtensionView {title:i18n::text(title),view:form},"","",cx);
                 }
-            })
-            .detach();
+                AiEntryRoute::Conversations => {
+                    self.set_mode(Mode::ExtensionView { title:i18n::text("Conversations"), view:ai_views::list(&self.ai_history) }, "", "", cx);
+                }
+                AiEntryRoute::TeamSaasAiForm => {
+                    let generation = self.ai_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                    let title = "SaaS AI".to_owned();
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    std::thread::spawn(move || {
+                        let result = crate::saas::get_json(&["v1", "teams"]).map(|teams| {
+                            let models = crate::saas::get_json(&["v1", "ai", "models"]).unwrap_or_default();
+                            serde_json::json!({"teams":teams,"models":models["models"]})
+                        });
+                        let _ = tx.send(result);
+                    });
+                    self.status = Some(crate::i18n::text("Loading SaaS AI…"));
+                    cx.spawn(async move |this, cx| loop {
+                        match rx.try_recv() {
+                            Ok(Ok(value)) => {
+                                let _ = this.update(cx, |launcher, cx| {
+                                    if launcher.ai_generation.load(Ordering::Relaxed) != generation { return; }
+                                    launcher.set_mode(
+                                        Mode::ExtensionView {
+                                            title: title.clone(),
+                                            view: crate::saas_ui::ai_form_models(&value["teams"], &value["models"], ""),
+                                        },
+                                        "",
+                                        "Prompt",
+                                        cx,
+                                    );
+                                    launcher.status = None;
+                                });
+                                break;
+                            }
+                            Ok(Err(error)) => {
+                                let _ = this.update(cx, |launcher, cx| {
+                                    if launcher.ai_generation.load(Ordering::Relaxed) != generation { return; }
+                                    launcher.set_mode(
+                                        Mode::ExtensionView {
+                                            title: title.clone(),
+                                            view: crate::saas_ui::offline(&title, &error.to_string()),
+                                        },
+                                        "",
+                                        "Escape to return",
+                                        cx,
+                                    );
+                                    launcher.status = None;
+                                });
+                                break;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                Timer::after(Duration::from_millis(40)).await;
+                            }
+                            Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+                        }
+                    })
+                    .detach();
+                }
+            }
             return Ok(());
         }
         if entry.id == "xcast:window-behavior" {

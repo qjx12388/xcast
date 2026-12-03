@@ -479,6 +479,7 @@ fn history_global_actions(history: &History) -> Value {
     let mut list = vec![
         json!({"id": "open-floating-chat", "title": t("Open Floating AI Chat")}),
         json!({"id": "new-ai", "title": t("New Conversation…")}),
+        json!({"id": "new-saas-ai", "title": t("New Team AI Conversation…")}),
         json!({"id": "open-library", "title": t("Saved AI Commands")}),
         json!({"id": "open-profiles", "title": t("AI Providers & Models")}),
     ];
@@ -654,6 +655,7 @@ pub fn list_filtered(history: &History, filter: ConversationFilter, query: &str)
                     json!({"id": "pin-ai", "title": t(if chat.pinned { "Unpin Conversation" } else { "Pin Conversation" })}),
                     json!({"id": "archive-ai", "title": t(if chat.archived { "Unarchive Conversation" } else { "Archive Conversation" })}),
                     json!({"id": "new-ai", "title": t("New Conversation…")}),
+                    json!({"id": "new-saas-ai", "title": t("New Team AI Conversation…")}),
                     json!({"id": "delete-ai", "title": t("Move to Trash")}),
                 ]
             };
