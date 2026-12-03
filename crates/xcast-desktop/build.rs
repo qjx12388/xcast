@@ -6,6 +6,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/window_management.swift");
     println!("cargo:rerun-if-changed=src/space_move.m");
     println!("cargo:rerun-if-changed=src/app_registry.swift");
+    println!("cargo:rerun-if-changed=src/native_apple.swift");
     let target = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let expansion_status = Command::new("/usr/bin/swiftc")
         .arg("src/text_expander.swift")
@@ -88,5 +89,31 @@ fn main() {
     assert!(
         registry_status.success(),
         "application registry helper failed to compile"
+    );
+    let native_apple_status = Command::new("/usr/bin/swiftc")
+        .arg("src/native_apple.swift")
+        .arg("-o")
+        .arg(target.join("xcast-native-apple"))
+        .args([
+            "-framework",
+            "AppKit",
+            "-framework",
+            "EventKit",
+            "-framework",
+            "Contacts",
+            "-framework",
+            "Vision",
+            "-framework",
+            "AVFoundation",
+            "-framework",
+            "PDFKit",
+            "-framework",
+            "Speech",
+        ])
+        .status()
+        .expect("Swift compiler");
+    assert!(
+        native_apple_status.success(),
+        "native Apple helper failed to compile"
     );
 }
