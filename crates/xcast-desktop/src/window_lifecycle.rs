@@ -142,6 +142,7 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
             launcher.menu_sessions.clear();
             launcher.clipboard_watcher.take();
             launcher.text_expander = Default::default();
+            launcher.keep_awake.stop();
             launcher.hotkeys.take();
         });
         // Allow extension close messages to flush before the native event loop ends.

@@ -123,6 +123,7 @@ struct DateSpec {
     offset: Option<crate::date_offsets::Offset>,
     format: Option<crate::date_formats::DateFormat>,
     locale: Option<icu_locale::Locale>,
+    calc: Option<String>,
 }
 
 /// A browser page requested by an AI template.
@@ -216,9 +217,90 @@ fn parse_ai(template: &str) -> Result<(Vec<Argument>, Vec<Token>)> {
     parse(&mask_ai_browser(template)?, true)
 }
 
+fn eval_calc_placeholder(spec: &DateSpec) -> Result<String> {
+    let expr = spec
+        .calc
+        .as_deref()
+        .context("Calculator placeholder requires an expression")?;
+    let entry = crate::search::calculator_entry(&format!("={expr}"))
+        .with_context(|| format!("Invalid calculator expression: {expr}"))?;
+    Ok(entry.target)
+}
+
+fn parse_calc_placeholder(gap: &str, name: &str) -> Result<(usize, Vec<Modifier>, String)> {
+    let mut cursor = 1 + name.len();
+    let rest = &gap[cursor..];
+    let trimmed = rest.trim_start();
+    cursor += rest.len() - trimmed.len();
+    let expr = if let Some(after_attr) = trimmed.strip_prefix("expression=") {
+        cursor += "expression=".len();
+        if !after_attr.starts_with('"') {
+            bail!("Calculator expression attribute must use double quotes");
+        }
+        cursor += 1;
+        let mut value = String::new();
+        loop {
+            let ch = gap[cursor..]
+                .chars()
+                .next()
+                .context("Unclosed calculator expression attribute")?;
+            cursor += ch.len_utf8();
+            match ch {
+                '"' => break,
+                '\\' => {
+                    let escaped = gap[cursor..]
+                        .chars()
+                        .next()
+                        .context("Unclosed calculator escape")?;
+                    if !matches!(escaped, '"' | '\\') {
+                        bail!("Unsupported calculator escape");
+                    }
+                    cursor += escaped.len_utf8();
+                    value.push(escaped);
+                }
+                c => value.push(c),
+            }
+        }
+        let tail = &gap[cursor..];
+        let tail_trimmed = tail.trim_start();
+        cursor += tail.len() - tail_trimmed.len();
+        if tail_trimmed.is_empty() {
+            bail!("Unclosed calculator placeholder");
+        }
+        if !tail_trimmed.starts_with('}') && !tail_trimmed.starts_with('|') {
+            bail!("Unsupported attribute in calculator placeholder");
+        }
+        value
+    } else {
+        let end = gap[cursor..]
+            .find(['|', '}'])
+            .context("Unclosed calculator placeholder")?;
+        let raw = &gap[cursor..cursor + end];
+        cursor += end;
+        raw.to_owned()
+    };
+    let expr = expr.trim().to_owned();
+    if expr.is_empty() {
+        bail!("Calculator placeholder requires an expression");
+    }
+    let chain = modifiers(gap, &mut cursor)?;
+    Ok((cursor, chain, expr))
+}
+
+type ParsedContextToken<'a> = (usize, &'a str, Vec<Modifier>, DateSpec);
+
 // Recognized context tokens only; unsupported attributes remain literal as a unit.
-fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSpec)>> {
-    for name in ["date", "time", "day", "datetime", "clipboard", "uuid"] {
+fn context_token(gap: &str) -> Result<Option<ParsedContextToken<'_>>> {
+    for name in [
+        "date",
+        "time",
+        "day",
+        "datetime",
+        "clipboard",
+        "uuid",
+        "calculator",
+        "calc",
+    ] {
         let prefix = format!("{{{name}");
         let Some(rest) = gap.strip_prefix(&prefix) else {
             continue;
@@ -228,6 +310,18 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
             && !rest.starts_with(char::is_whitespace)
         {
             continue;
+        }
+        if matches!(name, "calc" | "calculator") {
+            let (len, chain, expr) = parse_calc_placeholder(gap, name)?;
+            return Ok(Some((
+                len,
+                name,
+                chain,
+                DateSpec {
+                    calc: Some(expr),
+                    ..Default::default()
+                },
+            )));
         }
         let mut cursor = prefix.len();
         let mut offset = None;
@@ -255,6 +349,7 @@ fn context_token(gap: &str) -> Result<Option<(usize, &str, Vec<Modifier>, DateSp
                         .as_deref()
                         .map(crate::date_formats::parse_date_locale)
                         .transpose()?,
+                    ..Default::default()
                 };
                 let chain = modifiers(gap, &mut cursor)?;
                 return Ok(Some((cursor, name, chain, spec)));
@@ -569,14 +664,13 @@ fn reject_nested_unsupported_dates(template: &str, tokens: &[Token]) -> Result<(
                 rest.strip_prefix(prefix)
                     .is_some_and(|tail| tail.starts_with(char::is_whitespace))
             });
-        if candidate && context_token(rest)?.is_none() {
-            if rest[1..]
+        if candidate && context_token(rest)?.is_none()
+            && rest[1..]
                 .find(['{', '}'])
                 .is_some_and(|end| rest.as_bytes()[end + 1] == b'{')
             {
                 bail!("Nested placeholders in unsupported date/time attributes are not supported");
             }
-        }
         cursor += 1;
     }
     Ok(())
@@ -781,6 +875,7 @@ fn render_snippet(
         .map(|rendered| rendered.text)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_gap(
     result: &mut String,
     mut gap: &str,
@@ -828,6 +923,10 @@ fn render_gap(
                 "uuid" => {
                     uuid = uuid::Uuid::new_v4().to_string().to_uppercase();
                     &uuid
+                }
+                "calc" | "calculator" => {
+                    formatted = eval_calc_placeholder(&spec)?;
+                    &formatted
                 }
                 _ => unreachable!(),
             };
@@ -940,8 +1039,10 @@ fn argument_tokens(template: &str) -> Result<Vec<Token>> {
     Ok(parse(std::str::from_utf8(&masked)?, true)?.1)
 }
 
+type SnippetReference = (Range<usize>, String, Vec<Modifier>);
+
 // Parse references only outside argument attributes, which are literal metadata.
-fn snippet_references(template: &str) -> Result<Vec<(Range<usize>, String, Vec<Modifier>)>> {
+fn snippet_references(template: &str) -> Result<Vec<SnippetReference>> {
     let arguments = argument_tokens(template)?;
     let mut refs = Vec::new();
     let mut cursor = 0;
@@ -1765,6 +1866,7 @@ fn ai_gap(output: &mut String, mut gap: &str, context: AiContext<'_>, quoted: bo
                         .context("clipboard text is unavailable")?
                         .to_owned(),
                     "uuid" => uuid::Uuid::new_v4().to_string().to_uppercase(),
+                    "calc" | "calculator" => eval_calc_placeholder(&spec)?,
                     _ => {
                         use crate::date_formats::DateKind;
                         let kind = match name {
@@ -2070,6 +2172,84 @@ impl crate::Store {
             references,
         })
     }
+}
+
+/// Expand `{snippet name="..."}` references recursively with explicit depth/size caps and cycle rejection.
+pub fn expand_nested_snippets_bounded<F>(
+    body: &str,
+    max_depth: usize,
+    mut lookup: F,
+) -> Result<String>
+where
+    F: FnMut(&str) -> Result<Option<String>>,
+{
+    const MAX_EXPANDED_BYTES: usize = 128 * 1024;
+    let max_depth = max_depth.min(8);
+
+    fn expand_inner<F>(
+        input: &str,
+        depth: usize,
+        max_depth: usize,
+        stack: &mut Vec<String>,
+        lookup: &mut F,
+    ) -> Result<String>
+    where
+        F: FnMut(&str) -> Result<Option<String>>,
+    {
+        if !input.contains("{snippet") {
+            anyhow::ensure!(
+                input.len() <= MAX_EXPANDED_BYTES,
+                "Expanded snippet exceeds 128 KiB limit"
+            );
+            return Ok(input.to_owned());
+        }
+        let refs = snippet_references(input)?;
+        if refs.is_empty() {
+            return Ok(input.to_owned());
+        }
+        if depth >= max_depth {
+            bail!("Nested snippet depth exceeds maximum of {max_depth}");
+        }
+        let mut out = String::new();
+        let mut cursor = 0usize;
+        for (range, name, modifiers) in refs {
+            anyhow::ensure!(
+                modifiers.is_empty(),
+                "Modifiers are not supported in bounded nested snippet expansion"
+            );
+            if stack.iter().any(|existing| existing == &name) {
+                bail!("Cycle detected in nested snippet reference: {name}");
+            }
+            let tail = &input[cursor..range.start];
+            anyhow::ensure!(
+                out.len() + tail.len() <= MAX_EXPANDED_BYTES,
+                "Expanded snippet exceeds 128 KiB limit"
+            );
+            out.push_str(tail);
+
+            let child = lookup(&name)?.with_context(|| format!("Snippet not found: {name}"))?;
+            stack.push(name);
+            let expanded_child = expand_inner(&child, depth + 1, max_depth, stack, lookup)?;
+            stack.pop();
+
+            anyhow::ensure!(
+                out.len() + expanded_child.len() <= MAX_EXPANDED_BYTES,
+                "Expanded snippet exceeds 128 KiB limit"
+            );
+            out.push_str(&expanded_child);
+            cursor = range.end;
+        }
+        let tail = &input[cursor..];
+        anyhow::ensure!(
+            out.len() + tail.len() <= MAX_EXPANDED_BYTES,
+            "Expanded snippet exceeds 128 KiB limit"
+        );
+        out.push_str(tail);
+        Ok(out)
+    }
+
+    let mut stack = Vec::new();
+    expand_inner(body, 0, max_depth, &mut stack, &mut lookup)
 }
 
 #[cfg(test)]
@@ -2401,7 +2581,7 @@ mod tests {
         let template = r#"{date offset="+1M +1y -2d"} {time offset="+3h +30m"} {date offset=-3d} {argument name="x"}"#;
         let value = r#"{date offset="+1d"}"#.to_string();
         assert_eq!(
-            render_snippet_copy(template, &[value.clone()], "2024-01-31", "22:45:00", None)
+            render_snippet_copy(template, std::slice::from_ref(&value), "2024-01-31", "22:45:00", None)
                 .unwrap(),
             format!("2025-02-26 02:15:00 2024-01-28 {value}")
         );
@@ -3474,5 +3654,74 @@ mod tests {
         );
         assert!(render_snippet_template("{date}", &[], &"x".repeat(65_537), "", None).is_err());
         assert!(render_snippet_template(&"{".repeat(65_537), &[], "", "", None).is_err());
+    }
+
+    #[test]
+    fn calculator_placeholder_evaluates_math_units_modifiers_and_rejects_invalid() {
+        assert_eq!(
+            render_snippet_template("{calc 2 + 2}", &[], "", "", None).unwrap(),
+            "4"
+        );
+        assert_eq!(
+            render_snippet_template(r#"{calculator expression="sqrt(16)"}"#, &[], "", "", None)
+                .unwrap(),
+            "4"
+        );
+        let miles = render_snippet_template("{calculator 10 km to miles}", &[], "", "", None)
+            .unwrap();
+        assert!(miles.contains("6.21"), "unexpected unit result: {miles}");
+        let upper = render_snippet_template("{calc 10 km to miles | uppercase}", &[], "", "", None)
+            .unwrap();
+        assert!(upper.contains("6.21") && upper == upper.to_uppercase());
+        assert_eq!(
+            render_snippet_template("{calculate}", &[], "", "", None).unwrap(),
+            "{calculate}"
+        );
+        assert!(!snippet_template_uses_clipboard("{calc 2 + 2}").unwrap());
+        for bad in [
+            "{calc}",
+            "{calculator}",
+            "{calc   }",
+            r#"{calc expression=""}"#,
+            "{calc 1 + 2",
+            "{calc invalid???}",
+        ] {
+            assert!(
+                render_snippet_template(bad, &[], "", "", None).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn bounded_nested_snippet_expansion_enforces_depth_and_cycles() {
+        let mut snippets = std::collections::HashMap::new();
+        snippets.insert("a", r#"A -> {snippet name="b"}"#);
+        snippets.insert("b", r#"B -> {snippet name="c"}"#);
+        snippets.insert("c", "END");
+        snippets.insert("cyc1", r#"{snippet name="cyc2"}"#);
+        snippets.insert("cyc2", r#"{snippet name="cyc1"}"#);
+
+        let expanded = expand_nested_snippets_bounded(r#"Start {snippet name="a"}"#, 4, |name| {
+            Ok(snippets.get(name).map(|s| (*s).to_owned()))
+        })
+        .unwrap();
+        assert_eq!(expanded, "Start A -> B -> END");
+
+        // Depth limit (max_depth = 2 rejects 3 levels)
+        assert!(
+            expand_nested_snippets_bounded(r#"Start {snippet name="a"}"#, 2, |name| {
+                Ok(snippets.get(name).map(|s| (*s).to_owned()))
+            })
+            .is_err()
+        );
+
+        // Cycle rejection
+        assert!(
+            expand_nested_snippets_bounded(r#"{snippet name="cyc1"}"#, 4, |name| {
+                Ok(snippets.get(name).map(|s| (*s).to_owned()))
+            })
+            .is_err()
+        );
     }
 }

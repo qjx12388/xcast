@@ -181,7 +181,7 @@ mod tests {
 
     fn document(id: &str) -> ContentDocument {
         ContentDocument { entry: Entry { id: id.into(), kind: EntryKind::Snippet, title: "Shared".into(), subtitle: "".into(), target: "hello".into() },
-            metadata: ContentMetadata { tags: vec!["Work".into()], snippet_keyword: ";hello".into() } }
+            metadata: ContentMetadata { tags: vec!["Work".into()], snippet_keyword: ";hello".into(), ..Default::default() } }
     }
 
     fn server(status: &str, body: Value) -> (reqwest::Url, std::thread::JoinHandle<(String, Value)>) {

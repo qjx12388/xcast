@@ -355,10 +355,8 @@ impl Docker {
             "--security-opt", "no-new-privileges", "--pids-limit", "32", "--memory", "256m", "--cpus", "1",
             "--mount", &src, "--mount", &dst, "--entrypoint", "/bin/sh", image,
             "-c", "cp -a /source/. /destination/"], None, "data snapshot (image requires /bin/sh and cp -a)");
-        if result.is_err() {
-            if self.owned(&helper, id)?.is_some() {
-                self.remove(&helper).context("cannot remove data snapshot helper")?;
-            }
+        if result.is_err() && self.owned(&helper, id)?.is_some() {
+            self.remove(&helper).context("cannot remove data snapshot helper")?;
         }
         result?;
         Ok(volume)
@@ -799,6 +797,16 @@ fn rollback_with(docker: &Docker, id: &str, token: &str) -> Result<Instance> {
     }
 }
 
+pub(crate) fn safety_stop(id: &str) -> Result<()> {
+    let _lock = lock(id)?;
+    let docker = Docker::system();
+    for suffix in ["", "-previous", "-swap", "-older"] {
+        let container = format!("{}{suffix}", name(id)?);
+        if docker.owned(&container, id)?.is_some() { docker.stop_if_running(&container, id)?; }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1225,14 +1233,4 @@ else: sys.exit(1)
         assert_eq!(command_timeout(&["pull", "image"]), Duration::from_secs(900));
         assert_eq!(command_timeout(&["run", "image"]), Duration::from_secs(60));
     }
-}
-
-pub(crate) fn safety_stop(id: &str) -> Result<()> {
-    let _lock = lock(id)?;
-    let docker = Docker::system();
-    for suffix in ["", "-previous", "-swap", "-older"] {
-        let container = format!("{}{suffix}", name(id)?);
-        if docker.owned(&container, id)?.is_some() { docker.stop_if_running(&container, id)?; }
-    }
-    Ok(())
 }

@@ -33,6 +33,7 @@ fn string_list(value: &Value, name: &str) -> Result<Vec<String>> {
         .collect()
 }
 
+#[cfg(test)]
 pub fn execute(payload: &Value) -> Result<Value> {
     execute_with_cancel(payload, None)
 }
@@ -448,31 +449,6 @@ fn read_capped(
         output.extend_from_slice(&chunk[..count]);
     }
     Ok(output)
-}
-
-pub fn apple_script(payload: &Value) -> Result<Value> {
-    let script = payload["script"].as_str().context("script is required")?;
-    if script.is_empty() || script.len() > 256 * 1024 {
-        bail!("script must be 1..262144 bytes")
-    }
-    let language = payload["language"].as_str().unwrap_or("AppleScript");
-    let mut args = vec![
-        "-l".to_owned(),
-        if language == "JavaScript" {
-            "JavaScript".to_owned()
-        } else {
-            "AppleScript".to_owned()
-        },
-        "-e".to_owned(),
-        script.to_owned(),
-    ];
-    let extra = string_list(&payload["arguments"], "arguments")?;
-    args.extend(extra);
-    let request = json!({"file":"/usr/bin/osascript","arguments":args,"timeout":payload["timeout"],"processId":payload["processId"],"stripFinalNewline":true,"encoding":"utf8"});
-    execute(&request).map(|mut value| {
-        value["command"] = json!("osascript");
-        value
-    })
 }
 
 #[cfg(test)]

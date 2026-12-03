@@ -27,7 +27,7 @@ fn safe_path(path: &str) -> bool {
     path.starts_with('/') && !path.contains(['%', '\\', '?', '#']) && !path.split('/').any(|part| part == "." || part == "..")
 }
 fn scopes_valid(scopes: &[String]) -> bool {
-    scopes.len() <= 32 && scopes.iter().all(|scope| !scope.is_empty() && scope.len() <= 256 && scope.bytes().all(|b| b >= 0x21 && b <= 0x7e && b != b'"' && b != b'\\'))
+    scopes.len() <= 32 && scopes.iter().all(|scope| !scope.is_empty() && scope.len() <= 256 && scope.bytes().all(|b| (0x21..=0x7e).contains(&b) && b != b'"' && b != b'\\'))
 }
 
 pub fn validate(providers: &[Provider]) -> Result<()> {
@@ -156,7 +156,7 @@ mod tests {
         "authorizationEndpoint":"https://example.com/auth", "tokenEndpoint":"https://example.com/token", "scopes":["read"]})).unwrap() }
     #[test]
     fn policy_restricts_transport_and_keychain_identity() {
-        let p = provider(); validate(&[p.clone()]).unwrap();
+        let p = provider(); validate(std::slice::from_ref(&p)).unwrap();
         assert!(validate(&[p.clone(),p.clone()]).is_err());
         assert!(p.check("oauth_exchange_code", &json!({"clientId":"client","endpoint":"https://evil.example/token"})).is_err());
         assert!(p.check("oauth_authorize", &json!({"clientId":"client","url":"https://example.com/auth?scope=read","loopbackPrepared":true})).is_ok());

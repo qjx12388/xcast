@@ -17,6 +17,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 use uuid::Uuid;
 mod auth;
+mod enterprise;
 mod saas;
 mod security;
 mod sharing;
@@ -149,12 +150,13 @@ async fn revoke_current_token(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn valid_collection(collection: &str) -> bool {
-    matches!(collection, "settings" | "quicklinks" | "snippets" | "notes")
+pub(crate) fn valid_collection(collection: &str) -> bool {
+    xcast_core::sync_config::is_valid_sync_collection(collection)
 }
 
 async fn changes(
     State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
     headers: HeaderMap,
     Path(collection): Path<String>,
     Query(query): Query<ChangesQuery>,
@@ -163,6 +165,7 @@ async fn changes(
         return Err(error(StatusCode::BAD_REQUEST, "invalid collection"));
     }
     let account = account_id(&headers, &state.db).await?;
+    enterprise::check_account_ip_policies(&state.db, account, &headers, peer).await?;
     let after = query.after.unwrap_or(0).max(0);
     let rows = sqlx::query(
         "SELECT collection, item_id, payload, deleted, revision FROM sync_items
@@ -190,6 +193,7 @@ async fn changes(
 
 async fn put_item(
     State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
     headers: HeaderMap,
     Path((collection, item_id)): Path<(String, String)>,
     Json(body): Json<PutItem>,
@@ -200,7 +204,14 @@ async fn put_item(
     if !body.deleted && body.payload.is_none() {
         return Err(error(StatusCode::BAD_REQUEST, "payload required"));
     }
+    if let Some(ref payload) = body.payload {
+        let encoded_len = serde_json::to_vec(payload).map(|v| v.len()).unwrap_or(usize::MAX);
+        if encoded_len > xcast_core::sync_config::max_collection_payload_bytes(&collection) {
+            return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "sync payload exceeds collection limit"));
+        }
+    }
     let account = account_id(&headers, &state.db).await?;
+    enterprise::check_account_ip_policies(&state.db, account, &headers, peer).await?;
     let mut tx = state
         .db
         .begin()
@@ -222,7 +233,12 @@ async fn put_item(
             .await
             .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "database error"))?;
     if let Some(ref key_id) = key_id {
-        if !security::valid_encrypted_item(&item_id, body.payload.as_ref(), key_id) {
+        if !security::valid_encrypted_item_for_collection(
+            &collection,
+            &item_id,
+            body.payload.as_ref(),
+            key_id,
+        ) {
             return Err(error(StatusCode::BAD_REQUEST, "encrypted payload required"));
         }
     }
@@ -365,8 +381,18 @@ async fn main() -> Result<()> {
         println!("Store operator role {} for {}", args[2], args[1]);
         return Ok(());
     }
+    if args.first().map(String::as_str) == Some("enterprise") {
+        anyhow::ensure!(
+            args.len() == 3 && args[1] == "reset-lockout",
+            "usage: xcast-server enterprise reset-lockout TEAM_UUID"
+        );
+        let team: Uuid = args[2].parse().context("invalid team UUID")?;
+        enterprise::cli_reset_lockout(&db, team).await?;
+        println!("Enterprise lockout reset for team {team}");
+        return Ok(());
+    }
     if !args.is_empty() {
-        anyhow::bail!("usage: xcast-server [provision EMAIL | set-password EMAIL | store-operator EMAIL grant|revoke]");
+        anyhow::bail!("usage: xcast-server [provision EMAIL | set-password EMAIL | store-operator EMAIL grant|revoke | enterprise reset-lockout TEAM_UUID]");
     }
     let state = AppState {
         db,
@@ -442,12 +468,43 @@ async fn main() -> Result<()> {
             "/v1/teams/{team}/members/{member}",
             axum::routing::delete(saas::remove_member).patch(saas::change_role),
         )
+        .route(
+            "/v1/teams/{team}/transfer-ownership",
+            post(saas::transfer_ownership),
+        )
+        .route(
+            "/v1/teams/{team}/invitations",
+            get(saas::list_invitations).post(saas::create_invitation),
+        )
+        .route(
+            "/v1/teams/{team}/invitations/{invitation}",
+            axum::routing::delete(saas::revoke_invitation),
+        )
+        .route("/v1/invitations/accept", post(saas::accept_invitation))
+        .route(
+            "/v1/teams/{team}/assets",
+            get(sharing::list_assets)
+                .post(sharing::publish_asset)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
+        )
+        .route(
+            "/v1/teams/{team}/assets/{asset}",
+            get(sharing::get_asset)
+                .delete(sharing::remove_asset)
+                .layer(axum::middleware::from_fn(sharing::private_response)),
+        )
         .route("/v1/teams/{team}/billing", get(saas::billing))
         .route("/v1/teams/{team}/entitlements", get(saas::entitlements))
         .route("/v1/teams/{team}/checkout", post(saas::checkout))
         .route("/v1/teams/{team}/portal", post(saas::billing_portal))
         .route("/v1/billing/stripe/webhook", post(saas::stripe_webhook))
         .route("/v1/teams/{team}/ai/chat", post(saas::ai_chat))
+        .route("/v1/teams/{team}/ai/topup", post(saas::ai_topup))
+        .route(
+            "/v1/teams/{team}/ai/spending-limit",
+            put(saas::set_ai_spending_limit),
+        )
+        .route("/v1/teams/{team}/ai/ledger", get(saas::ai_ledger))
         .route("/v1/ai/models", get(saas::ai_models))
         .route("/v1/sessions", get(security::sessions))
         .route(
@@ -458,12 +515,20 @@ async fn main() -> Result<()> {
             "/v1/sessions/others",
             axum::routing::delete(security::revoke_others),
         )
-        .route("/v1/sessions/{id}", axum::routing::delete(security::revoke))
+        .route(
+            "/v1/sessions/{id}",
+            axum::routing::delete(security::revoke).patch(security::rename_session),
+        )
+        .route("/v1/sync", axum::routing::delete(security::wipe_sync))
         .route(
             "/v1/sync-encryption",
             get(security::encryption)
                 .put(security::upgrade)
                 .layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        .route(
+            "/v1/sync-encryption/rotate",
+            post(security::rotate).layer(axum::extract::DefaultBodyLimit::max(64 * 1024 * 1024)),
         )
         .route("/v1/tokens", post(issue_token))
         .route(
@@ -471,13 +536,74 @@ async fn main() -> Result<()> {
             axum::routing::delete(revoke_current_token),
         )
         .route("/v1/sync/{collection}", get(changes))
-        .route("/v1/sync/{collection}/{item_id}", put(put_item))
+        .route(
+            "/v1/sync/{collection}/{item_id}",
+            put(put_item).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
+        .route("/v1/account/2fa/setup", post(enterprise::totp_setup))
+        .route("/v1/account/2fa/confirm", post(enterprise::totp_confirm))
+        .route(
+            "/v1/account/2fa",
+            axum::routing::delete(enterprise::totp_disable),
+        )
+        .route(
+            "/v1/enterprise/policy",
+            get(enterprise::account_effective_policy),
+        )
+        .route(
+            "/v1/teams/{team}/sso",
+            get(enterprise::get_sso).put(enterprise::configure_sso),
+        )
+        .route("/v1/sso/{team}/acs", post(enterprise::sso_acs))
+        .route(
+            "/v1/teams/{team}/domains",
+            get(enterprise::list_domains).post(enterprise::add_domain),
+        )
+        .route(
+            "/v1/teams/{team}/domains/{id}/verify",
+            post(enterprise::verify_domain),
+        )
+        .route(
+            "/v1/teams/{team}/domains/{id}",
+            axum::routing::delete(enterprise::remove_domain),
+        )
+        .route(
+            "/v1/teams/{team}/scim-tokens",
+            get(enterprise::list_scim_tokens).post(enterprise::create_scim_token),
+        )
+        .route(
+            "/v1/teams/{team}/scim-tokens/{token_id}",
+            axum::routing::delete(enterprise::revoke_scim_token),
+        )
+        .route(
+            "/v1/teams/{team}/policy",
+            get(enterprise::get_policy).put(enterprise::put_policy),
+        )
+        .route(
+            "/v1/teams/{team}/recovery/reset-lockout",
+            post(enterprise::reset_lockout),
+        )
+        .route("/v1/teams/{team}/audit-logs", get(enterprise::list_audit_logs))
+        .route(
+            "/v1/teams/{team}/audit-logs/prune",
+            post(enterprise::prune_audit_logs),
+        )
+        .route(
+            "/v1/scim/v2/Users",
+            get(enterprise::scim_list_users).post(enterprise::scim_create_user),
+        )
+        .route(
+            "/v1/scim/v2/Users/{id}",
+            axum::routing::patch(enterprise::scim_patch_user)
+                .put(enterprise::scim_patch_user)
+                .delete(enterprise::scim_delete_user),
+        )
         .with_state(state);
     let addr: SocketAddr = std::env::var("XCAST_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8787".into())
         .parse()?;
     let listener = tokio::net::TcpListener::bind(addr).await?;
     tracing::info!(%addr, "xcast server listening");
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
 }

@@ -9,6 +9,7 @@ import platform
 import sqlite3
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -65,6 +66,11 @@ def main():
     parser.add_argument("--samples", type=int, default=20)
     parser.add_argument("--source-db", type=Path, help="read-only source of entries; sampled into a temporary library")
     parser.add_argument("--build-profile", choices=("debug", "release", "unknown"), help="label the binary's build profile")
+    parser.add_argument("--check-budget", action="store_true", help="exit nonzero if GUI measurements exceed declared release budgets")
+    parser.add_argument("--budget-cold-p95-ms", type=float, default=1500.0)
+    parser.add_argument("--budget-warm-p95-ms", type=float, default=250.0)
+    parser.add_argument("--budget-search-p95-ms", type=float, default=250.0)
+    parser.add_argument("--budget-rss-mib", type=float, default=512.0)
     args = parser.parse_args()
     if args.entries < (2 if args.gui else 1) or args.samples < 1:
         parser.error("--entries must be at least 2 for GUI (1 for CLI); --samples must be positive")
@@ -111,12 +117,33 @@ def main():
                                    env=env, capture_output=True, text=True, timeout=120 + args.samples * 40)
             if probe.returncode:
                 if source_rows is not None:
-                    stage = next((stage for stage in ("startup", "focus", "clear results", "search result")
+                    stage = next((stage for stage in ("startup", "focus", "clear results", "search result", "warm hide", "warm activation")
                                   if f"AX observation timed out at {stage}" in probe.stderr), None)
                     raise RuntimeError(f"GUI measurement timed out at {stage}" if stage else "GUI measurement failed")
                 raise RuntimeError(f"GUI measurement failed: {probe.stderr}")
             result = json.loads(probe.stdout)
-            assert len(result["startup_ms"]) == args.samples and len(result["search_ms"]) == 2 * args.samples
+            assert (len(result["startup_ms"]) == args.samples
+                    and len(result["search_ms"]) == 2 * args.samples
+                    and len(result["warm_activation_ms"]) == 3 * args.samples
+                    and len(result["rss_kib"]) == args.samples
+                    and len(result["cpu_ms"]) == args.samples)
+            cold_summary = summary(result["startup_ms"])
+            warm_summary = summary(result["warm_activation_ms"])
+            search_summary = summary(result["search_ms"])
+            rss_summary = summary(result["rss_kib"])
+            cpu_summary = summary(result["cpu_ms"])
+            budget = {
+                "cold_startup_p95_ms": args.budget_cold_p95_ms,
+                "warm_activation_p95_ms": args.budget_warm_p95_ms,
+                "ax_search_p95_ms": args.budget_search_p95_ms,
+                "peak_rss_mib": args.budget_rss_mib,
+            }
+            budget_passed = (
+                cold_summary["p95"] <= args.budget_cold_p95_ms
+                and warm_summary["p95"] <= args.budget_warm_p95_ms
+                and search_summary["p95"] <= args.budget_search_p95_ms
+                and (rss_summary["max"] / 1024.0) <= args.budget_rss_mib
+            )
             with sqlite3.connect(Path(directory) / "xcast.sqlite") as db:
                 fixture_count = (db.execute("SELECT COUNT(*) FROM entries WHERE id IN (?, ?)", probe_ids).fetchone()[0]
                                  if source_rows is not None else db.execute("SELECT COUNT(*) FROM entries WHERE id LIKE 'benchmark:%'").fetchone()[0])
@@ -132,8 +159,16 @@ def main():
                                   "sample_entries_after_test": retained_count,
                                   "total_entries_after_test": total_count,
                                   "gui_process_samples": args.samples, "search_samples": 2 * args.samples,
-                                  "fresh_gui_process_to_ax_input_ms": summary(result["startup_ms"]),
-                                  "ax_set_to_expected_result_ms": summary(result["search_ms"])}, indent=2))
+                                  "warm_activation_samples": 3 * args.samples,
+                                  "fresh_gui_process_to_ax_input_ms": cold_summary,
+                                  "warm_activation_ms": warm_summary,
+                                  "ax_set_to_expected_result_ms": search_summary,
+                                  "rss_kib": rss_summary,
+                                  "cpu_ms": cpu_summary,
+                                  "budget": budget,
+                                  "budget_passed": budget_passed}, indent=2))
+                if args.check_budget and not budget_passed:
+                    sys.exit(1)
                 return
             cpu = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True, check=True).stdout.strip()
             memory = int(subprocess.run(["sysctl", "-n", "hw.memsize"], capture_output=True, text=True, check=True).stdout)
@@ -142,10 +177,19 @@ def main():
                               "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "build_profile": profile,
                               "fixture_entries": fixture_count, "total_entries_after_test": total_count,
                               "gui_process_samples": args.samples,
-                              "search_samples": 2 * args.samples, "fresh_gui_process_to_ax_input_ms": summary(result["startup_ms"]),
-                              "ax_set_to_expected_result_ms": summary(result["search_ms"]),
+                              "search_samples": 2 * args.samples,
+                              "warm_activation_samples": 3 * args.samples,
+                              "fresh_gui_process_to_ax_input_ms": cold_summary,
+                              "warm_activation_ms": warm_summary,
+                              "ax_set_to_expected_result_ms": search_summary,
+                              "rss_kib": rss_summary,
+                              "cpu_ms": cpu_summary,
+                              "budget": budget,
+                              "budget_passed": budget_passed,
                               "measurements": result,
                               "scope": "GUI, isolated synthetic application/file entries, fresh processes with OS caches not cleared; AX observation includes automation overhead and is not physical keyboard latency. Clipboard watching disabled; osascript and IP networking denied."}, indent=2))
+            if args.check_budget and not budget_passed:
+                sys.exit(1)
             return
         durations = []
         for _ in range(args.samples):

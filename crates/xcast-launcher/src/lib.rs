@@ -3,6 +3,9 @@ mod catalog;
 mod hash;
 pub mod icons;
 pub mod instance;
+pub mod lifecycle;
+pub mod platform_ops;
+pub mod tray;
 use anyhow::{bail, ensure, Context, Result};
 pub use catalog::{scan_applications, Catalog};
 use std::path::{Path, PathBuf};
@@ -112,7 +115,7 @@ pub fn open_quicklink(entry: &Entry) -> Result<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn shell_open(target: &str) -> Result<()> {
+pub(crate) fn shell_open(target: &str) -> Result<()> {
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     ensure!(!target.contains('\0'), "Invalid shell target");
     let target: Vec<u16> = target.encode_utf16().chain(Some(0)).collect();

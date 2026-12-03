@@ -7,14 +7,19 @@ build_profile=debug
 build_flags=(--profile dev)
 production=false
 standalone=false
+runtime_shaders=false
 for option in "$@"; do
 case "$option" in
   --release) build_profile=release; build_flags=(--release) ;;
   --standalone) standalone=true ;;
+  --runtime-shaders) runtime_shaders=true ;;
   --production) production=true; standalone=true; build_profile=release; build_flags=(--release) ;;
-  *) echo 'Usage: scripts/bundle-macos.sh [--release] [--standalone] [--production]' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/bundle-macos.sh [--release] [--standalone] [--runtime-shaders] [--production]' >&2; exit 2 ;;
 esac
 done
+if $runtime_shaders; then
+  build_flags+=(--features gpui/runtime_shaders)
+fi
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'The desktop bundle requires macOS.' >&2
   exit 1
@@ -92,7 +97,7 @@ fi
 printf APPLXCST > "$app_dir/Contents/PkgInfo"
 /usr/bin/plutil -lint "$app_dir/Contents/Info.plist"
 if $standalone; then
-  for helper in xcast-text-expander xcast-clipboard-watcher xcast-window-management xcast-app-registry; do
+  for helper in xcast-text-expander xcast-clipboard-watcher xcast-window-management xcast-app-registry xcast-native-apple; do
     helper_path="$helper_dir/$helper"
     if /usr/bin/otool -L "$helper_path" | /usr/bin/tail -n +2 | /usr/bin/awk '{print $1}' | /usr/bin/grep -Ev '^(/usr/lib/|/System/Library/)' >/dev/null; then
       echo "The helper $helper links non-system libraries and is not portable." >&2; exit 1

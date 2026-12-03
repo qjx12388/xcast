@@ -1,16 +1,63 @@
 //! Serialized preview ownership keeps filesystem and child-process waits off the UI thread.
-use std::{path::PathBuf, sync::{mpsc, Arc, Mutex}};
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, ErrorKind},
+    path::{Path, PathBuf},
+    sync::{mpsc, Arc, Mutex},
+    time::UNIX_EPOCH,
+};
 
 use crate::extension::QuickLook;
 
-#[derive(Clone, Copy)]
-pub enum FileAction { Open, Reveal }
+const MAX_DUPLICATE_COLLISIONS: usize = 1000;
+const MAX_DUPLICATE_DEPTH: usize = 32;
+const MAX_DUPLICATE_ITEMS: usize = 10_000;
 
-fn command(program: &std::path::Path, action: FileAction, path: &std::path::Path) -> std::process::Command {
+#[derive(Clone, Copy)]
+pub enum FileAction {
+    Open,
+    Reveal,
+    OpenInTerminal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileInfo {
+    pub name: String,
+    pub path: String,
+    pub parent: String,
+    pub kind: String,
+    pub symlink_target: Option<String>,
+    pub size_bytes: u64,
+    pub human_size: String,
+    pub modified_utc: Option<String>,
+    pub permissions: String,
+}
+
+fn command(program: &Path, action: FileAction, path: &Path) -> std::process::Command {
     let mut command = std::process::Command::new(program);
-    if matches!(action, FileAction::Reveal) { command.arg("-R"); }
-    command.arg(path);
+    match action {
+        FileAction::Open => {
+            command.arg(path);
+        }
+        FileAction::Reveal => {
+            command.arg("-R").arg(path);
+        }
+        FileAction::OpenInTerminal => {
+            command.arg("-a").arg("Terminal").arg(path);
+        }
+    }
     command
+}
+
+pub fn terminal_directory(path: &Path) -> Result<PathBuf, String> {
+    let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
+    if metadata.is_dir() {
+        Ok(path.to_path_buf())
+    } else {
+        path.parent()
+            .map(Path::to_path_buf)
+            .ok_or_else(|| "Parent directory unavailable".to_owned())
+    }
 }
 
 fn checked_command(mut command: std::process::Command) -> Result<(), String> {
@@ -22,8 +69,276 @@ fn checked_command(mut command: std::process::Command) -> Result<(), String> {
     else { Err(message.to_owned()) }
 }
 
-pub fn perform(action: FileAction, path: &std::path::Path) -> Result<(), String> {
-    checked_command(command(std::path::Path::new("/usr/bin/open"), action, path))
+pub fn perform(action: FileAction, path: &Path) -> Result<(), String> {
+    let target = match action {
+        FileAction::OpenInTerminal => terminal_directory(path)?,
+        FileAction::Open | FileAction::Reveal => path.to_path_buf(),
+    };
+    checked_command(command(Path::new("/usr/bin/open"), action, &target))
+}
+
+fn split_duplicate_name(file_name: &str, is_dir: bool) -> (&str, &str) {
+    if is_dir {
+        return (file_name, "");
+    }
+    match file_name.rfind('.') {
+        Some(dot) if dot > 0 => (&file_name[..dot], &file_name[dot..]),
+        _ => (file_name, ""),
+    }
+}
+
+fn duplicate_destination(path: &Path, is_dir: bool) -> Result<PathBuf, String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "Parent directory unavailable".to_owned())?;
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| "File name unavailable".to_owned())?
+        .to_string_lossy();
+    let (stem, ext) = split_duplicate_name(&file_name, is_dir);
+    for attempt in 1..=MAX_DUPLICATE_COLLISIONS {
+        let name = if attempt == 1 {
+            format!("{stem} copy{ext}")
+        } else {
+            format!("{stem} copy {attempt}{ext}")
+        };
+        let candidate = parent.join(name);
+        if matches!(fs::symlink_metadata(&candidate), Err(error) if error.kind() == ErrorKind::NotFound)
+        {
+            return Ok(candidate);
+        }
+    }
+    Err("Too many copies already exist in the target folder".to_owned())
+}
+
+fn copy_regular_file(source: &Path, dest: &Path, permissions: fs::Permissions) -> io::Result<()> {
+    let mut reader = fs::File::open(source)?;
+    let mut writer = OpenOptions::new().write(true).create_new(true).open(dest)?;
+    let copy_result = (|| -> io::Result<()> {
+        io::copy(&mut reader, &mut writer)?;
+        writer.set_permissions(permissions)?;
+        Ok(())
+    })();
+    if let Err(error) = copy_result {
+        drop(writer);
+        let _ = fs::remove_file(dest);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn copy_dir_recursive(
+    source: &Path,
+    dest: &Path,
+    depth: usize,
+    items: &mut usize,
+) -> Result<(), String> {
+    if depth > MAX_DUPLICATE_DEPTH {
+        return Err("Folder nesting exceeds duplicate limit (32 levels)".to_owned());
+    }
+    let meta = fs::symlink_metadata(source).map_err(|error| error.to_string())?;
+    fs::create_dir(dest).map_err(|error| error.to_string())?;
+    for entry in fs::read_dir(source).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        *items += 1;
+        if *items > MAX_DUPLICATE_ITEMS {
+            return Err("Folder exceeds duplicate limit (10,000 items)".to_owned());
+        }
+        let child_source = entry.path();
+        let child_dest = dest.join(entry.file_name());
+        let child_meta = fs::symlink_metadata(&child_source).map_err(|error| error.to_string())?;
+        let child_type = child_meta.file_type();
+        if child_type.is_symlink() {
+            let link_target = fs::read_link(&child_source).map_err(|error| error.to_string())?;
+            std::os::unix::fs::symlink(link_target, &child_dest)
+                .map_err(|error| error.to_string())?;
+        } else if child_type.is_dir() {
+            copy_dir_recursive(&child_source, &child_dest, depth + 1, items)?;
+        } else if child_type.is_file() {
+            copy_regular_file(&child_source, &child_dest, child_meta.permissions())
+                .map_err(|error| error.to_string())?;
+        } else {
+            return Err(format!(
+                "Cannot duplicate special file: {}",
+                child_source.display()
+            ));
+        }
+    }
+    let _ = fs::set_permissions(dest, meta.permissions());
+    Ok(())
+}
+
+pub fn duplicate(path: &Path) -> Result<PathBuf, String> {
+    let meta = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    let file_type = meta.file_type();
+    let dest = duplicate_destination(path, file_type.is_dir())?;
+    if file_type.is_symlink() {
+        let target = fs::read_link(path).map_err(|error| error.to_string())?;
+        std::os::unix::fs::symlink(target, &dest).map_err(|error| error.to_string())?;
+        return Ok(dest);
+    }
+    if file_type.is_file() {
+        copy_regular_file(path, &dest, meta.permissions()).map_err(|error| error.to_string())?;
+        return Ok(dest);
+    }
+    if file_type.is_dir() {
+        let mut items = 0usize;
+        if let Err(error) = copy_dir_recursive(path, &dest, 0, &mut items) {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(error);
+        }
+        return Ok(dest);
+    }
+    Err("Cannot duplicate special file type".to_owned())
+}
+
+pub fn trash(path: &Path) -> Result<(), String> {
+    fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    crate::extension::trash_item(path).map_err(|error| format!("{error:#}"))
+}
+
+fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KiB", "MiB", "GiB", "TiB"];
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let mut value = bytes as f64;
+    let mut unit = 0usize;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {} ({bytes} B)", UNITS[unit])
+}
+
+#[cfg(unix)]
+fn format_permissions(mode: u32) -> String {
+    let bits = [
+        (0o400, 'r'),
+        (0o200, 'w'),
+        (0o100, 'x'),
+        (0o040, 'r'),
+        (0o020, 'w'),
+        (0o010, 'x'),
+        (0o004, 'r'),
+        (0o002, 'w'),
+        (0o001, 'x'),
+    ];
+    let symbolic: String = bits
+        .iter()
+        .map(|(mask, ch)| if mode & mask != 0 { *ch } else { '-' })
+        .collect();
+    format!("{symbolic} ({:04o})", mode & 0o7777)
+}
+
+#[cfg(not(unix))]
+fn format_permissions(_mode: u32) -> String {
+    "unavailable".to_owned()
+}
+
+pub fn format_unix_utc(secs: i64) -> String {
+    // Howard Hinnant civil-from-days algorithm in proleptic Gregorian UTC.
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let hour = rem / 3600;
+    let minute = (rem % 3600) / 60;
+    let second = rem % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02} {hour:02}:{minute:02}:{second:02} UTC")
+}
+
+pub fn inspect(path: &Path) -> Result<FileInfo, String> {
+    let meta = fs::symlink_metadata(path).map_err(|error| error.to_string())?;
+    let file_type = meta.file_type();
+    let kind = if file_type.is_symlink() {
+        "Symlink"
+    } else if file_type.is_dir() {
+        "Folder"
+    } else if file_type.is_file() {
+        "File"
+    } else {
+        "Other"
+    }
+    .to_owned();
+    let symlink_target = if file_type.is_symlink() {
+        fs::read_link(path)
+            .ok()
+            .map(|target| target.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    let size_bytes = meta.len();
+    let modified_utc = meta.modified().ok().map(|modified| {
+        let secs = match modified.duration_since(UNIX_EPOCH) {
+            Ok(duration) => duration.as_secs() as i64,
+            Err(error) => -(error.duration().as_secs() as i64),
+        };
+        format_unix_utc(secs)
+    });
+    #[cfg(unix)]
+    let permissions = {
+        use std::os::unix::fs::PermissionsExt;
+        format_permissions(meta.permissions().mode())
+    };
+    #[cfg(not(unix))]
+    let permissions = format_permissions(0);
+    Ok(FileInfo {
+        name: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string()),
+        path: path.display().to_string(),
+        parent: path
+            .parent()
+            .map(|parent| parent.display().to_string())
+            .unwrap_or_default(),
+        kind,
+        symlink_target,
+        size_bytes,
+        human_size: format_size(size_bytes),
+        modified_utc,
+        permissions,
+    })
+}
+
+fn code_fence_for(parts: &[&str]) -> String {
+    let max_run = parts
+        .iter()
+        .flat_map(|text| text.split(|ch| ch != '`').map(str::len))
+        .max()
+        .unwrap_or(0);
+    "`".repeat(max_run.max(2) + 1)
+}
+
+pub fn format_info_markdown(info: &FileInfo) -> String {
+    let t = crate::i18n::text;
+    let mut lines = vec![
+        format!("{}: {}", t("Kind"), t(&info.kind)),
+        format!("{}: {}", t("Size"), info.human_size),
+        format!(
+            "{}: {}",
+            t("Modified"),
+            info.modified_utc.as_deref().unwrap_or("—")
+        ),
+        format!("{}: {}", t("Permissions"), info.permissions),
+        format!("{}: {}", t("Location"), info.parent),
+        format!("{}: {}", t("Path"), info.path),
+    ];
+    if let Some(target) = &info.symlink_target {
+        lines.push(format!("{}: {target}", t("Symlink Target")));
+    }
+    let body = lines.join("\n");
+    let fence = code_fence_for(&[&info.name, &body]);
+    format!("{fence}text\n{}\n{body}\n{fence}", info.name)
 }
 
 enum Request {
@@ -126,9 +441,95 @@ mod tests {
         assert_eq!(open.get_args().collect::<Vec<_>>(), vec![path.as_os_str()]);
         let reveal = command(std::path::Path::new("/usr/bin/open"), FileAction::Reveal, path);
         assert_eq!(reveal.get_args().collect::<Vec<_>>(), vec![std::ffi::OsStr::new("-R"), path.as_os_str()]);
+        let terminal = command(std::path::Path::new("/usr/bin/open"), FileAction::OpenInTerminal, path);
+        assert_eq!(
+            terminal.get_args().collect::<Vec<_>>(),
+            vec![
+                std::ffi::OsStr::new("-a"),
+                std::ffi::OsStr::new("Terminal"),
+                path.as_os_str()
+            ]
+        );
         let mut failure = std::process::Command::new("/bin/sh");
         failure.args(["-c", "printf 'access denied' >&2; exit 1"]);
         assert_eq!(checked_command(failure).unwrap_err(), "access denied");
+    }
+
+    #[test]
+    fn duplicate_handles_files_dotfiles_collisions_and_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("京都 note.txt");
+        fs::write(&file, b"hello").unwrap();
+        let first = duplicate(&file).unwrap();
+        assert_eq!(first, dir.path().join("京都 note copy.txt"));
+        assert_eq!(fs::read(&first).unwrap(), b"hello");
+
+        let second = duplicate(&file).unwrap();
+        assert_eq!(second, dir.path().join("京都 note copy 2.txt"));
+
+        let env = dir.path().join(".env");
+        fs::write(&env, b"A=1").unwrap();
+        assert_eq!(duplicate(&env).unwrap(), dir.path().join(".env copy"));
+
+        let env_local = dir.path().join(".env.local");
+        fs::write(&env_local, b"B=2").unwrap();
+        assert_eq!(
+            duplicate(&env_local).unwrap(),
+            dir.path().join(".env copy.local")
+        );
+
+        let folder = dir.path().join("project.1");
+        fs::create_dir_all(folder.join("sub")).unwrap();
+        fs::write(folder.join("sub/data"), b"ok").unwrap();
+        std::os::unix::fs::symlink(folder.join("sub/data"), folder.join("link")).unwrap();
+        let copied_folder = duplicate(&folder).unwrap();
+        assert_eq!(copied_folder, dir.path().join("project.1 copy"));
+        assert_eq!(fs::read(copied_folder.join("sub/data")).unwrap(), b"ok");
+        assert!(fs::symlink_metadata(copied_folder.join("link"))
+            .unwrap()
+            .file_type()
+            .is_symlink());
+    }
+
+    #[test]
+    fn inspect_formats_file_folder_and_broken_symlink_metadata() {
+        assert_eq!(format_unix_utc(0), "1970-01-01 00:00:00 UTC");
+        assert_eq!(format_unix_utc(1_700_000_000), "2023-11-14 22:13:20 UTC");
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sample```name.txt");
+        fs::write(&file, b"12345").unwrap();
+        let info = inspect(&file).unwrap();
+        assert_eq!(info.kind, "File");
+        assert_eq!(info.size_bytes, 5);
+        assert_eq!(info.human_size, "5 B");
+        let markdown = format_info_markdown(&info);
+        assert!(markdown.starts_with("````text\n"));
+        assert!(markdown.contains("5 B"));
+
+        let dir_info = inspect(dir.path()).unwrap();
+        assert_eq!(dir_info.kind, "Folder");
+
+        let broken = dir.path().join("broken-link");
+        std::os::unix::fs::symlink(dir.path().join("missing-target"), &broken).unwrap();
+        let broken_info = inspect(&broken).unwrap();
+        assert_eq!(broken_info.kind, "Symlink");
+        assert!(broken_info
+            .symlink_target
+            .as_deref()
+            .unwrap()
+            .ends_with("missing-target"));
+    }
+
+    #[test]
+    fn terminal_target_and_trash_validate_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("item.txt");
+        fs::write(&file, b"x").unwrap();
+        assert_eq!(terminal_directory(&file).unwrap(), dir.path());
+        assert_eq!(terminal_directory(dir.path()).unwrap(), dir.path());
+        let missing = dir.path().join("does-not-exist");
+        assert!(terminal_directory(&missing).is_err());
+        assert!(trash(&missing).is_err());
     }
 
     #[test]

@@ -1,0 +1,1601 @@
+//! Cross-platform local OS adapters for `xcast-launcher` (macOS, Linux X11/Wayland, Windows).
+use anyhow::{bail, ensure, Context, Result};
+use std::{
+    collections::{HashSet, VecDeque},
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant, UNIX_EPOCH},
+};
+pub use xcast_core::{
+    auto_quit::is_protected_app,
+    focus::{evaluate_app, FocusRuleSet, FocusSession},
+    window_layouts::{
+        capture_layout, compute_preset_target, plan_layout_apply, DesktopInfo, SavedBounds,
+        UndoSnapshot, WindowGaps, WindowInfo, WindowLayout, WindowPreset, WindowRect,
+        WindowUndoHistory,
+    },
+};
+
+const MAX_FILE_SEARCH_DEPTH: usize = 4;
+const MAX_FILE_SEARCH_VISITED: usize = 3_500;
+const MAX_COMMAND_OUTPUT_BYTES: usize = 256 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemCommandSpec {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub subtitle: &'static str,
+    pub destructive: bool,
+    pub capability_note: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalFileEntry {
+    pub path: PathBuf,
+    pub name: String,
+    pub parent: String,
+    pub modified_unix: i64,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunTarget {
+    LocalPath(PathBuf),
+    WebUrl(String),
+    ShellCommand(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunCommandOutput {
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+    pub truncated: bool,
+    pub timed_out: bool,
+}
+
+pub fn open_game_uri(uri: &str) -> Result<()> {
+    xcast_core::games::validate_game_launch_uri(uri)?;
+    open_target_raw(uri, "Game launcher could not open game URI")
+}
+
+pub fn open_web_url(url: &str) -> Result<()> {
+    ensure!(
+        url.starts_with("https://") || url.starts_with("http://"),
+        "Only http:// and https:// URLs can be opened"
+    );
+    ensure!(
+        !url.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "URL contains invalid whitespace or control characters"
+    );
+    open_target_raw(url, "Browser could not open URL")
+}
+
+pub fn open_local_path(path: &Path) -> Result<()> {
+    let raw = path.to_str().context("Path is not valid UTF-8")?;
+    ensure!(!raw.contains('\0') && path.exists(), "Target path does not exist");
+    open_target_raw(raw, "OS could not open target path")
+}
+
+pub fn reveal_in_file_manager(path: &Path) -> Result<()> {
+    let raw = path.to_str().context("Path is not valid UTF-8")?;
+    ensure!(!raw.contains('\0') && path.exists(), "Target path does not exist");
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("/usr/bin/open")
+            .args(["-R", raw])
+            .status()
+            .context("Reveal item in Finder")?;
+        ensure!(status.success(), "Finder could not reveal item");
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = if path.is_dir() {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        let status = Command::new("xdg-open")
+            .arg(dir)
+            .status()
+            .context("Reveal item in file manager")?;
+        ensure!(status.success(), "File manager could not open parent folder");
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let arg = if path.is_dir() {
+            raw.to_owned()
+        } else {
+            format!("/select,{raw}")
+        };
+        Command::new("explorer.exe")
+            .arg(arg)
+            .spawn()
+            .context("Reveal item in Explorer")?;
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+fn open_target_raw(target: &str, err_msg: &str) -> Result<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = err_msg;
+        crate::shell_open(target)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let program = if cfg!(target_os = "macos") {
+            "/usr/bin/open"
+        } else {
+            "xdg-open"
+        };
+        let status = Command::new(program)
+            .arg(target)
+            .status()
+            .with_context(|| format!("Launch {program}"))?;
+        ensure!(status.success(), "{err_msg}");
+        Ok(())
+    }
+}
+
+pub fn system_commands() -> Vec<SystemCommandSpec> {
+    vec![
+        SystemCommandSpec {
+            id: "lock-screen",
+            title: "Lock Screen",
+            subtitle: "Lock the current desktop session",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses loginctl lock-session (depends on compositor locker)"
+            } else if cfg!(target_os = "windows") {
+                "Uses user32.dll LockWorkStation"
+            } else {
+                "Uses macOS System Events / ScreenSaver lock"
+            },
+        },
+        SystemCommandSpec {
+            id: "sleep",
+            title: "Sleep",
+            subtitle: "Suspend this computer to sleep",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses systemctl suspend"
+            } else if cfg!(target_os = "windows") {
+                "Uses powrprof.dll SetSuspendState"
+            } else {
+                "Uses pmset sleepnow"
+            },
+        },
+        SystemCommandSpec {
+            id: "toggle-mute",
+            title: "Toggle Mute",
+            subtitle: "Mute or unmute default audio output",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses wpctl or pactl default sink mute toggle"
+            } else if cfg!(target_os = "windows") {
+                "Audio mixer toggle is currently unsupported on Windows fallback"
+            } else {
+                "Uses CoreAudio via osascript"
+            },
+        },
+        SystemCommandSpec {
+            id: "volume-up",
+            title: "Volume Up",
+            subtitle: "Increase output volume by 10%",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses wpctl or pactl (+10%)"
+            } else if cfg!(target_os = "windows") {
+                "Audio mixer control is currently unsupported on Windows fallback"
+            } else {
+                "Uses CoreAudio via osascript"
+            },
+        },
+        SystemCommandSpec {
+            id: "volume-down",
+            title: "Volume Down",
+            subtitle: "Decrease output volume by 10%",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses wpctl or pactl (-10%)"
+            } else if cfg!(target_os = "windows") {
+                "Audio mixer control is currently unsupported on Windows fallback"
+            } else {
+                "Uses CoreAudio via osascript"
+            },
+        },
+        SystemCommandSpec {
+            id: "empty-trash",
+            title: "Empty Trash",
+            subtitle: "Permanently delete items currently in Trash",
+            destructive: true,
+            capability_note: if cfg!(target_os = "linux") {
+                "Clears ~/.local/share/Trash without following symlinks"
+            } else if cfg!(target_os = "windows") {
+                "Recycle Bin emptying requires Windows Shell confirmation"
+            } else {
+                "Empties macOS Trash via Finder"
+            },
+        },
+        SystemCommandSpec {
+            id: "log-out",
+            title: "Log Out",
+            subtitle: "Sign out of the current desktop session",
+            destructive: true,
+            capability_note: if cfg!(target_os = "linux") {
+                "Terminates current logind user session"
+            } else if cfg!(target_os = "windows") {
+                "Uses shutdown.exe /l"
+            } else {
+                "Logs out via loginwindow"
+            },
+        },
+        SystemCommandSpec {
+            id: "restart",
+            title: "Restart",
+            subtitle: "Reboot the operating system immediately",
+            destructive: true,
+            capability_note: "Requires OS confirmation/session privileges",
+        },
+        SystemCommandSpec {
+            id: "shut-down",
+            title: "Shut Down",
+            subtitle: "Power off the operating system immediately",
+            destructive: true,
+            capability_note: "Requires OS confirmation/session privileges",
+        },
+    ]
+}
+
+pub fn run_system_command(id: &str) -> Result<String> {
+    let spec = system_commands()
+        .into_iter()
+        .find(|item| item.id == id)
+        .context("Unknown system command")?;
+    #[cfg(target_os = "macos")]
+    {
+        match id {
+            "lock-screen" => run_checked("osascript", &["-e", r#"tell application "System Events" to keystroke "q" using {command down, control down}"#])?,
+            "sleep" => run_checked("pmset", &["sleepnow"])?,
+            "toggle-mute" => run_checked("osascript", &["-e", "set volume output muted (not (output muted of (get volume settings)))"])?,
+            "volume-up" => run_checked("osascript", &["-e", "set volume output volume ((output volume of (get volume settings)) + 10)"])?,
+            "volume-down" => run_checked("osascript", &["-e", "set volume output volume ((output volume of (get volume settings)) - 10)"])?,
+            "empty-trash" => run_checked("osascript", &["-e", r#"tell application "Finder" to empty trash"#])?,
+            "log-out" => run_checked("osascript", &["-e", r#"tell application "System Events" to log out"#])?,
+            "restart" => run_checked("osascript", &["-e", r#"tell application "System Events" to restart"#])?,
+            "shut-down" => run_checked("osascript", &["-e", r#"tell application "System Events" to shut down"#])?,
+            _ => bail!("Unsupported command: {id}"),
+        }
+        return Ok(spec.title.to_owned());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match id {
+            "lock-screen" => run_checked("loginctl", &["lock-session"])
+                .context("Lock Screen requires loginctl and an active desktop locker")?,
+            "sleep" => run_checked("systemctl", &["suspend"])
+                .context("Sleep requires systemd/logind suspend privileges")?,
+            "toggle-mute" => run_first_available(&[
+                ("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]),
+                ("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "toggle"]),
+            ])
+            .context("Volume control requires PipeWire (wpctl) or PulseAudio (pactl)")?,
+            "volume-up" => run_first_available(&[
+                ("wpctl", &["set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "10%+"]),
+                ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "+10%"]),
+            ])
+            .context("Volume control requires PipeWire (wpctl) or PulseAudio (pactl)")?,
+            "volume-down" => run_first_available(&[
+                ("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", "10%-"]),
+                ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "-10%"]),
+            ])
+            .context("Volume control requires PipeWire (wpctl) or PulseAudio (pactl)")?,
+            "empty-trash" => clear_xdg_trash()?,
+            "log-out" => run_checked("loginctl", &["terminate-user", &std::env::var("USER").unwrap_or_default()])
+                .context("Log Out requires loginctl user session management")?,
+            "restart" => run_checked("systemctl", &["reboot"])?,
+            "shut-down" => run_checked("systemctl", &["poweroff"])?,
+            _ => bail!("Unsupported command: {id}"),
+        }
+        return Ok(spec.title.to_owned());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        match id {
+            "lock-screen" => run_checked("rundll32.exe", &["user32.dll,LockWorkStation"])?,
+            "sleep" => run_checked("rundll32.exe", &["powrprof.dll,SetSuspendState", "0,1,0"])?,
+            "log-out" => run_checked("shutdown.exe", &["/l"])?,
+            "restart" => run_checked("shutdown.exe", &["/r", "/t", "0"])?,
+            "shut-down" => run_checked("shutdown.exe", &["/s", "/t", "0"])?,
+            "toggle-mute" | "volume-up" | "volume-down" => {
+                bail!("OS audio volume commands require native endpoint volume control not yet wired on Windows; use system media keys.")
+            }
+            "empty-trash" => {
+                bail!("Empty Recycle Bin from launcher is disabled on Windows fallback without confirmation API; use Explorer Recycle Bin.")
+            }
+            _ => bail!("Unsupported command: {id}"),
+        }
+        return Ok(spec.title.to_owned());
+    }
+    #[allow(unreachable_code)]
+    Err(anyhow::anyhow!("Unsupported operating system for {}", spec.title))
+}
+
+fn run_checked(program: &str, args: &[&str]) -> Result<()> {
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .with_context(|| format!("Run {program}"))?;
+    ensure!(status.success(), "{program} exited with status {:?}", status.code());
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn run_first_available(candidates: &[(&str, &[&str])]) -> Result<()> {
+    let mut last_err = anyhow::anyhow!("No compatible utility found");
+    for (prog, args) in candidates {
+        match Command::new(prog).args(*args).status() {
+            Ok(status) if status.success() => return Ok(()),
+            Ok(status) => last_err = anyhow::anyhow!("{prog} exited with {:?}", status.code()),
+            Err(err) => last_err = err.into(),
+        }
+    }
+    Err(last_err)
+}
+
+#[cfg(target_os = "linux")]
+fn clear_xdg_trash() -> Result<()> {
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .map(|h| PathBuf::from(h).join(".local/share"))
+        })
+        .context("XDG data directory unavailable")?;
+    for sub in ["Trash/files", "Trash/info"] {
+        let dir = data_home.join(sub);
+        if !dir.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.file_type().is_symlink() || meta.file_type().is_file() {
+                fs::remove_file(&path)?;
+            } else if meta.file_type().is_dir() {
+                fs::remove_dir_all(&path)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn default_file_search_roots() -> Vec<PathBuf> {
+    let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    else {
+        return Vec::new();
+    };
+    let mut roots = Vec::new();
+    for name in ["Desktop", "Documents", "Downloads"] {
+        let p = home.join(name);
+        if p.is_dir() {
+            roots.push(p);
+        }
+    }
+    if roots.is_empty() && home.is_dir() {
+        roots.push(home);
+    }
+    roots
+}
+
+pub fn search_files_in_roots(
+    roots: &[PathBuf],
+    query: &str,
+    limit: usize,
+) -> Vec<LocalFileEntry> {
+    let q = query.trim().to_lowercase();
+    let terms: Vec<&str> = q.split_whitespace().collect();
+    let mut visited = 0usize;
+    let mut queue = VecDeque::new();
+    for root in roots {
+        if root.is_dir() {
+            queue.push_back((root.clone(), 0usize));
+        }
+    }
+    let mut matches = Vec::new();
+    while let Some((dir, depth)) = queue.pop_front() {
+        if visited >= MAX_FILE_SEARCH_VISITED {
+            break;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if visited >= MAX_FILE_SEARCH_VISITED {
+                break;
+            }
+            visited += 1;
+            let path = entry.path();
+            let Ok(meta) = fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let Some(name) = path.file_name().and_then(|v| v.to_str()).map(str::to_owned) else {
+                continue;
+            };
+            if name.starts_with('.') || matches!(name.as_str(), "node_modules" | "target" | ".git") {
+                continue;
+            }
+            let is_dir = meta.is_dir();
+            if is_dir && depth < MAX_FILE_SEARCH_DEPTH {
+                queue.push_back((path.clone(), depth + 1));
+            }
+            let parent = path
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let path_lower = path.to_string_lossy().to_lowercase();
+            let name_lower = name.to_lowercase();
+            let is_match = if terms.is_empty() {
+                !is_dir
+            } else {
+                terms
+                    .iter()
+                    .all(|term| name_lower.contains(term) || path_lower.contains(term))
+            };
+            if !is_match {
+                continue;
+            }
+            let modified_unix = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0);
+            matches.push(LocalFileEntry {
+                path,
+                name,
+                parent,
+                modified_unix,
+                is_dir,
+                size_bytes: meta.len(),
+            });
+        }
+    }
+    matches.sort_by(|a, b| {
+        if !q.is_empty() {
+            let a_exact = a.name.to_lowercase().starts_with(&q);
+            let b_exact = b.name.to_lowercase().starts_with(&q);
+            b_exact
+                .cmp(&a_exact)
+                .then_with(|| b.modified_unix.cmp(&a.modified_unix))
+                .then_with(|| a.name.cmp(&b.name))
+        } else {
+            b.modified_unix
+                .cmp(&a.modified_unix)
+                .then_with(|| a.name.cmp(&b.name))
+        }
+    });
+    matches.truncate(limit);
+    matches
+}
+
+pub fn classify_run_target(raw: &str) -> Result<RunTarget> {
+    let trimmed = raw.trim();
+    ensure!(!trimmed.is_empty(), "Enter a path, URL, or shell command");
+    ensure!(!trimmed.contains('\0'), "Command cannot contain NUL bytes");
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        if let Some(home) = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .filter(|v| !v.is_empty())
+        {
+            let expanded = PathBuf::from(home).join(rest);
+            if expanded.exists() {
+                return Ok(RunTarget::LocalPath(expanded));
+            }
+        }
+    }
+    let as_path = Path::new(trimmed);
+    if as_path.is_absolute() && as_path.exists() {
+        return Ok(RunTarget::LocalPath(as_path.to_path_buf()));
+    }
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        if let Ok(parsed) = url::Url::parse(trimmed) {
+            if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() {
+                return Ok(RunTarget::WebUrl(trimmed.to_owned()));
+            }
+        }
+    }
+    Ok(RunTarget::ShellCommand(trimmed.to_owned()))
+}
+
+fn spawn_bounded_reader<R: Read + Send + 'static>(
+    mut reader: R,
+) -> thread::JoinHandle<(String, bool)> {
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut truncated = false;
+        while let Ok(n) = reader.read(&mut chunk) {
+            if n == 0 {
+                break;
+            }
+            let remaining = MAX_COMMAND_OUTPUT_BYTES.saturating_sub(buf.len());
+            if remaining == 0 {
+                truncated = true;
+            } else {
+                let take = remaining.min(n);
+                buf.extend_from_slice(&chunk[..take]);
+                if take < n {
+                    truncated = true;
+                }
+            }
+        }
+        (String::from_utf8_lossy(&buf).into_owned(), truncated)
+    })
+}
+
+pub fn execute_shell_command(command: &str, timeout: Duration) -> Result<RunCommandOutput> {
+    ensure!(!command.trim().is_empty(), "Command cannot be empty");
+    ensure!(!command.contains('\0'), "Command cannot contain NUL bytes");
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("cmd.exe");
+        c.args(["/C", command]);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = {
+        let mut c = Command::new("/bin/sh");
+        c.args(["-c", command]);
+        c
+    };
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("Spawn shell command")?;
+    let stdout_handle = child.stdout.take().map(spawn_bounded_reader);
+    let stderr_handle = child.stderr.take().map(spawn_bounded_reader);
+    let started = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if started.elapsed() >= timeout {
+            timed_out = true;
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let (stdout, out_trunc) = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let (stderr, err_trunc) = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    Ok(RunCommandOutput {
+        exit_code: status.and_then(|s| s.code()).unwrap_or(-1),
+        stdout,
+        stderr,
+        truncated: out_trunc || err_trunc,
+        timed_out,
+    })
+}
+
+pub fn window_management_capability_note() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "Uses Win32 EnumWindows and SetWindowPos for non-elevated desktop windows"
+    } else if cfg!(target_os = "linux") {
+        "Uses X11 wmctrl and xdotool (Wayland compositors require XWayland or native desktop backend)"
+    } else {
+        "macOS window management runs in xcast-desktop via Accessibility APIs"
+    }
+}
+
+fn is_xcast_window(win: &WindowInfo) -> bool {
+    let id = win.bundle_id.trim().to_ascii_lowercase();
+    let app = win.app_name.trim().to_ascii_lowercase();
+    let title = win.title.trim().to_ascii_lowercase();
+    id.starts_with("com.xcast")
+        || id.starts_with("cc.corrin.xcast")
+        || app == "xcast"
+        || app == "xcast-launcher"
+        || title == "xcast"
+        || title.starts_with("xcast ")
+}
+
+#[cfg(target_os = "linux")]
+fn validate_x11_window_id(id: &str) -> Result<&str> {
+    let trimmed = id.trim();
+    ensure!(
+        !trimmed.is_empty() && trimmed.len() <= 32,
+        "Invalid X11 window identifier"
+    );
+    if let Some(hex) = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X")) {
+        ensure!(
+            !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()),
+            "Invalid X11 window hex identifier"
+        );
+    } else {
+        ensure!(
+            trimmed.bytes().all(|b| b.is_ascii_digit()),
+            "Invalid X11 window decimal identifier"
+        );
+    }
+    Ok(trimmed)
+}
+
+pub fn parse_wmctrl_windows(output: &str) -> Vec<WindowInfo> {
+    let mut windows = Vec::new();
+    for line in output.lines() {
+        let mut rest = line.trim_start();
+        if rest.is_empty() {
+            continue;
+        }
+        let mut cols = Vec::with_capacity(8);
+        let mut malformed = false;
+        for _ in 0..8 {
+            let Some(pos) = rest.find(char::is_whitespace) else {
+                malformed = true;
+                break;
+            };
+            cols.push(&rest[..pos]);
+            rest = rest[pos..].trim_start();
+        }
+        if malformed || cols.len() < 8 {
+            continue;
+        }
+        let id = cols[0].trim();
+        let valid_id = if let Some(hex) = id.strip_prefix("0x").or_else(|| id.strip_prefix("0X")) {
+            !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        } else {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())
+        };
+        if !valid_id {
+            continue;
+        }
+        let Ok(x) = cols[2].parse::<f64>() else {
+            continue;
+        };
+        let Ok(y) = cols[3].parse::<f64>() else {
+            continue;
+        };
+        let Ok(width) = cols[4].parse::<f64>() else {
+            continue;
+        };
+        let Ok(height) = cols[5].parse::<f64>() else {
+            continue;
+        };
+        if !(x.is_finite() && y.is_finite() && width.is_finite() && height.is_finite())
+            || width <= 0.0
+            || height <= 0.0
+        {
+            continue;
+        }
+        let wm_class = cols[6].trim();
+        let app_name = wm_class
+            .split('.')
+            .rfind(|part| !part.is_empty())
+            .unwrap_or(wm_class)
+            .to_owned();
+        windows.push(WindowInfo {
+            id: id.to_owned(),
+            active: false,
+            title: rest.trim().to_owned(),
+            app_name,
+            app_path: String::new(),
+            bundle_id: wm_class.to_ascii_lowercase(),
+            desktop_id: cols[1].to_owned(),
+            fullscreen: false,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: false,
+            bounds: Some(WindowRect {
+                x,
+                y,
+                width,
+                height,
+            }),
+        });
+    }
+    windows
+}
+
+fn parse_wh(token: &str) -> Option<(f64, f64)> {
+    let (w, h) = token.split_once('x')?;
+    let width: f64 = w.parse().ok()?;
+    let height: f64 = h.parse().ok()?;
+    (width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0)
+        .then_some((width, height))
+}
+
+fn parse_xy(token: &str) -> Option<(f64, f64)> {
+    let (x, y) = token.split_once(',')?;
+    let px: f64 = x.parse().ok()?;
+    let py: f64 = y.parse().ok()?;
+    (px.is_finite() && py.is_finite()).then_some((px, py))
+}
+
+pub fn parse_wmctrl_desktops(output: &str) -> Vec<DesktopInfo> {
+    let mut desktops = Vec::new();
+    for line in output.lines() {
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        if tokens.len() < 4 || tokens[0].parse::<i64>().is_err() {
+            continue;
+        }
+        let active = tokens[1] == "*";
+        let mut frame = None;
+        if let Some(wa_idx) = tokens.iter().position(|t| *t == "WA:") {
+            if let (Some((x, y)), Some((width, height))) = (
+                tokens.get(wa_idx + 1).and_then(|s| parse_xy(s)),
+                tokens.get(wa_idx + 2).and_then(|s| parse_wh(s)),
+            ) {
+                frame = Some(WindowRect {
+                    x,
+                    y,
+                    width,
+                    height,
+                });
+            }
+        }
+        if frame.is_none() {
+            if let Some(dg_idx) = tokens.iter().position(|t| *t == "DG:") {
+                if let Some((width, height)) = tokens.get(dg_idx + 1).and_then(|s| parse_wh(s)) {
+                    frame = Some(WindowRect {
+                        x: 0.0,
+                        y: 0.0,
+                        width,
+                        height,
+                    });
+                }
+            }
+        }
+        if let Some(frame) = frame {
+            desktops.push(DesktopInfo {
+                id: tokens[0].to_owned(),
+                screen_id: tokens[0].to_owned(),
+                active,
+                desktop_type: "normal".to_owned(),
+                frame,
+            });
+        }
+    }
+    desktops
+}
+
+pub fn matching_distraction_windows(
+    windows: &[WindowInfo],
+    rules: &FocusRuleSet,
+) -> Vec<WindowInfo> {
+    if !rules.is_effective() {
+        return Vec::new();
+    }
+    windows
+        .iter()
+        .filter(|win| {
+            !is_xcast_window(win)
+                && !is_protected_app(&win.bundle_id)
+                && !is_protected_app(&win.app_name)
+                && evaluate_app(rules, &win.bundle_id, &win.app_name)
+        })
+        .cloned()
+        .collect()
+}
+
+pub fn list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
+    #[cfg(target_os = "macos")]
+    {
+        bail!("Native macOS window management is available in xcast-desktop (Accessibility required)");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        let win_out = Command::new("wmctrl").args(["-lGx"]).output();
+        let Ok(win_out) = win_out else {
+            if wayland {
+                bail!("Wayland session detected without X11 wmctrl; native window listing requires X11/XWayland");
+            }
+            bail!("Window management on Linux requires `wmctrl` and `xdotool` (X11)");
+        };
+        if !win_out.status.success() {
+            if wayland {
+                bail!("Wayland compositor blocks cross-window introspection; X11 or XWayland session required");
+            }
+            bail!(
+                "wmctrl failed: {}",
+                String::from_utf8_lossy(&win_out.stderr).trim()
+            );
+        }
+        let mut windows = parse_wmctrl_windows(&String::from_utf8_lossy(&win_out.stdout));
+        if let Ok(active_out) = Command::new("xdotool").arg("getactivewindow").output() {
+            if active_out.status.success() {
+                if let Ok(dec) = String::from_utf8_lossy(&active_out.stdout)
+                    .trim()
+                    .parse::<u64>()
+                {
+                    for win in &mut windows {
+                        if let Some(hex) =
+                            win.id.strip_prefix("0x").or_else(|| win.id.strip_prefix("0X"))
+                        {
+                            if u64::from_str_radix(hex, 16).ok() == Some(dec) {
+                                win.active = true;
+                            }
+                        } else if win.id.parse::<u64>().ok() == Some(dec) {
+                            win.active = true;
+                        }
+                    }
+                }
+            }
+        }
+        let desk_out = Command::new("wmctrl")
+            .arg("-d")
+            .output()
+            .context("List X11 desktops with wmctrl")?;
+        let desktops = if desk_out.status.success() {
+            parse_wmctrl_desktops(&String::from_utf8_lossy(&desk_out.stdout))
+        } else {
+            Vec::new()
+        };
+        return Ok((windows, desktops));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return win32_list_windows_and_desktops();
+    }
+    #[allow(unreachable_code)]
+    Err(anyhow::anyhow!("Window management is unsupported on this OS"))
+}
+
+pub fn focus_window(window_id: &str) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window_id;
+        bail!("Use xcast-desktop on macOS to focus external application windows");
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let id = validate_x11_window_id(window_id)?;
+        return run_checked("wmctrl", &["-i", "-a", id]);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return win32_focus_window(window_id);
+    }
+    #[allow(unreachable_code)]
+    Err(anyhow::anyhow!("Unsupported operating system"))
+}
+
+fn move_window_rect(window_id: &str, desktop_id: Option<&str>, rect: WindowRect) -> Result<()> {
+    let rounded = rect.rounded();
+    #[cfg(target_os = "linux")]
+    {
+        let id = validate_x11_window_id(window_id)?;
+        if let Some(desk) = desktop_id {
+            if let Ok(idx) = desk.trim().parse::<i64>() {
+                if idx >= 0 {
+                    let _ = Command::new("wmctrl")
+                        .args(["-i", "-r", id, "-t", &idx.to_string()])
+                        .status();
+                }
+            }
+        }
+        let geom = format!(
+            "0,{},{},{},{}",
+            rounded.x as i64,
+            rounded.y as i64,
+            (rounded.width as i64).max(1),
+            (rounded.height as i64).max(1)
+        );
+        return run_checked("wmctrl", &["-i", "-r", id, "-e", &geom]);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = desktop_id;
+        return win32_set_window_rect(window_id, rounded);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (window_id, desktop_id, rounded);
+        bail!("macOS window resizing runs in xcast-desktop");
+    }
+    #[allow(unreachable_code)]
+    Err(anyhow::anyhow!("Unsupported operating system"))
+}
+
+pub fn apply_window_preset(
+    preset: WindowPreset,
+    gaps: WindowGaps,
+    undo: &mut WindowUndoHistory,
+) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let target_window = windows
+        .iter()
+        .find(|w| w.active && !is_xcast_window(w))
+        .or_else(|| windows.iter().find(|w| !is_xcast_window(w)))
+        .context("No eligible external desktop window found")?;
+    let target = compute_preset_target(preset, target_window, &desktops, gaps)?;
+    let prev = UndoSnapshot {
+        desktop_id: target_window.desktop_id.clone(),
+        bounds: match target_window.bounds {
+            Some(rect) => SavedBounds::Rect(rect),
+            None => SavedBounds::Fullscreen,
+        },
+    };
+    move_window_rect(&target_window.id, target.desktop_id.as_deref(), target.rect)?;
+    undo.record(&target_window.id, prev);
+    Ok(preset.title().trim_start_matches("Window: ").to_owned())
+}
+
+pub fn restore_last_window(undo: &mut WindowUndoHistory) -> Result<String> {
+    let active_id = list_windows_and_desktops()
+        .ok()
+        .and_then(|(windows, _)| {
+            windows
+                .into_iter()
+                .find(|w| w.active && !is_xcast_window(w))
+                .map(|w| w.id)
+        });
+    let (window_id, snapshot) = undo
+        .pop(active_id.as_deref())
+        .context("No previous window position to restore")?;
+    let SavedBounds::Rect(rect) = snapshot.bounds else {
+        bail!("Cannot restore non-rectangular fullscreen snapshot from fallback backend");
+    };
+    move_window_rect(
+        &window_id,
+        (!snapshot.desktop_id.is_empty()).then_some(snapshot.desktop_id.as_str()),
+        rect,
+    )?;
+    Ok("Restored previous window position".to_owned())
+}
+
+pub fn capture_layout_live(name: &str) -> Result<WindowLayout> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let external: Vec<WindowInfo> = windows
+        .into_iter()
+        .filter(|w| !is_xcast_window(w))
+        .collect();
+    capture_layout(name, &external, &desktops)
+}
+
+pub fn apply_layout_live(layout: &WindowLayout, gaps: WindowGaps) -> Result<String> {
+    let (windows, desktops) = list_windows_and_desktops()?;
+    let moves = plan_layout_apply(layout, &windows, &desktops, gaps);
+    let total = layout.slots.len();
+    if moves.is_empty() {
+        bail!(
+            "No matching open windows found for layout '{}' (0/{total} slots matched)",
+            layout.name
+        );
+    }
+    let mut moved = 0usize;
+    for mv in moves {
+        if move_window_rect(&mv.window_id, mv.desktop_id.as_deref(), mv.target).is_ok() {
+            moved += 1;
+        }
+    }
+    Ok(format!(
+        "Applied layout '{}': {moved}/{total} windows positioned",
+        layout.name
+    ))
+}
+
+#[derive(Debug, Default)]
+pub struct KeepAwakeGuard {
+    active: bool,
+    #[cfg(not(target_os = "windows"))]
+    child: Option<std::process::Child>,
+}
+
+impl KeepAwakeGuard {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    pub fn enable(&mut self) -> Result<String> {
+        if self.active {
+            return Ok("Keep Awake is already active".to_owned());
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let mut child = Command::new("/usr/bin/caffeinate")
+                .args(["-di"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("Start caffeinate to keep display and system awake")?;
+            if let Ok(Some(status)) = child.try_wait() {
+                bail!("caffeinate exited unexpectedly ({:?})", status.code());
+            }
+            self.child = Some(child);
+            self.active = true;
+            return Ok("Keep Awake enabled (caffeinate)".to_owned());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let mut child = Command::new("systemd-inhibit")
+                .args([
+                    "--what=idle:sleep",
+                    "--who=XCast",
+                    "--why=Keep Awake",
+                    "sleep",
+                    "86400",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .context("Keep Awake on Linux requires systemd-inhibit")?;
+            if let Ok(Some(status)) = child.try_wait() {
+                bail!("systemd-inhibit exited unexpectedly ({:?})", status.code());
+            }
+            self.child = Some(child);
+            self.active = true;
+            return Ok("Keep Awake enabled (systemd-inhibit)".to_owned());
+        }
+        #[cfg(target_os = "windows")]
+        {
+            const ES_CONTINUOUS: u32 = 0x8000_0000;
+            const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+            const ES_DISPLAY_REQUIRED: u32 = 0x0000_0002;
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn SetThreadExecutionState(es_flags: u32) -> u32;
+            }
+            let prev =
+                unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) };
+            ensure!(prev != 0, "SetThreadExecutionState failed");
+            self.active = true;
+            return Ok("Keep Awake enabled (SetThreadExecutionState)".to_owned());
+        }
+        #[allow(unreachable_code)]
+        Err(anyhow::anyhow!("Keep Awake is unsupported on this OS"))
+    }
+
+    pub fn disable(&mut self) -> Result<String> {
+        #[cfg(not(target_os = "windows"))]
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        #[cfg(target_os = "windows")]
+        if self.active {
+            const ES_CONTINUOUS: u32 = 0x8000_0000;
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn SetThreadExecutionState(es_flags: u32) -> u32;
+            }
+            unsafe {
+                SetThreadExecutionState(ES_CONTINUOUS);
+            }
+        }
+        self.active = false;
+        Ok("Keep Awake disabled".to_owned())
+    }
+
+    pub fn toggle(&mut self) -> Result<(bool, String)> {
+        if self.active {
+            let msg = self.disable()?;
+            Ok((false, msg))
+        } else {
+            let msg = self.enable()?;
+            Ok((true, msg))
+        }
+    }
+}
+
+impl Drop for KeepAwakeGuard {
+    fn drop(&mut self) {
+        let _ = self.disable();
+    }
+}
+
+pub fn enforce_focus_windows(session: &FocusSession) -> Result<usize> {
+    if session.is_paused() || !session.rules.is_effective() {
+        return Ok(0);
+    }
+    let Ok((windows, _)) = list_windows_and_desktops() else {
+        return Ok(0);
+    };
+    let targets = matching_distraction_windows(&windows, &session.rules);
+    let mut minimized = 0usize;
+    let mut seen = HashSet::new();
+    for win in targets {
+        if !seen.insert(win.id.clone()) {
+            continue;
+        }
+        if minimize_window(&win.id).is_ok() {
+            minimized += 1;
+        }
+    }
+    Ok(minimized)
+}
+
+fn minimize_window(window_id: &str) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let id = validate_x11_window_id(window_id)?;
+        return run_checked("xdotool", &["windowminimize", id]);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return win32_minimize_window(window_id);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window_id;
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+pub fn running_app_ids_and_frontmost() -> Result<(Vec<String>, Option<String>)> {
+    let (windows, _) = list_windows_and_desktops()?;
+    let mut running = Vec::new();
+    let mut frontmost = None;
+    for win in windows {
+        if is_xcast_window(&win) {
+            continue;
+        }
+        let id = if !win.bundle_id.is_empty() {
+            win.bundle_id
+        } else {
+            win.app_name
+        };
+        if id.is_empty() {
+            continue;
+        }
+        if win.active && frontmost.is_none() {
+            frontmost = Some(id.clone());
+        }
+        if !running.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&id)) {
+            running.push(id);
+        }
+    }
+    Ok((running, frontmost))
+}
+
+pub fn polite_quit_apps(app_ids: &[String]) -> usize {
+    if app_ids.is_empty() {
+        return 0;
+    }
+    let Ok((windows, _)) = list_windows_and_desktops() else {
+        return 0;
+    };
+    let mut closed_ids = HashSet::new();
+    for win in windows {
+        if is_xcast_window(&win)
+            || is_protected_app(&win.bundle_id)
+            || is_protected_app(&win.app_name)
+        {
+            continue;
+        }
+        let matches = app_ids.iter().any(|target| {
+            let t = target.trim();
+            !t.is_empty()
+                && (win.bundle_id.eq_ignore_ascii_case(t) || win.app_name.eq_ignore_ascii_case(t))
+        });
+        if matches && close_window_politely(&win.id).is_ok() {
+            closed_ids.insert(win.bundle_id.to_ascii_lowercase());
+        }
+    }
+    closed_ids.len()
+}
+
+fn close_window_politely(window_id: &str) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        let id = validate_x11_window_id(window_id)?;
+        return run_checked("wmctrl", &["-i", "-c", id]);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return win32_close_window(window_id);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = window_id;
+        return Ok(());
+    }
+    #[allow(unreachable_code)]
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn win32_parse_hwnd(id: &str) -> Result<windows_sys::Win32::Foundation::HWND> {
+    let raw: isize = id.trim().parse().context("Invalid Win32 window handle")?;
+    ensure!(raw != 0, "Null Win32 window handle");
+    Ok(raw as windows_sys::Win32::Foundation::HWND)
+}
+
+#[cfg(target_os = "windows")]
+fn win32_list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)> {
+    use windows_sys::core::BOOL;
+    use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+        GetWindowThreadProcessId, IsIconic, IsWindowVisible, SystemParametersInfoW,
+        SPI_GETWORKAREA,
+    };
+
+    struct CollectCtx {
+        foreground: HWND,
+        windows: Vec<WindowInfo>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
+            return 1;
+        }
+        let len = GetWindowTextLengthW(hwnd);
+        if len <= 0 {
+            return 1;
+        }
+        let mut buf = vec![0u16; (len as usize) + 1];
+        let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if copied <= 0 {
+            return 1;
+        }
+        let title = String::from_utf16_lossy(&buf[..copied as usize]);
+        let mut rect = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return 1;
+        }
+        let width = (rect.right - rect.left) as f64;
+        let height = (rect.bottom - rect.top) as f64;
+        if width <= 1.0 || height <= 1.0 {
+            return 1;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let mut app_path = String::new();
+        let mut app_name = String::new();
+        if pid != 0 {
+            let proc_handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if !proc_handle.is_null() {
+                let mut path_buf = vec![0u16; 1024];
+                let mut size = path_buf.len() as u32;
+                if QueryFullProcessImageNameW(proc_handle, 0, path_buf.as_mut_ptr(), &mut size)
+                    != 0
+                {
+                    app_path = String::from_utf16_lossy(&path_buf[..size as usize]);
+                    app_name = Path::new(&app_path)
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("")
+                        .to_owned();
+                }
+                CloseHandle(proc_handle);
+            }
+        }
+        let ctx = &mut *(lparam as *mut CollectCtx);
+        let bundle_id = app_name.to_ascii_lowercase();
+        ctx.windows.push(WindowInfo {
+            id: (hwnd as isize).to_string(),
+            active: hwnd == ctx.foreground,
+            title,
+            app_name,
+            app_path,
+            bundle_id,
+            desktop_id: "0".to_owned(),
+            fullscreen: false,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: false,
+            bounds: Some(WindowRect {
+                x: rect.left as f64,
+                y: rect.top as f64,
+                width,
+                height,
+            }),
+        });
+        1
+    }
+
+    let foreground = unsafe { GetForegroundWindow() };
+    let mut ctx = CollectCtx {
+        foreground,
+        windows: Vec::new(),
+    };
+    unsafe {
+        EnumWindows(Some(enum_proc), &mut ctx as *mut CollectCtx as LPARAM);
+    }
+
+    let mut work = RECT {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1040,
+    };
+    unsafe {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &mut work as *mut RECT as *mut _, 0);
+    }
+    let desktop = DesktopInfo {
+        id: "0".to_owned(),
+        screen_id: "0".to_owned(),
+        active: true,
+        desktop_type: "normal".to_owned(),
+        frame: WindowRect {
+            x: work.left as f64,
+            y: work.top as f64,
+            width: ((work.right - work.left) as f64).max(320.0),
+            height: ((work.bottom - work.top) as f64).max(240.0),
+        },
+    };
+    Ok((ctx.windows, vec![desktop]))
+}
+
+#[cfg(target_os = "windows")]
+fn win32_focus_window(window_id: &str) -> Result<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    let hwnd = win32_parse_hwnd(window_id)?;
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        ensure!(SetForegroundWindow(hwnd) != 0, "Could not focus Win32 window");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn win32_set_window_rect(window_id: &str, rect: WindowRect) -> Result<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        IsIconic, SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_RESTORE,
+    };
+    let hwnd = win32_parse_hwnd(window_id)?;
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        let ok = SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            rect.x as i32,
+            rect.y as i32,
+            (rect.width as i32).max(1),
+            (rect.height as i32).max(1),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        ensure!(ok != 0, "SetWindowPos failed for target window");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn win32_minimize_window(window_id: &str) -> Result<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_MINIMIZE};
+    let hwnd = win32_parse_hwnd(window_id)?;
+    unsafe {
+        ShowWindow(hwnd, SW_MINIMIZE);
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn win32_close_window(window_id: &str) -> Result<()> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    let hwnd = win32_parse_hwnd(window_id)?;
+    unsafe {
+        ensure!(PostMessageW(hwnd, WM_CLOSE, 0, 0) != 0, "PostMessageW(WM_CLOSE) failed");
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn game_uri_rejects_untrusted_schemes_and_system_commands_mark_destructive_items() {
+        assert!(open_game_uri("file:///bin/sh").is_err());
+        assert!(open_game_uri("steam://rungameid/123;rm").is_err());
+        let cmds = system_commands();
+        assert!(cmds.iter().any(|c| c.id == "lock-screen" && !c.destructive));
+        assert!(cmds.iter().any(|c| c.id == "restart" && c.destructive));
+        assert!(cmds.iter().any(|c| c.id == "empty-trash" && c.destructive));
+    }
+
+    #[test]
+    fn file_search_filters_hidden_and_ranks_recent_matches() {
+        let dir = tempfile::tempdir().unwrap();
+        let notes_dir = dir.path().join("Documents");
+        let hidden_dir = dir.path().join(".git");
+        fs::create_dir_all(&notes_dir).unwrap();
+        fs::create_dir_all(&hidden_dir).unwrap();
+        fs::write(notes_dir.join("roadmap-notes.md"), "alpha").unwrap();
+        fs::write(notes_dir.join("budget.csv"), "1,2").unwrap();
+        fs::write(hidden_dir.join("roadmap-secret.txt"), "hidden").unwrap();
+
+        let all = search_files_in_roots(&[dir.path().to_path_buf()], "", 20);
+        assert_eq!(all.len(), 2);
+        assert!(!all.iter().any(|f| f.name.contains("secret")));
+
+        let matching = search_files_in_roots(&[dir.path().to_path_buf()], "roadmap", 20);
+        assert_eq!(matching.len(), 1);
+        assert_eq!(matching[0].name, "roadmap-notes.md");
+    }
+
+    #[test]
+    fn run_target_classifies_urls_paths_and_shell_and_executes_bounded_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("hello.txt");
+        fs::write(&file, "hi").unwrap();
+
+        assert_eq!(
+            classify_run_target(&file.to_string_lossy()).unwrap(),
+            RunTarget::LocalPath(file)
+        );
+        assert_eq!(
+            classify_run_target("https://example.test/docs").unwrap(),
+            RunTarget::WebUrl("https://example.test/docs".into())
+        );
+        assert_eq!(
+            classify_run_target("echo hello").unwrap(),
+            RunTarget::ShellCommand("echo hello".into())
+        );
+
+        let ok = execute_shell_command("echo xcast_test_ok", Duration::from_secs(5)).unwrap();
+        assert_eq!(ok.exit_code, 0);
+        assert!(!ok.timed_out);
+        assert!(ok.stdout.contains("xcast_test_ok"));
+
+        #[cfg(target_os = "windows")]
+        let slow_cmd = "ping -n 4 127.0.0.1 >nul 2>&1";
+        #[cfg(not(target_os = "windows"))]
+        let slow_cmd = "sleep 2";
+        let timed = execute_shell_command(slow_cmd, Duration::from_millis(80)).unwrap();
+        assert!(timed.timed_out);
+    }
+
+    #[test]
+    fn wmctrl_parsers_extract_valid_rows_and_ignore_malformed_lines() {
+        let win_out = "\
+0x04000003  0 100  50   1280 720  code.Code             myhost   Visual Studio Code — main.rs
+malformed row without enough columns
+0x05000001 -1 0    0    -10  500  bad.Width             myhost   Invalid width
+not_hex     0 10   10   800  600  bad.Id                myhost   Invalid ID
+0x06000007  1 200  120  900  650  firefox.Firefox       myhost   Docs
+";
+        let windows = parse_wmctrl_windows(win_out);
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].id, "0x04000003");
+        assert_eq!(windows[0].app_name, "Code");
+        assert_eq!(windows[0].bundle_id, "code.code");
+        assert_eq!(windows[0].title, "Visual Studio Code — main.rs");
+        assert_eq!(
+            windows[0].bounds,
+            Some(WindowRect {
+                x: 100.0,
+                y: 50.0,
+                width: 1280.0,
+                height: 720.0
+            })
+        );
+        assert_eq!(windows[1].desktop_id, "1");
+        assert_eq!(windows[1].app_name, "Firefox");
+
+        let desk_out = "\
+0  * DG: 2560x1440  VP: 0,0  WA: 0,32 2560x1408  Workspace 1
+1  - DG: 1920x1080  VP: N/A  WA: N/A  Workspace 2
+bad line
+";
+        let desktops = parse_wmctrl_desktops(desk_out);
+        assert_eq!(desktops.len(), 2);
+        assert!(desktops[0].active);
+        assert_eq!(
+            desktops[0].frame,
+            WindowRect {
+                x: 0.0,
+                y: 32.0,
+                width: 2560.0,
+                height: 1408.0
+            }
+        );
+        assert!(!desktops[1].active);
+        assert_eq!(desktops[1].frame.width, 1920.0);
+    }
+
+    #[test]
+    fn focus_distraction_matcher_excludes_xcast_and_protected_apps() {
+        let windows = vec![
+            WindowInfo {
+                id: "1".into(),
+                active: false,
+                title: "XCast".into(),
+                app_name: "XCast".into(),
+                app_path: String::new(),
+                bundle_id: "cc.corrin.xcast".into(),
+                desktop_id: "0".into(),
+                fullscreen: false,
+                positionable: true,
+                resizable: true,
+                fullscreen_settable: false,
+                bounds: None,
+            },
+            WindowInfo {
+                id: "2".into(),
+                active: false,
+                title: "Finder".into(),
+                app_name: "Finder".into(),
+                app_path: String::new(),
+                bundle_id: "com.apple.finder".into(),
+                desktop_id: "0".into(),
+                fullscreen: false,
+                positionable: true,
+                resizable: true,
+                fullscreen_settable: false,
+                bounds: None,
+            },
+            WindowInfo {
+                id: "3".into(),
+                active: false,
+                title: "Discord".into(),
+                app_name: "Discord".into(),
+                app_path: String::new(),
+                bundle_id: "com.hnc.Discord".into(),
+                desktop_id: "0".into(),
+                fullscreen: false,
+                positionable: true,
+                resizable: true,
+                fullscreen_settable: false,
+                bounds: None,
+            },
+        ];
+        let rules = FocusRuleSet {
+            mode: xcast_core::focus::FocusMode::Block,
+            categories: vec!["messaging".into()],
+            apps: Vec::new(),
+            domains: Vec::new(),
+        };
+        let matched = matching_distraction_windows(&windows, &rules);
+        assert_eq!(matched.len(), 1);
+        assert_eq!(matched[0].id, "3");
+    }
+
+    #[test]
+    fn keep_awake_guard_starts_inactive_and_disable_is_idempotent() {
+        let mut guard = KeepAwakeGuard::new();
+        assert!(!guard.is_active());
+        assert!(guard.disable().is_ok());
+        assert!(!guard.is_active());
+    }
+}

@@ -336,6 +336,7 @@ mod tests {
                     metadata: ContentMetadata {
                         tags,
                         snippet_keyword: String::new(),
+                        ..Default::default()
                     },
                 })
                 .unwrap();

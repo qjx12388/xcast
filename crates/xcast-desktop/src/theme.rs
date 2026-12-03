@@ -91,9 +91,285 @@ impl Appearance {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustomTheme {
+    pub name: String,
+    pub dark: bool,
+    pub background: String,
+    pub surface: String,
+    pub text: String,
+    pub muted: String,
+    pub accent: String,
+    pub danger: String,
+}
+
+fn parse_hex_pair(s: &str) -> anyhow::Result<u8> {
+    u8::from_str_radix(s, 16)
+        .map_err(|_| anyhow::anyhow!("Invalid hex color byte '{s}'"))
+}
+
+fn parse_hex_nibble(s: &str) -> anyhow::Result<u8> {
+    u8::from_str_radix(s, 16)
+        .map(|n| n * 17)
+        .map_err(|_| anyhow::anyhow!("Invalid hex color digit '{s}'"))
+}
+
+fn parse_color(value: &str) -> anyhow::Result<Rgba> {
+    let trimmed = value.trim();
+    anyhow::ensure!(!trimmed.is_empty(), "Color cannot be empty");
+    let (r, g, b, a) = if let Some(hex) = trimmed.strip_prefix('#') {
+        anyhow::ensure!(hex.is_ascii(), "Hex color must be ASCII");
+        match hex.len() {
+            3 => (
+                parse_hex_nibble(&hex[0..1])?,
+                parse_hex_nibble(&hex[1..2])?,
+                parse_hex_nibble(&hex[2..3])?,
+                1.0_f32,
+            ),
+            4 => (
+                parse_hex_nibble(&hex[0..1])?,
+                parse_hex_nibble(&hex[1..2])?,
+                parse_hex_nibble(&hex[2..3])?,
+                f32::from(parse_hex_nibble(&hex[3..4])?) / 255.0,
+            ),
+            6 => (
+                parse_hex_pair(&hex[0..2])?,
+                parse_hex_pair(&hex[2..4])?,
+                parse_hex_pair(&hex[4..6])?,
+                1.0_f32,
+            ),
+            8 => (
+                parse_hex_pair(&hex[0..2])?,
+                parse_hex_pair(&hex[2..4])?,
+                parse_hex_pair(&hex[4..6])?,
+                f32::from(parse_hex_pair(&hex[6..8])?) / 255.0,
+            ),
+            _ => anyhow::bail!("Unsupported hex color '{trimmed}'"),
+        }
+    } else {
+        let lower = trimmed.to_ascii_lowercase();
+        if let Some(inner) = lower
+            .strip_prefix("rgb(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+            anyhow::ensure!(parts.len() == 3, "Invalid rgb() color '{trimmed}'");
+            (
+                parts[0].parse::<u8>()?,
+                parts[1].parse::<u8>()?,
+                parts[2].parse::<u8>()?,
+                1.0_f32,
+            )
+        } else if let Some(inner) = lower
+            .strip_prefix("rgba(")
+            .and_then(|s| s.strip_suffix(')'))
+        {
+            let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+            anyhow::ensure!(parts.len() == 4, "Invalid rgba() color '{trimmed}'");
+            let alpha = parts[3].parse::<f32>()?;
+            anyhow::ensure!(
+                alpha.is_finite() && (0.0..=1.0).contains(&alpha),
+                "Alpha out of range in '{trimmed}'"
+            );
+            (
+                parts[0].parse::<u8>()?,
+                parts[1].parse::<u8>()?,
+                parts[2].parse::<u8>()?,
+                alpha,
+            )
+        } else {
+            anyhow::bail!("Invalid CSS color '{trimmed}'");
+        }
+    };
+    Ok(Rgba {
+        r: f32::from(r) / 255.0,
+        g: f32::from(g) / 255.0,
+        b: f32::from(b) / 255.0,
+        a,
+    })
+}
+
+fn luminance(color: Rgba) -> f32 {
+    let channel = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+}
+
+fn contrast_ratio(a: Rgba, b: Rgba) -> f32 {
+    let (la, lb) = (luminance(a), luminance(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+fn blend_rgba(fg: Rgba, bg: Rgba, weight: f32) -> Rgba {
+    let w = weight.clamp(0.0, 1.0);
+    Rgba {
+        r: fg.r * w + bg.r * (1.0 - w),
+        g: fg.g * w + bg.g * (1.0 - w),
+        b: fg.b * w + bg.b * (1.0 - w),
+        a: fg.a * w + bg.a * (1.0 - w),
+    }
+}
+
+fn with_alpha(mut color: Rgba, a: f32) -> Rgba {
+    color.a = a.clamp(0.0, 1.0);
+    color
+}
+
+pub fn custom_theme_path() -> PathBuf {
+    xcast_core::default_db_path().with_file_name("custom-theme.json")
+}
+
+impl CustomTheme {
+    pub fn presets() -> Vec<Self> {
+        vec![
+            Self {
+                name: "Midnight Indigo".into(),
+                dark: true,
+                background: "#141625".into(),
+                surface: "#252945".into(),
+                text: "#eef0ff".into(),
+                muted: "#a8b0d8".into(),
+                accent: "#8ea6ff".into(),
+                danger: "#ff8b94".into(),
+            },
+            Self {
+                name: "Nord Frost".into(),
+                dark: true,
+                background: "#242933".into(),
+                surface: "#3b4252".into(),
+                text: "#eceff4".into(),
+                muted: "#b4bed2".into(),
+                accent: "#88c0d0".into(),
+                danger: "#f0808a".into(),
+            },
+            Self {
+                name: "Warm Paper".into(),
+                dark: false,
+                background: "#f7f3eb".into(),
+                surface: "#e9e2d4".into(),
+                text: "#231f1b".into(),
+                muted: "#61584f".into(),
+                accent: "#175cbd".into(),
+                danger: "#b42332".into(),
+            },
+            Self {
+                name: "Solarized Dark".into(),
+                dark: true,
+                background: "#002b36".into(),
+                surface: "#073642".into(),
+                text: "#eee8d5".into(),
+                muted: "#a8b6b8".into(),
+                accent: "#6cb6ff".into(),
+                danger: "#f27c77".into(),
+            },
+        ]
+    }
+
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let name = self.name.trim();
+        anyhow::ensure!(!name.is_empty() && name.len() <= 64, "Theme name must be 1–64 characters");
+        let bg = parse_color(&self.background)?;
+        let surface = parse_color(&self.surface)?;
+        let text = parse_color(&self.text)?;
+        let _muted = parse_color(&self.muted)?;
+        let _accent = parse_color(&self.accent)?;
+        let _danger = parse_color(&self.danger)?;
+        anyhow::ensure!(
+            text.a >= 0.8 && bg.a >= 0.8 && surface.a >= 0.8,
+            "Text, background, and surface colors must be at least 80% opaque"
+        );
+        anyhow::ensure!(
+            contrast_ratio(text, bg) >= 3.0,
+            "Text contrast against background must be at least 3.0"
+        );
+        anyhow::ensure!(
+            contrast_ratio(text, surface) >= 3.0,
+            "Text contrast against surface must be at least 3.0"
+        );
+        Ok(())
+    }
+
+    pub fn to_palette(&self) -> anyhow::Result<Palette> {
+        self.validate()?;
+        let base = Palette::new(self.dark);
+        let bg = parse_color(&self.background)?;
+        let surface = parse_color(&self.surface)?;
+        let text = parse_color(&self.text)?;
+        let muted = parse_color(&self.muted)?;
+        let accent = parse_color(&self.accent)?;
+        let danger = parse_color(&self.danger)?;
+        Ok(Palette {
+            text,
+            muted,
+            secondary: blend_rgba(text, muted, 0.45),
+            background: bg,
+            window: with_alpha(bg, if self.dark { 0.94 } else { 0.96 }),
+            surface,
+            input: blend_rgba(surface, bg, 0.35),
+            code: blend_rgba(surface, bg, 0.5),
+            card: blend_rgba(surface, bg, 0.75),
+            selected: blend_rgba(surface, accent, 0.25),
+            hover: base.hover,
+            border: blend_rgba(surface, text, 0.22),
+            focus: accent,
+            divider: base.divider,
+            subtle_divider: base.subtle_divider,
+            wash: base.wash,
+            badge: base.badge,
+            keycap: base.keycap,
+            link: accent,
+            danger,
+        })
+    }
+
+    pub fn load_active() -> Option<Self> {
+        std::fs::read(custom_theme_path())
+            .ok()
+            .and_then(|bytes| (bytes.len() <= 65_536).then_some(bytes))
+            .and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok())
+            .filter(|theme| theme.validate().is_ok())
+    }
+
+    pub fn save_active(theme: Option<&Self>) -> anyhow::Result<()> {
+        let path = custom_theme_path();
+        if let Some(theme) = theme {
+            theme.validate()?;
+            save_setting(theme, &path)
+        } else {
+            match std::fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(error) => Err(error.into()),
+            }
+        }
+    }
+
+    pub fn import_json(path: &Path) -> anyhow::Result<Self> {
+        use std::io::Read;
+        let file = std::fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        file.take(65_537).read_to_end(&mut bytes)?;
+        anyhow::ensure!(bytes.len() <= 65_536, "Theme file exceeds 64 KiB limit");
+        let theme: Self = serde_json::from_slice(&bytes)?;
+        theme.validate()?;
+        Ok(theme)
+    }
+
+    pub fn export_json(&self, path: &Path) -> anyhow::Result<()> {
+        self.validate()?;
+        save_setting(self, path)
+    }
+}
+
 pub struct Theme {
     pub appearance: Appearance,
     pub system: WindowAppearance,
+    pub custom: Option<CustomTheme>,
 }
 impl Global for Theme {}
 
@@ -174,6 +450,13 @@ impl Palette {
 }
 
 pub fn palette(cx: &App) -> Palette {
+    if let Some(custom) = cx
+        .try_global::<Theme>()
+        .and_then(|theme| theme.custom.as_ref())
+        .and_then(|custom| custom.to_palette().ok())
+    {
+        return custom;
+    }
     let dark = cx
         .try_global::<Theme>()
         .is_none_or(|theme| match theme.appearance {
@@ -241,16 +524,6 @@ mod tests {
     }
     #[test]
     fn both_palettes_keep_text_readable() {
-        let luminance = |color: Rgba| {
-            let channel = |v: f32| {
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            };
-            0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
-        };
         for dark in [true, false] {
             let colors = Palette::new(dark);
             for text in [
@@ -261,13 +534,62 @@ mod tests {
                 colors.danger,
             ] {
                 for bg in [colors.background, colors.surface] {
-                    let (a, b) = (luminance(text), luminance(bg));
                     assert!(
-                        (a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5,
+                        contrast_ratio(text, bg) >= 4.5,
                         "contrast {dark}: {text:?} on {bg:?}"
                     );
                 }
             }
         }
+    }
+
+    #[test]
+    fn custom_theme_presets_validate_and_reject_invalid_and_oversized() {
+        let presets = CustomTheme::presets();
+        assert_eq!(presets.len(), 4);
+        for preset in &presets {
+            preset.validate().expect("preset validates");
+            let palette = preset.to_palette().expect("preset converts to palette");
+            assert!(contrast_ratio(palette.text, palette.background) >= 3.0);
+            assert!(contrast_ratio(palette.text, palette.surface) >= 3.0);
+        }
+
+        let mut bad_contrast = presets[0].clone();
+        bad_contrast.text = "#1c1f30".into();
+        assert!(bad_contrast.validate().is_err());
+
+        let mut bad_color = presets[0].clone();
+        bad_color.accent = "not-a-color".into();
+        assert!(bad_color.validate().is_err());
+
+        for valid_css in ["#fff", "#f0f8ff", "rgb(238, 240, 255)", "rgba(238, 240, 255, 0.95)"] {
+            let mut themed = presets[0].clone();
+            themed.text = valid_css.into();
+            themed.validate().expect(valid_css);
+        }
+        for invalid_css in ["#12345", "rgb(300, 0, 0)", "rgba(0, 0, 0, 1.5)"] {
+            let mut themed = presets[0].clone();
+            themed.accent = invalid_css.into();
+            assert!(themed.validate().is_err(), "{invalid_css}");
+        }
+
+        let mut bad_alpha = presets[0].clone();
+        bad_alpha.background = "rgba(20, 22, 37, 0.2)".into();
+        assert!(bad_alpha.validate().is_err());
+
+        let mut bad_name = presets[0].clone();
+        bad_name.name = "   ".into();
+        assert!(bad_name.validate().is_err());
+
+        let dir = std::env::temp_dir().join(format!("xcast-custom-theme-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("theme.json");
+        presets[0].export_json(&file).unwrap();
+        assert_eq!(CustomTheme::import_json(&file).unwrap(), presets[0]);
+
+        let oversized = dir.join("big.json");
+        std::fs::write(&oversized, vec![b' '; 65_537]).unwrap();
+        assert!(CustomTheme::import_json(&oversized).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -32,7 +32,7 @@ struct SessionPermit<'a>(&'a AtomicUsize);
 impl<'a> SessionPermit<'a> {
     fn acquire(active: &'a AtomicUsize) -> Result<Self> {
         active
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < MAX_EXTENSION_SESSIONS).then_some(count + 1)
             })
             .map_err(|_| anyhow::anyhow!("too many active extension sessions"))?;
@@ -223,12 +223,14 @@ impl Drop for QuickLook {
     }
 }
 
-fn window_management_request(operation: &str, payload: &Value) -> Result<Value> {
-    if operation == "set" {
+pub(crate) fn window_management_request(operation: &str, payload: &Value) -> Result<Value> {
+    if matches!(operation, "set" | "focus") {
         let id = payload["id"].as_str().context("window id required")?;
         let (pid, number) = id.split_once(':').context("invalid window id")?;
         pid.parse::<u32>().context("invalid window id")?;
         number.parse::<u32>().context("invalid window id")?;
+    }
+    if operation == "set" {
         if let Some(desktop_id) = payload.get("desktopId") {
             let desktop_id = desktop_id.as_str().context("invalid desktop id")?;
             if !(desktop_id.starts_with("space:") || desktop_id.starts_with("screen:"))
@@ -470,31 +472,6 @@ pub fn run_with_launch(directory: &Path, command: &str, launch: Value) -> Result
     run_inner(directory, command, None, None, None, Some(launch), None)
 }
 
-/// Run an AI tool entry point directly through the same sandbox and host
-/// confirmation path as an extension command.
-pub fn run_tool(directory: &Path, tool: &str, input: Value) -> Result<()> {
-    let (tx, rx) = mpsc::channel();
-    run_inner(
-        directory,
-        "",
-        None,
-        Some(tx),
-        None,
-        None,
-        Some(json!({"type":"invoke_tool", "request_id":"1", "tool":tool, "input":input})),
-    )?;
-    let message = rx
-        .recv_timeout(TIMEOUT)
-        .context("tool produced no result")?;
-    if message["type"] == "result" && message["ok"] == true {
-        return Ok(());
-    }
-    bail!(
-        "tool failed: {}",
-        message["error"].as_str().unwrap_or("unknown error")
-    );
-}
-
 pub fn run_tool_value(directory: &Path, tool: &str, input: Value) -> Result<Value> {
     let (tx, rx) = mpsc::channel();
     run_inner(
@@ -551,6 +528,7 @@ pub fn run_interactive(
     run_interactive_with_selection(directory, command, controls, events, None)
 }
 
+#[cfg(test)]
 pub fn run_interactive_with_selection(
     directory: &Path,
     command: &str,
@@ -627,6 +605,30 @@ fn run_inner(
 ) -> Result<()> {
     let _session = SessionPermit::acquire(&ACTIVE_SESSIONS)?;
     let directory = directory.canonicalize().context("extension directory")?;
+    if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
+        let pkg = fs::read_to_string(directory.join("package.json"))
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        let ext_name = pkg
+            .as_ref()
+            .and_then(|p| p["name"].as_str().map(str::to_owned))
+            .unwrap_or_else(|| {
+                directory
+                    .file_name()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            });
+        let ext_version = pkg
+            .as_ref()
+            .and_then(|p| p["version"].as_str().map(str::to_owned));
+        let sha256 = crate::extension_store::installed_manifest_for(&directory).map(|m| m.sha256);
+        managed.enforce_extension_with_version(
+            &ext_name,
+            ext_version.as_deref(),
+            sha256.as_deref(),
+            xcast_core::enterprise_policy::unix_now(),
+        )?;
+    }
     let _store_lock = crate::extension_store::worker_lock(&directory)?;
     crate::extension_safety::check_archive(&directory)?;
     let bridge = bridge_root().canonicalize().context("extension bridge")?;
@@ -1246,20 +1248,18 @@ fn run_inner(
                             Err(anyhow::anyhow!("too many pending command launches"))
                         } else {
                             launch_command(&message["payload"], &directory, events.as_ref(), false)
-                                .map(|value| {
+                                .inspect(|_| {
                                     if message["payload"]["type"] == "userInitiated" {
                                         approved_launches.push(message["payload"].clone());
                                     }
-                                    value
                                 })
                         }
                     } else if message["method"] == "update_command_metadata" {
                         update_command_metadata(&data, &directory, command, &message["payload"])
-                            .map(|value| {
+                            .inspect(|_| {
                                 if let Some(events) = &events {
                                     let _ = events.send(json!({"type":"command_metadata_updated"}));
                                 }
-                                value
                             })
                     } else {
                         host_call(
@@ -2412,10 +2412,10 @@ fn read_mcp_servers(storage: &Path) -> Result<Vec<Value>> {
         return Ok(Vec::new());
     }
     let value: Value = serde_json::from_slice(&fs::read(path)?)?;
-    Ok(value
+    value
         .as_array()
         .cloned()
-        .context("invalid MCP server registry")?)
+        .context("invalid MCP server registry")
 }
 
 fn write_mcp_servers(storage: &Path, servers: &[Value]) -> Result<()> {
@@ -2715,6 +2715,39 @@ function run() {
     }
 }
 
+pub(crate) fn trash_item(path: &Path) -> Result<()> {
+    use objc::{class, msg_send, sel, sel_impl};
+    unsafe {
+        let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
+        let result = (|| -> Result<()> {
+            let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
+            let url = FileSystemUrl::new(path)?;
+            let mut moved: cocoa::base::id = std::ptr::null_mut();
+            let mut error: cocoa::base::id = std::ptr::null_mut();
+            let success: cocoa::base::BOOL = msg_send![manager, trashItemAtURL:url.0 resultingItemURL:&mut moved error:&mut error];
+            if success == cocoa::base::NO {
+                if !error.is_null() {
+                    let description: cocoa::base::id = msg_send![error, localizedDescription];
+                    if !description.is_null() {
+                        let raw: *const std::os::raw::c_char =
+                            msg_send![description, UTF8String];
+                        if !raw.is_null() {
+                            let message = std::ffi::CStr::from_ptr(raw).to_string_lossy();
+                            if !message.is_empty() {
+                                bail!("{message}");
+                            }
+                        }
+                    }
+                }
+                bail!("cannot move item to Trash");
+            }
+            Ok(())
+        })();
+        let _: () = msg_send![pool, drain];
+        result
+    }
+}
+
 fn trash_with_approval(
     payload: &Value,
     approve: impl FnOnce(&Value) -> Result<bool>,
@@ -2738,24 +2771,8 @@ fn trash_with_approval(
     if !approve(&details)? {
         bail!("Moving files to Trash was declined");
     }
-    use objc::{class, msg_send, sel, sel_impl};
-    unsafe {
-        let pool: cocoa::base::id = msg_send![class!(NSAutoreleasePool), new];
-        let result = (|| -> Result<()> {
-            let manager: cocoa::base::id = msg_send![class!(NSFileManager), defaultManager];
-            for path in &paths {
-                let url = FileSystemUrl::new(path)?;
-                let mut moved: cocoa::base::id = std::ptr::null_mut();
-                let mut error: cocoa::base::id = std::ptr::null_mut();
-                let success: cocoa::base::BOOL = msg_send![manager, trashItemAtURL:url.0 resultingItemURL:&mut moved error:&mut error];
-                if success == cocoa::base::NO {
-                    bail!("cannot move item to Trash");
-                }
-            }
-            Ok(())
-        })();
-        let _: () = msg_send![pool, drain];
-        result?;
+    for path in &paths {
+        trash_item(path)?;
     }
     Ok(Value::Null)
 }
@@ -3017,6 +3034,15 @@ fn ai_ask(payload: &Value, mut on_chunk: impl FnMut(&str) -> Result<()>) -> Resu
             "AI requires a model and an HTTPS or local loopback endpoint without credentials or fragment"
         );
     }
+    if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
+        let protocol = if bearer.is_some() { "saas" } else { "openai" };
+        managed.enforce_ai_request(
+            protocol,
+            &endpoint,
+            model.as_deref().unwrap_or(""),
+            xcast_core::enterprise_policy::unix_now(),
+        )?;
+    }
     let creativity = payload["creativity"]
         .as_f64()
         .map(|value| value.clamp(0.0, 2.0));
@@ -3181,6 +3207,7 @@ fn workspace_applications(path: &Value, default_only: bool) -> Result<Value> {
     }
 }
 
+#[cfg(test)]
 fn scan_applications(directory: &Path, depth: usize, apps: &mut Vec<Value>) {
     if depth > 3 {
         return;
@@ -3824,7 +3851,7 @@ mod tests {
             account,
             directory: directory.clone(),
         };
-        let result = (|| {
+        (|| {
             let values = effective_preferences_for(&directory, &storage, "search")?;
             assert_eq!(values["apiPassword"], "test-secret-not-printed");
             let record = fs::read_to_string(storage.join("preferences.json"))?;
@@ -3836,8 +3863,7 @@ mod tests {
             let reloaded = effective_preferences_for(&directory, &storage, "search")?;
             assert_eq!(reloaded["apiPassword"], "test-secret-not-printed");
             Ok(())
-        })();
-        result
+        })()
     }
 
     #[test]
@@ -4398,6 +4424,9 @@ mod tests {
         ] {
             assert!(window_management_request("set", &payload).is_err());
         }
+        for payload in [json!({}), json!({"id":"bad"}), json!({"id":"1:bad"})] {
+            assert!(window_management_request("focus", &payload).is_err());
+        }
     }
 
     #[test]
@@ -4405,6 +4434,8 @@ mod tests {
         let desktops = window_management_request("desktops", &json!({}))?;
         assert!(desktops.as_array().is_some_and(|items| !items.is_empty()));
         assert!(desktops[0]["screenId"].is_string());
+        assert!(desktops[0]["frame"]["width"].is_number());
+        assert_eq!(window_management_request("geometry-check", &json!({}))?["passed"], 6);
         Ok(())
     }
 

@@ -160,9 +160,9 @@ fn parse(path: &Path, root: &Path) -> Result<Option<Script>> {
     };
     if headers
         .get("@raycast.platform")
-        .is_some_and(|p| *p != "macos")
+        .is_some_and(|p| *p != "macos" && *p != "all")
     {
-        bail!("Only macos scripts are supported");
+        bail!("Only macos or all scripts are supported");
     }
     let needs_confirmation = match headers.get("@raycast.needsConfirmation").copied() {
         None | Some("false") => false,

@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRuntime, oauthProviders } from './server.mjs';
-import { mkdtemp, cp, rm } from 'node:fs/promises';
+import { mkdtemp, cp, rm, mkdir, writeFile, readFile, symlink, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
@@ -332,4 +333,260 @@ test('capabilities example sends host requests and displays success and denial',
     await invoke('Open HTTPS URL', 'open', { ok: true, value: null });
     assert.match(JSON.stringify(view), /Open request accepted/);
   } finally { await new Promise(resolve => server.close(resolve)); }
+});
+
+test('POST /v1/tools and menu-bar lifecycle work with isolation, timeouts, and clean teardown', async () => {
+  const root = await mkdtemp(join(process.cwd(), '.xcast-tools-'));
+  try {
+    await mkdir(join(root, 'dist'), { recursive: true });
+    await writeFile(join(root, 'package.json'), JSON.stringify({
+      name: 'tool-menu-demo',
+      title: 'Tool & Menu Demo',
+      type: 'module',
+      commands: [{ name: 'menu', title: 'Status Menu', mode: 'menu-bar', interval: '1m' }],
+      tools: [
+        { name: 'echo-tool', title: 'Echo Tool', description: 'Echo query' },
+        { name: 'host-tool', title: 'Host Tool' },
+        { name: 'slow-tool', title: 'Slow Tool' },
+      ],
+      xcastPermissions: ['clipboard.read'],
+    }));
+    await writeFile(
+      join(root, 'dist/echo-tool.js'),
+      `export default async function(input) { return 'echo:' + String(input.query ?? ''); }\n`
+    );
+    await writeFile(
+      join(root, 'dist/host-tool.js'),
+      `import { Clipboard } from '@raycast/api'; export default async function() { return await Clipboard.readText(); }\n`
+    );
+    await writeFile(
+      join(root, 'dist/slow-tool.js'),
+      `export default async function() { await new Promise(() => {}); }\n`
+    );
+    await writeFile(
+      join(root, 'dist/menu.js'),
+      `import React from 'react'; import { MenuBarExtra } from '@raycast/api'; export default function() { return React.createElement(MenuBarExtra, { title: 'Live Menu' }, React.createElement(MenuBarExtra.Item, { title: 'Item A' })); }\n`
+    );
+
+    const server = await createRuntime({ directory: root, token, toolTimeoutMs: 250 });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    try {
+      const extResp = await fetch(`${base}/v1/extensions`, { headers });
+      assert.equal(extResp.status, 200);
+      const { extensions } = await extResp.json();
+      assert.equal(extensions[0].tools.length, 3);
+      assert.equal(extensions[0].commands[0].mode, 'menu-bar');
+      assert.equal(extensions[0].commands[0].intervalSeconds, 60);
+
+      const unknown = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'missing' }),
+      });
+      assert.equal(unknown.status, 404);
+
+      const badInput = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'echo-tool', input: ['bad'] }),
+      });
+      assert.equal(badInput.status, 400);
+
+      const okResp = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'echo-tool', input: { query: 'r9' } }),
+      });
+      assert.equal(okResp.status, 200);
+      assert.deepEqual(await okResp.json(), { ok: true, value: 'echo:r9' });
+
+      const deniedHost = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'host-tool', input: {} }),
+      });
+      assert.equal(deniedHost.status, 422);
+      const deniedBody = await deniedHost.json();
+      assert.match(deniedBody.error, /denied/);
+
+      const timedOut = await fetch(`${base}/v1/tools`, {
+        method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', tool: 'slow-tool', input: {} }),
+      });
+      assert.equal(timedOut.status, 504);
+
+      // Menu-bar session start/view/delete across > MAX_SESSIONS iterations without leaking slots
+      for (let i = 0; i < 18; i++) {
+        const created = await fetch(`${base}/v1/sessions`, {
+          method: 'POST', headers, body: JSON.stringify({ extensionId: 'tool-menu-demo', command: 'menu' }),
+        });
+        assert.equal(created.status, 201);
+        const { id } = await created.json();
+        if (i === 0) {
+          let view;
+          for (let attempt = 0; attempt < 100 && !view; attempt++) {
+            const ev = await (await fetch(`${base}/v1/sessions/${id}/events?after=0`, { headers })).json();
+            view = ev.events?.find(e => e.message.type === 'view')?.message.view;
+            if (!view) await new Promise(r => setTimeout(r, 20));
+          }
+          assert.equal(view?.kind, 'menu-bar');
+          assert.equal(view?.title, 'Live Menu');
+        }
+        assert.equal((await fetch(`${base}/v1/sessions/${id}`, { method: 'DELETE', headers })).status, 200);
+      }
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('symlinked extension and data directories work under Node --permission without weakening isolation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'xcast-symlink-'));
+  const previousDataDir = process.env.XCAST_EXTENSION_DATA_DIR;
+  try {
+    const realExt = join(root, 'real-ext');
+    const realParent = join(root, 'real-parent');
+    const linkExt = join(root, 'link-ext');
+    const linkParent = join(root, 'link-parent');
+    const outsideSecret = join(root, 'outside.mjs');
+    const outsideWriteTarget = join(root, 'outside-write.txt');
+    const cwdEscapeTarget = join(process.cwd(), `.xcast-cwd-escape-${process.pid}.txt`);
+    await mkdir(join(realExt, 'dist'), { recursive: true });
+    await mkdir(realParent, { recursive: true });
+    await writeFile(outsideSecret, 'export default "leaked-secret";\n');
+    await writeFile(join(realExt, 'package.json'), JSON.stringify({
+      name: 'symlink-tool-demo',
+      title: 'Symlink Tool Demo',
+      type: 'module',
+      commands: [{ name: 'hello', title: 'Hello', mode: 'no-view' }],
+      tools: [
+        { name: 'echo-tool', title: 'Echo Tool' },
+        { name: 'data-dir-tool', title: 'Data Dir Tool' },
+        { name: 'data-rw-tool', title: 'Data RW Tool' },
+        { name: 'escape-import-tool', title: 'Escape Import Tool' },
+        { name: 'escape-read-tool', title: 'Escape Read Tool' },
+        { name: 'escape-write-tool', title: 'Escape Write Tool' },
+        { name: 'cwd-write-tool', title: 'CWD Write Tool' },
+      ],
+    }));
+    await writeFile(
+      join(realExt, 'dist/echo-tool.js'),
+      `export default async function(input) { return 'echo:' + String(input.query ?? ''); }\n`
+    );
+    await writeFile(
+      join(realExt, 'dist/data-dir-tool.js'),
+      `export default async function() { return String(process.env.XCAST_EXTENSION_DATA_DIR ?? ''); }\n`
+    );
+    await writeFile(
+      join(realExt, 'dist/data-rw-tool.js'),
+      `import { readFileSync, writeFileSync } from 'node:fs';
+export default async function(input) {
+  const file = process.env.XCAST_EXTENSION_DATA_DIR + '/probe.txt';
+  writeFileSync(file, String(input.value ?? ''));
+  return readFileSync(file, 'utf8');
+}\n`
+    );
+    await writeFile(
+      join(realExt, 'dist/escape-import-tool.js'),
+      `export default async function() { const m = await import(${JSON.stringify(pathToFileURL(outsideSecret).href)}); return m.default; }\n`
+    );
+    await writeFile(
+      join(realExt, 'dist/escape-read-tool.js'),
+      `import { readFileSync } from 'node:fs';
+export default async function() { return readFileSync(${JSON.stringify(outsideSecret)}, 'utf8'); }\n`
+    );
+    await writeFile(
+      join(realExt, 'dist/escape-write-tool.js'),
+      `import { writeFileSync } from 'node:fs';
+export default async function() { writeFileSync(${JSON.stringify(outsideWriteTarget)}, 'pwned'); return 'wrote'; }\n`
+    );
+    await writeFile(
+      join(realExt, 'dist/cwd-write-tool.js'),
+      `import { writeFileSync } from 'node:fs';
+export default async function() { writeFileSync(${JSON.stringify(cwdEscapeTarget)}, 'pwned'); return 'wrote'; }\n`
+    );
+    await symlink(realExt, linkExt);
+    await symlink(realParent, linkParent);
+
+    process.env.XCAST_EXTENSION_DATA_DIR = join(linkParent, 'nested', 'data');
+    const server = await createRuntime({ directory: linkExt, token, toolTimeoutMs: 5000 });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    try {
+      const okResp = await fetch(`${base}/v1/tools`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ extensionId: 'symlink-tool-demo', tool: 'echo-tool', input: { query: 'symlink-ok' } }),
+      });
+      assert.equal(okResp.status, 200);
+      assert.deepEqual(await okResp.json(), { ok: true, value: 'echo:symlink-ok' });
+
+      const dataResp = await fetch(`${base}/v1/tools`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ extensionId: 'symlink-tool-demo', tool: 'data-dir-tool', input: {} }),
+      });
+      assert.equal(dataResp.status, 200);
+      const expectedRealDataDir = await realpath(join(realParent, 'nested', 'data'));
+      assert.deepEqual(await dataResp.json(), { ok: true, value: expectedRealDataDir });
+
+      // Reading and writing inside the canonicalized symlinked dataDir succeeds.
+      const rwResp = await fetch(`${base}/v1/tools`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ extensionId: 'symlink-tool-demo', tool: 'data-rw-tool', input: { value: 'data-rw-ok' } }),
+      });
+      assert.equal(rwResp.status, 200);
+      assert.deepEqual(await rwResp.json(), { ok: true, value: 'data-rw-ok' });
+      assert.equal(await readFile(join(expectedRealDataDir, 'probe.txt'), 'utf8'), 'data-rw-ok');
+
+      // Reading/importing/writing outside extensionDir and dataDir remains blocked.
+      for (const tool of ['escape-import-tool', 'escape-read-tool', 'escape-write-tool']) {
+        const escapeResp = await fetch(`${base}/v1/tools`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ extensionId: 'symlink-tool-demo', tool, input: {} }),
+        });
+        assert.equal(escapeResp.status, 422, `${tool} must be denied`);
+        const escapeBody = await escapeResp.json();
+        assert.equal(escapeBody.ok, false);
+        assert.doesNotMatch(String(escapeBody.value ?? escapeBody.error ?? ''), /leaked-secret/);
+      }
+      await assert.rejects(readFile(outsideWriteTarget, 'utf8'), { code: 'ENOENT' });
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+
+    // Unset or empty/whitespace XCAST_EXTENSION_DATA_DIR must default to /data (never process.cwd()).
+    for (const envValue of [undefined, '', '   ']) {
+      if (envValue === undefined) delete process.env.XCAST_EXTENSION_DATA_DIR;
+      else process.env.XCAST_EXTENSION_DATA_DIR = envValue;
+      const defaultServer = await createRuntime({ directory: linkExt, token, toolTimeoutMs: 5000 });
+      await new Promise(resolve => defaultServer.listen(0, '127.0.0.1', resolve));
+      const defaultBase = `http://127.0.0.1:${defaultServer.address().port}`;
+      try {
+        const dataResp = await fetch(`${defaultBase}/v1/tools`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ extensionId: 'symlink-tool-demo', tool: 'data-dir-tool', input: {} }),
+        });
+        assert.equal(dataResp.status, 200);
+        const body = await dataResp.json();
+        assert.equal(body.ok, true);
+        assert.notEqual(body.value, await realpath(process.cwd()));
+        assert.equal(body.value, '/data');
+
+        const cwdWriteResp = await fetch(`${defaultBase}/v1/tools`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ extensionId: 'symlink-tool-demo', tool: 'cwd-write-tool', input: {} }),
+        });
+        assert.equal(cwdWriteResp.status, 422);
+        await assert.rejects(readFile(cwdEscapeTarget, 'utf8'), { code: 'ENOENT' });
+      } finally {
+        await new Promise(resolve => defaultServer.close(resolve));
+        await rm(cwdEscapeTarget, { force: true });
+      }
+    }
+  } finally {
+    if (previousDataDir === undefined) delete process.env.XCAST_EXTENSION_DATA_DIR;
+    else process.env.XCAST_EXTENSION_DATA_DIR = previousDataDir;
+    await rm(root, { recursive: true, force: true });
+  }
 });

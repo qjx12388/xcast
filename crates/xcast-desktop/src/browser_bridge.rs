@@ -1,6 +1,7 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     fs,
     io::{BufRead, BufReader, Read, Write},
     os::unix::{
@@ -13,18 +14,83 @@ use std::{
         mpsc, Mutex, OnceLock,
     },
     thread,
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 type Request = (Value, mpsc::SyncSender<Result<Value>>);
-static CLIENT: OnceLock<Mutex<Option<mpsc::Sender<Request>>>> = OnceLock::new();
-static NEXT_CLIENT_ID: AtomicU64 = AtomicU64::new(1);
-static ACTIVE_CLIENT_ID: AtomicU64 = AtomicU64::new(0);
 
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserClientInfo {
+    pub id: u64,
+    pub label: String,
+    pub connected_at_unix: i64,
+    pub active: bool,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+struct ClientEntry {
+    id: u64,
+    label: String,
+    connected_at_unix: i64,
+    sender: mpsc::Sender<Request>,
+}
+
+#[derive(Default)]
+struct BridgeState {
+    clients: BTreeMap<u64, ClientEntry>,
+    active_id: Option<u64>,
+}
+
+static STATE: OnceLock<Mutex<BridgeState>> = OnceLock::new();
+static NEXT_CLIENT_ID: AtomicU64 = AtomicU64::new(1);
+
+fn state_mutex() -> &'static Mutex<BridgeState> {
+    STATE.get_or_init(|| Mutex::new(BridgeState::default()))
+}
+
+fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn install_client_with_label(sender: mpsc::Sender<Request>, id: u64, label: String) {
+    if let Ok(mut state) = state_mutex().lock() {
+        if state.clients.len() >= 16 {
+            if let Some(&oldest_id) = state
+                .clients
+                .keys()
+                .find(|&&cid| Some(cid) != state.active_id)
+            {
+                state.clients.remove(&oldest_id);
+            }
+        }
+        state.clients.insert(
+            id,
+            ClientEntry {
+                id,
+                label,
+                connected_at_unix: unix_now(),
+                sender,
+            },
+        );
+        state.active_id = Some(id);
+    }
+}
+
+#[allow(dead_code)]
 fn install_client(sender: mpsc::Sender<Request>, id: u64) {
-    if let Ok(mut client) = CLIENT.get().unwrap().lock() {
-        *client = Some(sender);
-        ACTIVE_CLIENT_ID.store(id, Ordering::Release);
+    install_client_with_label(sender, id, format!("Browser Profile #{id}"));
+}
+
+fn remove_client(id: u64) {
+    if let Ok(mut state) = state_mutex().lock() {
+        state.clients.remove(&id);
+        if state.active_id == Some(id) {
+            state.active_id = state.clients.keys().next_back().copied();
+        }
     }
 }
 
@@ -40,7 +106,7 @@ pub fn start(data: &Path) -> Result<()> {
     }
     let listener = UnixListener::bind(&path).context("bind browser socket")?;
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-    CLIENT.get_or_init(|| Mutex::new(None));
+    let _ = state_mutex();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let (tx, rx) = mpsc::channel();
@@ -105,27 +171,58 @@ fn serve(mut stream: UnixStream, rx: mpsc::Receiver<Request>, id: u64) {
         let _ = reply.send(answer);
         if fatal { break; }
     }
-    if let Ok(mut client) = CLIENT.get().unwrap().lock() {
-        if ACTIVE_CLIENT_ID.load(Ordering::Acquire) == id {
-            *client = None;
-            ACTIVE_CLIENT_ID.store(0, Ordering::Release);
-        }
-    }
+    remove_client(id);
 }
 
 pub fn available() -> bool {
-    CLIENT
-        .get()
-        .and_then(|client| client.lock().ok())
-        .is_some_and(|client| client.is_some())
+    state_mutex()
+        .lock()
+        .ok()
+        .is_some_and(|state| !state.clients.is_empty())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn connected_clients() -> Vec<BrowserClientInfo> {
+    let Ok(state) = state_mutex().lock() else {
+        return Vec::new();
+    };
+    state
+        .clients
+        .values()
+        .map(|entry| BrowserClientInfo {
+            id: entry.id,
+            label: entry.label.clone(),
+            connected_at_unix: entry.connected_at_unix,
+            active: state.active_id == Some(entry.id),
+        })
+        .collect()
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn select_client(id: u64) -> Result<()> {
+    let mut state = state_mutex()
+        .lock()
+        .map_err(|_| anyhow::anyhow!("browser bridge lock poisoned"))?;
+    ensure!(state.clients.contains_key(&id), "Selected browser client is not connected");
+    state.active_id = Some(id);
+    Ok(())
 }
 
 pub fn request(method: &str, options: &Value) -> Result<Value> {
-    let sender = CLIENT
-        .get()
-        .and_then(|client| client.lock().ok())
-        .and_then(|client| client.clone())
-        .context("XCast browser extension is not connected")?;
+    request_for_client(None, method, options)
+}
+
+pub fn request_for_client(client_id: Option<u64>, method: &str, options: &Value) -> Result<Value> {
+    let sender = {
+        let state = state_mutex()
+            .lock()
+            .map_err(|_| anyhow::anyhow!("browser bridge lock poisoned"))?;
+        let target_id = client_id.or(state.active_id).or_else(|| state.clients.keys().next_back().copied());
+        target_id
+            .and_then(|id| state.clients.get(&id))
+            .map(|entry| entry.sender.clone())
+            .context("XCast browser extension is not connected")?
+    };
     let (tx, rx) = mpsc::sync_channel(1);
     sender
         .send((
@@ -195,7 +292,7 @@ mod tests {
     #[test]
     fn older_disconnection_preserves_replacement_and_idle_disconnection_clears_it() {
         let _guard = TEST_LOCK.lock().unwrap();
-        CLIENT.get_or_init(|| Mutex::new(None));
+        let _ = state_mutex();
         let (old_socket, old_peer) = UnixStream::pair().unwrap();
         let (old_tx, old_rx) = mpsc::channel();
         let old_id = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
@@ -238,7 +335,7 @@ mod tests {
     #[test]
     fn protocol_failure_closes_client_but_browser_errors_do_not() {
         let _guard = TEST_LOCK.lock().unwrap();
-        CLIENT.get_or_init(|| Mutex::new(None));
+        let _ = state_mutex();
         let (socket, mut peer) = UnixStream::pair().unwrap();
         let (tx, rx) = mpsc::channel();
         let id = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
@@ -278,5 +375,50 @@ mod tests {
         assert!(roots.contains(&"Microsoft Edge"));
         assert!(roots.contains(&"BraveSoftware/Brave-Browser"));
         assert!(roots.contains(&"Arc/User Data"));
+    }
+
+    #[test]
+    fn multi_client_selection_and_failover_preserve_availability() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let (sock_a, mut peer_a) = UnixStream::pair().unwrap();
+        let (tx_a, rx_a) = mpsc::channel();
+        let id_a = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
+        install_client_with_label(tx_a, id_a, "Chrome Main".into());
+        let th_a = thread::spawn(move || serve(sock_a, rx_a, id_a));
+
+        let (sock_b, peer_b) = UnixStream::pair().unwrap();
+        let (tx_b, rx_b) = mpsc::channel();
+        let id_b = NEXT_CLIENT_ID.fetch_add(1, Ordering::Relaxed);
+        install_client_with_label(tx_b, id_b, "Arc Work".into());
+        let th_b = thread::spawn(move || serve(sock_b, rx_b, id_b));
+
+        let list = connected_clients();
+        assert_eq!(list.len(), 2);
+        assert!(list.iter().any(|c| c.id == id_b && c.active));
+
+        // Explicitly select client A and verify routing
+        select_client(id_a).unwrap();
+        let req_thread = thread::spawn(|| request("get_tabs", &Value::Null).unwrap());
+        let mut reader_a = BufReader::new(peer_a.try_clone().unwrap());
+        let mut line = String::new();
+        reader_a.read_line(&mut line).unwrap();
+        let sent: Value = serde_json::from_str(&line).unwrap();
+        writeln!(peer_a, "{}", json!({"id":sent["id"],"ok":true,"value":[{"id":1}]})).unwrap();
+        assert_eq!(req_thread.join().unwrap(), json!([{"id":1}]));
+
+        // Select B then disconnect B -> must fail over automatically back to A!
+        select_client(id_b).unwrap();
+        drop(peer_b);
+        th_b.join().unwrap();
+        assert!(available());
+        let after = connected_clients();
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].id, id_a);
+        assert!(after[0].active);
+
+        drop(reader_a);
+        drop(peer_a);
+        th_a.join().unwrap();
+        assert!(!available());
     }
 }

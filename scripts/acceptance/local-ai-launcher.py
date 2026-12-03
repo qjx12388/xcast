@@ -237,11 +237,6 @@ def x11_acceptance(root, protocol):
             def text(value):
                 run("xdotool", "type", "--clearmodifiers", "--delay", "10", value, env=env)
 
-            def click(x, y):
-                run("xdotool", "mousemove", "--window", window, str(x), str(y),
-                    "click", "1", env=env)
-                time.sleep(0.5)
-
             def frame(name):
                 path = root / f"{protocol}-{name}.png"
                 run("import", "-window", window, path, env=env)
@@ -261,7 +256,7 @@ def x11_acceptance(root, protocol):
             assert request_count(protocol) == initial_requests, "opening setup made a provider request"
             config.write_text(json.dumps(settings(protocol)))
             config.chmod(0o600)
-            click(100, 270)
+            key("ctrl+shift+m")
             wait_for(lambda: sum(item["protocol"] == protocol and item["body"] is None
                                  for item in requests) > initial_model_requests,
                      "manual model check", process)
@@ -271,7 +266,7 @@ def x11_acceptance(root, protocol):
             attachment = root / (protocol + "-ui.txt")
             attachment.write_text("Native picker fixture needle.\n")
             before_windows = visible_windows()
-            click(105, 421)
+            key("ctrl+shift+a")
             picker = wait_for(lambda: new_window(before_windows), "native file picker", process)
             run("xdotool", "windowfocus", "--sync", picker, env=env)
             key("ctrl+l")
@@ -289,7 +284,7 @@ def x11_acceptance(root, protocol):
             wait_for(lambda: not window_exists(picker), "picker completion", process)
             run("xdotool", "windowfocus", "--sync", window, env=env)
             frame("attachment")
-            click(560, 421)
+            key("ctrl+shift+t")
             ready = frame("ready")
             before = request_count(protocol)
             text("ui fixture needle")
@@ -302,7 +297,7 @@ def x11_acceptance(root, protocol):
             assert image_signature(ready, env, transcript=True) != \
                 image_signature(answer, env, transcript=True), "streamed answer did not render"
 
-            click(180, 481)
+            key("ctrl+shift+r")
             wait_for(lambda: request_count(protocol) == before + 4, "UI retry", process)
             time.sleep(0.8)
             text("follow up")
@@ -317,12 +312,12 @@ def x11_acceptance(root, protocol):
             wait_for(lambda: request_count(protocol) == before + 7, "UI slow request", process)
             time.sleep(0.8)
             frame("slow")
-            click(70, 481)
+            key("ctrl+shift+x")
             frame("stopped")
             release_slow.set()
             time.sleep(1)
             frame("stopped-after-late")
-            click(560, 421)
+            key("ctrl+shift+t")
             text("after stop")
             key("ctrl+Return")
             wait_for(lambda: request_count(protocol) == before + 8, "post-stop follow-up", process)
@@ -334,7 +329,7 @@ def x11_acceptance(root, protocol):
             assert SECRET.encode() not in history_bytes
             assert b"slow fixture" not in history_bytes and b"Native picker" not in history_bytes
 
-            click(330, 481)
+            key("ctrl+shift+h")
             frame("history")
             process.terminate()
             process.wait(timeout=10)
@@ -344,18 +339,21 @@ def x11_acceptance(root, protocol):
             run("xdotool", "windowfocus", "--sync", window, env=env)
             time.sleep(1.5)
             text("AI Commands")
+            time.sleep(0.8)
             key("Return")
-            click(330, 481)
-            click(420, 155)
+            time.sleep(0.5)
+            key("ctrl+shift+h")
+            key("ctrl+shift+o")
             time.sleep(0.5)
             restored = frame("restored")
             assert image_signature(saved, env, transcript=True) == \
                 image_signature(restored, env, transcript=True), "saved conversation did not reopen"
-            click(330, 481)
+            key("ctrl+shift+h")
             saved_history = (profile / "ai-conversations.json").read_bytes()
-            click(260, 265)
-            assert (profile / "ai-conversations.disabled").exists()
-            click(100, 100)
+            key("ctrl+shift+p")
+            wait_for(lambda: (profile / "ai-conversations.disabled").exists(),
+                     "private mode marker", process)
+            key("ctrl+shift+n")
             text("private fixture")
             key("ctrl+Return")
             wait_for(lambda: request_count(protocol) == before + 9, "private response", process)

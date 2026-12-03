@@ -173,8 +173,7 @@ impl BaseParser {
             }
             _ => return None,
         };
-        loop {
-            let Some(Token::Op(op)) = self.tokens.get(self.pos).cloned() else { break; };
+        while let Some(Token::Op(op)) = self.tokens.get(self.pos).cloned() {
             let bp = match op { '|' => 1, '~' => 2, '&' => 3, '<' | '>' => 5, '+' | '-' => 10, '*' | '/' | '%' => 20, '^' => 30, _ => return None };
             if bp < min { break; }
             self.pos += 1;

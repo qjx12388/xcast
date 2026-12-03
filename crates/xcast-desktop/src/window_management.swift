@@ -90,6 +90,28 @@ private func screen(for frame: CGRect) -> NSScreen? {
     return screenIndex(for: frame, in: frames).map { screens[$0] }
 }
 
+private func visibleDisplayFrame(displayBounds: CGRect, screenFrame: CGRect, visibleFrame: CGRect) -> CGRect {
+    let leftInset = visibleFrame.minX - screenFrame.minX
+    let topInset = screenFrame.maxY - visibleFrame.maxY
+    return CGRect(
+        x: displayBounds.minX + leftInset,
+        y: displayBounds.minY + topInset,
+        width: visibleFrame.width,
+        height: visibleFrame.height
+    )
+}
+
+private func visibleDisplayFrame(for screen: NSScreen) -> CGRect {
+    guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else {
+        return screen.visibleFrame
+    }
+    return visibleDisplayFrame(
+        displayBounds: CGDisplayBounds(id.uint32Value),
+        screenFrame: screen.frame,
+        visibleFrame: screen.visibleFrame
+    )
+}
+
 private func spaceID(for window: UInt32) -> String? {
     guard let api = spacesAPI(), let id = spaceIDs(for: window, api: api).first, id != 0 else { return nil }
     return "space:\(id)"
@@ -196,7 +218,7 @@ private func geometryMatches(_ actual: CGRect, _ requested: CGRect,
         (!fields.contains("height") || abs(actual.height - requested.height) <= 2)
 }
 
-func setBounds(_ request: [String: Any]) throws {
+private func targetWindow(_ request: [String: Any]) throws -> (pid: Int32, number: UInt32, app: NSRunningApplication, window: [String: Any]) {
     guard AXIsProcessTrusted() else {
         throw NSError(domain: "XCast", code: 20, userInfo: [NSLocalizedDescriptionKey: "Accessibility permission is required"])
     }
@@ -205,8 +227,8 @@ func setBounds(_ request: [String: Any]) throws {
           parts.count == 2, let pid = Int32(parts[0]), let number = UInt32(parts[1]),
           pid != ProcessInfo.processInfo.processIdentifier,
           pid != Int32(CommandLine.arguments[2]) else { throw NSError(domain: "XCast", code: 1, userInfo: [NSLocalizedDescriptionKey: "invalid window id"]) }
-    let process = AXUIElementCreateApplication(pid)
-    guard NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else {
+    guard let app = NSRunningApplication(processIdentifier: pid),
+          app.activationPolicy == .regular else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window does not belong to a regular application"])
     }
     guard let window = visibleWindows().first(where: {
@@ -215,6 +237,12 @@ func setBounds(_ request: [String: Any]) throws {
     }) else {
         throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window no longer exists"])
     }
+    return (pid, number, app, window)
+}
+
+func setBounds(_ request: [String: Any]) throws {
+    let (pid, number, _, window) = try targetWindow(request)
+    let process = AXUIElementCreateApplication(pid)
     // AX omits inactive-Space windows; retain a handle when available, or resolve after moving.
     let originalElement = matchingElement(window, in: process)
     if let desktopID = request["desktopId"] as? String {
@@ -341,6 +369,19 @@ func setBounds(_ request: [String: Any]) throws {
     }
 }
 
+func focusWindow(_ request: [String: Any]) throws {
+    let (pid, _, app, window) = try targetWindow(request)
+    let process = AXUIElementCreateApplication(pid)
+    guard let element = matchingElement(window, in: process) else {
+        throw NSError(domain: "XCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "window is not accessible"])
+    }
+    if (attribute(element, kAXMinimizedAttribute as String) as? Bool) == true {
+        AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+    }
+    AXUIElementPerformAction(element, kAXRaiseAction as CFString)
+    app.activate(options: [.activateIgnoringOtherApps])
+}
+
 // Acceptance-only inspection for a known window ID. The public SDK intentionally
 // exposes active-Space windows only, so the acceptance harness needs this bounded
 // native readback to prove a cross-Space move before restoring the fixture.
@@ -375,7 +416,19 @@ do {
         precondition(screenIndex(for: CGRect(x: 100, y: -800, width: 500, height: 200), in: screens) == 2)
         precondition(screenIndex(for: CGRect(x: -400, y: 100, width: 500, height: 200), in: screens) == 1)
         precondition(screenIndex(for: CGRect(x: 5000, y: 100, width: 500, height: 200), in: screens) == nil)
-        result = ["passed": 4]
+        let mainVisible = visibleDisplayFrame(
+            displayBounds: CGRect(x: 0, y: 0, width: 1800, height: 1169),
+            screenFrame: CGRect(x: 0, y: 0, width: 1800, height: 1169),
+            visibleFrame: CGRect(x: 70, y: 40, width: 1730, height: 1091)
+        )
+        precondition(mainVisible == CGRect(x: 70, y: 38, width: 1730, height: 1091))
+        let leftVisible = visibleDisplayFrame(
+            displayBounds: CGRect(x: -2560, y: 0, width: 2560, height: 1440),
+            screenFrame: CGRect(x: -2560, y: -271, width: 2560, height: 1440),
+            visibleFrame: CGRect(x: -2560, y: -231, width: 2560, height: 1375)
+        )
+        precondition(leftVisible == CGRect(x: -2560, y: 25, width: 2560, height: 1375))
+        result = ["passed": 6]
     case "bounds-check":
         precondition(!hasBoundsChanges(nil))
         precondition(!hasBoundsChanges([String: Any]()))
@@ -404,9 +457,11 @@ do {
                 let displayID = space["display"] as? String ?? ""
                 let screen = NSScreen.screens.first(where: { displayIdentifier(for: $0) == displayID }) ?? NSScreen.screens.first
                 let spaceType = (space["type"] as? Int) == 4 ? "fullscreen" : "user"
+                let frame = screen.map { visibleDisplayFrame(for: $0) } ?? .zero
                 return ["id": "space:\(id)", "screenId": space["display"] as? String ?? "",
                         "active": space["active"] as? Bool ?? false,
                         "size": ["width": screen?.frame.width ?? 0, "height": screen?.frame.height ?? 0],
+                        "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
                         "type": spaceType]
             }
             break
@@ -416,8 +471,10 @@ do {
         })
         result = NSScreen.screens.map { screen -> [String: Any] in
             let screenID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.stringValue ?? "0"
+            let frame = visibleDisplayFrame(for: screen)
             return ["id": "screen:\(screenID)", "screenId": screenID, "active": true,
                     "size": ["width": screen.frame.width, "height": screen.frame.height],
+                    "frame": ["x": frame.minX, "y": frame.minY, "width": frame.width, "height": frame.height],
                     "type": fullscreenScreens.contains("screen:\(screenID)") ? "fullscreen" : "user"]
         }
     case "set":
@@ -427,6 +484,13 @@ do {
             throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
         }
         try setBounds(request)
+    case "focus":
+        guard CommandLine.arguments.count == 4,
+              let data = CommandLine.arguments[3].data(using: .utf8),
+              let request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw NSError(domain: "XCast", code: 10, userInfo: [NSLocalizedDescriptionKey: "invalid request"])
+        }
+        try focusWindow(request)
     case "membership":
         guard CommandLine.arguments.count == 4,
               let data = CommandLine.arguments[3].data(using: .utf8),

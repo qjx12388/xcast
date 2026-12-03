@@ -18,7 +18,7 @@ fn tokens(input: &str) -> Option<Vec<Token<'_>>> {
                 let radix = match bytes[i + 1].to_ascii_lowercase() { b'x' => 16, b'b' => 2, _ => 8 };
                 i += 2;
                 let digits = i;
-                while i < bytes.len() && (bytes[i] as char).to_digit(radix).is_some() { i += 1; }
+                while i < bytes.len() && (bytes[i] as char).is_digit(radix) { i += 1; }
                 if i == digits { return None; }
             } else {
                 let mut dot = false;
@@ -101,8 +101,7 @@ impl Parser<'_> {
         let mut operators = Vec::new();
         let mut expect_operand = true;
         let mut scientific = false;
-        loop {
-            let Some(token) = self.tokens.get(self.pos).cloned() else { break };
+        while let Some(token) = self.tokens.get(self.pos).cloned() {
             if matches!(token, Token::Right | Token::Comma) { break; }
             if let Token::Op(op) = token {
                 if op == '!' {

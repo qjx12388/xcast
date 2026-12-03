@@ -1,0 +1,34 @@
+{
+  "budget": {
+    "index_p95_limit_ms": 100.0,
+    "search_p95_limit_ms": 45.0
+  },
+  "entries": 10000,
+  "index_build_ms": {
+    "max": 33.063,
+    "median": 21.662457999999997,
+    "min": 19.273959,
+    "p95": 33.063
+  },
+  "index_rounds": 5,
+  "max_rss_kib": null,
+  "passed": true,
+  "per_query_p95_ms": {
+    "= 128 km to mi": 10.722583,
+    "Harbor draft": 17.513542,
+    "Orchard project 00000": 28.293540999999998,
+    "Satelite": 19.73925,
+    "Telesc": 14.303625,
+    "definitely-unmatched-query-99999": 18.914167,
+    "weixin": 16.01975,
+    "wx": 3.516042
+  },
+  "queries_per_round": 8,
+  "rounds": 50,
+  "search_ms": {
+    "max": 28.740624999999998,
+    "median": 16.175229,
+    "min": 3.134042,
+    "p95": 27.054624999999998
+  }
+}

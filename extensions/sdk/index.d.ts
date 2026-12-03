@@ -56,3 +56,51 @@ export const environment: Readonly<{extensionName: string; commandName: string; 
 export const LaunchType: {UserInitiated: string; Background: string};
 export function useNavigation(): {push(element: ReactNode): void; pop(): void};
 export function useId(): string;
+
+export type CommandInterval = `${number}${'s' | 'm' | 'h' | 'd'}`;
+
+export type MenuBarExtraItemProps = {
+  title: string;
+  subtitle?: string;
+  tooltip?: string;
+  icon?: ImageLike;
+  shortcut?: Shortcut;
+  onAction?: (event: { type: 'left-click' | 'right-click' }) => unknown;
+  alternate?: ReactNode;
+};
+
+export const MenuBarExtra: Component<{
+  title?: string;
+  icon?: ImageLike;
+  tooltip?: string;
+  isLoading?: boolean;
+}> & {
+  Item: Component<MenuBarExtraItemProps>;
+  Section: Component<{ title?: string }>;
+  Submenu: Component<{ title: string; icon?: ImageLike }>;
+  Separator: Component<Record<string, never>>;
+};
+
+export interface ToolDefinition {
+  name: string;
+  title?: string;
+  description?: string;
+  icon?: string;
+  functionalities?: string[];
+}
+
+export type XCastPermission =
+  | 'clipboard.read'
+  | 'clipboard.write'
+  | 'browser.open'
+  | 'files.read';
+
+export interface XCastOAuthProvider {
+  id: string;
+  clientId: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
+  revocationEndpoint?: string;
+  scopes?: string[];
+  api?: { origin: string; pathPrefix: string; methods: string[] }[];
+}

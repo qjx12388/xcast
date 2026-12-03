@@ -11,6 +11,14 @@ use std::path::Path;
 #[cfg(feature = "ai")]
 pub mod ai;
 #[cfg(feature = "ai")]
+pub mod ai_cli_providers;
+#[cfg(feature = "ai")]
+pub mod ai_commands;
+#[cfg(feature = "ai")]
+pub mod ai_workspace;
+#[cfg(feature = "ai")]
+pub mod mcp;
+#[cfg(feature = "ai")]
 pub mod emoji_ai;
 #[cfg(feature = "ai")]
 pub mod ai_history;
@@ -18,23 +26,28 @@ pub mod ai_history;
 pub mod ai_key;
 #[cfg(feature = "ai")]
 pub mod ai_attach;
+#[cfg(feature = "ai")]
+pub mod currency;
 
 mod arguments;
 pub use arguments::{
-    parse_arguments, parse_quicklink_arguments, quicklink_template_probe, render_quicklink_arguments, render_snippet_copy, render_snippet_template, snippet_template_uses_clipboard,
-    snippet_template_uses_clock,
+    expand_nested_snippets_bounded, parse_arguments, parse_quicklink_arguments,
+    quicklink_template_probe, render_quicklink_arguments, render_snippet_copy,
+    render_snippet_template, snippet_template_uses_clipboard, snippet_template_uses_clock,
     substitute_arguments, Argument, BrowserTabSpec, PreparedSnippet, RenderedExpansion,
 };
 mod conversion;
 pub use conversion::{convert_units, format_conversion};
 mod clipboard;
-pub use clipboard::{ClipboardItem, ClipboardSettings};
+pub use clipboard::{ClipboardFilter, ClipboardItem, ClipboardSettings};
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
 mod launcher;
 mod launcher_sync;
 pub use launcher_sync::{LauncherSettings, LauncherSettingsChange};
 mod calculator_history;
+mod calculator_dates;
+pub mod calculator_online;
 mod calculator_money;
 mod calculator_functions;
 mod calculator_bases;
@@ -49,10 +62,32 @@ mod search;
 pub use search::{calculator_entry, SearchIndex};
 mod extension_store;
 mod sharing;
+mod backup;
+pub use backup::{
+    read_backup_file, run_scheduled_backup_if_due, write_backup_file, BackupDocument,
+    BackupLauncherPreference, BackupQuicklinkMeta, BackupScheduleConfig, BackupScheduleFrequency,
+    BackupSelection, BackupSummary,
+};
 mod content;
+pub mod auto_quit;
+pub mod quicklink_library;
 pub mod snippet_json;
 pub mod quicklink_json;
-pub use content::{ContentDocument, ContentMetadata, PendingContentChange, encode_content_document, decode_content_document};
+pub mod notes;
+pub mod focus;
+pub mod games;
+pub mod translator;
+pub mod dictation;
+pub mod enterprise_policy;
+pub mod mobile;
+pub mod script_commands;
+pub mod sync_config;
+pub mod window_layouts;
+pub use sync_config::{SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS};
+pub use content::{
+    decode_content_document, encode_content_document, parse_tags_csv, render_snippet_html,
+    ContentDocument, ContentMetadata, PendingContentChange, SnippetFormat,
+};
 pub use extension_store::{StoreSafety, StoreRestriction,
     extract_store_package, verify_store_index, ContainerPackageManifest, StoreIndex, StorePackageManifest,
     MAX_STORE_ARCHIVE_BYTES,
@@ -216,6 +251,7 @@ impl Store {
         store.init_launcher_sync()?;
         store.init_text_expansion()?;
         store.init_content()?;
+        store.init_notes()?;
         store.init_emoji_preferences()?;
         store.init_sharing()?;
         #[cfg(unix)]
@@ -303,6 +339,7 @@ impl Store {
             }
         }
         tx.execute("DELETE FROM quicklink_metadata WHERE id=?1", [id])?;
+        tx.execute("DELETE FROM note_metadata WHERE id=?1", [id])?;
         tx.execute("DELETE FROM entries WHERE id=?1", [id])?;
         tx.execute("DELETE FROM extension_subtitles WHERE id=?1", [id])?;
         Ok(())
@@ -439,6 +476,18 @@ impl Store {
                 r.get(0)
             })
             .optional()?)
+    }
+
+    pub fn remove_script_folder(&self, folder: &str) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM entries WHERE kind='script_command' AND id IN (SELECT id FROM script_entries WHERE folder=?1)",
+            [folder],
+        )?;
+        tx.execute("DELETE FROM script_entries WHERE folder=?1", [folder])?;
+        tx.execute("DELETE FROM script_folders WHERE path=?1", [folder])?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn update_extension_subtitle(
@@ -656,6 +705,49 @@ impl Store {
             tx.execute("UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1", [])?;
             tx.execute("DELETE FROM sync_cursors", [])?;
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Atomically replace the pinned E2EE key ID during key rotation and mark
+    /// local items pending so revisions re-sync under the rotated snapshot.
+    pub fn rotate_encryption_key_pin(&self, old_key_id: &str, new_key_id: &str) -> Result<()> {
+        if new_key_id.trim().is_empty() || new_key_id == old_key_id {
+            bail!("new encryption key ID must be non-empty and distinct");
+        }
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let current = self.encryption_key_id()?;
+        if current.as_deref() != Some(old_key_id) {
+            bail!("pinned encryption key does not match old key ID");
+        }
+        tx.execute("UPDATE sync_encryption SET key_id=?1 WHERE id=1", [new_key_id])?;
+        tx.execute("UPDATE sync_items SET revision=NULL,pending=1", [])?;
+        tx.execute(
+            "UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1",
+            [],
+        )?;
+        tx.execute("DELETE FROM sync_cursors", [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Clear cloud account binding, E2EE key pin, and sync cursors while keeping
+    /// all local entries, notes, snippets, quicklinks, aliases and favorites intact.
+    pub fn reset_sync_state(&self) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM sync_binding", [])?;
+        tx.execute("DELETE FROM sync_encryption", [])?;
+        tx.execute("DELETE FROM sync_cursors", [])?;
+        tx.execute("UPDATE sync_items SET revision=NULL,pending=1", [])?;
+        tx.execute(
+            "UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO sync_settings (id, enabled) VALUES (1, 0)
+            ON CONFLICT(id) DO UPDATE SET enabled=0",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -1340,5 +1432,36 @@ mod tests {
             store.upsert(&entry).unwrap();
             assert_eq!(store.search(title, 1).unwrap(), vec![entry]);
         }
+    }
+
+    #[test]
+    fn rotate_encryption_pin_and_reset_sync_state_preserve_local_entries() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = Entry {
+            id: "note:local".into(),
+            kind: EntryKind::Note,
+            title: "Local Note".into(),
+            subtitle: "Kept".into(),
+            target: "Body".into(),
+        };
+        store.upsert(&entry).unwrap();
+        store.set_sync_enabled(true).unwrap();
+        store.bind_sync("account-v1:first").unwrap();
+        store.pin_encryption_key("key-old").unwrap();
+        store.set_cursor("notes", 42).unwrap();
+
+        assert!(store.rotate_encryption_key_pin("wrong-key", "key-new").is_err());
+        assert!(store.rotate_encryption_key_pin("key-old", "key-old").is_err());
+        store.rotate_encryption_key_pin("key-old", "key-new").unwrap();
+        assert_eq!(store.encryption_key_id().unwrap().as_deref(), Some("key-new"));
+        assert_eq!(store.cursor("notes").unwrap(), 0);
+        assert_eq!(store.pending(EntryKind::Note).unwrap().len(), 1);
+
+        store.reset_sync_state().unwrap();
+        assert!(!store.sync_enabled().unwrap());
+        assert!(store.encryption_key_id().unwrap().is_none());
+        assert!(store.check_sync_binding("account-v1:second").is_ok());
+        store.bind_sync("account-v1:second").unwrap();
+        assert_eq!(store.list().unwrap(), vec![entry]);
     }
 }

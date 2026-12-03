@@ -348,7 +348,7 @@ fn image_options(source: &str) -> (String, u16, u16, Option<[u8; 4]>) {
 
 pub(crate) fn image_key(source: &str, tint: Option<[u8; 4]>) -> String {
     match tint {
-        Some([red, green, blue, alpha]) if alpha == 0xff => {
+        Some([red, green, blue, 0xff]) => {
             format!("{source}#tint-{red:02x}{green:02x}{blue:02x}")
         }
         Some([red, green, blue, alpha]) => {

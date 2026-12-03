@@ -120,7 +120,7 @@ fn registry() -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
 }
 
 pub(crate) fn connection(url: &str, key: &str, timeout: Duration) -> Result<(reqwest::blocking::Client, reqwest::Url, Vec<u8>)> {
-    let mut url = reqwest::Url::parse(&url).context("invalid store URL")?;
+    let mut url = reqwest::Url::parse(url).context("invalid store URL")?;
     ensure!(
         url.username().is_empty()
             && url.password().is_none()
@@ -245,6 +245,20 @@ pub(crate) fn installed() -> Result<Vec<InstalledPackage>> {
     }
     packages.sort_by(|a, b| a.manifest.name.cmp(&b.manifest.name));
     Ok(packages)
+}
+
+pub(crate) fn installed_manifest_for(directory: &Path) -> Option<StorePackageManifest> {
+    let root = root().ok()?;
+    let managed = root.join("extensions").canonicalize().ok()?;
+    let canonical = directory.canonicalize().ok()?;
+    if canonical.parent()? != managed.as_path() {
+        return None;
+    }
+    let name = canonical.file_name()?.to_str()?;
+    let receipt = root.join("receipts").join(format!("{name}.json"));
+    let manifest: StorePackageManifest = serde_json::from_slice(&fs::read(receipt).ok()?).ok()?;
+    manifest.validate().ok()?;
+    (manifest.name == name).then_some(manifest)
 }
 
 #[derive(Serialize, Deserialize)]

@@ -5,11 +5,60 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SnippetFormat {
+    #[default]
+    Plain,
+    Markdown,
+    Html,
+}
+
+impl SnippetFormat {
+    pub fn is_plain(&self) -> bool {
+        *self == Self::Plain
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Markdown => "markdown",
+            Self::Html => "html",
+        }
+    }
+
+    pub fn parse_str(value: &str) -> Self {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "markdown" => Self::Markdown,
+            "html" => Self::Html,
+            _ => Self::Plain,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Plain => Self::Markdown,
+            Self::Markdown => Self::Html,
+            Self::Html => Self::Plain,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Plain => "Plain Text",
+            Self::Markdown => "Markdown",
+            Self::Html => "HTML",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ContentMetadata {
     pub tags: Vec<String>,
     pub snippet_keyword: String,
+    #[serde(default, skip_serializing_if = "SnippetFormat::is_plain")]
+    pub snippet_format: SnippetFormat,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,7 +108,7 @@ impl From<StrictEntry> for Entry {
     }
 }
 
-fn validate(document: &ContentDocument) -> Result<()> {
+pub(crate) fn validate(document: &ContentDocument) -> Result<()> {
     let m = &document.metadata;
     if !m.tags.is_empty()
         && !matches!(
@@ -85,10 +134,34 @@ fn validate(document: &ContentDocument) -> Result<()> {
         crate::text_expansion::validate_keyword(&m.snippet_keyword, &document.entry.target)
             .context("snippet keyword cannot sync with this body; remove the keyword or correct the expansion body")?;
     }
+    if !m.snippet_format.is_plain() && document.entry.kind != EntryKind::Snippet {
+        bail!("rich snippet formatting requires a snippet");
+    }
     if document.entry.kind == EntryKind::Note && document.entry.target.len() > 1024 * 1024 {
         bail!("note body exceeds 1 MiB");
     }
     Ok(())
+}
+
+pub fn parse_tags_csv(input: &str) -> Result<Vec<String>> {
+    let mut tags = Vec::new();
+    for part in input.split(',') {
+        let tag = part.trim();
+        if tag.is_empty() {
+            continue;
+        }
+        if tag.len() > 128 {
+            bail!("tag exceeds 128 bytes");
+        }
+        if tags.iter().any(|existing: &String| existing == tag) {
+            bail!("duplicate tag: {tag}");
+        }
+        if tags.len() >= 32 {
+            bail!("tags cannot exceed 32 items");
+        }
+        tags.push(tag.to_owned());
+    }
+    Ok(tags)
 }
 
 pub fn encode_content_document(document: &ContentDocument) -> Result<Value> {
@@ -144,6 +217,9 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS delete_deferred_keyword AFTER DELETE ON entries BEGIN DELETE FROM deferred_snippet_keywords WHERE id=OLD.id; END;
             CREATE TRIGGER IF NOT EXISTS remove_non_snippet_deferred_keyword AFTER UPDATE OF kind ON entries WHEN NEW.kind != 'snippet' BEGIN DELETE FROM deferred_snippet_keywords WHERE id=NEW.id; END;
             CREATE TRIGGER IF NOT EXISTS delete_content_tags AFTER DELETE ON entries BEGIN DELETE FROM content_tags WHERE id=OLD.id; END;
+            CREATE TABLE IF NOT EXISTS snippet_formats (id TEXT PRIMARY KEY, format TEXT NOT NULL);
+            CREATE TRIGGER IF NOT EXISTS delete_snippet_format AFTER DELETE ON entries BEGIN DELETE FROM snippet_formats WHERE id=OLD.id; END;
+            CREATE TRIGGER IF NOT EXISTS remove_non_snippet_format AFTER UPDATE OF kind ON entries WHEN NEW.kind != 'snippet' BEGIN DELETE FROM snippet_formats WHERE id=NEW.id; END;
             CREATE TRIGGER IF NOT EXISTS remove_non_content_tags AFTER UPDATE OF kind ON entries WHEN NEW.kind NOT IN ('snippet','quicklink') BEGIN DELETE FROM content_tags WHERE id=NEW.id; END;")?;
         let has_enabled = tx
             .prepare("PRAGMA table_info(deferred_snippet_keywords)")?
@@ -179,6 +255,13 @@ impl Store {
                 r.get(0)
             })
             .optional()?;
+        let snippet_format: Option<String> = if entry.kind == EntryKind::Snippet {
+            self.db
+                .query_row("SELECT format FROM snippet_formats WHERE id=?1", [id], |r| r.get(0))
+                .optional()?
+        } else {
+            None
+        };
         let metadata = ContentMetadata {
             tags: tags
                 .map(|v| serde_json::from_str(&v))
@@ -194,8 +277,34 @@ impl Store {
                 .optional()?
                 .or(self.snippet_keyword(id)?)
                 .unwrap_or_default(),
+            snippet_format: snippet_format
+                .as_deref()
+                .map(SnippetFormat::parse_str)
+                .unwrap_or_default(),
         };
         Ok(Some(ContentDocument { entry, metadata }))
+    }
+
+    pub fn all_content_tags(&self) -> Result<std::collections::HashMap<String, Vec<String>>> {
+        let mut stmt = self.db.prepare("SELECT id, tags FROM content_tags")?;
+        let mut map = std::collections::HashMap::new();
+        for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (id, raw) = row?;
+            let tags: Vec<String> = serde_json::from_str(&raw)?;
+            if !tags.is_empty() {
+                map.insert(id, tags);
+            }
+        }
+        Ok(map)
+    }
+
+    pub fn set_content_tags(&self, id: &str, tags: &[String]) -> Result<()> {
+        let mut doc = self
+            .content_document(id)?
+            .with_context(|| format!("content entry missing: {id}"))?;
+        doc.metadata.tags = tags.to_vec();
+        validate(&doc)?;
+        self.upsert_content_document(&doc)
     }
 
     /// Whether the requested keyword has an active registration. Disabled expansions still have a registration.
@@ -214,6 +323,14 @@ impl Store {
             db.execute("INSERT INTO content_tags(id,tags) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET tags=excluded.tags", params![doc.entry.id, serde_json::to_string(&doc.metadata.tags)?])?;
         }
         if doc.entry.kind == EntryKind::Snippet {
+            if doc.metadata.snippet_format.is_plain() {
+                db.execute("DELETE FROM snippet_formats WHERE id=?1", [&doc.entry.id])?;
+            } else {
+                db.execute(
+                    "INSERT INTO snippet_formats(id,format) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET format=excluded.format",
+                    params![doc.entry.id, doc.metadata.snippet_format.as_str()],
+                )?;
+            }
             let keyword = &doc.metadata.snippet_keyword;
             let collision = defer_collision
                 && !keyword.is_empty()
@@ -249,6 +366,13 @@ impl Store {
                 tx.execute("DELETE FROM content_tags WHERE id=?1", [&doc.entry.id])?;
             } else {
                 tx.execute("INSERT INTO content_tags(id,tags) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET tags=excluded.tags", params![doc.entry.id, serde_json::to_string(&doc.metadata.tags)?])?;
+            }
+            if doc.entry.kind == EntryKind::Snippet {
+                if doc.metadata.snippet_format.is_plain() {
+                    tx.execute("DELETE FROM snippet_formats WHERE id=?1", [&doc.entry.id])?;
+                } else {
+                    tx.execute("INSERT INTO snippet_formats(id,format) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET format=excluded.format", params![doc.entry.id, doc.metadata.snippet_format.as_str()])?;
+                }
             }
         } else {
             Self::apply_content_metadata(&tx, doc, false)?;
@@ -342,6 +466,190 @@ impl Store {
     }
 }
 
+fn escape_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn is_safe_link_url(url: &str) -> bool {
+    let lower = url.trim().to_ascii_lowercase();
+    lower.starts_with("https://") || lower.starts_with("http://") || lower.starts_with("mailto:")
+}
+
+fn render_inline_markdown(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        if rest.starts_with('[') {
+            if let Some(close_bracket) = rest[1..].find(']') {
+                let label = &rest[1..1 + close_bracket];
+                let after_bracket = &rest[1 + close_bracket + 1..];
+                if let Some(after_paren) = after_bracket.strip_prefix('(') {
+                    if let Some(close_paren) = after_paren.find(')') {
+                        let url = after_paren[..close_paren].trim();
+                        if is_safe_link_url(url) {
+                            out.push_str("<a href=\"");
+                            out.push_str(&escape_html(url));
+                            out.push_str("\">");
+                            out.push_str(&escape_html(label));
+                            out.push_str("</a>");
+                        } else {
+                            out.push_str(&escape_html(label));
+                        }
+                        rest = &after_paren[close_paren + 1..];
+                        continue;
+                    }
+                }
+            }
+        }
+        if rest.starts_with("**") {
+            if let Some(end) = rest[2..].find("**") {
+                if end > 0 {
+                    out.push_str("<strong>");
+                    out.push_str(&escape_html(&rest[2..2 + end]));
+                    out.push_str("</strong>");
+                    rest = &rest[2 + end + 2..];
+                    continue;
+                }
+            }
+        }
+        if let Some(stripped) = rest.strip_prefix('`') {
+            if let Some(end) = stripped.find('`') {
+                if end > 0 {
+                    out.push_str("<code>");
+                    out.push_str(&escape_html(&stripped[..end]));
+                    out.push_str("</code>");
+                    rest = &stripped[end + 1..];
+                    continue;
+                }
+            }
+        }
+        if rest.starts_with('*') && !rest.starts_with("**") {
+            if let Some(end) = rest[1..].find('*') {
+                if end > 0 {
+                    out.push_str("<em>");
+                    out.push_str(&escape_html(&rest[1..1 + end]));
+                    out.push_str("</em>");
+                    rest = &rest[1 + end + 1..];
+                    continue;
+                }
+            }
+        }
+        let ch = rest.chars().next().unwrap();
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
+fn sanitize_html(raw: &str) -> String {
+    // Strip executable/embedded elements, inline event handlers, and unsafe URI schemes.
+    let mut result = String::with_capacity(raw.len());
+    let mut i = 0usize;
+    let blocked_blocks = ["script", "style", "iframe", "object", "embed"];
+    let mut skip_until: Option<String> = None;
+
+    while i < raw.len() {
+        let slice = &raw[i..];
+        let lower_prefix: String = slice.chars().take(24).collect::<String>().to_ascii_lowercase();
+        if let Some(end_tag) = &skip_until {
+            if lower_prefix.starts_with(end_tag.as_str()) {
+                if let Some(gt) = slice.find('>') {
+                    i += gt + 1;
+                    skip_until = None;
+                    continue;
+                }
+            }
+            let ch = slice.chars().next().unwrap();
+            i += ch.len_utf8();
+            continue;
+        }
+        if slice.starts_with('<') {
+            if let Some(gt) = slice.find('>') {
+                let tag_inner = &slice[1..gt];
+                let tag_lower = tag_inner.trim_start().to_ascii_lowercase();
+                if let Some(blocked) = blocked_blocks
+                    .iter()
+                    .find(|tag| tag_lower.starts_with(&tag.to_string()) && tag_lower[tag.len()..].chars().next().is_none_or(|c| c.is_whitespace() || c == '/' || c == '>'))
+                {
+                    if !tag_inner.trim_end().ends_with('/') {
+                        skip_until = Some(format!("</{blocked}"));
+                    }
+                    i += gt + 1;
+                    continue;
+                }
+                if blocked_blocks.iter().any(|tag| tag_lower.starts_with(&format!("/{tag}")))
+                    || tag_lower.starts_with("meta")
+                    || tag_lower.starts_with("link")
+                {
+                    i += gt + 1;
+                    continue;
+                }
+                let cleaned_tag = strip_unsafe_tag_attributes(tag_inner);
+                result.push('<');
+                result.push_str(&cleaned_tag);
+                result.push('>');
+                i += gt + 1;
+                continue;
+            }
+        }
+        let ch = slice.chars().next().unwrap();
+        result.push(ch);
+        i += ch.len_utf8();
+    }
+    result
+}
+
+fn strip_unsafe_tag_attributes(tag_inner: &str) -> String {
+    let parts: Vec<&str> = tag_inner.split_whitespace().collect();
+    if parts.is_empty() {
+        return String::new();
+    }
+    let mut kept = vec![parts[0].to_owned()];
+    for part in &parts[1..] {
+        let lower = part.to_ascii_lowercase();
+        if lower.starts_with("on") && lower.contains('=') {
+            continue;
+        }
+        if (lower.starts_with("href=") || lower.starts_with("src="))
+            && (lower.contains("javascript:") || lower.contains("vbscript:") || lower.contains("data:"))
+        {
+            continue;
+        }
+        kept.push((*part).to_owned());
+    }
+    kept.join(" ")
+}
+
+/// Render rich snippet HTML when `format` is Markdown or Html; returns `None` for Plain.
+pub fn render_snippet_html(body: &str, format: SnippetFormat) -> Option<String> {
+    match format {
+        SnippetFormat::Plain => None,
+        SnippetFormat::Markdown => {
+            let lines: Vec<String> = body.lines().map(render_inline_markdown).collect();
+            Some(lines.join("<br>"))
+        }
+        SnippetFormat::Html => Some(sanitize_html(body)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -359,6 +667,7 @@ mod tests {
             metadata: ContentMetadata {
                 tags: vec!["Work".into()],
                 snippet_keyword: keyword.into(),
+                ..Default::default()
             },
         }
     }
@@ -685,5 +994,100 @@ mod tests {
             store.content_document(&imported.entry.id).unwrap(),
             Some(imported)
         );
+    }
+
+    #[test]
+    fn tag_helpers_parse_store_and_enforce_kind_and_limits() {
+        assert_eq!(
+            parse_tags_csv(" dev, rust , , cli ").unwrap(),
+            vec!["dev", "rust", "cli"]
+        );
+        assert!(parse_tags_csv("dup, dup").is_err());
+        assert!(parse_tags_csv(&"a".repeat(129)).is_err());
+        let many = (0..33).map(|i| format!("t{i}")).collect::<Vec<_>>().join(",");
+        assert!(parse_tags_csv(&many).is_err());
+
+        let store = store();
+        store.upsert_content_document(&document("s1", ";s1")).unwrap();
+        let ql = ContentDocument {
+            entry: Entry {
+                id: "q1".into(),
+                kind: EntryKind::Quicklink,
+                title: "Docs".into(),
+                subtitle: "Open Quicklink".into(),
+                target: "https://example.com".into(),
+            },
+            metadata: ContentMetadata::default(),
+        };
+        store.upsert_content_document(&ql).unwrap();
+        store
+            .set_content_tags("s1", &parse_tags_csv("work, template").unwrap())
+            .unwrap();
+        store
+            .set_content_tags("q1", &parse_tags_csv("work, docs").unwrap())
+            .unwrap();
+
+        let all = store.all_content_tags().unwrap();
+        assert_eq!(all.get("s1").unwrap(), &vec!["work".to_owned(), "template".to_owned()]);
+        assert_eq!(all.get("q1").unwrap(), &vec!["work".to_owned(), "docs".to_owned()]);
+
+        store.set_content_tags("s1", &[]).unwrap();
+        assert!(!store.all_content_tags().unwrap().contains_key("s1"));
+
+        let note = ContentDocument {
+            entry: Entry {
+                id: "n1".into(),
+                kind: EntryKind::Note,
+                title: "Note".into(),
+                subtitle: "Open Note".into(),
+                target: "hello".into(),
+            },
+            metadata: ContentMetadata::default(),
+        };
+        store.upsert_content_document(&note).unwrap();
+        assert!(store.set_content_tags("n1", &["bad".into()]).is_err());
+    }
+
+    #[test]
+    fn rich_snippet_html_sanitizes_xss_and_preserves_metadata_backward_compatibility() {
+        let store = store();
+        let mut md = document("rich-md", ";richmd");
+        md.entry.target = "Hello **world** *team* `code` [docs](https://example.com) [bad](javascript:alert(1))".into();
+        md.metadata.snippet_format = SnippetFormat::Markdown;
+        store.upsert_content_document(&md).unwrap();
+
+        let reloaded = store.content_document("rich-md").unwrap().unwrap();
+        assert_eq!(reloaded.metadata.snippet_format, SnippetFormat::Markdown);
+        let html = render_snippet_html(&reloaded.entry.target, reloaded.metadata.snippet_format).unwrap();
+        assert!(html.contains("<strong>world</strong>"));
+        assert!(html.contains("<em>team</em>"));
+        assert!(html.contains("<code>code</code>"));
+        assert!(html.contains("<a href=\"https://example.com\">docs</a>"));
+        assert!(!html.contains("javascript:"));
+
+        // Plain format omits snippet_format on JSON wire for backward compatibility.
+        let mut plain = document("plain-wire", ";pw");
+        plain.metadata.snippet_format = SnippetFormat::Plain;
+        let wire = encode_content_document(&plain).unwrap();
+        assert!(wire["metadata"].get("snippet_format").is_none());
+
+        // Legacy payload without snippet_format decodes cleanly as Plain.
+        let legacy_json = json!({
+            "version": 2,
+            "entry": { "id": "p2", "kind": "snippet", "title": "T", "subtitle": "", "target": "hi" },
+            "metadata": { "tags": ["work"], "snippet_keyword": ";p2" }
+        });
+        assert_eq!(
+            decode_content_document(legacy_json).unwrap().metadata.snippet_format,
+            SnippetFormat::Plain
+        );
+
+        let unsafe_html = r#"<p onclick="alert(1)">Hello</p><script>evil()</script><a href="javascript:steal()">x</a><a href="https://safe.test">y</a>"#;
+        let sanitized = render_snippet_html(unsafe_html, SnippetFormat::Html).unwrap();
+        assert!(!sanitized.contains("<script"));
+        assert!(!sanitized.contains("onclick"));
+        assert!(!sanitized.contains("javascript:"));
+        assert!(sanitized.contains("https://safe.test"));
+        assert_eq!(render_snippet_html("plain", SnippetFormat::Plain), None);
     }
 }

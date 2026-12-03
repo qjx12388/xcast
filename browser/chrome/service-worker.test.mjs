@@ -8,6 +8,7 @@ const source = readFileSync(new URL('./service-worker.js', import.meta.url), 'ut
 function fixture() {
   const injections = [];
   const queries = [];
+  const removed = [];
   const ports = [];
   const timers = [];
   const calls = { bodyReads: 0 };
@@ -40,6 +41,7 @@ function fixture() {
     tabs: {
       query: async options => { queries.push(options); return [{ id: queries.length === 1 ? 7 : 8 }]; },
       get: async id => ({ id }),
+      remove: async id => { removed.push(id); },
     },
     scripting: { executeScript: async options => {
       injections.push(options);
@@ -49,7 +51,7 @@ function fixture() {
   };
   context = vm.createContext({ chrome, document, Node: { TEXT_NODE: 3, ELEMENT_NODE: 1 }, TextEncoder, setTimeout: callback => timers.push(callback) });
   vm.runInContext(source, context);
-  return { context, injections, queries, ports, timers, calls };
+  return { context, injections, queries, removed, ports, timers, calls };
 }
 
 test('single content extraction keeps its default and uses serializable arguments', async () => {
@@ -113,4 +115,72 @@ test('a response from a disconnected port cannot be sent to its replacement', as
   await pending;
   assert.equal(f.ports[0].messages.length, 0);
   assert.equal(f.ports[1].messages.length, 0);
+});
+
+test('close_tab removes valid tabId and rejects invalid inputs', async () => {
+  const f = fixture();
+  await f.ports[0].message({ id: 'close-ok', method: 'close_tab', options: { tabId: 7 } });
+  assert.deepEqual(f.removed, [7]);
+  assert.equal(f.ports[0].messages[0].ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.ports[0].messages[0].value)), { closed: true, tabId: 7 });
+
+  for (const [idx, bad] of [{}, { tabId: -1 }, { tabId: '7' }, { tabId: null }].entries()) {
+    await f.ports[0].message({ id: `close-bad-${idx}`, method: 'close_tab', options: bad });
+    const msg = f.ports[0].messages[idx + 1];
+    assert.equal(msg.ok, false);
+    assert.match(msg.error, /tabId|invalid close_tab/);
+  }
+});
+
+test('open_tab, focus_tab, search_history, and search_bookmarks validate permissions and URLs', async () => {
+  const f = fixture();
+  const created = [];
+  const updated = [];
+  const focusedWindows = [];
+  f.context.URL = URL;
+  f.context.chrome.tabs.create = async opts => {
+    created.push(opts);
+    return { id: 42, url: opts.url, title: 'New Tab' };
+  };
+  f.context.chrome.tabs.get = async id => ({ id, windowId: 9 });
+  f.context.chrome.tabs.update = async (id, opts) => {
+    updated.push({ id, opts });
+    return { id };
+  };
+  f.context.chrome.windows = {
+    update: async (id, opts) => { focusedWindows.push({ id, opts }); },
+  };
+
+  await f.ports[0].message({ id: 'open-bad', method: 'open_tab', options: { url: 'javascript:alert(1)' } });
+  assert.equal(f.ports[0].messages[0].ok, false);
+  await f.ports[0].message({ id: 'open-ok', method: 'open_tab', options: { url: 'https://example.org/docs', active: false } });
+  assert.equal(f.ports[0].messages[1].ok, true);
+  assert.equal(created[0].url, 'https://example.org/docs');
+  assert.equal(created[0].active, false);
+
+  await f.ports[0].message({ id: 'focus-ok', method: 'focus_tab', options: { tabId: 42 } });
+  assert.equal(f.ports[0].messages[2].ok, true);
+  assert.deepEqual(JSON.parse(JSON.stringify(updated[0])), { id: 42, opts: { active: true } });
+  assert.deepEqual(JSON.parse(JSON.stringify(focusedWindows[0])), { id: 9, opts: { focused: true } });
+
+  // History / bookmarks unavailable without optional permission
+  await f.ports[0].message({ id: 'hist-denied', method: 'search_history', options: { text: 'rust' } });
+  assert.equal(f.ports[0].messages[3].ok, false);
+  await f.ports[0].message({ id: 'bm-denied', method: 'search_bookmarks', options: { query: 'rust' } });
+  assert.equal(f.ports[0].messages[4].ok, false);
+
+  // Grant mocks and query bounded results
+  f.context.chrome.permissions = { contains: async () => true };
+  f.context.chrome.history = {
+    search: async () => [{ url: 'https://rust-lang.org', title: 'Rust', lastVisitTime: 1000, visitCount: 3 }],
+  };
+  f.context.chrome.bookmarks = {
+    search: async () => [{ id: 'b1', title: 'Book', url: 'https://doc.rust-lang.org', dateAdded: 500 }],
+  };
+  await f.ports[0].message({ id: 'hist-ok', method: 'search_history', options: { text: 'rust', maxResults: 5 } });
+  assert.equal(f.ports[0].messages[5].ok, true);
+  assert.equal(f.ports[0].messages[5].value[0].url, 'https://rust-lang.org');
+  await f.ports[0].message({ id: 'bm-ok', method: 'search_bookmarks', options: { query: 'rust', maxResults: 5 } });
+  assert.equal(f.ports[0].messages[6].ok, true);
+  assert.equal(f.ports[0].messages[6].value[0].title, 'Book');
 });

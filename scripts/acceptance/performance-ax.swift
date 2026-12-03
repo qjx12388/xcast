@@ -21,6 +21,9 @@ func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
     guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
     return value
 }
+func boolAttribute(_ app: AXUIElement, _ key: String) -> Bool {
+    (attribute(app, key) as? Bool) ?? false
+}
 func find(_ app: AXUIElement, _ value: String, idOnly: Bool = false) -> AXUIElement? {
     func walk(_ node: AXUIElement, _ depth: Int) -> AXUIElement? {
         guard depth < 30 else { return nil }
@@ -58,8 +61,44 @@ func setInput(_ app: AXUIElement, _ text: String) throws {
     }
 }
 
+func parseCpuMilliseconds(_ raw: String) -> Double? {
+    let parts = raw.split(separator: ":")
+    if parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) {
+        return (minutes * 60.0 + seconds) * 1000.0
+    }
+    if parts.count == 3, let hours = Double(parts[0]), let minutes = Double(parts[1]), let seconds = Double(parts[2]) {
+        return (hours * 3600.0 + minutes * 60.0 + seconds) * 1000.0
+    }
+    return nil
+}
+func sampleProcessMetrics(_ pid: Int32) throws -> (rssKib: Int, cpuMs: Double) {
+    let ps = Process()
+    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+    ps.arguments = ["-o", "rss=,cputime=", "-p", String(pid)]
+    let out = Pipe()
+    ps.standardOutput = out
+    ps.standardError = FileHandle.nullDevice
+    try ps.run()
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    ps.waitUntilExit()
+    guard ps.terminationStatus == 0,
+          let text = String(data: data, encoding: .utf8) else {
+        throw NSError(domain: "ps failed for pid \(pid)", code: 1)
+    }
+    let fields = text.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard fields.count == 2,
+          let rssKib = Int(fields[0]),
+          let cpuMs = parseCpuMilliseconds(fields[1]) else {
+        throw NSError(domain: "unexpected ps output: \(text)", code: 1)
+    }
+    return (rssKib, cpuMs)
+}
+
 var startup: [Double] = []
 var search: [Double] = []
+var warmActivation: [Double] = []
+var rssKib: [Int] = []
+var cpuMs: [Double] = []
 do {
     for _ in 0..<samples {
         guard unlocked() else { throw NSError(domain: "screen locked", code: 1) }
@@ -83,8 +122,9 @@ do {
         guard let running = NSRunningApplication(processIdentifier: process.processIdentifier) else {
             throw NSError(domain: "application is unavailable", code: 1)
         }
-        running.activate(options: [.activateIgnoringOtherApps])
-        try wait(process, stage: "focus") { NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier }
+        running.activate()
+        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        try wait(process, stage: "focus") { boolAttribute(app, kAXFrontmostAttribute) }
         try setInput(app, "XCast benchmark unmatched neutral 9845372")
         try wait(process, stage: "clear results") { find(app, args[4]) == nil && find(app, args[5]) == nil }
         for query in args[4...5] {
@@ -94,9 +134,31 @@ do {
             try wait(process, stage: "search result") { find(app, query) != nil }
             search.append(milliseconds(began))
         }
+        for _ in 0..<3 {
+            AXUIElementSetAttributeValue(app, kAXHiddenAttribute as CFString, kCFBooleanTrue)
+            try wait(process, stage: "warm hide", seconds: 5) { boolAttribute(app, kAXHiddenAttribute) }
+            let began = ProcessInfo.processInfo.systemUptime
+            running.activate()
+            AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            try wait(process, stage: "warm activation", seconds: 10) {
+                boolAttribute(app, kAXFrontmostAttribute)
+                    && !boolAttribute(app, kAXHiddenAttribute)
+                    && find(app, "input", idOnly: true) != nil
+            }
+            warmActivation.append(milliseconds(began))
+        }
+        let metrics = try sampleProcessMetrics(process.processIdentifier)
+        rssKib.append(metrics.rssKib)
+        cpuMs.append(metrics.cpuMs)
     }
-    assert(startup.count == samples && search.count == samples * 2)
-    let result = try JSONSerialization.data(withJSONObject: ["startup_ms": startup, "search_ms": search])
+    assert(startup.count == samples && search.count == samples * 2 && warmActivation.count == samples * 3 && rssKib.count == samples && cpuMs.count == samples)
+    let result = try JSONSerialization.data(withJSONObject: [
+        "startup_ms": startup,
+        "search_ms": search,
+        "warm_activation_ms": warmActivation,
+        "rss_kib": rssKib,
+        "cpu_ms": cpuMs,
+    ])
     print(String(decoding: result, as: UTF8.self))
 } catch {
     fputs("\(error)\n", stderr)

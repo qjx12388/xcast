@@ -143,6 +143,7 @@ impl Store {
                 metadata: ContentMetadata {
                     tags: Vec::new(),
                     snippet_keyword: item.keyword.clone().unwrap_or_default(),
+                    ..Default::default()
                 },
             };
             Self::upsert_entry(&tx, &doc.entry)?;
@@ -299,6 +300,7 @@ mod tests {
                 metadata: ContentMetadata {
                     tags: vec!["tag".into()],
                     snippet_keyword: String::new(),
+                    ..Default::default()
                 },
             })
             .unwrap();
