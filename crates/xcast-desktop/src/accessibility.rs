@@ -408,7 +408,9 @@ impl Launcher {
         } else {
             match &self.mode {
                 Mode::Search | Mode::FileSearch | Mode::EmojiSearch => {
-                    for (index, entry) in self.entries.iter().enumerate() {
+                    let visible = self.visible_entry_range();
+                    for (offset, entry) in self.entries[visible.clone()].iter().enumerate() {
+                        let index = visible.start + offset;
                         let id = format!("entry:{}", entry.id);
                         let subtitle = crate::i18n::entry_subtitle(entry);
                         let description = if matches!(self.mode, Mode::EmojiSearch) && self.emoji_preferences.favorites.contains(&entry.target) { format!("{} · {}", subtitle, crate::i18n::text("Pinned")) } else { subtitle };

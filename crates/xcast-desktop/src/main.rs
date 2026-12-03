@@ -1447,6 +1447,16 @@ fn resolve_extension_icon(root: &Path, source: &str) -> Option<String> {
 }
 
 
+const VISIBLE_ENTRY_WINDOW: usize = 200;
+
+fn visible_entry_range(total: usize, selected: usize, limit: usize) -> std::ops::Range<usize> {
+    if total <= limit || limit == 0 {
+        return 0..total;
+    }
+    let start = selected.saturating_sub(limit / 2).min(total - limit);
+    start..(start + limit)
+}
+
 fn resolve_quicklink_icon(source: Option<&str>) -> Option<String> {
     let source = source?;
     if !source.ends_with("-16")
@@ -1456,11 +1466,26 @@ fn resolve_quicklink_icon(source: Option<&str>) -> Option<String> {
     {
         return None;
     }
-    let builtin = extension::bridge_root().join("icons");
-    let path = builtin.join(format!("{source}.svg")).canonicalize().ok()?;
-    let allowed = builtin.canonicalize().ok()?;
-    path.starts_with(allowed)
-        .then(|| path.to_string_lossy().into_owned())
+    static BUILTIN_ICON_DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<String, Option<String>>>> =
+        std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(cached) = cache.lock().unwrap().get(source) {
+        return cached.clone();
+    }
+    let resolved = BUILTIN_ICON_DIR
+        .get_or_init(|| extension::bridge_root().join("icons").canonicalize().ok())
+        .as_ref()
+        .and_then(|allowed| {
+            let path = allowed.join(format!("{source}.svg")).canonicalize().ok()?;
+            path.starts_with(allowed)
+                .then(|| path.to_string_lossy().into_owned())
+        });
+    cache
+        .lock()
+        .unwrap()
+        .insert(source.to_owned(), resolved.clone());
+    resolved
 }
 
 fn prepare_extension_icons(
@@ -2267,6 +2292,17 @@ mod action_tests {
         assert!(super::parse_automation_schedule("daily", "25:00", 1_000).is_err());
         assert!(super::parse_automation_schedule("once", "+0m", 1_000).is_err());
         assert_eq!(super::truncate_summary("  hello   world  ", 7), "hello w…");
+    }
+
+    #[test]
+    fn visible_entry_range_windows_large_lists_without_panicking() {
+        assert_eq!(super::visible_entry_range(0, 0, 200), 0..0);
+        assert_eq!(super::visible_entry_range(50, 20, 200), 0..50);
+        assert_eq!(super::visible_entry_range(500, 0, 200), 0..200);
+        assert_eq!(super::visible_entry_range(500, 50, 200), 0..200);
+        assert_eq!(super::visible_entry_range(500, 250, 200), 150..350);
+        assert_eq!(super::visible_entry_range(500, 499, 200), 300..500);
+        assert_eq!(super::visible_entry_range(500, 9999, 200), 300..500);
     }
 
     #[test]
@@ -4646,7 +4682,7 @@ impl Launcher {
                 usage.favorite = favorite;
                 self.refresh();
                 self.selected = self.entries.iter().position(|item| item.id == entry.id).unwrap_or(0);
-                self.results_scroll.scroll_to_item(self.selected);
+                self.scroll_selected_entry_into_view();
             }
             "copy_emoji" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::Copy, None, cx)?,
             "copy_unicode" if matches!(self.mode, Mode::EmojiSearch) => self.emoji_action(EmojiAction::CopyUnicode, None, cx)?,
@@ -4706,7 +4742,7 @@ impl Launcher {
                     self.selected = selected_id
                         .and_then(|id| self.entries.iter().position(|item| item.id == id))
                         .unwrap_or(0);
-                    self.results_scroll.scroll_to_item(self.selected);
+                    self.scroll_selected_entry_into_view();
                 }
             }
             "copy_name" if matches!(self.mode, Mode::FileSearch) => {
@@ -7165,7 +7201,7 @@ impl Launcher {
                                         .and_then(|id| entries.iter().position(|entry| entry.id == id))
                                         .unwrap_or(0);
                                     launcher.entries = entries;
-                                    launcher.results_scroll.scroll_to_item(launcher.selected);
+                                    launcher.scroll_selected_entry_into_view();
                                 }
                                 Err(error) => launcher.status = Some(crate::i18n::text(&format!("File search failed: {error}"))),
                             }
@@ -7263,8 +7299,24 @@ impl Launcher {
         .detach();
     }
 
+    pub(crate) fn visible_entry_range(&self) -> std::ops::Range<usize> {
+        if matches!(self.mode, Mode::Search | Mode::FileSearch) {
+            visible_entry_range(self.entries.len(), self.selected, VISIBLE_ENTRY_WINDOW)
+        } else {
+            0..self.entries.len()
+        }
+    }
+
+    fn scroll_selected_entry_into_view(&self) {
+        let range = self.visible_entry_range();
+        self.results_scroll
+            .scroll_to_item(self.selected.saturating_sub(range.start));
+    }
+
     fn request_entry_icons(&mut self, cx: &mut Context<Self>) {
-        let paths = self.entries.iter()
+        let range = self.visible_entry_range();
+        let paths = self.entries[range]
+            .iter()
             .filter(|entry| matches!(entry.kind, EntryKind::Application | EntryKind::File))
             .map(|entry| entry.target.clone())
             .filter(|path| !self.entry_icons.contains_key(path))
@@ -7281,17 +7333,31 @@ impl Launcher {
             }
         });
         cx.spawn(async move |this, cx| loop {
-            match rx.try_recv() {
-                Ok((path, icon)) => {
-                    let _ = this.update(cx, |launcher, cx| {
-                        launcher.entry_icon_pending.remove(&path);
-                        launcher.entry_icons.insert(path, icon);
-                        cx.notify();
-                    });
+            let mut batch = Vec::new();
+            let disconnected = loop {
+                match rx.try_recv() {
+                    Ok(item) => batch.push(item),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break false,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => break true,
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => { Timer::after(Duration::from_millis(30)).await; },
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => break,
+            };
+            if !batch.is_empty() {
+                let _ = this.update(cx, |launcher, cx| {
+                    let mut changed = false;
+                    for (path, icon) in batch {
+                        launcher.entry_icon_pending.remove(&path);
+                        changed |= icon.is_some();
+                        launcher.entry_icons.insert(path, icon);
+                    }
+                    if changed {
+                        cx.notify();
+                    }
+                });
             }
+            if disconnected {
+                break;
+            }
+            Timer::after(Duration::from_millis(30)).await;
         }).detach();
     }
 
@@ -7732,7 +7798,9 @@ impl Launcher {
     fn notify_item_selection(&mut self) {
         if matches!(self.mode, Mode::EmojiSearch) {
             self.results_scroll.scroll_to_item(emoji_grid_scroll_index(self.selected, self.emoji_local_count, usize::from(self.emoji_preferences.grid_columns), self.emoji_ai_mode));
-        } else if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::ClipboardHistory) {
+        } else if matches!(self.mode, Mode::Search | Mode::FileSearch) {
+            self.scroll_selected_entry_into_view();
+        } else if matches!(self.mode, Mode::ClipboardHistory) {
             self.results_scroll.scroll_to_item(self.selected);
         }
         if let Mode::ExtensionView { view, .. } = &self.mode {
@@ -8172,7 +8240,7 @@ impl Launcher {
         self.query = query;
         self.refresh();
         self.selected = selected.and_then(|id| self.entries.iter().position(|entry| entry.id == id)).unwrap_or(0);
-        self.results_scroll.scroll_to_item(self.selected);
+        self.scroll_selected_entry_into_view();
     }
 
     fn navigate_back(&mut self, cx: &mut Context<Self>) {
@@ -16494,7 +16562,7 @@ impl Launcher {
         self.refresh();
         self.reconcile_command_shortcuts();
         self.selected = launcher_search::selection_after_refresh(&self.entries, selected_id.as_deref(), previous);
-        self.results_scroll.scroll_to_item(self.selected);
+        self.scroll_selected_entry_into_view();
     }
 
     fn reconcile_command_shortcuts(&mut self) {
@@ -18582,65 +18650,72 @@ impl Render for Launcher {
         if matches!(self.mode, Mode::Search | Mode::FileSearch) {
             self.request_entry_icons(cx);
         }
-        let rows = self.entries.iter().enumerate()
-            .filter(|_| matches!(self.mode, Mode::Search | Mode::FileSearch))
-            .map(|(index, entry)| {
-                let selected = index == self.selected;
-                let (symbol, kind) = if matches!(self.mode, Mode::EmojiSearch) { ("text-16", "Emoji or Symbol") } else { match entry.kind {
-                    EntryKind::Application => ("app-window-16", "Application"),
-                    EntryKind::Quicklink => ("link-16", "Quicklink"),
-                    EntryKind::Snippet => ("text-16", "Snippet"),
-                    EntryKind::Note => ("pencil-16", "Note"),
-                    EntryKind::Command => ("terminal-16", "Command"),
-                    EntryKind::Extension => ("box-16", "Extension"),
-                    EntryKind::Calculator => ("calculator-16", "Calculator"),
-                    EntryKind::File => ("text-16", "File"),
-                    EntryKind::ScriptCommand => ("code-16", "Script"),
-                }};
-                let icon = self.entry_icons.get(&entry.target).cloned().flatten()
-                    .or_else(|| (entry.kind == EntryKind::Quicklink)
-                        .then(|| self.store.quicklink_metadata(&entry.id).ok().flatten())
-                        .flatten().and_then(|(icon, _)| resolve_quicklink_icon(icon.as_deref())))
-                    .or_else(|| resolve_quicklink_icon(Some(symbol)));
-                let section = launcher_section(entry, &self.launcher_usage);
-                let show_section = matches!(self.mode, Mode::Search) && self.query.trim().is_empty()
-                    && (index == 0 || launcher_section(&self.entries[index - 1], &self.launcher_usage) != section);
-                div().flex_shrink_0().when(show_section, |row| row.child(
-                    div().px_4().pt_3().pb_1().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(colors.muted).child(i18n::text(section))))
-                .child(div().id(("launcher-entry", index)).relative()
-                    .child(accessibility::frame(format!("entry:{}", entry.id)))
-                    .flex().items_center().gap_3().mx_2().px_3().h(px(40.)).flex_shrink_0()
-                    .rounded(px(9.)).text_size(px(13.))
-                    .tooltip({ let label = format!("{}\n{}", i18n::entry_title(entry), i18n::entry_subtitle(entry)); move |_, cx| cx.new(|_| ExtensionTooltip(label.clone())).into() })
-                    .when(selected, |row| row.bg(colors.surface))
-                    .hover(|row| row.bg(colors.hover))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                        this.selected = index;
-                        cx.notify();
-                    }))
-                    .when(matches!(self.mode, Mode::EmojiSearch), |row| row.child(div().w(px(26.)).text_size(px(20.)).child(entry.target.clone())))
-                    .when_some(icon.filter(|_| !matches!(self.mode, Mode::EmojiSearch)), |row, path| row.child(themed_icon(path, colors).size(px(22.)).flex_shrink_0()))
-                    .child(div().min_w_0().flex_1().flex().items_center().gap_2()
-                        .child(div().min_w_0().overflow_hidden().text_ellipsis()
-                            .font_weight(gpui::FontWeight::MEDIUM).child(i18n::entry_title(entry)))
-                        .when(!entry.subtitle.is_empty() && entry.subtitle != kind, |row| row.child(
-                            div().min_w_0().overflow_hidden().text_ellipsis().text_color(colors.muted)
-                                .child(i18n::entry_subtitle(entry)))))
-                    .when_some(self.content_tags.get(&entry.id).filter(|tags| !tags.is_empty()), |row, tags| {
-                        let summary = tags.iter().take(3).map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" ");
-                        let extra = tags.len().saturating_sub(3);
-                        let label = if extra > 0 { format!("{summary} +{extra}") } else { summary };
-                        row.child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().px_1().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
-                    })
-                    .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.alias.is_empty()), |row, pref| row.child(
-                        div().max_w(px(88.)).overflow_hidden().text_ellipsis().text_size(px(12.)).text_color(colors.muted).child(pref.alias.clone())))
-                    .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
-                        div().max_w(px(150.)).overflow_hidden().text_ellipsis().text_size(px(11.)).text_color(colors.muted).child(pref.hotkey.clone())))
-                    .when((matches!(self.mode, Mode::EmojiSearch) && self.emoji_preferences.favorites.contains(&entry.target)) || self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
-                        div().text_color(colors.muted).text_size(px(12.)).child("★")))
-                    .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
-            }).collect::<Vec<_>>();
+        let visible_range = self.visible_entry_range();
+        let rows = if matches!(self.mode, Mode::Search | Mode::FileSearch) {
+            self.entries[visible_range.clone()]
+                .iter()
+                .enumerate()
+                .map(|(offset, entry)| {
+                    let index = visible_range.start + offset;
+                    let selected = index == self.selected;
+                    let (symbol, kind) = match entry.kind {
+                        EntryKind::Application => ("app-window-16", "Application"),
+                        EntryKind::Quicklink => ("link-16", "Quicklink"),
+                        EntryKind::Snippet => ("text-16", "Snippet"),
+                        EntryKind::Note => ("pencil-16", "Note"),
+                        EntryKind::Command => ("terminal-16", "Command"),
+                        EntryKind::Extension => ("box-16", "Extension"),
+                        EntryKind::Calculator => ("calculator-16", "Calculator"),
+                        EntryKind::File => ("text-16", "File"),
+                        EntryKind::ScriptCommand => ("code-16", "Script"),
+                    };
+                    let icon = self.entry_icons.get(&entry.target).cloned().flatten()
+                        .or_else(|| (entry.kind == EntryKind::Quicklink)
+                            .then(|| self.store.quicklink_metadata(&entry.id).ok().flatten())
+                            .flatten().and_then(|(icon, _)| resolve_quicklink_icon(icon.as_deref())))
+                        .or_else(|| resolve_quicklink_icon(Some(symbol)));
+                    let section = launcher_section(entry, &self.launcher_usage);
+                    let show_section = matches!(self.mode, Mode::Search) && self.query.trim().is_empty()
+                        && (index == visible_range.start || launcher_section(&self.entries[index - 1], &self.launcher_usage) != section);
+                    div().flex_shrink_0().when(show_section, |row| row.child(
+                        div().px_4().pt_3().pb_1().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(colors.muted).child(i18n::text(section))))
+                    .child(div().id(("launcher-entry", index)).relative()
+                        .child(accessibility::frame(format!("entry:{}", entry.id)))
+                        .flex().items_center().gap_3().mx_2().px_3().h(px(40.)).flex_shrink_0()
+                        .rounded(px(9.)).text_size(px(13.))
+                        .tooltip({ let label = format!("{}\n{}", i18n::entry_title(entry), i18n::entry_subtitle(entry)); move |_, cx| cx.new(|_| ExtensionTooltip(label.clone())).into() })
+                        .when(selected, |row| row.bg(colors.surface))
+                        .hover(|row| row.bg(colors.hover))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                            this.selected = index;
+                            cx.notify();
+                        }))
+                        .when_some(icon, |row, path| row.child(themed_icon(path, colors).size(px(22.)).flex_shrink_0()))
+                        .child(div().min_w_0().flex_1().flex().items_center().gap_2()
+                            .child(div().min_w_0().overflow_hidden().text_ellipsis()
+                                .font_weight(gpui::FontWeight::MEDIUM).child(i18n::entry_title(entry)))
+                            .when(!entry.subtitle.is_empty() && entry.subtitle != kind, |row| row.child(
+                                div().min_w_0().overflow_hidden().text_ellipsis().text_color(colors.muted)
+                                    .child(i18n::entry_subtitle(entry)))))
+                        .when_some(self.content_tags.get(&entry.id).filter(|tags| !tags.is_empty()), |row, tags| {
+                            let summary = tags.iter().take(3).map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" ");
+                            let extra = tags.len().saturating_sub(3);
+                            let label = if extra > 0 { format!("{summary} +{extra}") } else { summary };
+                            row.child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().px_1().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
+                        })
+                        .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.alias.is_empty()), |row, pref| row.child(
+                            div().max_w(px(88.)).overflow_hidden().text_ellipsis().text_size(px(12.)).text_color(colors.muted).child(pref.alias.clone())))
+                        .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
+                            div().max_w(px(150.)).overflow_hidden().text_ellipsis().text_size(px(11.)).text_color(colors.muted).child(pref.hotkey.clone())))
+                        .when(self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
+                            div().text_color(colors.muted).text_size(px(12.)).child("★")))
+                        .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let emoji_rows = if matches!(self.mode, Mode::EmojiSearch) {
             let columns = usize::from(self.emoji_preferences.grid_columns);
             let mut rows = Vec::new();
