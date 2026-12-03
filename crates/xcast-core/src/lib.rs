@@ -69,16 +69,17 @@ pub use backup::{
     BackupSelection, BackupSummary,
 };
 mod content;
+pub mod auto_quit;
 pub mod quicklink_library;
 pub mod snippet_json;
 pub mod quicklink_json;
-pub mod auto_quit;
 pub mod notes;
 pub mod focus;
 pub mod games;
 pub mod translator;
 pub mod dictation;
 pub mod enterprise_policy;
+pub mod mobile;
 pub mod script_commands;
 pub mod sync_config;
 pub mod window_layouts;
