@@ -7,14 +7,19 @@ build_profile=debug
 build_flags=(--profile dev)
 production=false
 standalone=false
+runtime_shaders=false
 for option in "$@"; do
 case "$option" in
   --release) build_profile=release; build_flags=(--release) ;;
   --standalone) standalone=true ;;
+  --runtime-shaders) runtime_shaders=true ;;
   --production) production=true; standalone=true; build_profile=release; build_flags=(--release) ;;
-  *) echo 'Usage: scripts/bundle-macos.sh [--release] [--standalone] [--production]' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/bundle-macos.sh [--release] [--standalone] [--runtime-shaders] [--production]' >&2; exit 2 ;;
 esac
 done
+if $runtime_shaders; then
+  build_flags+=(--features gpui/runtime_shaders)
+fi
 if [[ "$(uname -s)" != Darwin ]]; then
   echo 'The desktop bundle requires macOS.' >&2
   exit 1
