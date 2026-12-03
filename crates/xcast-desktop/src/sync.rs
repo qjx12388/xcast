@@ -198,6 +198,27 @@ fn synchronize_with_categories(
     categories: &SyncCategorySettings,
     data_dir: &Path,
 ) -> Result<()> {
+    synchronize_with_categories_and_key_loader(
+        store,
+        base,
+        token,
+        categories,
+        data_dir,
+        load_or_recover_key,
+    )
+}
+
+fn synchronize_with_categories_and_key_loader<F>(
+    store: &Store,
+    base: &Url,
+    token: &str,
+    categories: &SyncCategorySettings,
+    data_dir: &Path,
+    load_key: F,
+) -> Result<()>
+where
+    F: FnOnce(&str, &str, &str, &Value) -> Result<(Key, bool)>,
+{
     if let Some(managed) = xcast_core::enterprise_policy::load_effective_managed_policy()? {
         managed.enforce_sync(true, categories, xcast_core::enterprise_policy::unix_now())?;
     }
@@ -244,11 +265,12 @@ fn synchronize_with_categories(
                 .verifier
                 .as_ref()
                 .context("encryption verifier missing")?;
-            let (key, recovered) = load_or_recover_key(&scope, &account, &id, verifier)?;
+            let (key, recovered) = load_key(&scope, &account, &id, verifier)?;
             if recovered {
                 match store.encryption_key_id()? {
                     Some(old_pin) if old_pin != id => {
                         store.rotate_encryption_key_pin(&old_pin, &id)?;
+                        let _ = fs::remove_file(extended_state_path(data_dir));
                     }
                     _ => store.pin_encryption_key(&id)?,
                 }
@@ -1212,6 +1234,70 @@ fn decode_item(
     }
 }
 
+fn verify_or_recover_encryption_pin<F>(
+    store: &Store,
+    config: &Encryption,
+    data_dir: &Path,
+    recover_key: F,
+) -> Result<()>
+where
+    F: FnOnce(&str, &Value) -> Result<(Key, bool)>,
+{
+    if let Some(pin) = store.encryption_key_id()? {
+        if config.key_id.as_deref() != Some(&pin) {
+            let mut recovered = false;
+            if let (Some(id), Some(verifier)) = (config.key_id.as_deref(), config.verifier.as_ref())
+            {
+                if let Ok((key, true)) = recover_key(id, verifier) {
+                    store.rotate_encryption_key_pin(&pin, &key.id())?;
+                    let _ = fs::remove_file(extended_state_path(data_dir));
+                    recovered = true;
+                }
+            }
+            if !recovered {
+                bail!("server encryption configuration changed; local data retained");
+            }
+        }
+    }
+    Ok(())
+}
+
+fn import_recovery_key<F>(
+    store: &Store,
+    account: &str,
+    config: &Encryption,
+    recovery: &str,
+    data_dir: &Path,
+    store_key: F,
+) -> Result<()>
+where
+    F: FnOnce(&Key) -> Result<()>,
+{
+    let key = Key::parse(recovery)?;
+    if config.key_id.as_deref() != Some(&key.id()) {
+        bail!("recovery key does not match this account");
+    }
+    key.verify(
+        account,
+        config.verifier.as_ref().context("verifier missing")?,
+    )?;
+    store_key(&key)?;
+    match store.encryption_key_id()? {
+        Some(old_pin) if old_pin != key.id() => {
+            store.rotate_encryption_key_pin(&old_pin, &key.id())?;
+            let _ = fs::remove_file(extended_state_path(data_dir));
+        }
+        None => {
+            store.pin_encryption_key(&key.id())?;
+            let _ = fs::remove_file(extended_state_path(data_dir));
+        }
+        Some(_) => {
+            store.pin_encryption_key(&key.id())?;
+        }
+    }
+    Ok(())
+}
+
 /// Enable is one-way; keys are persisted before any server migration, so a crash is recoverable.
 pub fn encryption(
     store: &Store,
@@ -1263,21 +1349,26 @@ pub fn encryption(
         .send()?
         .error_for_status()?
         .json()?;
-    if let Some(pin) = store.encryption_key_id()? {
-        if config.key_id.as_deref() != Some(&pin) {
-            let mut recovered = false;
-            if let (Some(id), Some(verifier)) = (config.key_id.as_deref(), config.verifier.as_ref())
-            {
-                if let Ok((key, true)) = load_or_recover_key(&scope, &account, id, verifier) {
-                    store.rotate_encryption_key_pin(&pin, &key.id())?;
-                    recovered = true;
-                }
-            }
-            if !recovered {
-                bail!("server encryption configuration changed; local data retained");
-            }
-        }
+    let data_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if operation == "import" {
+        import_recovery_key(
+            store,
+            &account,
+            &config,
+            recovery.context("recovery key must be supplied on stdin")?,
+            data_dir,
+            |key| {
+                key.store(&scope)?;
+                let _ = Key::delete(&format!("{scope}\nrotation-pending"));
+                Ok(())
+            },
+        )?;
+        println!("Recovery key imported into Keychain");
+        return Ok(());
     }
+    verify_or_recover_encryption_pin(store, &config, data_dir, |id, verifier| {
+        load_or_recover_key(&scope, &account, id, verifier)
+    })?;
     match operation {
         "status" => {
             println!(
@@ -1311,19 +1402,6 @@ pub fn encryption(
             } else {
                 println!("{}", key.export());
             }
-        }
-        "import" => {
-            let key = Key::parse(recovery.context("recovery key must be supplied on stdin")?)?;
-            if config.key_id.as_deref() != Some(&key.id()) {
-                bail!("recovery key does not match this account");
-            }
-            key.verify(
-                &account,
-                config.verifier.as_ref().context("verifier missing")?,
-            )?;
-            key.store(&scope)?;
-            store.pin_encryption_key(&key.id())?;
-            println!("Recovery key imported into Keychain");
         }
         "enable" => {
             if config.key_id.is_some() {
@@ -2070,5 +2148,370 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(extended_state_path(dir.path()), b"{not-valid-json").unwrap();
         assert!(ExtendedSyncState::load(dir.path()).is_err());
+    }
+
+    #[test]
+    fn secondary_device_rotated_key_import_transitions_pin_and_syncs_cleanly() {
+        use std::{
+            io::{BufRead, BufReader, Read, Write},
+            net::TcpListener,
+            sync::{Arc, Mutex},
+            thread,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("xcast.db")).unwrap();
+        let account = "3ba2478d-9c1d-4efe-a61c-b9f5bf0fa2f5";
+        let old_key = Key::generate().unwrap();
+        let new_key = Key::generate().unwrap();
+
+        let shared_doc = ContentDocument {
+            entry: xcast_core::Entry {
+                id: "note:shared".into(),
+                kind: EntryKind::Note,
+                title: "Shared".into(),
+                subtitle: String::new(),
+                target: "Synced before rotation".into(),
+            },
+            metadata: xcast_core::ContentMetadata::default(),
+        };
+        let primary_doc = ContentDocument {
+            entry: xcast_core::Entry {
+                id: "note:primary".into(),
+                kind: EntryKind::Note,
+                title: "From Primary".into(),
+                subtitle: String::new(),
+                target: "Created after rotation".into(),
+            },
+            metadata: xcast_core::ContentMetadata::default(),
+        };
+        let local_doc = ContentDocument {
+            entry: xcast_core::Entry {
+                id: "note:local-only".into(),
+                kind: EntryKind::Note,
+                title: "Offline B".into(),
+                subtitle: String::new(),
+                target: "Created offline on secondary".into(),
+            },
+            metadata: xcast_core::ContentMetadata::default(),
+        };
+
+        store.pin_encryption_key(&old_key.id()).unwrap();
+        store
+            .merge_sync_content_document("notes", EntryKind::Note, "note:shared", Some(&shared_doc), 5)
+            .unwrap();
+        store.upsert_content_document(&local_doc).unwrap();
+        let ext_path = extended_state_path(dir.path());
+        fs::write(&ext_path, br#"{"collections":{"ai_commands":{"revisions":{"a":5},"hashes":{}}}}"#)
+            .unwrap();
+
+        let rotated_verifier = new_key.verifier(account).unwrap();
+        let rotated_config = Encryption {
+            key_id: Some(new_key.id()),
+            verifier: Some(rotated_verifier.clone()),
+        };
+
+        // Non-import operations must remain fail-closed when pinned key != server key_id.
+        let non_import_err = verify_or_recover_encryption_pin(
+            &store,
+            &rotated_config,
+            dir.path(),
+            |_, _| bail!("private sync recovery key mismatch; import the correct key"),
+        )
+        .unwrap_err();
+        assert!(non_import_err
+            .to_string()
+            .contains("server encryption configuration changed"));
+        assert_eq!(
+            store.encryption_key_id().unwrap().as_deref(),
+            Some(old_key.id().as_str())
+        );
+        assert_eq!(store.cursor("notes").unwrap(), 5);
+        assert!(ext_path.exists());
+
+        // Secondary device imports the newly rotated recovery key.
+        let mut stored_key_export: Option<String> = None;
+        import_recovery_key(
+            &store,
+            account,
+            &rotated_config,
+            &format!("  {}\n", new_key.export()),
+            dir.path(),
+            |key| {
+                stored_key_export = Some(key.export());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(stored_key_export.as_deref(), Some(new_key.export().as_str()));
+        assert_eq!(
+            store.encryption_key_id().unwrap().as_deref(),
+            Some(new_key.id().as_str())
+        );
+        assert_eq!(store.cursor("notes").unwrap(), 0);
+        assert!(!ext_path.exists());
+
+        // Subsequent sync downloads & decrypts rotated items and uploads offline local edits.
+        let (enc_shared_id, enc_shared_payload) = encode_item(
+            Some(&new_key),
+            account,
+            "notes",
+            "note:shared",
+            false,
+            Some(encode_content_document(&shared_doc).unwrap()),
+        )
+        .unwrap();
+        let (enc_primary_id, enc_primary_payload) = encode_item(
+            Some(&new_key),
+            account,
+            "notes",
+            "note:primary",
+            false,
+            Some(encode_content_document(&primary_doc).unwrap()),
+        )
+        .unwrap();
+
+        let uploaded_items: Arc<Mutex<Vec<(String, Value)>>> = Arc::new(Mutex::new(Vec::new()));
+        let uploaded_clone = Arc::clone(&uploaded_items);
+        let new_id_copy = new_key.id();
+        let verifier_copy = rotated_verifier;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = thread::spawn(move || {
+            // GET /v1/account, GET /v1/sync-encryption, GET /v1/sync/notes?after=0, PUT /v1/sync/notes/<enc>
+            for _ in 0..4 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                let path = first.split_whitespace().nth(1).unwrap_or("");
+                let resp = if first.starts_with("PUT /v1/sync/notes/") {
+                    let remote_id = path.strip_prefix("/v1/sync/notes/").unwrap().to_owned();
+                    let parsed: Value = serde_json::from_slice(&req_body).unwrap();
+                    uploaded_clone
+                        .lock()
+                        .unwrap()
+                        .push((remote_id.clone(), parsed["payload"].clone()));
+                    json!({
+                        "item_id": remote_id,
+                        "payload": null,
+                        "deleted": false,
+                        "revision": 12
+                    })
+                } else if path == "/v1/account" {
+                    json!({"id": account})
+                } else if path == "/v1/sync-encryption" {
+                    json!({"key_id": new_id_copy, "verifier": verifier_copy})
+                } else if path == "/v1/sync/notes?after=0" {
+                    json!({
+                        "items": [
+                            {
+                                "item_id": enc_shared_id,
+                                "payload": enc_shared_payload,
+                                "deleted": false,
+                                "revision": 10
+                            },
+                            {
+                                "item_id": enc_primary_id,
+                                "payload": enc_primary_payload,
+                                "deleted": false,
+                                "revision": 11
+                            }
+                        ],
+                        "next_cursor": 11
+                    })
+                } else {
+                    panic!("unexpected request: {first}");
+                }
+                .to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                )
+                .unwrap();
+            }
+        });
+
+        let mut categories = SyncCategorySettings::default();
+        for cat in SyncCategory::ALL {
+            categories.set_enabled(cat, false);
+        }
+        categories.set_enabled(SyncCategory::Notes, true);
+        let imported_key_str = stored_key_export.unwrap();
+        synchronize_with_categories_and_key_loader(
+            &store,
+            &base,
+            "tok",
+            &categories,
+            dir.path(),
+            |_scope, acct, expected_id, verifier| {
+                let k = Key::parse(&imported_key_str)?;
+                anyhow::ensure!(k.id() == expected_id);
+                k.verify(acct, verifier)?;
+                Ok((k, false))
+            },
+        )
+        .unwrap();
+        server.join().unwrap();
+
+        assert_eq!(store.content_document("note:shared").unwrap(), Some(shared_doc));
+        assert_eq!(store.content_document("note:primary").unwrap(), Some(primary_doc));
+        assert_eq!(store.content_document("note:local-only").unwrap(), Some(local_doc));
+        assert_eq!(store.list().unwrap().len(), 3, "no spurious conflict copies");
+        assert_eq!(store.cursor("notes").unwrap(), 11);
+
+        let uploads = uploaded_items.lock().unwrap();
+        assert_eq!(uploads.len(), 1);
+        assert!(uploads[0].0.starts_with("enc:"));
+        assert!(!uploads[0].1.to_string().contains("Created offline on secondary"));
+        let (decoded_id, decoded_payload) = decode_item(
+            Some(&new_key),
+            account,
+            "notes",
+            &RemoteItem {
+                item_id: uploads[0].0.clone(),
+                payload: Some(uploads[0].1.clone()),
+                deleted: false,
+                revision: 12,
+            },
+        )
+        .unwrap();
+        assert_eq!(decoded_id, "note:local-only");
+        assert!(decoded_payload.is_some());
+    }
+
+    #[test]
+    fn import_rejects_wrong_key_or_invalid_verifier_without_mutating_state() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            thread,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("xcast.db")).unwrap();
+        let account = "3ba2478d-9c1d-4efe-a61c-b9f5bf0fa2f5";
+        let old_key = Key::generate().unwrap();
+        let new_key = Key::generate().unwrap();
+        let wrong_key = Key::generate().unwrap();
+
+        store.pin_encryption_key(&old_key.id()).unwrap();
+        store.set_cursor("notes", 5).unwrap();
+        let ext_path = extended_state_path(dir.path());
+        fs::write(&ext_path, b"{}").unwrap();
+
+        let rotated_config = Encryption {
+            key_id: Some(new_key.id()),
+            verifier: Some(new_key.verifier(account).unwrap()),
+        };
+        let downgrade_config = Encryption {
+            key_id: None,
+            verifier: None,
+        };
+        let missing_verifier_config = Encryption {
+            key_id: Some(new_key.id()),
+            verifier: None,
+        };
+        let wrong_account_verifier_config = Encryption {
+            key_id: Some(new_key.id()),
+            verifier: Some(new_key.verifier("other-account").unwrap()),
+        };
+
+        let cases: Vec<(&Encryption, String)> = vec![
+            (&rotated_config, old_key.export()),
+            (&rotated_config, wrong_key.export()),
+            (&rotated_config, "not-valid-base64!!!".into()),
+            (&downgrade_config, new_key.export()),
+            (&missing_verifier_config, new_key.export()),
+            (&wrong_account_verifier_config, new_key.export()),
+        ];
+
+        for (cfg, candidate) in cases {
+            let mut stored = false;
+            assert!(
+                import_recovery_key(&store, account, cfg, &candidate, dir.path(), |_| {
+                    stored = true;
+                    Ok(())
+                })
+                .is_err()
+            );
+            assert!(!stored, "key store must not be mutated on failed import");
+            assert_eq!(
+                store.encryption_key_id().unwrap().as_deref(),
+                Some(old_key.id().as_str())
+            );
+            assert_eq!(store.cursor("notes").unwrap(), 5);
+            assert!(ext_path.exists());
+        }
+
+        // Non-import sync must also remain strictly fail-closed when pinned key != server key_id.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let new_id_copy = new_key.id();
+        let new_verifier_copy = new_key.verifier(account).unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let path = first.split_whitespace().nth(1).unwrap_or("");
+                let resp = if path == "/v1/account" {
+                    json!({"id": account})
+                } else {
+                    json!({"key_id": new_id_copy, "verifier": new_verifier_copy})
+                }
+                .to_string();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    resp.len(),
+                    resp
+                )
+                .unwrap();
+            }
+        });
+        let new_export = new_key.export();
+        let err = synchronize_with_categories_and_key_loader(
+            &store,
+            &base,
+            "tok",
+            &SyncCategorySettings::default(),
+            dir.path(),
+            |_, _, _, _| Ok((Key::parse(&new_export)?, false)),
+        )
+        .unwrap_err();
+        server.join().unwrap();
+        assert!(err
+            .to_string()
+            .contains("private sync encryption key changed"));
+        assert_eq!(
+            store.encryption_key_id().unwrap().as_deref(),
+            Some(old_key.id().as_str())
+        );
+        assert_eq!(store.cursor("notes").unwrap(), 5);
     }
 }
