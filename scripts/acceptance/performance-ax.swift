@@ -58,8 +58,44 @@ func setInput(_ app: AXUIElement, _ text: String) throws {
     }
 }
 
+func parseCpuMilliseconds(_ raw: String) -> Double? {
+    let parts = raw.split(separator: ":")
+    if parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) {
+        return (minutes * 60.0 + seconds) * 1000.0
+    }
+    if parts.count == 3, let hours = Double(parts[0]), let minutes = Double(parts[1]), let seconds = Double(parts[2]) {
+        return (hours * 3600.0 + minutes * 60.0 + seconds) * 1000.0
+    }
+    return nil
+}
+func sampleProcessMetrics(_ pid: Int32) throws -> (rssKib: Int, cpuMs: Double) {
+    let ps = Process()
+    ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+    ps.arguments = ["-o", "rss=,cputime=", "-p", String(pid)]
+    let out = Pipe()
+    ps.standardOutput = out
+    ps.standardError = FileHandle.nullDevice
+    try ps.run()
+    let data = out.fileHandleForReading.readDataToEndOfFile()
+    ps.waitUntilExit()
+    guard ps.terminationStatus == 0,
+          let text = String(data: data, encoding: .utf8) else {
+        throw NSError(domain: "ps failed for pid \(pid)", code: 1)
+    }
+    let fields = text.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard fields.count == 2,
+          let rssKib = Int(fields[0]),
+          let cpuMs = parseCpuMilliseconds(fields[1]) else {
+        throw NSError(domain: "unexpected ps output: \(text)", code: 1)
+    }
+    return (rssKib, cpuMs)
+}
+
 var startup: [Double] = []
 var search: [Double] = []
+var warmActivation: [Double] = []
+var rssKib: [Int] = []
+var cpuMs: [Double] = []
 do {
     for _ in 0..<samples {
         guard unlocked() else { throw NSError(domain: "screen locked", code: 1) }
@@ -94,9 +130,30 @@ do {
             try wait(process, stage: "search result") { find(app, query) != nil }
             search.append(milliseconds(began))
         }
+        for _ in 0..<3 {
+            running.hide()
+            try wait(process, stage: "warm hide", seconds: 5) { running.isHidden }
+            let began = ProcessInfo.processInfo.systemUptime
+            running.activate(options: [.activateIgnoringOtherApps])
+            try wait(process, stage: "warm activation", seconds: 10) {
+                NSWorkspace.shared.frontmostApplication?.processIdentifier == process.processIdentifier
+                    && !running.isHidden
+                    && find(app, "input", idOnly: true) != nil
+            }
+            warmActivation.append(milliseconds(began))
+        }
+        let metrics = try sampleProcessMetrics(process.processIdentifier)
+        rssKib.append(metrics.rssKib)
+        cpuMs.append(metrics.cpuMs)
     }
-    assert(startup.count == samples && search.count == samples * 2)
-    let result = try JSONSerialization.data(withJSONObject: ["startup_ms": startup, "search_ms": search])
+    assert(startup.count == samples && search.count == samples * 2 && warmActivation.count == samples * 3 && rssKib.count == samples && cpuMs.count == samples)
+    let result = try JSONSerialization.data(withJSONObject: [
+        "startup_ms": startup,
+        "search_ms": search,
+        "warm_activation_ms": warmActivation,
+        "rss_kib": rssKib,
+        "cpu_ms": cpuMs,
+    ])
     print(String(decoding: result, as: UTF8.self))
 } catch {
     fputs("\(error)\n", stderr)
