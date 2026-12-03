@@ -26,6 +26,8 @@ pub mod ai_history;
 pub mod ai_key;
 #[cfg(feature = "ai")]
 pub mod ai_attach;
+#[cfg(feature = "ai")]
+pub mod currency;
 
 mod arguments;
 pub use arguments::{
@@ -45,6 +47,7 @@ mod launcher_sync;
 pub use launcher_sync::{LauncherSettings, LauncherSettingsChange};
 mod calculator_history;
 mod calculator_dates;
+pub mod calculator_online;
 mod calculator_money;
 mod calculator_functions;
 mod calculator_bases;
@@ -73,6 +76,7 @@ pub mod auto_quit;
 pub mod notes;
 pub mod focus;
 pub mod games;
+pub mod translator;
 pub mod dictation;
 pub mod enterprise_policy;
 pub mod script_commands;
