@@ -24,6 +24,28 @@ impl Default for ClipboardSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ClipboardFilter {
+    #[default]
+    All,
+    Text,
+    Images,
+    Links,
+    Files,
+    Pinned,
+}
+
+impl ClipboardFilter {
+    pub const ALL: [Self; 6] = [
+        Self::All,
+        Self::Text,
+        Self::Images,
+        Self::Links,
+        Self::Files,
+        Self::Pinned,
+    ];
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClipboardItem {
     #[serde(default)]
@@ -40,6 +62,53 @@ pub struct ClipboardItem {
     pub source_app: Option<String>,
     #[serde(default)]
     pub pinned: bool,
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+impl ClipboardItem {
+    pub fn is_image(&self) -> bool {
+        self.png_base64.as_deref().is_some_and(|s| !s.is_empty())
+    }
+
+    pub fn is_file(&self) -> bool {
+        self.file_path.is_some() || !self.file_paths.is_empty()
+    }
+
+    pub fn is_link(&self) -> bool {
+        let Some(trimmed) = self.text.as_deref().map(str::trim) else {
+            return false;
+        };
+        if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+            return false;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        (lower.starts_with("https://") && trimmed.len() > 8)
+            || (lower.starts_with("http://") && trimmed.len() > 7)
+            || (lower.starts_with("mailto:") && trimmed[7..].contains('@'))
+    }
+
+    pub fn is_text(&self) -> bool {
+        !self.is_file()
+            && !self.is_image()
+            && (self.text.as_deref().is_some_and(|t| !t.is_empty())
+                || self.html.as_deref().is_some_and(|h| !h.is_empty()))
+    }
+
+    pub fn matches_filter(&self, filter: ClipboardFilter) -> bool {
+        match filter {
+            ClipboardFilter::All => true,
+            ClipboardFilter::Text => self.is_text(),
+            ClipboardFilter::Images => self.is_image(),
+            ClipboardFilter::Links => self.is_link(),
+            ClipboardFilter::Files => self.is_file(),
+            ClipboardFilter::Pinned => self.pinned,
+        }
+    }
+
+    pub fn display_title(&self) -> Option<&str> {
+        self.title.as_deref().map(str::trim).filter(|t| !t.is_empty())
+    }
 }
 
 impl ClipboardItem {
@@ -107,6 +176,26 @@ impl Store {
                     .prepare("PRAGMA table_info(clipboard_history)")?
                     .query_map([], |row| row.get::<_, String>(1))?
                     .any(|name| name.as_deref() == Ok("payload"));
+                if !migrated {
+                    return Err(error.into());
+                }
+            }
+        }
+        let has_title = self
+            .db
+            .prepare("PRAGMA table_info(clipboard_history)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .any(|name| name.as_deref() == Ok("title"));
+        if !has_title {
+            if let Err(error) = self
+                .db
+                .execute("ALTER TABLE clipboard_history ADD COLUMN title TEXT", [])
+            {
+                let migrated = self
+                    .db
+                    .prepare("PRAGMA table_info(clipboard_history)")?
+                    .query_map([], |row| row.get::<_, String>(1))?
+                    .any(|name| name.as_deref() == Ok("title"));
                 if !migrated {
                     return Err(error.into());
                 }
@@ -200,14 +289,116 @@ impl Store {
     }
 
     pub fn clipboard_history(&self, query: &str, limit: usize) -> Result<Vec<ClipboardItem>> {
+        self.clipboard_history_filtered(query, ClipboardFilter::All, limit)
+    }
+
+    pub fn clipboard_history_filtered(
+        &self,
+        query: &str,
+        filter: ClipboardFilter,
+        limit: usize,
+    ) -> Result<Vec<ClipboardItem>> {
         self.prune_clipboard(current_time())?;
+        let limit = limit.min(10_000);
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
+        let sql_limit = if filter == ClipboardFilter::All {
+            limit as i64
+        } else {
+            -1
+        };
         let mut stmt = self.db.prepare(
-            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload FROM clipboard_history
-             WHERE instr(lower(coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'') || ' ' || coalesce(json_extract(payload,'$[0]'),'')),lower(?1))>0
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title FROM clipboard_history
+             WHERE instr(lower(coalesce(title,'') || ' ' || coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'') || ' ' || coalesce(json_extract(payload,'$[0]'),'')),lower(?1))>0
              ORDER BY pinned DESC,captured_at DESC,rowid DESC LIMIT ?2"
         )?;
-        let rows = stmt.query_map(params![query, limit.min(10_000) as i64], clipboard_row)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut out = Vec::new();
+        for row in stmt.query_map(params![query, sql_limit], clipboard_row)? {
+            let item = row?;
+            if item.matches_filter(filter) {
+                out.push(item);
+                if out.len() >= limit {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn update_clipboard_item(
+        &self,
+        id: &str,
+        title: Option<&str>,
+        text: Option<&str>,
+    ) -> Result<Option<ClipboardItem>> {
+        let mut stmt = self.db.prepare(
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title
+             FROM clipboard_history WHERE id = ?1",
+        )?;
+        let Some(mut item) = stmt
+            .query_map(params![id], clipboard_row)?
+            .next()
+            .transpose()?
+        else {
+            return Ok(None);
+        };
+        drop(stmt);
+        let next_title = title
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned);
+        if next_title.as_ref().is_some_and(|t| t.len() > 512) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "clipboard item title exceeds 512 bytes",
+            )
+            .into());
+        }
+        if let Some(new_text) = text {
+            if new_text.len() > 1_048_576 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "clipboard item text exceeds 1 MiB",
+                )
+                .into());
+            }
+            let normalized = (!new_text.is_empty()).then(|| new_text.to_owned());
+            if normalized.is_none()
+                && !item.is_file()
+                && !item.is_image()
+                && item.html.is_none()
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "clipboard text item cannot be empty",
+                )
+                .into());
+            }
+            if normalized != item.text {
+                item.html = None;
+                item.text = normalized;
+            }
+        }
+        item.title = next_title;
+        let next_hash = item.content_hash();
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "DELETE FROM clipboard_history WHERE content_hash = ?1 AND id != ?2",
+            params![next_hash, item.id],
+        )?;
+        tx.execute(
+            "UPDATE clipboard_history SET text = ?2, html = ?3, title = ?4, content_hash = ?5 WHERE id = ?1",
+            params![item.id, item.text, item.html, item.title, next_hash],
+        )?;
+        tx.commit()?;
+        Ok(Some(item))
+    }
+
+    pub fn delete_unpinned_clipboard_history(&self) -> Result<usize> {
+        Ok(self
+            .db
+            .execute("DELETE FROM clipboard_history WHERE pinned = 0", [])?)
     }
 
     /// SDK order is chronological, independently of the UI's pinned-first ordering.
@@ -223,7 +414,7 @@ impl Store {
         Ok(self
             .db
             .query_row(
-                "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload FROM clipboard_history
+                "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title FROM clipboard_history
              WHERE content_hash != ?1 ORDER BY captured_at DESC,rowid DESC LIMIT 1 OFFSET ?2",
                 params![current.content_hash(), (offset - 1) as i64],
                 clipboard_row,
@@ -275,6 +466,7 @@ fn clipboard_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClipboardItem> {
         png_base64,
         source_app: r.get(5)?,
         pinned: r.get(6)?,
+        title: r.get(8)?,
     })
 }
 
@@ -431,6 +623,64 @@ mod tests {
         assert!(old.pinned);
         assert_eq!(old.content_hash(), item("old").content_hash());
         assert!(old.file_paths.is_empty() && old.png_base64.is_none());
+        assert!(old.title.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn filter_edit_rename_and_bulk_delete_unpinned() -> Result<()> {
+        let store = Store::open(Path::new(":memory:"))?;
+        store.set_clipboard_settings(&ClipboardSettings {
+            enabled: true,
+            ..Default::default()
+        })?;
+        let now = current_time();
+        let mut plain = item("hello world");
+        plain.html = Some("<p>hello world</p>".into());
+        let link = item("https://example.com/docs");
+        let mail = item("mailto:team@example.com");
+        let mut image = item("shot.png");
+        image.png_base64 = Some("iVBORw0KGgo=".into());
+        let mut file = item("notes.md");
+        file.file_path = Some("/tmp/notes.md".into());
+
+        for (idx, entry) in [&plain, &link, &mail, &image, &file].into_iter().enumerate() {
+            assert!(store.capture_clipboard(entry, now + idx as i64)?);
+        }
+        store.pin_clipboard(&link.content_hash(), true)?;
+
+        assert_eq!(store.clipboard_history_filtered("", ClipboardFilter::All, 50)?.len(), 5);
+        let texts = store.clipboard_history_filtered("", ClipboardFilter::Text, 50)?;
+        assert_eq!(texts.len(), 3);
+        assert_eq!(store.clipboard_history_filtered("", ClipboardFilter::Links, 50)?.len(), 2);
+        assert_eq!(store.clipboard_history_filtered("", ClipboardFilter::Images, 50)?.len(), 1);
+        assert_eq!(store.clipboard_history_filtered("", ClipboardFilter::Files, 50)?.len(), 1);
+        assert_eq!(store.clipboard_history_filtered("", ClipboardFilter::Pinned, 50)?.len(), 1);
+
+        // Edit title and text on an existing item, clearing stale HTML and making title searchable.
+        let edited = store
+            .update_clipboard_item(&plain.content_hash(), Some("Greeting Snippet"), Some("updated greeting"))?
+            .expect("item exists");
+        assert_eq!(edited.display_title(), Some("Greeting Snippet"));
+        assert_eq!(edited.text.as_deref(), Some("updated greeting"));
+        assert!(edited.html.is_none());
+        assert_eq!(store.clipboard_history("Greeting Snippet", 10)?.len(), 1);
+
+        // Image item can be renamed without altering image payload; unknown ID returns None.
+        let renamed_img = store
+            .update_clipboard_item(&image.content_hash(), Some("Architecture Diagram"), None)?
+            .expect("image exists");
+        assert_eq!(renamed_img.display_title(), Some("Architecture Diagram"));
+        assert!(renamed_img.png_base64.is_some());
+        assert!(store.update_clipboard_item("missing-id", Some("x"), None)?.is_none());
+        assert!(store.update_clipboard_item(&plain.content_hash(), None, Some("")).is_err());
+
+        // Bulk deleting unpinned removes 4 items and keeps the pinned link intact.
+        assert_eq!(store.delete_unpinned_clipboard_history()?, 4);
+        let remaining = store.clipboard_history("", 50)?;
+        assert_eq!(remaining.len(), 1);
+        assert!(remaining[0].pinned);
+        assert_eq!(remaining[0].text.as_deref(), Some("https://example.com/docs"));
         Ok(())
     }
     use std::path::Path;

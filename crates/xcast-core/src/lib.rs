@@ -21,14 +21,15 @@ pub mod ai_attach;
 
 mod arguments;
 pub use arguments::{
-    parse_arguments, parse_quicklink_arguments, quicklink_template_probe, render_quicklink_arguments, render_snippet_copy, render_snippet_template, snippet_template_uses_clipboard,
-    snippet_template_uses_clock,
+    expand_nested_snippets_bounded, parse_arguments, parse_quicklink_arguments,
+    quicklink_template_probe, render_quicklink_arguments, render_snippet_copy,
+    render_snippet_template, snippet_template_uses_clipboard, snippet_template_uses_clock,
     substitute_arguments, Argument, BrowserTabSpec, PreparedSnippet, RenderedExpansion,
 };
 mod conversion;
 pub use conversion::{convert_units, format_conversion};
 mod clipboard;
-pub use clipboard::{ClipboardItem, ClipboardSettings};
+pub use clipboard::{ClipboardFilter, ClipboardItem, ClipboardSettings};
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
 mod launcher;
@@ -50,14 +51,24 @@ mod search;
 pub use search::{calculator_entry, SearchIndex};
 mod extension_store;
 mod sharing;
+mod backup;
+pub use backup::{
+    read_backup_file, run_scheduled_backup_if_due, write_backup_file, BackupDocument,
+    BackupLauncherPreference, BackupQuicklinkMeta, BackupScheduleConfig, BackupScheduleFrequency,
+    BackupSelection, BackupSummary,
+};
 mod content;
+pub mod quicklink_library;
 pub mod snippet_json;
 pub mod quicklink_json;
 pub mod auto_quit;
 pub mod notes;
 pub mod focus;
 pub mod window_layouts;
-pub use content::{ContentDocument, ContentMetadata, PendingContentChange, encode_content_document, decode_content_document};
+pub use content::{
+    decode_content_document, encode_content_document, parse_tags_csv, render_snippet_html,
+    ContentDocument, ContentMetadata, PendingContentChange, SnippetFormat,
+};
 pub use extension_store::{StoreSafety, StoreRestriction,
     extract_store_package, verify_store_index, ContainerPackageManifest, StoreIndex, StorePackageManifest,
     MAX_STORE_ARCHIVE_BYTES,
