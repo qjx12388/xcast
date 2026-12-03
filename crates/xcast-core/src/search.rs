@@ -225,6 +225,15 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     let original = expression;
     let normalized = crate::calculator_grammar::normalize_commas(expression)?;
     let expression = normalized.as_str();
+    if let Some(result) = crate::calculator_dates::calculate(expression) {
+        return Some(Entry {
+            id: format!("calculator:{original}"),
+            kind: EntryKind::Calculator,
+            title: result.clone(),
+            subtitle: format!("Copy result · {original}"),
+            target: result,
+        });
+    }
     let decimal_comma = original.contains(',') && !original.contains('.')
         && original.trim_start_matches(['+', '-']).chars().all(|ch| ch.is_ascii_digit() || ch == ',')
         && expression.contains('.');
