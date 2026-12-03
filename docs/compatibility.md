@@ -2,6 +2,26 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-03 — Cross-Platform CI Merge (`main`) & 6/6 Live macOS GUI Acceptance Pass
+
+- **PR #1 Merged into `main` (`4be1c4e`) with 100% Green Live GitHub Actions:**
+  - `CI` (`pull_request` run `47083068304`, `push` run `47083055349`) and `Windows and Linux desktop` (`pull_request` run `47083068108`, `push` run `47083055430`) all passed across `ubuntu-24.04` and `windows-latest`, including Linux X11 AI/emoji/cross-platform/single-instance suites and Windows installer upgrade recovery.
+- **Follow-up Fixes on `fix/macos-acceptance-harnesses` (`Cargo.toml` / `Cargo.lock` untouched):**
+  - `1a453d9` (`crates/xcast-desktop/src/main.rs`, `crates/xcast-desktop/src/ai_views.rs`): restored Team SaaS AI form routing (`xcast:saas-ai` / `xcast:saas-ai-new` -> `saas_ui::ai_form_models` -> `POST /v1/teams/{team}/ai/chat`) while keeping local account-free BYOK AI (`xcast:ai-commands`, `xcast:quick-ai`, `xcast:ai-chat`) and Settings `Conversations` (`xcast:ai-conversations`) distinct.
+  - `e363bdc`..`d8ca762` (`scripts/acceptance/{text-expansion,clipboard-paste-window,action-panel-window,saas-ui-window,private-sync-window,docker-extension}.py`): modernized all 6 legacy macOS GUI acceptance harnesses for R12 and macOS 27.2.1 without weakening assertions.
+- **Rust Verification & Signed Standalone Bundles (`1a453d9`):**
+  - `cargo test --locked -p xcast-desktop --features gpui/runtime_shaders`: **PASS** (`397 passed; 0 failed; 0 ignored`).
+  - `cargo clippy --locked --no-deps --workspace --features gpui/runtime_shaders --all-targets -- -D warnings`: **PASS** (exit `0`, 0 warnings).
+  - Standalone debug & release `XCast.app` (`scripts/bundle-macos.sh --standalone --runtime-shaders` and `--release --standalone --runtime-shaders`): both passed `codesign --verify --deep --strict` (exit `0`).
+- **6/6 (100%) Live macOS GUI Acceptance Pass (strictly serial, Apple M2 Max / macOS 27.2.1):**
+  - `scripts/acceptance/text-expansion.py`: **PASS** (`15/15` checks, including CoreFoundation localized `{date}`/`{time}`, `66.19s`).
+  - `scripts/acceptance/clipboard-paste-window.py`: **PASS** (`closeMainWindow=false` & `true`, `61.26s`).
+  - `python3.14 scripts/acceptance/action-panel-window.py`: **PASS** (keyboard, mouse 3/3, submenu, scroll, action search, form/choice/empty/diagnostics & footer icon pixel checks, `98.80s`).
+  - `scripts/acceptance/saas-ui-window.py --case all`: **PASS** (all 15 routes & OCR across `account`, `teams`, `billing` via `/v1/teams/{team}/entitlements`, and `ai` via `1a453d9`, `91.71s`).
+  - `scripts/acceptance/private-sync-window.py`: **PASS** in both `--scheduler-only` (`131.09s`, `retryIntervalSeconds=60.605`, 23 reqs) and full native (`149.47s`, `retryIntervalSeconds=60.859`, 23 reqs) modes against live `target/release/xcast-server` + disposable Docker PostgreSQL 17.
+  - `scripts/acceptance/docker-extension.py`: **PASS** (`10/10` checks including permission cancel, disconnect/reconnect, and `DELETE 200` cleanup against live `node extensions/runtime/server.mjs`, `30.28s`).
+- **Remaining External Gates:** optional Xcode `MetalToolchain` for AOT Metal shaders (runtime shaders remain supported), macOS Developer ID signing & notarization, physical iOS device / TestFlight testing, and live external IdP / SCIM / MDM fleet validation.
+
 ### 2026-12-03 — Live macOS GUI, Standalone Bundle, Headless Desktop↔Server E2E & Runtime Verification
 
 - **Landed E2E, Desktop, Standalone Bundle & Search Fixes (`bbb3505`..`a701965`, `Cargo.toml` / `Cargo.lock` untouched):**

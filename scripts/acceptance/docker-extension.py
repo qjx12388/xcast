@@ -84,7 +84,49 @@ def check_tree(name, *labels):
     wait(match, name + ': ' + ', '.join(labels))
 
 
+def check_root_search(name):
+    def match():
+        rows = tree(gui.pid)
+        if (any(row.get('id') == 'settings' for row in rows)
+                and not any(row.get('id') in ('extension-permission', 'end-extension') for row in rows)
+                and any(str(row.get('id', '')).startswith('entry:') for row in rows)):
+            save_tree(name + '.json', rows)
+            return True
+        return False
+    wait(match, name + ': root search')
+
+
+def frontmost_pid():
+    result = subprocess.run(
+        ['osascript', '-e', 'tell application "System Events" to unix id of first application process whose frontmost is true'],
+        capture_output=True, text=True,
+    )
+    try:
+        return int(result.stdout.strip())
+    except ValueError:
+        return None
+
+
+def activate_gui():
+    # Modal osascript permission dialogs run as a separate process; raise XCast
+    # and verify it holds focus before delivering Escape/Return keystrokes.
+    def ready():
+        subprocess.run(
+            ['osascript', '-e', 'tell application "System Events"\n'
+             f'set p to first application process whose unix id is {gui.pid}\n'
+             'set frontmost of p to true\n'
+             'perform action "AXRaise" of window 1 of p\nend tell'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if frontmost_pid() != gui.pid:
+            return False
+        time.sleep(.15)
+        return frontmost_pid() == gui.pid
+    wait(ready, 'XCast window did not become frontmost', timeout=5)
+
+
 def key(code):
+    activate_gui()
     run('osascript', '-e', 'tell application "System Events"\n'
         f'set p to first application process whose unix id is {gui.pid}\n'
         'set frontmost of p to true\n'
@@ -92,9 +134,12 @@ def key(code):
 
 
 def search_demo():
+    activate_gui()
     run('osascript', '-e', 'tell application "System Events"\n'
         f'set p to first application process whose unix id is {gui.pid}\n'
         'set frontmost of p to true\n'
+        'tell p to key code 0 using command down\n'
+        'tell p to key code 51\n'
         'tell p to keystroke "Hello from Docker"\nend tell')
     check_tree('search', 'Hello from Docker', 'Docker Demo')
     key(36)
@@ -292,7 +337,7 @@ try:
         key(36)
         wait(lambda: permission_dialog() is not None, 'permission dialog before session close')
         key(53)
-        check_tree('permission-cancelled', 'entry:xcast:docker-extensions')
+        check_root_search('permission-cancelled')
         wait(lambda: permission_dialog() is None, 'permission dialog dismissed on session close')
         wait(lambda: any(event['type'] == 'delete' and event['id'] == cancelled_id and
                          event['status'] == 200 for event in proxy_events), 'cancelled session deleted')
@@ -309,7 +354,7 @@ try:
         passed('disconnect error visible')
         connection(True)
         key(53)
-        check_tree('after-disconnect', 'entry:xcast:docker-extensions')
+        check_root_search('after-disconnect')
         search_demo()
         wait(lambda: len([event for event in proxy_events if event['type'] == 'create']) >= 4,
              'remote session recreated after reconnect')

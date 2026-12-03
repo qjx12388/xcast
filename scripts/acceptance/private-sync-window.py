@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Serial native private-sync controls, real 60-second retry, and opt-in persistence."""
 import argparse
+import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 HERE = Path(__file__).parent
@@ -32,6 +34,7 @@ def main():
     assert os.environ['XCAST_SAAS_KEYCHAIN_SERVICE'].startswith('dev.xcast.acceptance.')
     assert 'XCAST_SYNC_TOKEN' not in os.environ
     upstream = os.environ['XCAST_SYNC_URL']
+    upstream_base = upstream.rstrip('/')
     db = Path(os.environ['XCAST_DATA_DIR']) / 'xcast.sqlite'
     events = []
     started = time.monotonic()
@@ -48,14 +51,28 @@ def main():
         def do_PUT(self):
             self.forward()
 
+        def do_POST(self):
+            self.forward()
+
+        def do_DELETE(self):
+            self.forward()
+
         def forward(self):
-            events.append({'method': self.command, 'path': self.path, 'offline': Proxy.offline,
+            if self.path.startswith(('http://', 'https://')):
+                parsed = urllib.parse.urlsplit(self.path)
+                origin = f'{parsed.scheme}://{parsed.netloc}'
+                assert origin == upstream_base, f'unexpected proxy origin {origin!r} != {upstream_base!r}'
+                rel_path = parsed.path + (f'?{parsed.query}' if parsed.query else '')
+            else:
+                rel_path = self.path
+            events.append({'method': self.command, 'path': rel_path, 'offline': Proxy.offline,
                            'elapsedSeconds': round(time.monotonic() - started, 3)})
+            length = int(self.headers.get('Content-Length', '0'))
+            data = self.rfile.read(length) if length else None
             if Proxy.offline:
                 raw, status = b'{"error":"acceptance offline fixture"}', 503
             else:
-                data = self.rfile.read(int(self.headers.get('Content-Length', '0'))) if self.command == 'PUT' else None
-                request = urllib.request.Request(upstream + self.path, data=data, method=self.command,
+                request = urllib.request.Request(upstream_base + rel_path, data=data, method=self.command,
                     headers={'Authorization': self.headers.get('Authorization', ''), 'Content-Type': 'application/json'})
                 try:
                     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=10) as response:
@@ -70,7 +87,18 @@ def main():
 
     server = ThreadingHTTPServer(('127.0.0.1', 0), Proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    env = {**os.environ, 'XCAST_SYNC_URL': f'http://127.0.0.1:{server.server_port}'}
+    proxy_url = f'http://127.0.0.1:{server.server_port}'
+    # Keep XCAST_SYNC_URL unchanged so Keychain origin binding (session.rs)
+    # matches the signed-in server, while routing requests through the local proxy.
+    env = {
+        **os.environ,
+        'HTTP_PROXY': proxy_url,
+        'http_proxy': proxy_url,
+        'ALL_PROXY': proxy_url,
+        'all_proxy': proxy_url,
+        'NO_PROXY': '',
+        'no_proxy': '',
+    }
     gui = log = original_source = None
     results = {'controls': 'cli-settings' if args.scheduler_only else 'native-window'}
     with tempfile.TemporaryDirectory(prefix='xcast-private-sync-tools-') as tools:
@@ -93,10 +121,10 @@ def main():
             else:
                 ui.visible(gui, text, label)
         def pending():
-            with sqlite3.connect(db) as connection:
+            with contextlib.closing(sqlite3.connect(db)) as connection:
                 return connection.execute('SELECT count(*) FROM sync_items WHERE pending=1').fetchone()[0]
         def enabled():
-            with sqlite3.connect(db) as connection:
+            with contextlib.closing(sqlite3.connect(db)) as connection:
                 row = connection.execute('SELECT enabled FROM sync_settings WHERE id=1').fetchone()
                 return bool(row and row[0])
         def action(title):
@@ -136,6 +164,9 @@ def main():
             results['defaultOffWithoutNetwork'] = True
             action('Sync Now')
             visible('Sync failed', 'manual-offline-retained')
+            assert len(events) > 0 and all(event['offline'] for event in events), (
+                f'manual Sync Now did not reach proxy (possible Keychain/origin mismatch): {events}'
+            )
             assert pending() == 1
             count = len(events)
             action('Enable Background Sync')

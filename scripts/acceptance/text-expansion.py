@@ -3,12 +3,11 @@
 Build with scripts/bundle-macos.sh first. Uses only isolated test data/windows;
 restores the keyboard input source and stops owned processes even on failure.
 """
+import ctypes
 import os
 import json
-from datetime import datetime
 from pathlib import Path
 import plistlib
-import re
 import subprocess
 import tempfile
 import time
@@ -34,6 +33,63 @@ source_changed = False
 log = ARTIFACTS.joinpath("launcher.log").open("w")
 diagnostic = os.environ.get("XCAST_EXPANSION_DIAGNOSTIC") == "1"
 editor_log = None
+
+
+def format_macos_date_time(timestamp, date_style, time_style):
+    """Mirror crates/xcast-core/src/date_defaults_macos.rs via CoreFoundation."""
+    cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    cf.CFLocaleCopyCurrent.restype = ctypes.c_void_p
+    cf.CFDateFormatterCreate.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_long, ctypes.c_long]
+    cf.CFDateFormatterCreate.restype = ctypes.c_void_p
+    cf.CFDateFormatterSetProperty.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    cf.CFDateFormatterCreateStringWithAbsoluteTime.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_double]
+    cf.CFDateFormatterCreateStringWithAbsoluteTime.restype = ctypes.c_void_p
+    cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFTimeZoneCreateWithName.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint8]
+    cf.CFTimeZoneCreateWithName.restype = ctypes.c_void_p
+    cf.CFStringGetLength.argtypes = [ctypes.c_void_p]
+    cf.CFStringGetLength.restype = ctypes.c_long
+    cf.CFStringGetMaximumSizeForEncoding.argtypes = [ctypes.c_long, ctypes.c_uint32]
+    cf.CFStringGetMaximumSizeForEncoding.restype = ctypes.c_long
+    cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+    cf.CFStringGetCString.restype = ctypes.c_bool
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+
+    utf8 = 0x0800_0100
+    unix_to_cf_epoch = 978_307_200.0
+    locale = cf.CFLocaleCopyCurrent()
+    assert locale, "CFLocaleCopyCurrent failed"
+    formatter = cf.CFDateFormatterCreate(None, locale, date_style, time_style)
+    assert formatter, "CFDateFormatterCreate failed"
+    tz_ref = tz_name_ref = out_ref = None
+    try:
+        tz_env = os.environ.get("TZ", "").lstrip(":")
+        if tz_env:
+            tz_name_ref = cf.CFStringCreateWithCString(None, tz_env.encode("utf-8"), utf8)
+            if tz_name_ref:
+                tz_ref = cf.CFTimeZoneCreateWithName(None, tz_name_ref, 0)
+                if tz_ref:
+                    tz_key = ctypes.c_void_p.in_dll(cf, "kCFDateFormatterTimeZone")
+                    cf.CFDateFormatterSetProperty(formatter, tz_key, tz_ref)
+        out_ref = cf.CFDateFormatterCreateStringWithAbsoluteTime(None, formatter, float(timestamp) - unix_to_cf_epoch)
+        assert out_ref, "CFDateFormatterCreateStringWithAbsoluteTime failed"
+        size = cf.CFStringGetMaximumSizeForEncoding(cf.CFStringGetLength(out_ref), utf8) + 1
+        buf = ctypes.create_string_buffer(size)
+        assert cf.CFStringGetCString(out_ref, buf, size, utf8), "CFStringGetCString failed"
+        return buf.value.decode("utf-8")
+    finally:
+        for ref in (out_ref, tz_ref, tz_name_ref, formatter, locale):
+            if ref:
+                cf.CFRelease(ref)
+
+
+def expected_datetime_outputs(start_ts, end_ts):
+    """Valid macOS localized `{date}` (medium) + `{time}` (short) strings in [start_ts, end_ts]."""
+    return {
+        f"Date={format_macos_date_time(sec, 2, 0)}; Time={format_macos_date_time(sec, 0, 1)} "
+        for sec in range(int(start_ts), int(end_ts) + 2)
+    }
 
 
 def cli(*args):
@@ -192,20 +248,20 @@ try:
     cli("add-snippet", "Acceptance", "Date={date}; Time={time}")
     time.sleep(.8)
     start_editor()
-    before = datetime.now()
+    before_ts = time.time()
     assert editor_is_frontmost(), "isolated editor lost foreground before input"
     subprocess.run([str(AX_CHECK), "--check-input"], check=True, capture_output=True)
     subprocess.run([str(FIXTURE), "type", ";新é ", "--session-tap"], check=True)
-    wait_for(lambda: RESULT.exists() and re.fullmatch(
-        r"Date=\d{4}-\d{2}-\d{2}; Time=\d{2}:\d{2}:\d{2} ", RESULT.read_text()),
-             "date/time template did not expand")
-    after = datetime.now()
+    wait_for(
+        lambda: RESULT.exists()
+        and RESULT.read_text() in expected_datetime_outputs(before_ts, time.time()),
+        "date/time template did not expand to localized macOS date/time",
+    )
+    after_ts = time.time()
     actual = RESULT.read_text()
-    try:
-        expanded = datetime.strptime(actual, "Date=%Y-%m-%d; Time=%H:%M:%S ")
-    except ValueError as error:
-        raise AssertionError(f"unexpected date/time output: {actual!r}") from error
-    assert before.replace(microsecond=0) <= expanded <= after.replace(microsecond=0), actual
+    assert "{date}" not in actual and "{time}" not in actual, f"literal placeholder left unexpanded: {actual!r}"
+    expected = expected_datetime_outputs(before_ts, after_ts)
+    assert actual in expected, f"unexpected date/time output: {actual!r}; expected one of {sorted(expected)!r}"
     print("PASS: date/time templates use local trigger time", flush=True)
 finally:
     try:
