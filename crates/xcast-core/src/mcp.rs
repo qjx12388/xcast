@@ -450,7 +450,7 @@ fn initialize_payload() -> Value {
         "params": {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
-            "clientInfo": { "name": "XCast", "version": "0.0.1" }
+            "clientInfo": { "name": "XCast", "version": env!("CARGO_PKG_VERSION") }
         }
     })
 }

@@ -306,7 +306,7 @@ mod network {
             .build()?;
         let mut resp = client
             .get(url)
-            .header(reqwest::header::USER_AGENT, "XCast/0.0.1 (opt-in-calculator)")
+            .header(reqwest::header::USER_AGENT, concat!("XCast/", env!("CARGO_PKG_VERSION"), " (opt-in-calculator)"))
             .send()?
             .error_for_status()?;
         if resp
