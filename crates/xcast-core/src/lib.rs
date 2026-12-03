@@ -65,8 +65,11 @@ pub mod auto_quit;
 pub mod notes;
 pub mod focus;
 pub mod games;
+pub mod enterprise_policy;
 pub mod script_commands;
+pub mod sync_config;
 pub mod window_layouts;
+pub use sync_config::{SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS};
 pub use content::{
     decode_content_document, encode_content_document, parse_tags_csv, render_snippet_html,
     ContentDocument, ContentMetadata, PendingContentChange, SnippetFormat,
@@ -688,6 +691,49 @@ impl Store {
             tx.execute("UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1", [])?;
             tx.execute("DELETE FROM sync_cursors", [])?;
         }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Atomically replace the pinned E2EE key ID during key rotation and mark
+    /// local items pending so revisions re-sync under the rotated snapshot.
+    pub fn rotate_encryption_key_pin(&self, old_key_id: &str, new_key_id: &str) -> Result<()> {
+        if new_key_id.trim().is_empty() || new_key_id == old_key_id {
+            bail!("new encryption key ID must be non-empty and distinct");
+        }
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        let current = self.encryption_key_id()?;
+        if current.as_deref() != Some(old_key_id) {
+            bail!("pinned encryption key does not match old key ID");
+        }
+        tx.execute("UPDATE sync_encryption SET key_id=?1 WHERE id=1", [new_key_id])?;
+        tx.execute("UPDATE sync_items SET revision=NULL,pending=1", [])?;
+        tx.execute(
+            "UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1",
+            [],
+        )?;
+        tx.execute("DELETE FROM sync_cursors", [])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Clear cloud account binding, E2EE key pin, and sync cursors while keeping
+    /// all local entries, notes, snippets, quicklinks, aliases and favorites intact.
+    pub fn reset_sync_state(&self) -> Result<()> {
+        let tx = Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate)?;
+        tx.execute("DELETE FROM sync_binding", [])?;
+        tx.execute("DELETE FROM sync_encryption", [])?;
+        tx.execute("DELETE FROM sync_cursors", [])?;
+        tx.execute("UPDATE sync_items SET revision=NULL,pending=1", [])?;
+        tx.execute(
+            "UPDATE launcher_sync SET revision=NULL,dirty_alias=1,dirty_favorite=1",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO sync_settings (id, enabled) VALUES (1, 0)
+            ON CONFLICT(id) DO UPDATE SET enabled=0",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -1372,5 +1418,36 @@ mod tests {
             store.upsert(&entry).unwrap();
             assert_eq!(store.search(title, 1).unwrap(), vec![entry]);
         }
+    }
+
+    #[test]
+    fn rotate_encryption_pin_and_reset_sync_state_preserve_local_entries() {
+        let store = Store::open(Path::new(":memory:")).unwrap();
+        let entry = Entry {
+            id: "note:local".into(),
+            kind: EntryKind::Note,
+            title: "Local Note".into(),
+            subtitle: "Kept".into(),
+            target: "Body".into(),
+        };
+        store.upsert(&entry).unwrap();
+        store.set_sync_enabled(true).unwrap();
+        store.bind_sync("account-v1:first").unwrap();
+        store.pin_encryption_key("key-old").unwrap();
+        store.set_cursor("notes", 42).unwrap();
+
+        assert!(store.rotate_encryption_key_pin("wrong-key", "key-new").is_err());
+        assert!(store.rotate_encryption_key_pin("key-old", "key-old").is_err());
+        store.rotate_encryption_key_pin("key-old", "key-new").unwrap();
+        assert_eq!(store.encryption_key_id().unwrap().as_deref(), Some("key-new"));
+        assert_eq!(store.cursor("notes").unwrap(), 0);
+        assert_eq!(store.pending(EntryKind::Note).unwrap().len(), 1);
+
+        store.reset_sync_state().unwrap();
+        assert!(!store.sync_enabled().unwrap());
+        assert!(store.encryption_key_id().unwrap().is_none());
+        assert!(store.check_sync_binding("account-v1:second").is_ok());
+        store.bind_sync("account-v1:second").unwrap();
+        assert_eq!(store.list().unwrap(), vec![entry]);
     }
 }
