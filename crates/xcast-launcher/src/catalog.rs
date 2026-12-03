@@ -292,6 +292,18 @@ fn executable_exists(command: &str) -> bool {
 
 #[cfg(target_os = "windows")]
 pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyhow::Result<Vec<u8>> {
+    let vars: Vec<(&str, &std::ffi::OsStr)> = input
+        .into_iter()
+        .map(|path| ("XCAST_POWERSHELL_INPUT", path.as_os_str()))
+        .collect();
+    run_windows_powershell_env(script, &vars)
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn run_windows_powershell_env(
+    script: &str,
+    vars: &[(&str, &std::ffi::OsStr)],
+) -> anyhow::Result<Vec<u8>> {
     use std::{
         io::Read,
         os::windows::process::CommandExt,
@@ -300,8 +312,8 @@ pub(crate) fn run_windows_powershell(script: &str, input: Option<&Path>) -> anyh
     };
     let mut command = Command::new("powershell.exe");
     command.args(["-NoProfile", "-NonInteractive", "-Command", script]);
-    if let Some(input) = input {
-        command.env("XCAST_POWERSHELL_INPUT", input);
+    for (key, value) in vars {
+        command.env(key, value);
     }
     let mut child = command
         .creation_flags(0x08000000)

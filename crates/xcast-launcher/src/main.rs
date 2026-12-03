@@ -3,18 +3,24 @@ use anyhow::{Context as _, Result};
 use global_hotkey::{hotkey::HotKey, GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use gpui::{
     div, img, prelude::*, px, size, uniform_list, App, Application, Bounds, ClipboardItem, Context,
-    Entity, Focusable, FocusHandle, KeyDownEvent, ScrollStrategy, Subscription, Timer, UniformListScrollHandle,
-    Window, WindowBounds, WindowOptions, PathPromptOptions,
+    Entity, Focusable, FocusHandle, KeyDownEvent, PathPromptOptions, ScrollHandle, ScrollStrategy,
+    Subscription, Timer, UniformListScrollHandle, Window, WindowBounds, WindowOptions,
 };
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 use xcast_core::{default_db_path, Entry, EntryKind, LauncherUsage, SearchIndex, Store};
 use xcast_launcher::{
     icons::{self, apply_icon_results, prune_catalog_icons},
     instance::Claim,
+    lifecycle::LifecycleSettings,
+    tray::{TrayCommand, TrayStatus},
     scan_applications, validate_local_entry,
 };
 
@@ -29,8 +35,11 @@ mod input;
 #[path = "../../xcast-desktop/src/theme.rs"]
 mod theme;
 use input::TextInput;
+mod actions;
+use actions::PanelAction;
 mod ai;
 mod hotkeys;
+mod popout_windows;
 mod snippet;
 
 #[derive(Clone, Copy)]
@@ -46,6 +55,10 @@ enum Action {
     Refresh,
     Language,
     Theme,
+    ToggleActionPanel,
+    ToggleAutostart,
+    ToggleBackgroundClose,
+    Quit,
     Save,
     Cancel,
     ConfirmDelete,
@@ -65,6 +78,65 @@ enum Action {
     EmojiAiSaveToggle,
     EmojiSaveSnippet,
     EmojiCopySection,
+    ClearCalculatorHistory,
+    PinNote,
+    ClipboardToggleCapture,
+    ClipboardCycleFilter,
+    ClipboardPin,
+    ClipboardClearUnpinned,
+    FileOpen,
+    FileReveal,
+    FileCopyPath,
+    GameLaunch,
+    GameReveal,
+    GameCopyUri,
+    GameRefresh,
+    ConfirmSystemCommand,
+    SubmitRunCommand,
+    ConfirmShellCommand,
+    BackupToggle(usize),
+    ConfirmBackupExport,
+    ConfirmBackupImport,
+    FocusStart(u64),
+    FocusTogglePause,
+    FocusExtend15,
+    FocusStop,
+    ThemeReset,
+    TagBack,
+    PopoutNotes,
+    PopoutAiChat,
+    QuicklinkInstallPreset,
+    WindowFocus,
+    WindowRestore,
+    WindowCaptureLayout,
+    WindowApplyLayout,
+    WindowDeleteLayout,
+    KeepAwakeToggle,
+    AutoQuitToggle,
+    OnlineCalcToggle,
+    BackupScheduleCycle,
+    CycleSnippetFormat,
+    TranslateRun,
+    TranslateSwap,
+    TranslateCopy,
+    TranslateCycleSource,
+    TranslateCycleTarget,
+    DictateStyleCycle,
+    DictateAiCleanupToggle,
+    DictateFormat,
+    DictateClearHistory,
+    CliProviderInstallPreset,
+    ImageGenRun,
+    ScriptRegisterFolder,
+    ScriptRescanFolders,
+    ScriptRemoveFolder,
+    ScriptRun,
+    ScriptDialogSubmit,
+    ScriptCancelRun,
+    ScriptCopyOutput,
+    ScriptDismissOutput,
+    SyncCategoryToggle,
+    SyncCategoryReset,
 }
 struct EmojiKeywordEditor {
     value: String,
@@ -77,20 +149,75 @@ struct Editor {
     title: Entity<TextInput>,
     body: Entity<TextInput>,
     keyword: Option<Entity<TextInput>>,
+    tags: Option<Entity<TextInput>>,
+    snippet_format: xcast_core::SnippetFormat,
 }
 impl Editor {
     fn is_composing(&self, cx: &Context<Launcher>) -> bool {
         self.title.read(cx).is_composing() || self.body.read(cx).is_composing()
             || self.keyword.as_ref().is_some_and(|input| input.read(cx).is_composing())
+            || self.tags.as_ref().is_some_and(|input| input.read(cx).is_composing())
     }
 
     fn tab(&self, reverse: bool, window: &mut Window, cx: &Context<Launcher>) {
         let mut fields = vec![self.title.focus_handle(cx), self.body.focus_handle(cx)];
         if let Some(keyword) = &self.keyword { fields.push(keyword.focus_handle(cx)); }
+        if let Some(tags) = &self.tags { fields.push(tags.focus_handle(cx)); }
         let current = fields.iter().position(|field| field.is_focused(window)).unwrap_or(0);
         let next = if reverse { (current + fields.len() - 1) % fields.len() } else { (current + 1) % fields.len() };
         window.focus(&fields[next]);
     }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SubView {
+    CalculatorHistory,
+    ClipboardHistory { filter: xcast_core::ClipboardFilter },
+    FileSearch,
+    Games,
+    SystemCommands,
+    Themes,
+    TagBrowser { selected_tag: Option<String> },
+    Focus,
+    QuicklinkLibrary,
+    WindowSwitcher,
+    WindowLayouts,
+    AutoQuit,
+    OnlineCalculator,
+    BackupSchedule,
+    Dictation,
+    CliProviders,
+    ImageGeneration,
+    Scripts,
+    SyncCategories,
+    EnterprisePolicy,
+}
+struct ScriptDialog {
+    script: xcast_core::script_commands::PortableScript,
+    inputs: Vec<(
+        xcast_core::Argument,
+        xcast_core::script_commands::ScriptArgumentKind,
+        Entity<TextInput>,
+    )>,
+}
+struct TranslatorDialog {
+    source_idx: usize,
+    target_idx: usize,
+    input: Entity<TextInput>,
+    result: String,
+    running: bool,
+    receiver: Option<std::sync::mpsc::Receiver<Result<String>>>,
+}
+struct RunCommandDialog {
+    input: Entity<TextInput>,
+    pending_shell: Option<String>,
+    output: Option<xcast_launcher::platform_ops::RunCommandOutput>,
+}
+enum BackupTransfer {
+    ExportOptions { selection: xcast_core::BackupSelection },
+    ReviewImport {
+        doc: xcast_core::BackupDocument,
+        selection: xcast_core::BackupSelection,
+    },
 }
 struct AliasEditor {
     id: String,
@@ -117,6 +244,13 @@ enum SnippetTransfer {
     ChoosingExport(u64),
     Exporting(u64),
 }
+type ImageGenRx = std::sync::mpsc::Receiver<Result<(String, Option<String>)>>;
+type ScriptRunRx = std::sync::mpsc::Receiver<(
+    u64,
+    xcast_core::script_commands::OutputMode,
+    String,
+    Result<String>,
+)>;
 struct Launcher {
     store: Store,
     input: Entity<TextInput>,
@@ -137,6 +271,57 @@ struct Launcher {
     snippet_transfer_focus: FocusHandle,
     snippet_transfer_generation: u64,
     emoji_keyword_editor: Option<EmojiKeywordEditor>,
+    subview: Option<SubView>,
+    clipboard_cache: Vec<xcast_core::ClipboardItem>,
+    clipboard_last_hash: Option<String>,
+    clipboard_last_poll: Instant,
+    clipboard_capture_enabled: bool,
+    file_search_results: Vec<xcast_launcher::platform_ops::LocalFileEntry>,
+    games_cache: Option<xcast_core::games::GameCatalog>,
+    pending_system_command: Option<xcast_launcher::platform_ops::SystemCommandSpec>,
+    run_command_dialog: Option<RunCommandDialog>,
+    backup_transfer: Option<BackupTransfer>,
+    focus_session: Option<xcast_core::focus::FocusSession>,
+    root_tags_cache: HashMap<String, Vec<String>>,
+    root_notes_cache: HashMap<String, xcast_core::notes::NoteRecord>,
+    popout_notes: Option<gpui::WindowHandle<popout_windows::PopoutNotesWindow>>,
+    popout_ai: Option<gpui::WindowHandle<popout_windows::PopoutAiChatWindow>>,
+    currency: xcast_core::currency::Currency,
+    currency_rx: Option<std::sync::mpsc::Receiver<Result<xcast_core::currency::Cache>>>,
+    online_calc_settings: xcast_core::calculator_online::OnlineCalculatorSettings,
+    online_calc_query: String,
+    online_calc_entry: Option<Entry>,
+    online_calc_status: Option<String>,
+    online_calc_rx: Option<
+        std::sync::mpsc::Receiver<(
+            String,
+            Result<Option<xcast_core::calculator_online::OnlineCalcResult>>,
+        )>,
+    >,
+    translator_dialog: Option<TranslatorDialog>,
+    dictation_preview: String,
+    dictation_rx: Option<
+        std::sync::mpsc::Receiver<Result<(String, String, xcast_core::dictation::DictationStyle)>>,
+    >,
+    last_generated_image_path: Option<String>,
+    image_gen_rx: Option<ImageGenRx>,
+    script_dialog: Option<ScriptDialog>,
+    script_running: bool,
+    script_output: Option<(String, String, xcast_core::script_commands::OutputMode)>,
+    script_generation: Arc<AtomicU64>,
+    script_rx: Option<ScriptRunRx>,
+    script_inline_outputs: HashMap<String, (String, Instant)>,
+    script_refresh_last_check: Instant,
+    window_gaps: xcast_core::window_layouts::WindowGaps,
+    window_undo: xcast_core::window_layouts::WindowUndoHistory,
+    window_cache: Vec<xcast_core::window_layouts::WindowInfo>,
+    layout_cache: Vec<xcast_core::window_layouts::WindowLayout>,
+    keep_awake: xcast_launcher::platform_ops::KeepAwakeGuard,
+    auto_quit_config: xcast_core::auto_quit::AutoQuitConfig,
+    auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker,
+    auto_quit_last_check: Instant,
+    focus_last_enforce: Instant,
+    backup_last_check: Instant,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -160,6 +345,15 @@ struct Launcher {
     launching: bool,
     hotkey_status: String,
     hotkeys: Option<hotkeys::Registry>,
+    action_panel_open: bool,
+    action_input: Entity<TextInput>,
+    action_selected: usize,
+    action_scroll: ScrollHandle,
+    lifecycle: LifecycleSettings,
+    tray_status: TrayStatus,
+    close_to_background: Arc<AtomicBool>,
+    quit_requested: Arc<AtomicBool>,
+    _action_input_observer: Subscription,
     _input_observer: Subscription,
 }
 
@@ -196,10 +390,22 @@ impl Launcher {
         for (input, enabled) in inputs { self.configure_inline_emoji(&input, enabled, cx); }
     }
 
-    fn new(store: Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        store: Store,
+        lifecycle: LifecycleSettings,
+        tray_status: TrayStatus,
+        close_to_background: Arc<AtomicBool>,
+        quit_requested: Arc<AtomicBool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let input = cx.new(TextInput::new);
         input.update(cx, |input, cx| {
             input.set_placeholder(&i18n::text("Search apps and commands"), cx)
+        });
+        let action_input = cx.new(TextInput::new);
+        action_input.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text("Search actions"), cx)
         });
         window.focus(&input.focus_handle(cx));
         let observer = cx.observe(&input, |this, _, cx| {
@@ -209,6 +415,15 @@ impl Launcher {
             if let Some((source_ai, id)) = this.emoji_variant_restore.take() {
                 this.selected = emoji_source_selection(&this.results, this.emoji_local_count, this.emoji_ai_showing, source_ai, Some(&id));
                 this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
+            }
+        });
+        let action_observer = cx.observe(&action_input, |this, _, cx| {
+            if this.action_panel_open {
+                let items = this.current_panel_actions();
+                let filtered = actions::filter_actions(&items, this.action_input.read(cx).text(), i18n::text);
+                this.action_selected = filtered.first().copied().unwrap_or(0);
+                this.action_scroll.scroll_to_item(0);
+                cx.notify();
             }
         });
         let shortcut = std::env::var("XCAST_HOTKEY").unwrap_or_else(|_| "ctrl+alt+Space".into());
@@ -233,6 +448,26 @@ impl Launcher {
             },
             Err(error) => (None, error.to_string()),
         };
+        let _ = store.init_notes();
+        let initial_clipboard_enabled = store
+            .clipboard_settings()
+            .map(|s| s.enabled)
+            .unwrap_or(false);
+        let initial_focus = match xcast_core::focus::FocusSession::load_active(
+            &xcast_core::focus::session_path(),
+            xcast_core::focus::unix_now(),
+        ) {
+            Ok((active, expired)) => {
+                if let Some(hist) = expired {
+                    let _ = xcast_core::focus::record_history(
+                        &xcast_core::focus::history_path(),
+                        hist,
+                    );
+                }
+                active
+            }
+            Err(_) => None,
+        };
         let mut this = Self {
             store,
             input,
@@ -253,6 +488,64 @@ impl Launcher {
             snippet_transfer_focus: cx.focus_handle(),
             snippet_transfer_generation: 0,
             emoji_keyword_editor: None,
+            subview: None,
+            clipboard_cache: vec![],
+            clipboard_last_hash: None,
+            clipboard_last_poll: Instant::now() - Duration::from_secs(5),
+            clipboard_capture_enabled: initial_clipboard_enabled,
+            file_search_results: vec![],
+            games_cache: None,
+            pending_system_command: None,
+            run_command_dialog: None,
+            backup_transfer: None,
+            focus_session: initial_focus,
+            root_tags_cache: HashMap::new(),
+            root_notes_cache: HashMap::new(),
+            popout_notes: None,
+            popout_ai: None,
+            currency: xcast_core::currency::Currency::new(
+                default_db_path().with_file_name("currency-cache.json"),
+            ),
+            currency_rx: None,
+            online_calc_settings: xcast_core::calculator_online::OnlineCalculatorSettings::load_from(
+                &xcast_core::calculator_online::OnlineCalculatorSettings::default_path(),
+            )
+            .unwrap_or_default(),
+            online_calc_query: String::new(),
+            online_calc_entry: None,
+            online_calc_status: None,
+            online_calc_rx: None,
+            translator_dialog: None,
+            dictation_preview: String::new(),
+            dictation_rx: None,
+            last_generated_image_path: None,
+            image_gen_rx: None,
+            script_dialog: None,
+            script_running: false,
+            script_output: None,
+            script_generation: Arc::new(AtomicU64::new(1)),
+            script_rx: None,
+            script_inline_outputs: HashMap::new(),
+            script_refresh_last_check: Instant::now(),
+            window_gaps: xcast_core::window_layouts::WindowGaps::load_from(
+                &xcast_core::window_layouts::WindowGaps::path(),
+            )
+            .unwrap_or_default(),
+            window_undo: xcast_core::window_layouts::WindowUndoHistory::default(),
+            window_cache: Vec::new(),
+            layout_cache: xcast_core::window_layouts::load_layouts_from(
+                &xcast_core::window_layouts::layouts_path(),
+            )
+            .unwrap_or_default(),
+            keep_awake: xcast_launcher::platform_ops::KeepAwakeGuard::new(),
+            auto_quit_config: xcast_core::auto_quit::AutoQuitConfig::load_from(
+                &xcast_core::auto_quit::AutoQuitConfig::default_path(),
+            )
+            .unwrap_or_default(),
+            auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker::default(),
+            auto_quit_last_check: Instant::now() - Duration::from_secs(30),
+            focus_last_enforce: Instant::now() - Duration::from_secs(5),
+            backup_last_check: Instant::now() - Duration::from_secs(300),
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -276,6 +569,15 @@ impl Launcher {
             launching: false,
             hotkey_status,
             hotkeys,
+            action_panel_open: false,
+            action_input,
+            action_selected: 0,
+            action_scroll: ScrollHandle::new(),
+            lifecycle,
+            tray_status,
+            close_to_background,
+            quit_requested,
+            _action_input_observer: action_observer,
             _input_observer: observer,
         };
         this.enable_inline_emoji(&this.input.clone(), cx);
@@ -284,7 +586,939 @@ impl Launcher {
         this
     }
 
+    fn in_calculator_history(&self) -> bool {
+        matches!(self.subview, Some(SubView::CalculatorHistory))
+    }
+
+    fn action_panel_allowed(&self) -> bool {
+        self.ai.is_none()
+            && self.editor.is_none()
+            && self.alias_editor.is_none()
+            && self.snippet_arguments.is_none()
+            && self.snippet_transfer.is_none()
+            && self.emoji_keyword_editor.is_none()
+            && self.pending_delete.is_none()
+            && self.pending_system_command.is_none()
+            && self.run_command_dialog.is_none()
+            && self.backup_transfer.is_none()
+            && self.script_dialog.is_none()
+            && !(self.emoji_picker && self.emoji_variant_source.is_some())
+    }
+
+    pub(crate) fn open_popout_ai_window(&mut self, cx: &mut Context<Self>) {
+        if let Err(error) = popout_windows::PopoutAiChatWindow::open_ai_chat_window(
+            &mut self.popout_ai,
+            &mut *cx,
+        ) {
+            self.status = error.to_string();
+        }
+    }
+
+    fn open_popout_notes_window(&mut self, note_id: Option<String>, cx: &mut Context<Self>) {
+        if let Err(error) = popout_windows::PopoutNotesWindow::open_notes_window(
+            &mut self.popout_notes,
+            note_id,
+            &mut *cx,
+        ) {
+            self.status = error.to_string();
+        }
+    }
+
+    fn current_panel_actions(&self) -> Vec<actions::ActionItem> {
+        if self.translator_dialog.is_some() {
+            return actions::translator_actions();
+        }
+        let entry = self.results.get(self.selected);
+        match &self.subview {
+            Some(SubView::CalculatorHistory) => actions::calculator_history_actions(entry),
+            Some(SubView::ClipboardHistory { .. }) => {
+                let pinned = self
+                    .clipboard_cache
+                    .get(self.selected)
+                    .is_some_and(|item| item.pinned);
+                actions::clipboard_history_actions(
+                    entry.is_some(),
+                    self.clipboard_capture_enabled,
+                    pinned,
+                )
+            }
+            Some(SubView::FileSearch) => actions::file_search_actions(entry.is_some()),
+            Some(SubView::Games) => {
+                let has_dir = entry.is_some_and(|e| {
+                    self.games_cache
+                        .as_ref()
+                        .and_then(|c| c.games.iter().find(|g| g.id == e.id))
+                        .is_some_and(|g| g.install_dir.as_ref().is_some_and(|p| p.is_dir()))
+                });
+                actions::games_actions(entry.is_some(), has_dir)
+            }
+            Some(SubView::Focus) => actions::focus_actions(
+                self.focus_session.is_some(),
+                self.focus_session
+                    .as_ref()
+                    .is_some_and(|s| s.is_paused()),
+            ),
+            Some(SubView::Themes) => actions::themes_actions(),
+            Some(SubView::TagBrowser { selected_tag }) => {
+                actions::tag_browser_actions(selected_tag.is_some())
+            }
+            Some(SubView::QuicklinkLibrary) => actions::quicklink_library_actions(entry.is_some()),
+            Some(SubView::WindowSwitcher) => actions::window_switcher_actions(entry.is_some()),
+            Some(SubView::WindowLayouts) => actions::window_layouts_actions(entry.is_some()),
+            Some(SubView::AutoQuit) => actions::auto_quit_actions(entry.is_some()),
+            Some(SubView::OnlineCalculator) => actions::online_calculator_actions(),
+            Some(SubView::BackupSchedule) => actions::backup_schedule_actions(),
+            Some(SubView::Dictation) => actions::dictation_actions(),
+            Some(SubView::CliProviders) => actions::cli_providers_actions(entry.is_some()),
+            Some(SubView::ImageGeneration) => actions::image_gen_actions(),
+            Some(SubView::Scripts) => actions::scripts_actions(
+                entry.is_some_and(|e| e.id.starts_with("scripts:folder:")),
+                entry.is_some_and(|e| e.kind == EntryKind::ScriptCommand),
+                self.script_running,
+                self.script_output.is_some(),
+            ),
+            Some(SubView::SyncCategories) => {
+                actions::sync_categories_actions(entry.is_some_and(|e| e.id.starts_with("sync-cat:")))
+            }
+            Some(SubView::EnterprisePolicy) => Vec::new(),
+            Some(SubView::SystemCommands) => {
+                let favorite = entry
+                    .is_some_and(|e| self.usage.get(&e.id).is_some_and(|u| u.favorite));
+                actions::root_actions(entry, favorite, &self.lifecycle)
+            }
+            None if self.emoji_picker => {
+                let pinned =
+                    entry.is_some_and(|e| self.emoji_preferences.favorites.contains(&e.target));
+                let supports_tone = entry
+                    .is_some_and(|e| xcast_core::emoji_symbols::variants(&e.target).len() > 1);
+                actions::emoji_actions(entry, pinned, supports_tone, &self.emoji_preferences)
+            }
+            None => {
+                let favorite = entry
+                    .is_some_and(|e| self.usage.get(&e.id).is_some_and(|usage| usage.favorite));
+                actions::root_actions(entry, favorite, &self.lifecycle)
+            }
+        }
+    }
+
+    fn toggle_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.action_panel_allowed() {
+            return;
+        }
+        if self.action_panel_open {
+            self.close_action_panel(window, cx);
+        } else {
+            self.action_panel_open = true;
+            self.action_selected = 0;
+            self.action_input
+                .update(cx, |input, cx| input.set_text("", cx));
+            self.action_scroll.scroll_to_item(0);
+            window.focus(&self.action_input.focus_handle(cx));
+            cx.notify();
+        }
+    }
+
+    fn close_action_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.action_panel_open {
+            return;
+        }
+        self.action_panel_open = false;
+        window.focus(&self.input.focus_handle(cx));
+        cx.notify();
+    }
+
+    fn run_panel_action(&mut self, action: PanelAction, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_action_panel(window, cx);
+        match action {
+            PanelAction::RunPrimary => self.run_selected(window, cx),
+            PanelAction::Edit => self.action(Action::Edit, window, cx),
+            PanelAction::Delete => self.action(Action::Delete, window, cx),
+            PanelAction::Favorite => self.action(Action::Favorite, window, cx),
+            PanelAction::Alias => self.action(Action::Alias, window, cx),
+            PanelAction::Shortcut => self.action(Action::Shortcut, window, cx),
+            PanelAction::Link => self.action(Action::Link, window, cx),
+            PanelAction::Snippet => self.action(Action::Snippet, window, cx),
+            PanelAction::Note => self.action(Action::Note, window, cx),
+            PanelAction::Refresh => self.action(Action::Refresh, window, cx),
+            PanelAction::ToggleAutostart => self.action(Action::ToggleAutostart, window, cx),
+            PanelAction::ToggleBackgroundClose => {
+                self.action(Action::ToggleBackgroundClose, window, cx)
+            }
+            PanelAction::Language => self.action(Action::Language, window, cx),
+            PanelAction::Theme => self.action(Action::Theme, window, cx),
+            PanelAction::Quit => self.action(Action::Quit, window, cx),
+            PanelAction::EmojiCopyUnicode => self.action(Action::EmojiCopyUnicode, window, cx),
+            PanelAction::EmojiCopySection => self.action(Action::EmojiCopySection, window, cx),
+            PanelAction::EmojiSaveSnippet => self.action(Action::EmojiSaveSnippet, window, cx),
+            PanelAction::EmojiPin => self.action(Action::EmojiPin, window, cx),
+            PanelAction::EmojiVariants => self.action(Action::EmojiVariants, window, cx),
+            PanelAction::EmojiKeywords => self.action(Action::EmojiKeywords, window, cx),
+            PanelAction::EmojiDefaultTone => self.action(Action::EmojiDefaultTone, window, cx),
+            PanelAction::EmojiCategoryPrevious => {
+                self.action(Action::EmojiCategoryPrevious, window, cx)
+            }
+            PanelAction::EmojiCategoryNext => self.action(Action::EmojiCategoryNext, window, cx),
+            PanelAction::EmojiAiToggle => self.action(Action::EmojiAiToggle, window, cx),
+            PanelAction::EmojiAiSaveToggle => self.action(Action::EmojiAiSaveToggle, window, cx),
+            PanelAction::ClearCalculatorHistory => {
+                self.action(Action::ClearCalculatorHistory, window, cx)
+            }
+            PanelAction::PinNote => self.action(Action::PinNote, window, cx),
+            PanelAction::ClipboardToggleCapture => {
+                self.action(Action::ClipboardToggleCapture, window, cx)
+            }
+            PanelAction::ClipboardCycleFilter => {
+                self.action(Action::ClipboardCycleFilter, window, cx)
+            }
+            PanelAction::ClipboardPin => self.action(Action::ClipboardPin, window, cx),
+            PanelAction::ClipboardClearUnpinned => {
+                self.action(Action::ClipboardClearUnpinned, window, cx)
+            }
+            PanelAction::FileOpen => self.action(Action::FileOpen, window, cx),
+            PanelAction::FileReveal => self.action(Action::FileReveal, window, cx),
+            PanelAction::FileCopyPath => self.action(Action::FileCopyPath, window, cx),
+            PanelAction::GameLaunch => self.action(Action::GameLaunch, window, cx),
+            PanelAction::GameReveal => self.action(Action::GameReveal, window, cx),
+            PanelAction::GameCopyUri => self.action(Action::GameCopyUri, window, cx),
+            PanelAction::GameRefresh => self.action(Action::GameRefresh, window, cx),
+            PanelAction::FocusStart25 => self.action(Action::FocusStart(25), window, cx),
+            PanelAction::FocusStart45 => self.action(Action::FocusStart(45), window, cx),
+            PanelAction::FocusTogglePause => self.action(Action::FocusTogglePause, window, cx),
+            PanelAction::FocusExtend15 => self.action(Action::FocusExtend15, window, cx),
+            PanelAction::FocusStop => self.action(Action::FocusStop, window, cx),
+            PanelAction::ThemeReset => self.action(Action::ThemeReset, window, cx),
+            PanelAction::TagBack => self.action(Action::TagBack, window, cx),
+            PanelAction::PopoutNotes => self.action(Action::PopoutNotes, window, cx),
+            PanelAction::PopoutAiChat => self.action(Action::PopoutAiChat, window, cx),
+            PanelAction::QuicklinkInstallPreset => {
+                self.action(Action::QuicklinkInstallPreset, window, cx)
+            }
+            PanelAction::WindowFocus => self.action(Action::WindowFocus, window, cx),
+            PanelAction::WindowRestore => self.action(Action::WindowRestore, window, cx),
+            PanelAction::WindowCaptureLayout => {
+                self.action(Action::WindowCaptureLayout, window, cx)
+            }
+            PanelAction::WindowApplyLayout => self.action(Action::WindowApplyLayout, window, cx),
+            PanelAction::WindowDeleteLayout => self.action(Action::WindowDeleteLayout, window, cx),
+            PanelAction::KeepAwakeToggle => self.action(Action::KeepAwakeToggle, window, cx),
+            PanelAction::AutoQuitToggle => self.action(Action::AutoQuitToggle, window, cx),
+            PanelAction::OnlineCalcToggle => self.action(Action::OnlineCalcToggle, window, cx),
+            PanelAction::BackupScheduleCycle => self.action(Action::BackupScheduleCycle, window, cx),
+            PanelAction::TranslateRun => self.action(Action::TranslateRun, window, cx),
+            PanelAction::TranslateSwap => self.action(Action::TranslateSwap, window, cx),
+            PanelAction::TranslateCopy => self.action(Action::TranslateCopy, window, cx),
+            PanelAction::DictateStyleCycle => self.action(Action::DictateStyleCycle, window, cx),
+            PanelAction::DictateAiCleanupToggle => {
+                self.action(Action::DictateAiCleanupToggle, window, cx)
+            }
+            PanelAction::DictateFormat => self.action(Action::DictateFormat, window, cx),
+            PanelAction::DictateClearHistory => {
+                self.action(Action::DictateClearHistory, window, cx)
+            }
+            PanelAction::CliProviderInstallPreset => {
+                self.action(Action::CliProviderInstallPreset, window, cx)
+            }
+            PanelAction::ImageGenRun => self.action(Action::ImageGenRun, window, cx),
+            PanelAction::ScriptRegisterFolder => self.action(Action::ScriptRegisterFolder, window, cx),
+            PanelAction::ScriptRescanFolders => self.action(Action::ScriptRescanFolders, window, cx),
+            PanelAction::ScriptRemoveFolder => self.action(Action::ScriptRemoveFolder, window, cx),
+            PanelAction::ScriptRun => self.action(Action::ScriptRun, window, cx),
+            PanelAction::ScriptCancelRun => self.action(Action::ScriptCancelRun, window, cx),
+            PanelAction::ScriptCopyOutput => self.action(Action::ScriptCopyOutput, window, cx),
+            PanelAction::SyncCategoryToggle => self.action(Action::SyncCategoryToggle, window, cx),
+            PanelAction::SyncCategoryReset => self.action(Action::SyncCategoryReset, window, cx),
+        }
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        if let Some(subview) = self.subview.clone() {
+            let query = self.input.read(cx).text().to_owned();
+            let ql = query.trim().to_lowercase();
+            match subview {
+                SubView::CalculatorHistory => {
+                    match self.store.calculator_history() {
+                        Ok(items) => self.results = filter_calculator_history(&items, &query),
+                        Err(error) => {
+                            self.results.clear();
+                            self.status = error.to_string();
+                        }
+                    }
+                }
+                SubView::ClipboardHistory { filter } => {
+                    let settings = self.store.clipboard_settings().unwrap_or_default();
+                    self.clipboard_capture_enabled = settings.enabled;
+                    match self.store.clipboard_history_filtered(&query, filter, 150) {
+                        Ok(items) => {
+                            self.results = items.iter().map(clipboard_entry_row).collect();
+                            self.clipboard_cache = items;
+                        }
+                        Err(error) => {
+                            self.clipboard_cache.clear();
+                            self.results.clear();
+                            self.status = error.to_string();
+                        }
+                    }
+                }
+                SubView::FileSearch => {
+                    let files = xcast_launcher::platform_ops::search_files_in_roots(
+                        &xcast_launcher::platform_ops::default_file_search_roots(),
+                        &query,
+                        100,
+                    );
+                    self.results = files
+                        .iter()
+                        .map(|f| Entry {
+                            id: format!("file:{}", f.path.display()),
+                            kind: EntryKind::Command,
+                            title: f.name.clone(),
+                            subtitle: format!(
+                                "{} · {}",
+                                i18n::text(if f.is_dir { "Folder" } else { "File" }),
+                                f.parent
+                            ),
+                            target: f.path.to_string_lossy().into_owned(),
+                        })
+                        .collect();
+                    self.file_search_results = files;
+                }
+                SubView::Games => {
+                    let catalog = self
+                        .games_cache
+                        .get_or_insert_with(xcast_core::games::discover_games);
+                    let games = xcast_core::games::filter_games(catalog, &query);
+                    self.results = games.iter().map(|g| game_entry_row(g)).collect();
+                    if self.results.is_empty() && !catalog.unavailable_libraries.is_empty() {
+                        self.status = format!(
+                            "{}: {}",
+                            i18n::text("Unavailable library drives"),
+                            catalog
+                                .unavailable_libraries
+                                .iter()
+                                .map(|l| l.path.display().to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        );
+                    }
+                }
+                SubView::SystemCommands => {
+                    self.results = xcast_launcher::platform_ops::system_commands()
+                        .into_iter()
+                        .filter(|cmd| {
+                            ql.is_empty()
+                                || cmd.title.to_lowercase().contains(&ql)
+                                || cmd.subtitle.to_lowercase().contains(&ql)
+                        })
+                        .map(|cmd| Entry {
+                            id: format!("sys:{}", cmd.id),
+                            kind: EntryKind::Command,
+                            title: i18n::text(cmd.title),
+                            subtitle: format!(
+                                "{} · {}",
+                                i18n::text(cmd.subtitle),
+                                cmd.capability_note
+                            ),
+                            target: cmd.id.into(),
+                        })
+                        .collect();
+                }
+                SubView::Themes => {
+                    let active_name = theme::CustomTheme::load_active().map(|t| t.name);
+                    let mut rows: Vec<Entry> = theme::CustomTheme::presets()
+                        .into_iter()
+                        .filter(|p| ql.is_empty() || p.name.to_lowercase().contains(&ql))
+                        .map(|p| {
+                            let mark = if active_name.as_deref() == Some(p.name.as_str()) {
+                                "✓ "
+                            } else {
+                                ""
+                            };
+                            Entry {
+                                id: format!("theme-preset:{}", p.name),
+                                kind: EntryKind::Command,
+                                title: format!("{mark}{}", p.name),
+                                subtitle: i18n::text(if p.dark {
+                                    "Dark preset"
+                                } else {
+                                    "Light preset"
+                                }),
+                                target: p.name,
+                            }
+                        })
+                        .collect();
+                    rows.push(Entry {
+                        id: "theme-reset".into(),
+                        kind: EntryKind::Command,
+                        title: i18n::text("Reset Custom Theme"),
+                        subtitle: i18n::text("Revert to default system light/dark palette"),
+                        target: String::new(),
+                    });
+                    self.results = rows;
+                }
+                SubView::TagBrowser { selected_tag } => {
+                    let tag_map = self.store.all_content_tags().unwrap_or_default();
+                    if let Some(tag) = selected_tag {
+                        self.results = self
+                            .store
+                            .list()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter(|e| {
+                                tag_map
+                                    .get(&e.id)
+                                    .is_some_and(|tags| tags.iter().any(|t| t == &tag))
+                                    && (ql.is_empty() || e.title.to_lowercase().contains(&ql))
+                            })
+                            .collect();
+                    } else {
+                        let mut counts = std::collections::BTreeMap::<String, usize>::new();
+                        for tags in tag_map.values() {
+                            for tag in tags {
+                                *counts.entry(tag.clone()).or_default() += 1;
+                            }
+                        }
+                        self.results = counts
+                            .into_iter()
+                            .filter(|(tag, _)| ql.is_empty() || tag.to_lowercase().contains(&ql))
+                            .map(|(tag, count)| Entry {
+                                id: format!("tag:{tag}"),
+                                kind: EntryKind::Command,
+                                title: format!("#{tag}"),
+                                subtitle: format!("{count} {}", i18n::text("items")),
+                                target: tag,
+                            })
+                            .collect();
+                    }
+                }
+                SubView::Focus => {
+                    let now = xcast_core::focus::unix_now();
+                    let mut rows = Vec::new();
+                    if let Some(session) = &self.focus_session {
+                        let rem = session.remaining_secs(now);
+                        let state = i18n::text(if session.is_paused() {
+                            "Paused"
+                        } else {
+                            "Running"
+                        });
+                        rows.push(Entry {
+                            id: "focus:toggle".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{} · {state} · {}m {:02}s",
+                                session.goal,
+                                rem / 60,
+                                rem % 60
+                            ),
+                            subtitle: i18n::text("Enter to Pause/Resume"),
+                            target: String::new(),
+                        });
+                        rows.push(Entry {
+                            id: "focus:extend".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("+15 Minutes"),
+                            subtitle: i18n::text("Extend active Focus session"),
+                            target: String::new(),
+                        });
+                        rows.push(Entry {
+                            id: "focus:stop".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Stop Focus Session"),
+                            subtitle: i18n::text("End Focus session early and record history"),
+                            target: String::new(),
+                        });
+                    } else {
+                        for (mins, label) in [
+                            (25u64, "Start 25m Focus"),
+                            (45u64, "Start 45m Deep Work"),
+                            (60u64, "Start 60m Focus"),
+                        ] {
+                            rows.push(Entry {
+                                id: format!("focus:start:{mins}"),
+                                kind: EntryKind::Command,
+                                title: i18n::text(label),
+                                subtitle: i18n::text("Sleep-aware local Focus session timer"),
+                                target: mins.to_string(),
+                            });
+                        }
+                    }
+                    for hist in xcast_core::focus::load_history(&xcast_core::focus::history_path())
+                        .unwrap_or_default()
+                        .into_iter()
+                        .take(5)
+                    {
+                        rows.push(Entry {
+                            id: format!("focus:hist:{}", hist.started_at_unix),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{} ({})",
+                                hist.goal,
+                                if hist.completed { "✓" } else { "■" }
+                            ),
+                            subtitle: format!("{}m", hist.actual_secs / 60),
+                            target: String::new(),
+                        });
+                    }
+                    self.results = rows;
+                }
+                SubView::QuicklinkLibrary => {
+                    self.results = xcast_core::quicklink_library::search_presets(&query)
+                        .into_iter()
+                        .map(|preset| Entry {
+                            id: preset.id.to_owned(),
+                            kind: EntryKind::Command,
+                            title: preset.title.to_owned(),
+                            subtitle: format!("{} · {}", preset.category, preset.subtitle),
+                            target: preset.target.to_owned(),
+                        })
+                        .collect();
+                }
+                SubView::WindowSwitcher => {
+                    match xcast_launcher::platform_ops::list_windows_and_desktops() {
+                        Ok((windows, _)) => {
+                            let filtered: Vec<_> = windows
+                                .into_iter()
+                                .filter(|w| {
+                                    ql.is_empty()
+                                        || w.title.to_lowercase().contains(&ql)
+                                        || w.app_name.to_lowercase().contains(&ql)
+                                        || w.bundle_id.to_lowercase().contains(&ql)
+                                })
+                                .collect();
+                            self.results = filtered
+                                .iter()
+                                .map(|w| {
+                                    let active_mark = if w.active { "● " } else { "" };
+                                    Entry {
+                                        id: format!("winswitch:{}", w.id),
+                                        kind: EntryKind::Command,
+                                        title: format!("{active_mark}{} — {}", w.app_name, w.title),
+                                        subtitle: w
+                                            .bounds
+                                            .map(|b| {
+                                                format!(
+                                                    "{}x{} @ ({},{})",
+                                                    b.width as i64,
+                                                    b.height as i64,
+                                                    b.x as i64,
+                                                    b.y as i64
+                                                )
+                                            })
+                                            .unwrap_or_else(|| w.desktop_id.clone()),
+                                        target: w.id.clone(),
+                                    }
+                                })
+                                .collect();
+                            self.window_cache = filtered;
+                        }
+                        Err(error) => {
+                            self.window_cache.clear();
+                            self.status = error.to_string();
+                            self.results = vec![Entry {
+                                id: "win:capability".into(),
+                                kind: EntryKind::Command,
+                                title: i18n::text("Window Switcher Unavailable on This Backend"),
+                                subtitle: xcast_launcher::platform_ops::window_management_capability_note()
+                                    .to_owned(),
+                                target: String::new(),
+                            }];
+                        }
+                    }
+                }
+                SubView::WindowLayouts => {
+                    let layouts = xcast_core::window_layouts::load_layouts_from(
+                        &xcast_core::window_layouts::layouts_path(),
+                    )
+                    .unwrap_or_default();
+                    let filtered: Vec<_> = layouts
+                        .into_iter()
+                        .filter(|l| ql.is_empty() || l.name.to_lowercase().contains(&ql))
+                        .collect();
+                    let mut rows = vec![Entry {
+                        id: "layout:capture".into(),
+                        kind: EntryKind::Command,
+                        title: i18n::text("Capture Current Window Layout"),
+                        subtitle: i18n::text("Save open window positions into a reusable workspace layout"),
+                        target: String::new(),
+                    }];
+                    rows.extend(filtered.iter().map(|l| Entry {
+                        id: format!("layout:apply:{}", l.id),
+                        kind: EntryKind::Command,
+                        title: l.name.clone(),
+                        subtitle: format!("{} {}", l.slots.len(), i18n::text("windows")),
+                        target: l.id.clone(),
+                    }));
+                    self.layout_cache = filtered;
+                    self.results = rows;
+                }
+                SubView::AutoQuit => {
+                    let mut rows = vec![Entry {
+                        id: "autoquit:add-sample".into(),
+                        kind: EntryKind::Command,
+                        title: i18n::text("Add Auto Quit Rule From Query"),
+                        subtitle: i18n::text("Type app name/ID in search box (e.g. slack) and press Enter (default 15m)"),
+                        target: query.trim().to_owned(),
+                    }];
+                    for rule in &self.auto_quit_config.rules {
+                        if ql.is_empty()
+                            || rule.app_name.to_lowercase().contains(&ql)
+                            || rule.app_id.to_lowercase().contains(&ql)
+                        {
+                            rows.push(Entry {
+                                id: format!("autoquit:toggle:{}", rule.app_id),
+                                kind: EntryKind::Command,
+                                title: format!(
+                                    "[{}] {} ({}m)",
+                                    if rule.enabled { "On" } else { "Off" },
+                                    rule.app_name,
+                                    rule.idle_minutes
+                                ),
+                                subtitle: rule.app_id.clone(),
+                                target: rule.app_id.clone(),
+                            });
+                        }
+                    }
+                    self.results = rows;
+                }
+                SubView::OnlineCalculator => {
+                    self.results = vec![
+                        Entry {
+                            id: "ocalc:toggle".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{}: {}",
+                                i18n::text("Online Calculator"),
+                                i18n::text(if self.online_calc_settings.enabled {
+                                    "Enabled (Opted In)"
+                                } else {
+                                    "Disabled (Offline Only)"
+                                })
+                            ),
+                            subtitle: i18n::text("Off by default. Enabling sends typed = weather/distance/flight queries to configured HTTPS endpoints"),
+                            target: String::new(),
+                        },
+                        Entry {
+                            id: "ocalc:metric".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{}: {}",
+                                i18n::text("Units"),
+                                i18n::text(if self.online_calc_settings.metric {
+                                    "Metric (°C, km)"
+                                } else {
+                                    "Imperial (°F, mi)"
+                                })
+                            ),
+                            subtitle: i18n::text("Toggle metric vs imperial units for online weather and distance"),
+                            target: String::new(),
+                        },
+                    ];
+                }
+                SubView::BackupSchedule => {
+                    let cfg = xcast_core::BackupScheduleConfig::load_from(
+                        &xcast_core::BackupScheduleConfig::default_path(),
+                    )
+                    .unwrap_or_default();
+                    self.results = vec![
+                        Entry {
+                            id: "backup-sched:cycle".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{}: {}",
+                                i18n::text("Scheduled Backups"),
+                                cfg.frequency.label()
+                            ),
+                            subtitle: format!(
+                                "{} · retain {} · {}",
+                                cfg.directory,
+                                cfg.retention_count,
+                                i18n::text("Enter to cycle Off / Daily / Weekly")
+                            ),
+                            target: String::new(),
+                        },
+                        Entry {
+                            id: "backup-sched:run".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Run Scheduled Backup Now"),
+                            subtitle: i18n::text("Write an atomic 0o600 JSON backup excluding secrets and clipboard"),
+                            target: String::new(),
+                        },
+                    ];
+                }
+                SubView::Dictation => {
+                    let cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+                    let hist = xcast_core::dictation::load_dictation_history().unwrap_or_default();
+                    let mut list = vec![
+                        Entry {
+                            id: "dict:format".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Format & Save Draft"),
+                            subtitle: if query.trim().is_empty() {
+                                i18n::text("Type draft text above, then press Enter to format and copy")
+                            } else {
+                                query.clone()
+                            },
+                            target: query.clone(),
+                        },
+                        Entry {
+                            id: "dict:style".into(),
+                            kind: EntryKind::Command,
+                            title: format!("{}: {}", i18n::text("Dictation Style"), cfg.style.label()),
+                            subtitle: i18n::text("Enter to cycle Natural / Clean / Email / Note / Code Comment"),
+                            target: String::new(),
+                        },
+                        Entry {
+                            id: "dict:ai-cleanup".into(),
+                            kind: EntryKind::Command,
+                            title: format!(
+                                "{}: {}",
+                                i18n::text("AI Post-Processing"),
+                                if cfg.ai_cleanup { "On" } else { "Off" }
+                            ),
+                            subtitle: i18n::text("Toggle active AI provider cleanup vs offline formatter"),
+                            target: String::new(),
+                        },
+                        Entry {
+                            id: "dict:clear-history".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Clear Dictation History"),
+                            subtitle: format!("{} entries saved in private 0600 store", hist.entries.len()),
+                            target: String::new(),
+                        },
+                    ];
+                    for entry in hist.entries.into_iter().take(6) {
+                        list.push(Entry {
+                            id: format!("dict:hist:{}", entry.id),
+                            kind: EntryKind::Command,
+                            title: entry.formatted_text.clone(),
+                            subtitle: format!("[{}]", entry.style.label()),
+                            target: entry.formatted_text,
+                        });
+                    }
+                    self.results = list;
+                }
+                SubView::CliProviders => {
+                    let statuses = xcast_core::ai_cli_providers::detect_cli_providers();
+                    self.results = statuses
+                        .into_iter()
+                        .filter(|s| {
+                            ql.is_empty()
+                                || s.kind.display_name().to_lowercase().contains(&ql)
+                                || s.kind.protocol().contains(&ql)
+                        })
+                        .map(|s| {
+                            let ver = s.version.unwrap_or_else(|| "not installed".into());
+                            let state = i18n::text(if s.installed { "Installed" } else { "Not Installed" });
+                            Entry {
+                                id: s.kind.protocol().to_owned(),
+                                kind: EntryKind::Command,
+                                title: format!("{} ({state})", s.kind.display_name()),
+                                subtitle: format!("{ver} · {}", s.note),
+                                target: s.kind.protocol().to_owned(),
+                            }
+                        })
+                        .collect();
+                }
+                SubView::ImageGeneration => {
+                    let mut list = vec![
+                        ("1024x1024", "Generate Image (1024x1024 Square)"),
+                        ("1792x1024", "Generate Image (1792x1024 Landscape)"),
+                        ("1024x1792", "Generate Image (1024x1792 Portrait)"),
+                        ("512x512", "Generate Image (512x512 Fast)"),
+                    ]
+                    .into_iter()
+                    .map(|(sz, title)| Entry {
+                        id: format!("imggen:{sz}"),
+                        kind: EntryKind::Command,
+                        title: i18n::text(title),
+                        subtitle: if query.trim().is_empty() {
+                            i18n::text("Type prompt above and press Enter to generate via OpenAI-compatible profile")
+                        } else {
+                            query.clone()
+                        },
+                        target: sz.to_owned(),
+                    })
+                    .collect::<Vec<_>>();
+                    if let Some(last) = &self.last_generated_image_path {
+                        list.push(Entry {
+                            id: "imggen:open-last".into(),
+                            kind: EntryKind::File,
+                            title: i18n::text("Last Generated Image"),
+                            subtitle: last.clone(),
+                            target: last.clone(),
+                        });
+                    }
+                    self.results = list;
+                }
+                SubView::Scripts => {
+                    let folders = self.store.script_folders().unwrap_or_default();
+                    let scripts = self
+                        .store
+                        .list()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|e| e.kind == EntryKind::ScriptCommand)
+                        .collect::<Vec<_>>();
+                    let mut list = Vec::new();
+                    let trimmed = query.trim();
+                    if !trimmed.is_empty() && Path::new(trimmed).is_dir() {
+                        list.push(Entry {
+                            id: "scripts:register".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Register Script Folder"),
+                            subtitle: trimmed.to_owned(),
+                            target: trimmed.to_owned(),
+                        });
+                    }
+                    list.push(Entry {
+                        id: "scripts:rescan".into(),
+                        kind: EntryKind::Command,
+                        title: i18n::text("Rescan Script Folders"),
+                        subtitle: format!(
+                            "{} folders · {} scripts",
+                            folders.len(),
+                            scripts.len()
+                        ),
+                        target: String::new(),
+                    });
+                    for mut entry in scripts {
+                        if let Some((out, _)) = self.script_inline_outputs.get(&entry.id) {
+                            if !out.is_empty() {
+                                entry.subtitle = format!("{out} · {}", entry.subtitle);
+                            }
+                        }
+                        if ql.is_empty()
+                            || entry.title.to_lowercase().contains(&ql)
+                            || entry.subtitle.to_lowercase().contains(&ql)
+                        {
+                            list.push(entry);
+                        }
+                    }
+                    for folder in folders {
+                        if ql.is_empty() || folder.to_lowercase().contains(&ql) {
+                            list.push(Entry {
+                                id: format!("scripts:folder:{folder}"),
+                                kind: EntryKind::Command,
+                                title: format!("{}: {folder}", i18n::text("Folder")),
+                                subtitle: i18n::text("Enter to rescan or Ctrl+K to remove folder"),
+                                target: folder,
+                            });
+                        }
+                    }
+                    self.results = list;
+                }
+                SubView::SyncCategories => {
+                    let settings = xcast_core::SyncCategorySettings::load();
+                    let mut list = Vec::new();
+                    for cat in xcast_core::SyncCategory::ALL {
+                        let on = settings.is_enabled(cat);
+                        let badge = i18n::text(if on { "Enabled" } else { "Disabled" });
+                        let label = i18n::text(cat.label());
+                        let desc = i18n::text(cat.description());
+                        if ql.is_empty()
+                            || label.to_lowercase().contains(&ql)
+                            || desc.to_lowercase().contains(&ql)
+                            || cat.collection_name().contains(&ql)
+                        {
+                            list.push(Entry {
+                                id: format!("sync-cat:{}", cat.collection_name()),
+                                kind: EntryKind::Command,
+                                title: format!("{label} · {badge}"),
+                                subtitle: desc,
+                                target: String::new(),
+                            });
+                        }
+                    }
+                    if ql.is_empty() || "reset defaults".contains(&ql) {
+                        list.push(Entry {
+                            id: "sync-cat-reset".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Reset Sync Categories to Defaults"),
+                            subtitle: i18n::text("Enable core sync categories only and turn off opt-in categories"),
+                            target: String::new(),
+                        });
+                    }
+                    for (title, detail) in xcast_core::sync_config::DEVICE_LOCAL_EXCLUSIONS {
+                        let t = i18n::text(title);
+                        let d = i18n::text(detail);
+                        if ql.is_empty()
+                            || t.to_lowercase().contains(&ql)
+                            || d.to_lowercase().contains(&ql)
+                        {
+                            list.push(Entry {
+                                id: format!("sync-cat-local:{title}"),
+                                kind: EntryKind::Command,
+                                title: format!("{t} · {}", i18n::text("Always Device-Local")),
+                                subtitle: d,
+                                target: String::new(),
+                            });
+                        }
+                    }
+                    self.results = list;
+                }
+                SubView::EnterprisePolicy => {
+                    let mut list = Vec::new();
+                    match xcast_core::enterprise_policy::load_effective_managed_policy() {
+                        Ok(None) => {
+                            let title = i18n::text("Unmanaged (Personal)");
+                            let subtitle = i18n::text("No MDM profile or org policy cache active · local tools & BYOK AI unrestricted");
+                            if ql.is_empty()
+                                || title.to_lowercase().contains(&ql)
+                                || subtitle.to_lowercase().contains(&ql)
+                            {
+                                list.push(Entry {
+                                    id: "ent-policy:unmanaged".into(),
+                                    kind: EntryKind::Command,
+                                    title,
+                                    subtitle,
+                                    target: String::new(),
+                                });
+                            }
+                        }
+                        Ok(Some(env)) => {
+                            let source = match env.source {
+                                xcast_core::enterprise_policy::PolicySource::Mdm => i18n::text("MDM Profile"),
+                                xcast_core::enterprise_policy::PolicySource::ServerCache => i18n::text("Organization Server Cache"),
+                            };
+                            let stale = env.is_stale(xcast_core::enterprise_policy::unix_now());
+                            let p = &env.policy;
+                            let rows = [
+                                ("source", format!("{source} · {}", p.org_id), format!("Stale fail-closed: {stale} · Max stale: {}h", p.policy_max_stale_hours)),
+                                ("auth", format!("SSO Required: {} · 2FA Required: {}", p.require_sso, p.require_2fa), format!("IP Allowlist CIDRs: {} · Audit retention: {}d", p.ip_allowlist.len(), p.audit_retention_days)),
+                                ("sync", format!("Cloud Sync Allowed: {} · E2EE Required: {}", p.sync_allowed, p.sync_require_e2ee), format!("Allowed sync categories: {}", if p.allowed_sync_categories.is_empty() { "all".into() } else { p.allowed_sync_categories.join(", ") })),
+                                ("ai", format!("AI Allowed: {}", p.ai_allowed), format!("Allowed providers: {} · Models: {}", if p.allowed_ai_providers.is_empty() { "all".into() } else { p.allowed_ai_providers.join(", ") }, if p.allowed_ai_models.is_empty() { "all".into() } else { p.allowed_ai_models.join(", ") })),
+                                ("ext", format!("Block Unlisted Extensions: {}", p.block_unlisted_extensions), format!("Allowlisted extensions: {}", p.allowed_extensions.len())),
+                            ];
+                            for (key, title, subtitle) in rows {
+                                if ql.is_empty()
+                                    || title.to_lowercase().contains(&ql)
+                                    || subtitle.to_lowercase().contains(&ql)
+                                {
+                                    list.push(Entry {
+                                        id: format!("ent-policy:{key}"),
+                                        kind: EntryKind::Command,
+                                        title,
+                                        subtitle,
+                                        target: String::new(),
+                                    });
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            list.push(Entry {
+                                id: "ent-policy:error".into(),
+                                kind: EntryKind::Command,
+                                title: i18n::text("Managed Policy Load Error"),
+                                subtitle: err.to_string(),
+                                target: String::new(),
+                            });
+                        }
+                    }
+                    self.results = list;
+                }
+            }
+            self.selected = self.selected.min(self.results.len().saturating_sub(1));
+            cx.notify();
+            return;
+        }
         if self.emoji_picker {
             let locale = i18n::emoji_locale();
             let query = self.input.read(cx).text().to_owned();
@@ -334,14 +1568,65 @@ impl Launcher {
                 ("xcast:export-snippets", "Export Snippets", "Export snippets as plaintext JSON"),
                 ("xcast:import-quicklinks", "Import Quicklinks", "Review quicklinks from a JSON file"),
                 ("xcast:export-quicklinks", "Export Quicklinks", "Export quicklinks as plaintext JSON"),
+                ("xcast:games", "Search Games", "Discover and launch Steam, Epic, Heroic and Lutris games"),
+                ("xcast:clipboard-history", "Clipboard History", "Browse, search, pin and copy captured text clips"),
+                ("xcast:file-search", "File Search", "Search recent files across Desktop, Documents and Downloads"),
+                ("xcast:system-commands", "System Commands", "Lock, sleep, volume, trash and confirmed power actions"),
+                ("xcast:run-command", "Run Command", "Open paths/URLs or confirm bounded shell commands"),
+                ("xcast:themes", "Appearance & Themes", "Apply built-in color presets and light/dark themes"),
+                ("xcast:browse-tags", "Filter by Tag", "Browse Quicklinks and Snippets grouped by #tag"),
+                ("xcast:backup-export", "Export Local Backup", "Export selected snippets, quicklinks, notes, and settings"),
+                ("xcast:backup-import", "Import Local Backup", "Preview and restore a local XCast backup"),
+                ("xcast:focus", "Focus Mode", "Sleep-aware Focus timer and session history"),
+                ("xcast:translate", "Translate", "Translate text with your configured AI provider and language presets"),
+                ("xcast:quicklink-library", "Quicklink Library", "Install curated Quicklink presets for dev, docs, and search"),
+                ("xcast:window-switcher", "Switch Windows", "List and focus open desktop windows across displays"),
+                ("xcast:window-layouts", "Window Layouts", "Capture, apply, and manage saved multi-window layouts"),
+                ("xcast:win-restore", "Window: Restore Last Position", "Undo the last XCast window resize or move"),
+                ("xcast:keep-awake", "Keep Awake", "Toggle system and display sleep prevention"),
+                ("xcast:auto-quit", "Auto Quit Inactive Apps", "Automatically quit idle background applications by rule"),
+                ("xcast:backup-schedule", "Scheduled Local Backups", "Configure automatic daily or weekly local JSON backups"),
+                ("xcast:online-calculator", "Online Calculator Settings", "Opt in to weather, distance, and flight queries (off by default)"),
+                ("xcast:dictate", "Dictate", "Format speech/text transcripts with styles, AI cleanup and 0o600 history"),
+                ("xcast:generate-image", "Generate Image", "Generate AI images into local storage with OpenAI-compatible profiles"),
+                ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles"),
+                ("xcast:scripts", "Script Commands", "Register folders and run @raycast/@xcast script commands"),
+                ("xcast:sync-categories", "Sync Categories", "Choose which categories participate in opt-in cloud sync"),
+                ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
+                ("xcast:popout-notes", "Open Notes Window", "Pop out standalone Markdown & Checklist Notes window"),
+                ("xcast:popout-ai-chat", "Open AI Chat Window", "Pop out standalone AI Chat workspace window"),
             ] {
-                entries.push(Entry { id: id.into(), kind: EntryKind::Command, title: title.into(), subtitle: subtitle.into(), target: String::new() });
+                let subtitle_owned = if id == "xcast:keep-awake" {
+                    format!(
+                        "{subtitle} ({})",
+                        if self.keep_awake.is_active() { "Active" } else { "Off" }
+                    )
+                } else {
+                    subtitle.to_owned()
+                };
+                entries.push(Entry { id: id.into(), kind: EntryKind::Command, title: title.into(), subtitle: subtitle_owned, target: String::new() });
+            }
+            for preset in xcast_core::window_layouts::WindowPreset::ALL {
+                entries.push(Entry {
+                    id: format!("xcast:win:{}", preset.id()),
+                    kind: EntryKind::Command,
+                    title: preset.title().to_owned(),
+                    subtitle: preset.subtitle().to_owned(),
+                    target: String::new(),
+                });
             }
             entries.push(Entry {
                 id: "xcast:emoji-symbols".into(),
                 kind: EntryKind::Command,
                 title: "Search Emoji & Symbols".into(),
                 subtitle: "Browse and copy emoji and Unicode symbols offline".into(),
+                target: String::new(),
+            });
+            entries.push(Entry {
+                id: "xcast:calculator-history".into(),
+                kind: EntryKind::Command,
+                title: "Calculator History".into(),
+                subtitle: "Browse, copy and manage recent calculations".into(),
                 target: String::new(),
             });
             entries.push(Entry {
@@ -355,25 +1640,85 @@ impl Launcher {
             entries.extend(self.store.list()?.into_iter().filter(|e| {
                 matches!(
                     e.kind,
-                    EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+                    EntryKind::Quicklink
+                        | EntryKind::Snippet
+                        | EntryKind::Note
+                        | EntryKind::ScriptCommand
                 )
             }));
+            self.root_tags_cache = self.store.all_content_tags().unwrap_or_default();
+            self.root_notes_cache = self
+                .store
+                .list_notes(xcast_core::notes::NoteSort::UpdatedDesc)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|r| (r.entry.id.clone(), r))
+                .collect();
             self.index.update(entries);
             self.usage = self.store.launcher_usage()?;
-            let query = self.input.read(cx).text();
+            let query = self.input.read(cx).text().to_owned();
             self.results = self.index.search(
-                query,
+                &query,
                 usize::MAX,
                 &self.usage,
                 &self.store.launcher_preferences()?,
             );
-            for entry in i18n::search_entries(self.index.entries(), query) {
+            for entry in i18n::search_entries(self.index.entries(), &query) {
                 if !self.results.iter().any(|item| item.id == entry.id) {
                     self.results.push(entry);
                 }
             }
-            if let Some(calculator) = xcast_core::calculator_entry(query) {
+            if let Some(calculator) = xcast_core::calculator_entry(&query) {
                 self.results.insert(0, calculator);
+            } else if xcast_core::currency::is_query(&query) {
+                let (entry_opt, note_opt) = self.currency.result(&query);
+                if self.currency_rx.is_none() && self.currency.begin(&query) {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.currency_rx = Some(rx);
+                    cx.background_executor()
+                        .spawn(async move {
+                            let _ = tx.send(xcast_core::currency::fetch());
+                        })
+                        .detach();
+                }
+                if let Some(entry) = entry_opt {
+                    self.results.insert(0, entry);
+                } else if let Some(note) = note_opt {
+                    self.status = note;
+                }
+            } else if let Some(hint) =
+                evaluate_root_online_calc_offline_guard(&query, &self.online_calc_settings)
+            {
+                self.status = i18n::text(hint);
+            } else if xcast_core::calculator_online::parse_online_query(&query).is_some()
+                && self.online_calc_settings.enabled
+            {
+                if self.online_calc_query == query {
+                    if let Some(entry) = &self.online_calc_entry {
+                        self.results.insert(0, entry.clone());
+                    } else if let Some(st) = &self.online_calc_status {
+                        self.status = st.clone();
+                    }
+                } else if self.online_calc_rx.is_none() {
+                    self.online_calc_query = query.clone();
+                    self.online_calc_entry = None;
+                    let note = i18n::text("Fetching online calculator result…");
+                    self.online_calc_status = Some(note.clone());
+                    self.status = note;
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.online_calc_rx = Some(rx);
+                    let q_owned = query.clone();
+                    let settings = self.online_calc_settings.clone();
+                    cx.background_executor()
+                        .spawn(async move {
+                            let res = xcast_core::calculator_online::evaluate_online_query(
+                                &settings,
+                                &q_owned,
+                            );
+                            let _ = tx.send((q_owned, res));
+                        })
+                        .detach();
+                }
             }
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             Ok(())
@@ -499,10 +1844,35 @@ impl Launcher {
             );
             input.set_text(&entry.target, cx);
         });
+        let tags = matches!(entry.kind, EntryKind::Snippet | EntryKind::Quicklink).then(|| {
+            let existing = self
+                .store
+                .all_content_tags()
+                .ok()
+                .and_then(|map| map.get(&entry.id).cloned())
+                .unwrap_or_default()
+                .join(", ");
+            let input = cx.new(TextInput::new);
+            input.update(cx, |input, cx| {
+                input.set_placeholder(&i18n::text("Tags (comma-separated)"), cx);
+                input.set_text(&existing, cx);
+            });
+            input
+        });
         self.enable_inline_emoji(&title, cx);
         if entry.kind != EntryKind::Quicklink {
             self.enable_inline_emoji(&body, cx);
         }
+        let snippet_format = if entry.kind == EntryKind::Snippet && editing {
+            self.store
+                .content_document(&entry.id)
+                .ok()
+                .flatten()
+                .map(|doc| doc.metadata.snippet_format)
+                .unwrap_or_default()
+        } else {
+            xcast_core::SnippetFormat::Plain
+        };
         window.focus(&if entry.kind == EntryKind::Snippet && editing { body.focus_handle(cx) } else { title.focus_handle(cx) });
         self.editor = Some(Editor {
             id: entry.id,
@@ -510,8 +1880,94 @@ impl Launcher {
             title,
             body,
             keyword,
+            tags,
+            snippet_format,
         });
         self.pending_delete = None;
+    }
+
+    fn activate_script_entry(
+        &mut self,
+        entry: &Entry,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match xcast_core::script_commands::load_script(&self.store, entry) {
+            Ok(script) => {
+                if script.fields.is_empty() && !script.needs_confirmation {
+                    self.spawn_script_run(script, Vec::new(), false, cx);
+                } else {
+                    let inputs: Vec<_> = script
+                        .fields
+                        .iter()
+                        .zip(script.argument_kinds.iter())
+                        .map(|(arg, kind)| {
+                            let input = cx.new(TextInput::new);
+                            input.update(cx, |input, cx| {
+                                let ph = if arg.placeholder.is_empty() {
+                                    arg.name.as_str()
+                                } else {
+                                    arg.placeholder.as_str()
+                                };
+                                input.set_placeholder(ph, cx);
+                                if let xcast_core::script_commands::ScriptArgumentKind::Dropdown(
+                                    opts,
+                                ) = kind
+                                {
+                                    if let Some(first) = opts.first() {
+                                        input.set_text(&first.value, cx);
+                                    }
+                                    input.set_editable(false, cx);
+                                }
+                            });
+                            (arg.clone(), kind.clone(), input)
+                        })
+                        .collect();
+                    if let Some((_, _, first)) = inputs.first() {
+                        window.focus(&first.focus_handle(cx));
+                    }
+                    self.script_output = None;
+                    self.script_dialog = Some(ScriptDialog { script, inputs });
+                    cx.notify();
+                }
+            }
+            Err(err) => {
+                self.status = err.to_string();
+                cx.notify();
+            }
+        }
+    }
+
+    fn spawn_script_run(
+        &mut self,
+        script: xcast_core::script_commands::PortableScript,
+        values: Vec<String>,
+        confirmed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let gen = self.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        self.script_running = true;
+        self.script_output = None;
+        self.status = format!("{}: {}", i18n::text("Running script"), script.entry.title);
+        let cancel = self.script_generation.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.script_rx = Some(rx);
+        let mode = script.mode;
+        let id = script.entry.id.clone();
+        cx.background_executor()
+            .spawn(async move {
+                let res = xcast_core::script_commands::run_portable_script(
+                    &script,
+                    &values,
+                    cancel,
+                    gen,
+                    confirmed,
+                    xcast_core::script_commands::DEFAULT_SCRIPT_TIMEOUT,
+                );
+                let _ = tx.send((gen, mode, id, res));
+            })
+            .detach();
+        cx.notify();
     }
 
     fn run_selected(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -600,6 +2056,431 @@ impl Launcher {
             window.focus(&self.input.focus_handle(cx));
             return;
         }
+        if entry.id == "xcast:calculator-history" {
+            self.enter_subview(
+                SubView::CalculatorHistory,
+                "Search calculator history",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:clipboard-history" {
+            self.clipboard_capture_enabled = self
+                .store
+                .clipboard_settings()
+                .map(|s| s.enabled)
+                .unwrap_or(false);
+            self.enter_subview(
+                SubView::ClipboardHistory {
+                    filter: xcast_core::ClipboardFilter::All,
+                },
+                "Search clipboard history",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:file-search" {
+            self.enter_subview(SubView::FileSearch, "Search local files", window, cx);
+            return;
+        }
+        if entry.id == "xcast:games" {
+            self.games_cache = None;
+            self.enter_subview(SubView::Games, "Search installed games", window, cx);
+            return;
+        }
+        if entry.id == "xcast:system-commands" {
+            self.enter_subview(SubView::SystemCommands, "Search system commands", window, cx);
+            return;
+        }
+        if entry.id == "xcast:run-command" {
+            let input = cx.new(TextInput::new);
+            input.update(cx, |input, cx| {
+                input.set_placeholder(&i18n::text("Enter ~/path, https:// URL or command…"), cx);
+            });
+            window.focus(&input.focus_handle(cx));
+            self.run_command_dialog = Some(RunCommandDialog {
+                input,
+                pending_shell: None,
+                output: None,
+            });
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:themes" {
+            self.enter_subview(SubView::Themes, "Search color themes", window, cx);
+            return;
+        }
+        if entry.id == "xcast:browse-tags" {
+            self.enter_subview(
+                SubView::TagBrowser { selected_tag: None },
+                "Filter tags",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:focus" {
+            self.enter_subview(SubView::Focus, "Focus mode", window, cx);
+            return;
+        }
+        if entry.id == "xcast:translate" {
+            let input = cx.new(TextInput::new);
+            input.update(cx, |input, cx| {
+                input.set_multiline(true, cx);
+                input.set_placeholder(&i18n::text("Enter text to translate with your AI provider"), cx);
+            });
+            window.focus(&input.focus_handle(cx));
+            self.translator_dialog = Some(TranslatorDialog {
+                source_idx: 0,
+                target_idx: 1,
+                input,
+                result: String::new(),
+                running: false,
+                receiver: None,
+            });
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:quicklink-library" {
+            self.enter_subview(
+                SubView::QuicklinkLibrary,
+                "Search curated Quicklink presets",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:window-switcher" {
+            self.enter_subview(
+                SubView::WindowSwitcher,
+                "Search open windows by title or app",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:window-layouts" {
+            self.enter_subview(
+                SubView::WindowLayouts,
+                "Search saved window layouts",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:auto-quit" {
+            self.enter_subview(
+                SubView::AutoQuit,
+                "Search Auto Quit rules or type app name to add",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:online-calculator" {
+            self.enter_subview(
+                SubView::OnlineCalculator,
+                "Online calculator settings (opt-in)",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:backup-schedule" {
+            self.enter_subview(
+                SubView::BackupSchedule,
+                "Scheduled local backups",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:dictate" {
+            self.enter_subview(
+                SubView::Dictation,
+                "Type draft text to format and copy",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:cli-providers" {
+            self.enter_subview(
+                SubView::CliProviders,
+                "Filter CLI AI providers",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:generate-image" {
+            self.enter_subview(
+                SubView::ImageGeneration,
+                "Describe the image to generate…",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:scripts" {
+            self.enter_subview(
+                SubView::Scripts,
+                "Filter scripts or enter folder path to register",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:sync-categories" {
+            self.enter_subview(
+                SubView::SyncCategories,
+                "Filter sync categories or press Enter to toggle",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:enterprise-policy" {
+            self.enter_subview(
+                SubView::EnterprisePolicy,
+                "Filter enterprise policy boundaries",
+                window,
+                cx,
+            );
+            return;
+        }
+        if entry.id == "xcast:keep-awake" {
+            self.action(Action::KeepAwakeToggle, window, cx);
+            return;
+        }
+        if entry.id == "xcast:win-restore" {
+            self.action(Action::WindowRestore, window, cx);
+            return;
+        }
+        if let Some(preset_id) = entry.id.strip_prefix("xcast:win:") {
+            if let Some(preset) = xcast_core::window_layouts::WindowPreset::from_id(preset_id) {
+                match xcast_launcher::platform_ops::apply_window_preset(
+                    preset,
+                    self.window_gaps,
+                    &mut self.window_undo,
+                ) {
+                    Ok(label) => self.status = label,
+                    Err(error) => self.status = error.to_string(),
+                }
+                cx.notify();
+                return;
+            }
+        }
+        if entry.id == "xcast:popout-notes" {
+            self.open_popout_notes_window(None, cx);
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:popout-ai-chat" {
+            self.open_popout_ai_window(cx);
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:backup-export" {
+            self.backup_transfer = Some(BackupTransfer::ExportOptions {
+                selection: xcast_core::BackupSelection::default(),
+            });
+            cx.notify();
+            return;
+        }
+        if entry.id == "xcast:backup-import" {
+            self.begin_backup_import(window, cx);
+            return;
+        }
+        if let Some(subview) = self.subview.clone() {
+            match subview {
+                SubView::ClipboardHistory { .. } => {
+                    if let Some(clip) = self.clipboard_cache.get(self.selected) {
+                        if let Some(text) = &clip.text {
+                            self.clipboard_last_hash = Some(clip.content_hash());
+                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                            self.status = i18n::text("Copied to clipboard");
+                            window.minimize_window();
+                            cx.notify();
+                        }
+                    }
+                    return;
+                }
+                SubView::FileSearch => {
+                    self.action(Action::FileOpen, window, cx);
+                    return;
+                }
+                SubView::Games => {
+                    self.action(Action::GameLaunch, window, cx);
+                    return;
+                }
+                SubView::SystemCommands => {
+                    if let Some(spec) = xcast_launcher::platform_ops::system_commands()
+                        .into_iter()
+                        .find(|c| c.id == entry.target)
+                    {
+                        if spec.destructive {
+                            self.pending_system_command = Some(spec);
+                            cx.notify();
+                        } else {
+                            match xcast_launcher::platform_ops::run_system_command(spec.id) {
+                                Ok(label) => self.status = label,
+                                Err(err) => self.status = err.to_string(),
+                            }
+                            cx.notify();
+                        }
+                    }
+                    return;
+                }
+                SubView::Themes => {
+                    if entry.id == "theme-reset" {
+                        self.action(Action::ThemeReset, window, cx);
+                    } else if let Some(preset) = theme::CustomTheme::presets()
+                        .into_iter()
+                        .find(|p| p.name == entry.target)
+                    {
+                        if let Err(err) = theme::CustomTheme::save_active(Some(&preset)) {
+                            self.status = err.to_string();
+                        } else {
+                            cx.global_mut::<theme::Theme>().custom = Some(preset.clone());
+                            self.status = format!("{}: {}", i18n::text("Theme applied"), preset.name);
+                            self.refresh(cx);
+                        }
+                    }
+                    return;
+                }
+                SubView::TagBrowser { selected_tag: None } => {
+                    self.subview = Some(SubView::TagBrowser {
+                        selected_tag: Some(entry.target),
+                    });
+                    self.input.update(cx, |input, cx| {
+                        input.set_placeholder(&i18n::text("Filter tagged items"), cx);
+                        input.set_text("", cx);
+                    });
+                    self.selected = 0;
+                    self.refresh(cx);
+                    return;
+                }
+                SubView::Focus => {
+                    if entry.id == "focus:toggle" {
+                        self.action(Action::FocusTogglePause, window, cx);
+                    } else if entry.id == "focus:extend" {
+                        self.action(Action::FocusExtend15, window, cx);
+                    } else if entry.id == "focus:stop" {
+                        self.action(Action::FocusStop, window, cx);
+                    } else if let Some(mins_str) = entry.id.strip_prefix("focus:start:") {
+                        if let Ok(mins) = mins_str.parse::<u64>() {
+                            self.action(Action::FocusStart(mins), window, cx);
+                        }
+                    }
+                    return;
+                }
+                SubView::QuicklinkLibrary => {
+                    self.action(Action::QuicklinkInstallPreset, window, cx);
+                    return;
+                }
+                SubView::WindowSwitcher => {
+                    self.action(Action::WindowFocus, window, cx);
+                    return;
+                }
+                SubView::WindowLayouts => {
+                    if entry.id == "layout:capture" {
+                        self.action(Action::WindowCaptureLayout, window, cx);
+                    } else {
+                        self.action(Action::WindowApplyLayout, window, cx);
+                    }
+                    return;
+                }
+                SubView::AutoQuit => {
+                    self.action(Action::AutoQuitToggle, window, cx);
+                    return;
+                }
+                SubView::OnlineCalculator => {
+                    self.action(Action::OnlineCalcToggle, window, cx);
+                    return;
+                }
+                SubView::BackupSchedule => {
+                    if entry.id == "backup-sched:cycle" {
+                        self.action(Action::BackupScheduleCycle, window, cx);
+                    } else if entry.id == "backup-sched:run" {
+                        match xcast_core::run_scheduled_backup_if_due(
+                            &self.store,
+                            &xcast_core::BackupScheduleConfig::default_path(),
+                            xcast_core::focus::unix_now(),
+                            true,
+                        ) {
+                            Ok(Some(path)) => {
+                                self.status = format!(
+                                    "{}: {}",
+                                    i18n::text("Scheduled backup saved"),
+                                    path.display()
+                                );
+                            }
+                            Ok(None) => {}
+                            Err(err) => self.status = err.to_string(),
+                        }
+                        self.refresh(cx);
+                    }
+                    return;
+                }
+                SubView::Dictation => {
+                    if entry.id == "dict:style" {
+                        self.action(Action::DictateStyleCycle, window, cx);
+                    } else if entry.id == "dict:ai-cleanup" {
+                        self.action(Action::DictateAiCleanupToggle, window, cx);
+                    } else if entry.id == "dict:clear-history" {
+                        self.action(Action::DictateClearHistory, window, cx);
+                    } else if entry.id.starts_with("dict:hist:") {
+                        cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
+                        self.status = i18n::text("Copied");
+                        cx.notify();
+                    } else {
+                        self.action(Action::DictateFormat, window, cx);
+                    }
+                    return;
+                }
+                SubView::CliProviders => {
+                    self.action(Action::CliProviderInstallPreset, window, cx);
+                    return;
+                }
+                SubView::ImageGeneration => {
+                    if entry.id == "imggen:open-last" {
+                        if let Err(err) = xcast_launcher::platform_ops::open_local_path(
+                            std::path::Path::new(&entry.target),
+                        ) {
+                            self.status = err.to_string();
+                            cx.notify();
+                        }
+                    } else {
+                        self.action(Action::ImageGenRun, window, cx);
+                    }
+                    return;
+                }
+                SubView::Scripts => {
+                    if entry.id == "scripts:register" {
+                        self.action(Action::ScriptRegisterFolder, window, cx);
+                    } else if entry.id == "scripts:rescan" || entry.id.starts_with("scripts:folder:") {
+                        self.action(Action::ScriptRescanFolders, window, cx);
+                    } else if entry.kind == EntryKind::ScriptCommand {
+                        self.activate_script_entry(&entry, window, cx);
+                    }
+                    return;
+                }
+                SubView::SyncCategories => {
+                    if entry.id == "sync-cat-reset" {
+                        self.action(Action::SyncCategoryReset, window, cx);
+                    } else if entry.id.starts_with("sync-cat:") {
+                        self.action(Action::SyncCategoryToggle, window, cx);
+                    }
+                    return;
+                }
+                SubView::EnterprisePolicy
+                | SubView::CalculatorHistory
+                | SubView::TagBrowser { selected_tag: Some(_) } => {}
+            }
+        }
         if entry.id == "xcast:ai-commands" {
             self.ai = Some(ai::AiState::new(cx));
             if let Some(state) = &self.ai {
@@ -618,6 +2499,10 @@ impl Launcher {
             return;
         }
         if self.launching { return; }
+        if entry.kind == EntryKind::ScriptCommand {
+            self.activate_script_entry(&entry, window, cx);
+            return;
+        }
         if entry.kind == EntryKind::Application {
             self.launch_entry(entry, false, window, cx);
         } else if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
@@ -663,8 +2548,13 @@ impl Launcher {
         } else if entry.kind == EntryKind::Calculator {
             cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
             self.status = i18n::text("Copied");
-            if let Err(error) = self.store.record_launcher_use(&entry.id) {
+            if let Err(error) = self.store.record_calculation(&entry) {
                 self.status = error.to_string();
+            }
+            if !self.in_calculator_history() {
+                if let Err(error) = self.store.record_launcher_use(&entry.id) {
+                    self.status = error.to_string();
+                }
             }
         }
         self.refresh(cx);
@@ -813,7 +2703,26 @@ impl Launcher {
     }
 
     fn copy_snippet(&mut self, entry: &Entry, value: String, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(value));
+        let final_text = match resolve_nested_snippet_text(&self.store, &value) {
+            Ok(expanded) => expanded,
+            Err(error) => {
+                self.status = error.to_string();
+                return;
+            }
+        };
+        let format = self
+            .store
+            .content_document(&entry.id)
+            .ok()
+            .flatten()
+            .map(|d| d.metadata.snippet_format)
+            .unwrap_or_default();
+        let copy_payload = if format == xcast_core::SnippetFormat::Plain {
+            final_text
+        } else {
+            xcast_core::render_snippet_html(&final_text, format).unwrap_or(final_text)
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(copy_payload));
         self.status = i18n::text("Copied");
         if let Err(error) = self.store.record_launcher_use(&entry.id) { self.status = error.to_string(); }
     }
@@ -829,6 +2738,135 @@ impl Launcher {
         self.refresh(cx);
         self.selected = emoji_source_selection(&self.results, self.emoji_local_count, self.emoji_ai_showing, source_ai, id.as_deref());
         self.scroll.scroll_to_item(self.selected_scroll_index(), ScrollStrategy::Top);
+    }
+
+    fn enter_subview(
+        &mut self,
+        subview: SubView,
+        placeholder: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.subview.is_none() {
+            self.root_query = self.input.read(cx).text().to_owned();
+            self.root_selected_id = self.results.get(self.selected).map(|entry| entry.id.clone());
+        }
+        self.subview = Some(subview);
+        self.status.clear();
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text(placeholder), cx);
+            input.set_text("", cx);
+        });
+        self.selected = 0;
+        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+        self.refresh(cx);
+        window.focus(&self.input.focus_handle(cx));
+    }
+
+    fn leave_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.subview = None;
+        self.clipboard_cache.clear();
+        self.file_search_results.clear();
+        let query = std::mem::take(&mut self.root_query);
+        self.input.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text("Search apps and commands"), cx);
+            input.set_text(&query, cx);
+        });
+        self.refresh(cx);
+        self.selected = selection_after_refresh(&self.results, self.root_selected_id.take().as_deref(), 0);
+        self.scroll.scroll_to_item(self.selected, ScrollStrategy::Top);
+        window.focus(&self.input.focus_handle(cx));
+    }
+
+    fn start_focus_session(&mut self, minutes: u64, cx: &mut Context<Self>) -> Result<()> {
+        let session = xcast_core::focus::FocusSession::start(
+            "Focus Session",
+            minutes * 60,
+            xcast_core::focus::FocusRuleSet::default(),
+            false,
+            xcast_core::focus::unix_now(),
+        )?;
+        session.save_to(&xcast_core::focus::session_path())?;
+        self.focus_session = Some(session);
+        self.status = format!("{} ({minutes}m)", i18n::text("Focus session started"));
+        self.refresh(cx);
+        Ok(())
+    }
+
+    fn begin_backup_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.snippet_transfer_generation += 1;
+        let generation = self.snippet_transfer_generation;
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(i18n::text("Choose XCast Backup JSON").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let res = cx
+                .background_executor()
+                .spawn(async move { xcast_core::read_backup_file(&path) })
+                .await;
+            let _ = this.update_in(cx, |this, _, cx| {
+                if this.snippet_transfer_generation != generation {
+                    return;
+                }
+                match res {
+                    Ok(doc) => {
+                        let selection = doc.selection;
+                        this.backup_transfer = Some(BackupTransfer::ReviewImport { doc, selection });
+                    }
+                    Err(err) => {
+                        this.status = format!("Backup import failed: {err:#}");
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn execute_backup_export(
+        &mut self,
+        selection: xcast_core::BackupSelection,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let receiver = cx.prompt_for_new_path(&directory, Some("xcast-backup.json"));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = receiver.await else {
+                return;
+            };
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let store = Store::open(&default_db_path())?;
+                    let doc = store.export_backup(&selection)?;
+                    let count = backup_document_summary(&doc).total_items();
+                    xcast_core::write_backup_file(&doc, &path)?;
+                    Ok::<usize, anyhow::Error>(count)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match res {
+                    Ok(count) => {
+                        this.backup_transfer = None;
+                        this.status = format!("{count} {}", i18n::text("items exported to backup"));
+                        window.focus(&this.input.focus_handle(cx));
+                    }
+                    Err(err) => this.status = format!("Backup export failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn leave_emoji_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1093,11 +3131,16 @@ impl Launcher {
                         validate_local_entry(&entry)?;
                         if let Some(keyword) = &editor.keyword {
                             let mut document = self.store.content_document(&entry.id)?.unwrap_or_else(|| xcast_core::ContentDocument { entry: entry.clone(), metadata: Default::default() });
-                            document.entry = entry;
+                            document.entry = entry.clone();
                             document.metadata.snippet_keyword = keyword.read(cx).text().into();
+                            document.metadata.snippet_format = editor.snippet_format;
                             self.store.upsert_content_document(&document)?;
                         }
                         else { self.store.upsert(&entry)?; }
+                        if let Some(tags_input) = &editor.tags {
+                            let parsed_tags = xcast_core::parse_tags_csv(tags_input.read(cx).text())?;
+                            self.store.set_content_tags(&entry.id, &parsed_tags)?;
+                        }
                         self.editor = None;
                         window.focus(&self.input.focus_handle(cx));
                     }
@@ -1110,19 +3153,696 @@ impl Launcher {
                     self.alias_editor = None;
                     self.emoji_keyword_editor = None;
                     self.pending_delete = None;
+                    self.pending_system_command = None;
+                    self.run_command_dialog = None;
+                    self.backup_transfer = None;
+                    self.translator_dialog = None;
+                    self.script_dialog = None;
+                    self.script_output = None;
                     window.focus(&self.input.focus_handle(cx));
                 }
                 Action::Delete => {
-                    self.pending_delete = self
+                    if self.in_calculator_history() {
+                        if let Some(entry) = self.results.get(self.selected) {
+                            self.store.delete_calculation(Some(&entry.id))?;
+                            self.status = i18n::text("Calculation removed");
+                        }
+                    } else if matches!(self.subview, Some(SubView::ClipboardHistory { .. })) {
+                        if let Some(clip) = self.clipboard_cache.get(self.selected) {
+                            self.store.delete_clipboard(&clip.id)?;
+                            self.status = i18n::text("Clipboard item deleted");
+                        }
+                    } else {
+                        self.pending_delete = self
+                            .results
+                            .get(self.selected)
+                            .filter(|e| {
+                                matches!(
+                                    e.kind,
+                                    EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
+                                )
+                            })
+                            .cloned();
+                    }
+                }
+                Action::ClearCalculatorHistory => {
+                    if self.in_calculator_history() {
+                        self.store.delete_calculation(None)?;
+                        self.status = i18n::text("Calculator history cleared");
+                    }
+                }
+                Action::PinNote => {
+                    if let Some(entry) = self
                         .results
                         .get(self.selected)
-                        .filter(|e| {
-                            matches!(
-                                e.kind,
-                                EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note
-                            )
+                        .filter(|e| e.kind == EntryKind::Note)
+                    {
+                        let next_pin = !self
+                            .root_notes_cache
+                            .get(&entry.id)
+                            .is_some_and(|n| n.pinned);
+                        self.store.set_note_pinned(&entry.id, next_pin)?;
+                        self.status = i18n::text(if next_pin {
+                            "Note pinned"
+                        } else {
+                            "Note unpinned"
+                        });
+                    }
+                }
+                Action::ClipboardToggleCapture => {
+                    let mut settings = self.store.clipboard_settings()?;
+                    settings.enabled = !settings.enabled;
+                    self.store.set_clipboard_settings(&settings)?;
+                    self.clipboard_capture_enabled = settings.enabled;
+                    self.status = i18n::text(if settings.enabled {
+                        "Clipboard capture enabled (local only)"
+                    } else {
+                        "Clipboard capture paused"
+                    });
+                }
+                Action::ClipboardCycleFilter => {
+                    if let Some(SubView::ClipboardHistory { filter }) = self.subview {
+                        let next = next_clipboard_filter(filter);
+                        self.subview = Some(SubView::ClipboardHistory { filter: next });
+                        self.selected = 0;
+                        self.status = format!(
+                            "{}: {}",
+                            i18n::text("Filter"),
+                            clipboard_filter_label(next)
+                        );
+                    }
+                }
+                Action::ClipboardPin => {
+                    if let Some(clip) = self.clipboard_cache.get(self.selected) {
+                        let next = !clip.pinned;
+                        self.store.pin_clipboard(&clip.id, next)?;
+                        self.status = i18n::text(if next { "Pinned" } else { "Unpinned" });
+                    }
+                }
+                Action::ClipboardClearUnpinned => {
+                    let removed = self.store.delete_unpinned_clipboard_history()?;
+                    self.status = format!("{removed} {}", i18n::text("unpinned items removed"));
+                }
+                Action::FileOpen => {
+                    if let Some(file) = self.file_search_results.get(self.selected) {
+                        xcast_launcher::platform_ops::open_local_path(&file.path)?;
+                        window.minimize_window();
+                    }
+                }
+                Action::FileReveal => {
+                    if let Some(file) = self.file_search_results.get(self.selected) {
+                        xcast_launcher::platform_ops::reveal_in_file_manager(&file.path)?;
+                        window.minimize_window();
+                    }
+                }
+                Action::FileCopyPath => {
+                    if let Some(file) = self.file_search_results.get(self.selected) {
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            file.path.to_string_lossy().into_owned(),
+                        ));
+                        self.status = i18n::text("Path copied");
+                    }
+                }
+                Action::GameLaunch => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        let game = self
+                            .games_cache
+                            .as_ref()
+                            .and_then(|c| c.games.iter().find(|g| g.id == entry.id))
+                            .context("Game entry missing")?;
+                        anyhow::ensure!(
+                            game.available,
+                            "{}",
+                            game.unavailable_reason
+                                .as_deref()
+                                .unwrap_or("Game installation drive or folder is unavailable")
+                        );
+                        xcast_launcher::platform_ops::open_game_uri(&game.launch_uri)?;
+                        self.status = format!("{}: {}", i18n::text("Launching"), game.title);
+                        window.minimize_window();
+                    }
+                }
+                Action::GameReveal => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        let dir = self
+                            .games_cache
+                            .as_ref()
+                            .and_then(|c| c.games.iter().find(|g| g.id == entry.id))
+                            .and_then(|g| g.install_dir.as_ref())
+                            .context("Install folder unavailable")?;
+                        xcast_launcher::platform_ops::reveal_in_file_manager(dir)?;
+                    }
+                }
+                Action::GameCopyUri => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
+                        self.status = i18n::text("Copied to clipboard");
+                    }
+                }
+                Action::GameRefresh => {
+                    self.games_cache = Some(xcast_core::games::discover_games());
+                    self.status = i18n::text("Game library refreshed");
+                }
+                Action::ConfirmSystemCommand => {
+                    if let Some(spec) = self.pending_system_command.take() {
+                        match xcast_launcher::platform_ops::run_system_command(spec.id) {
+                            Ok(label) => self.status = label,
+                            Err(err) => self.status = err.to_string(),
+                        }
+                    }
+                }
+                Action::SubmitRunCommand => {
+                    if let Some(dialog) = &mut self.run_command_dialog {
+                        let raw = dialog.input.read(cx).text().to_owned();
+                        match xcast_launcher::platform_ops::classify_run_target(&raw)? {
+                            xcast_launcher::platform_ops::RunTarget::LocalPath(path) => {
+                                xcast_launcher::platform_ops::open_local_path(&path)?;
+                                self.run_command_dialog = None;
+                                window.minimize_window();
+                            }
+                            xcast_launcher::platform_ops::RunTarget::WebUrl(url) => {
+                                xcast_launcher::platform_ops::open_web_url(&url)?;
+                                self.run_command_dialog = None;
+                                window.minimize_window();
+                            }
+                            xcast_launcher::platform_ops::RunTarget::ShellCommand(cmd) => {
+                                dialog.pending_shell = Some(cmd);
+                                dialog.output = None;
+                            }
+                        }
+                    }
+                }
+                Action::ConfirmShellCommand => {
+                    if let Some(dialog) = &mut self.run_command_dialog {
+                        if let Some(cmd) = dialog.pending_shell.take() {
+                            let out = xcast_launcher::platform_ops::execute_shell_command(
+                                &cmd,
+                                Duration::from_secs(15),
+                            )?;
+                            dialog.output = Some(out);
+                        }
+                    }
+                }
+                Action::BackupToggle(idx) => {
+                    let toggle = |sel: &mut xcast_core::BackupSelection| match idx {
+                        0 => sel.snippets = !sel.snippets,
+                        1 => sel.quicklinks = !sel.quicklinks,
+                        2 => sel.notes = !sel.notes,
+                        3 => sel.launcher_preferences = !sel.launcher_preferences,
+                        _ => sel.favorites = !sel.favorites,
+                    };
+                    match &mut self.backup_transfer {
+                        Some(BackupTransfer::ExportOptions { selection }) => toggle(selection),
+                        Some(BackupTransfer::ReviewImport { selection, .. }) => toggle(selection),
+                        None => {}
+                    }
+                }
+                Action::ConfirmBackupExport => {
+                    if let Some(BackupTransfer::ExportOptions { selection }) = self.backup_transfer
+                    {
+                        anyhow::ensure!(
+                            selection.any_selected(),
+                            "Select at least one backup category"
+                        );
+                        self.execute_backup_export(selection, window, cx);
+                    }
+                }
+                Action::ConfirmBackupImport => {
+                    if let Some(BackupTransfer::ReviewImport { doc, selection }) =
+                        &self.backup_transfer
+                    {
+                        anyhow::ensure!(
+                            selection.any_selected(),
+                            "Select at least one backup category"
+                        );
+                        let summary = self.store.restore_backup(doc, selection)?;
+                        self.backup_transfer = None;
+                        self.status = format!(
+                            "{}: {}",
+                            i18n::text("Backup restored"),
+                            summary.total_items()
+                        );
+                        window.focus(&self.input.focus_handle(cx));
+                    }
+                }
+                Action::FocusStart(mins) => {
+                    self.start_focus_session(mins, cx)?;
+                }
+                Action::FocusTogglePause => {
+                    if let Some(session) = &mut self.focus_session {
+                        let now = xcast_core::focus::unix_now();
+                        if session.is_paused() {
+                            session.resume(now)?;
+                            self.status = i18n::text("Focus session resumed");
+                        } else {
+                            session.pause(now)?;
+                            self.status = i18n::text("Focus session paused");
+                        }
+                        session.save_to(&xcast_core::focus::session_path())?;
+                    }
+                }
+                Action::FocusExtend15 => {
+                    if let Some(session) = &mut self.focus_session {
+                        session.extend(15 * 60, xcast_core::focus::unix_now());
+                        session.save_to(&xcast_core::focus::session_path())?;
+                        self.status = i18n::text("Extended Focus by 15 minutes");
+                    }
+                }
+                Action::FocusStop => {
+                    if let Some(session) = self.focus_session.take() {
+                        let now = xcast_core::focus::unix_now();
+                        let hist = session.into_history_entry(now, false);
+                        let _ =
+                            xcast_core::focus::record_history(&xcast_core::focus::history_path(), hist);
+                        let _ = xcast_core::focus::FocusSession::clear_file(
+                            &xcast_core::focus::session_path(),
+                        );
+                        self.status = i18n::text("Focus session stopped");
+                    }
+                }
+                Action::ThemeReset => {
+                    theme::CustomTheme::save_active(None)?;
+                    cx.global_mut::<theme::Theme>().custom = None;
+                    self.status = i18n::text("Reset custom theme");
+                }
+                Action::TagBack => {
+                    self.subview = Some(SubView::TagBrowser { selected_tag: None });
+                    self.input.update(cx, |input, cx| {
+                        input.set_placeholder(&i18n::text("Filter tags"), cx);
+                        input.set_text("", cx);
+                    });
+                    self.selected = 0;
+                }
+                Action::PopoutNotes => {
+                    let note_id = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| e.kind == EntryKind::Note)
+                        .map(|e| e.id.clone());
+                    self.open_popout_notes_window(note_id, cx);
+                }
+                Action::PopoutAiChat => {
+                    self.open_popout_ai_window(cx);
+                }
+                Action::QuicklinkInstallPreset => {
+                    if let Some(entry) = self.results.get(self.selected) {
+                        xcast_core::quicklink_library::install_preset(&self.store, &entry.id)?;
+                        self.status = format!(
+                            "{}: {}",
+                            i18n::text("Quicklink installed"),
+                            entry.title
+                        );
+                    }
+                }
+                Action::WindowFocus => {
+                    if let Some(win) = self.window_cache.get(self.selected) {
+                        xcast_launcher::platform_ops::focus_window(&win.id)?;
+                        window.minimize_window();
+                    } else if let Some(entry) = self.results.get(self.selected) {
+                        self.status = entry.subtitle.clone();
+                    }
+                }
+                Action::WindowRestore => {
+                    self.status =
+                        xcast_launcher::platform_ops::restore_last_window(&mut self.window_undo)?;
+                }
+                Action::WindowCaptureLayout => {
+                    let raw = self.input.read(cx).text().trim().to_owned();
+                    let name = if raw.is_empty() {
+                        "Workspace Layout"
+                    } else {
+                        raw.as_str()
+                    };
+                    let layout = xcast_launcher::platform_ops::capture_layout_live(name)?;
+                    let path = xcast_core::window_layouts::layouts_path();
+                    let mut layouts = xcast_core::window_layouts::load_layouts_from(&path)?;
+                    xcast_core::window_layouts::upsert_layout(&mut layouts, layout.clone())?;
+                    xcast_core::window_layouts::save_layouts_to(&path, &layouts)?;
+                    self.layout_cache = layouts;
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("Captured window layout"),
+                        layout.name
+                    );
+                }
+                Action::WindowApplyLayout => {
+                    if let Some(idx) = self.selected.checked_sub(1) {
+                        if let Some(layout) = self.layout_cache.get(idx) {
+                            self.status = xcast_launcher::platform_ops::apply_layout_live(
+                                layout,
+                                self.window_gaps,
+                            )?;
+                        }
+                    }
+                }
+                Action::WindowDeleteLayout => {
+                    if let Some(idx) = self.selected.checked_sub(1) {
+                        if let Some(layout) = self.layout_cache.get(idx).cloned() {
+                            let path = xcast_core::window_layouts::layouts_path();
+                            let mut layouts = xcast_core::window_layouts::load_layouts_from(&path)?;
+                            layouts.retain(|l| l.id != layout.id);
+                            xcast_core::window_layouts::save_layouts_to(&path, &layouts)?;
+                            self.layout_cache = layouts;
+                            self.status = format!(
+                                "{}: {}",
+                                i18n::text("Deleted window layout"),
+                                layout.name
+                            );
+                        }
+                    }
+                }
+                Action::KeepAwakeToggle => {
+                    let (active, msg) = self.keep_awake.toggle()?;
+                    self.status = if active {
+                        i18n::text("Keep Awake enabled")
+                    } else {
+                        msg
+                    };
+                }
+                Action::AutoQuitToggle => {
+                    if let Some(entry) = self.results.get(self.selected).cloned() {
+                        if entry.id == "autoquit:add-sample" {
+                            let target = entry.target.trim().to_owned();
+                            anyhow::ensure!(
+                                !target.is_empty(),
+                                "Type an application name or ID in the search box first"
+                            );
+                            let rule = xcast_core::auto_quit::AutoQuitRule::clamped(
+                                &target, &target, 15, true,
+                            )?;
+                            self.auto_quit_config.upsert_rule(rule)?;
+                            self.status = format!("{}: {}", i18n::text("Added Auto Quit rule"), target);
+                        } else if let Some(app_id) = entry.id.strip_prefix("autoquit:toggle:") {
+                            if let Some(rule) = self
+                                .auto_quit_config
+                                .rules
+                                .iter_mut()
+                                .find(|r| r.app_id.eq_ignore_ascii_case(app_id))
+                            {
+                                rule.enabled = !rule.enabled;
+                                self.status = format!(
+                                    "{}: {}",
+                                    rule.app_name,
+                                    if rule.enabled { "On" } else { "Off" }
+                                );
+                            }
+                        }
+                        self.auto_quit_config
+                            .save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
+                    }
+                }
+                Action::OnlineCalcToggle => {
+                    let selected_id = self.results.get(self.selected).map(|e| e.id.as_str());
+                    if selected_id == Some("ocalc:metric") {
+                        self.online_calc_settings.metric = !self.online_calc_settings.metric;
+                    } else {
+                        self.online_calc_settings.enabled = !self.online_calc_settings.enabled;
+                    }
+                    self.online_calc_query.clear();
+                    self.online_calc_entry = None;
+                    self.online_calc_status = None;
+                    self.online_calc_settings.save_to(
+                        &xcast_core::calculator_online::OnlineCalculatorSettings::default_path(),
+                    )?;
+                    self.status = i18n::text(if self.online_calc_settings.enabled {
+                        "Online calculator opted in"
+                    } else {
+                        "Online calculator disabled (offline only)"
+                    });
+                }
+                Action::BackupScheduleCycle => {
+                    let path = xcast_core::BackupScheduleConfig::default_path();
+                    let mut cfg = xcast_core::BackupScheduleConfig::load_from(&path)?;
+                    cfg.frequency = cfg.frequency.next();
+                    cfg.save_to(&path)?;
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("Scheduled Backups"),
+                        cfg.frequency.label()
+                    );
+                }
+                Action::CycleSnippetFormat => {
+                    if let Some(editor) = &mut self.editor {
+                        editor.snippet_format = match editor.snippet_format {
+                            xcast_core::SnippetFormat::Plain => xcast_core::SnippetFormat::Markdown,
+                            xcast_core::SnippetFormat::Markdown => xcast_core::SnippetFormat::Html,
+                            xcast_core::SnippetFormat::Html => xcast_core::SnippetFormat::Plain,
+                        };
+                    }
+                }
+                Action::TranslateCycleSource => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        let len = xcast_core::translator::TRANSLATION_LANGUAGES.len();
+                        dlg.source_idx = (dlg.source_idx + 1) % len;
+                    }
+                }
+                Action::TranslateCycleTarget => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        let len = xcast_core::translator::TRANSLATION_LANGUAGES.len();
+                        dlg.target_idx = (dlg.target_idx + 1) % len;
+                        if xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx].id == "auto" {
+                            dlg.target_idx = (dlg.target_idx + 1) % len;
+                        }
+                    }
+                }
+                Action::TranslateSwap => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        let src_id = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx].id;
+                        if src_id != "auto" {
+                            std::mem::swap(&mut dlg.source_idx, &mut dlg.target_idx);
+                        }
+                    }
+                }
+                Action::TranslateRun => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        anyhow::ensure!(!dlg.running, "Translation already running");
+                        let text = dlg.input.read(cx).text().to_owned();
+                        let src = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx]
+                            .id
+                            .to_owned();
+                        let tgt = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx]
+                            .id
+                            .to_owned();
+                        xcast_core::translator::build_translation_prompt(&src, &tgt, &text)?;
+                        let (settings, _, _) = ai::resolve_launcher_settings()?;
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        dlg.running = true;
+                        dlg.receiver = Some(rx);
+                        self.status = i18n::text("Translating…");
+                        cx.background_executor()
+                            .spawn(async move {
+                                let res = xcast_core::translator::translate_with_settings(
+                                    &settings, &src, &tgt, &text,
+                                );
+                                let _ = tx.send(res);
+                            })
+                            .detach();
+                    }
+                }
+                Action::TranslateCopy => {
+                    if let Some(dlg) = &self.translator_dialog {
+                        if !dlg.result.is_empty() {
+                            cx.write_to_clipboard(ClipboardItem::new_string(dlg.result.clone()));
+                            self.status = i18n::text("Copied");
+                        }
+                    }
+                }
+                Action::DictateStyleCycle => {
+                    let mut cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+                    cfg.style = cfg.style.next();
+                    xcast_core::dictation::save_dictation_settings(&cfg)?;
+                    self.status = format!("{}: {}", i18n::text("Dictation Style"), cfg.style.label());
+                }
+                Action::DictateAiCleanupToggle => {
+                    let mut cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+                    cfg.ai_cleanup = !cfg.ai_cleanup;
+                    xcast_core::dictation::save_dictation_settings(&cfg)?;
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("AI Post-Processing"),
+                        if cfg.ai_cleanup { "On" } else { "Off" }
+                    );
+                }
+                Action::DictateFormat => {
+                    let query = self.input.read(cx).text().to_owned();
+                    let draft = if !query.trim().is_empty() {
+                        query
+                    } else {
+                        self.dictation_preview.clone()
+                    };
+                    anyhow::ensure!(!draft.trim().is_empty(), "Enter draft text above to format");
+                    let cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
+                    if cfg.ai_cleanup {
+                        if let Ok((settings, _, _)) = ai::resolve_launcher_settings() {
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            self.dictation_rx = Some(rx);
+                            self.status = i18n::text("Formatting transcript with AI…");
+                            let style = cfg.style;
+                            cx.background_executor()
+                                .spawn(async move {
+                                    let formatted = match xcast_core::dictation::post_process_transcript(
+                                        &settings, &draft, style, || true,
+                                    ) {
+                                        Ok(cleaned) if !cleaned.trim().is_empty() => cleaned,
+                                        _ => xcast_core::dictation::format_transcript_offline(
+                                            &draft, style,
+                                        ),
+                                    };
+                                    let _ = tx.send(Ok((draft, formatted, style)));
+                                })
+                                .detach();
+                            return Ok(());
+                        }
+                    }
+                    let formatted = xcast_core::dictation::format_transcript_offline(&draft, cfg.style);
+                    self.dictation_preview = formatted.clone();
+                    if cfg.history_enabled {
+                        let _ = xcast_core::dictation::record_dictation(&draft, &formatted, cfg.style, false);
+                    }
+                    cx.write_to_clipboard(ClipboardItem::new_string(formatted));
+                    self.status = i18n::text("Copied formatted dictation");
+                }
+                Action::DictateClearHistory => {
+                    xcast_core::dictation::clear_dictation_history()?;
+                    self.status = i18n::text("Cleared dictation history");
+                }
+                Action::CliProviderInstallPreset => {
+                    let Some(entry) = self.results.get(self.selected) else {
+                        return Ok(());
+                    };
+                    if let Some(preset) = xcast_core::ai::starter_presets()
+                        .into_iter()
+                        .find(|p| p.id == entry.target)
+                    {
+                        let name = preset.name.clone();
+                        xcast_core::ai::upsert_profile(preset, true)?;
+                        self.status = format!("{}: {name}", i18n::text("Activated AI profile"));
+                    }
+                }
+                Action::ImageGenRun => {
+                    let prompt = self.input.read(cx).text().to_owned();
+                    anyhow::ensure!(!prompt.trim().is_empty(), "Enter an image generation prompt");
+                    let size = self
+                        .results
+                        .get(self.selected)
+                        .map(|e| e.target.clone())
+                        .filter(|s| matches!(s.as_str(), "1024x1024" | "1792x1024" | "1024x1792" | "512x512"))
+                        .unwrap_or_else(|| "1024x1024".into());
+                    let (settings, _, _) = ai::resolve_launcher_settings()?;
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.image_gen_rx = Some(rx);
+                    self.status = i18n::text("Generating image…");
+                    cx.background_executor()
+                        .spawn(async move {
+                            let res = (|| -> Result<(String, Option<String>)> {
+                                let img = xcast_core::ai::generate_image(&settings, &prompt, &size, || true)?;
+                                let dir = std::env::var_os("HOME")
+                                    .map(|h| std::path::PathBuf::from(h).join("Pictures"))
+                                    .filter(|p| p.exists())
+                                    .unwrap_or_else(std::env::temp_dir);
+                                let saved = xcast_core::ai::save_generated_image(&img, &dir)?;
+                                Ok((saved.to_string_lossy().into_owned(), img.revised_prompt))
+                            })();
+                            let _ = tx.send(res);
                         })
+                        .detach();
+                }
+                Action::ScriptRegisterFolder => {
+                    let raw = self.input.read(cx).text().trim().to_owned();
+                    if raw.is_empty() {
+                        anyhow::bail!("Enter an existing directory path in the search bar first");
+                    }
+                    let count = xcast_core::script_commands::register_folder(
+                        &self.store,
+                        Path::new(&raw),
+                    )?;
+                    self.input.update(cx, |input, cx| input.set_text("", cx));
+                    self.status = format!(
+                        "{}: {} ({count})",
+                        i18n::text("Registered script folder"),
+                        raw
+                    );
+                }
+                Action::ScriptRescanFolders => {
+                    let count = xcast_core::script_commands::rescan_all_folders(&self.store)?;
+                    self.status = format!(
+                        "{}: {count}",
+                        i18n::text("Rescanned script commands")
+                    );
+                }
+                Action::ScriptRemoveFolder => {
+                    if let Some(entry) = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| e.id.starts_with("scripts:folder:"))
+                    {
+                        let folder = entry.target.clone();
+                        xcast_core::script_commands::remove_folder(&self.store, &folder)?;
+                        self.status = format!("{}: {folder}", i18n::text("Removed script folder"));
+                    }
+                }
+                Action::ScriptRun => {
+                    if let Some(entry) = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| e.kind == EntryKind::ScriptCommand)
                         .cloned()
+                    {
+                        self.activate_script_entry(&entry, window, cx);
+                        return Ok(());
+                    }
+                }
+                Action::ScriptDialogSubmit => {
+                    if let Some(dialog) = self.script_dialog.take() {
+                        let values: Vec<String> = dialog
+                            .inputs
+                            .iter()
+                            .map(|(_, _, input)| input.read(cx).text().to_owned())
+                            .collect();
+                        self.spawn_script_run(dialog.script, values, true, cx);
+                        window.focus(&self.input.focus_handle(cx));
+                        return Ok(());
+                    }
+                }
+                Action::ScriptCancelRun => {
+                    self.script_generation.fetch_add(1, Ordering::Relaxed);
+                    self.script_running = false;
+                    self.script_rx = None;
+                    self.status = i18n::text("Script cancelled");
+                }
+                Action::ScriptCopyOutput => {
+                    if let Some((_, text, _)) = &self.script_output {
+                        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                        self.status = i18n::text("Copied script output");
+                    }
+                }
+                Action::ScriptDismissOutput => {
+                    self.script_output = None;
+                }
+                Action::SyncCategoryToggle => {
+                    if let Some(col) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("sync-cat:"))
+                        .map(str::to_owned)
+                    {
+                        if let Some(cat) = xcast_core::SyncCategory::from_collection_name(&col) {
+                            let mut settings = xcast_core::SyncCategorySettings::load();
+                            let next = !settings.is_enabled(cat);
+                            settings.set_enabled(cat, next);
+                            settings.save()?;
+                            self.status = format!(
+                                "{}: {}",
+                                i18n::text(cat.label()),
+                                i18n::text(if next { "Enabled" } else { "Disabled" })
+                            );
+                        }
+                    }
+                }
+                Action::SyncCategoryReset => {
+                    let defaults = xcast_core::SyncCategorySettings::default();
+                    defaults.save()?;
+                    self.status = i18n::text("Sync categories reset to defaults");
                 }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
@@ -1154,7 +3874,10 @@ impl Launcher {
                         .unwrap_or(0);
                     i18n::save(languages[(position + 1) % languages.len()])?;
                     self.input.update(cx, |input, cx| {
-                        input.set_placeholder(&i18n::text(if self.emoji_picker { "Search Emoji & Symbols" } else { "Search apps and commands" }), cx)
+                        input.set_placeholder(&i18n::text(if self.in_calculator_history() { "Search calculator history" } else if self.emoji_picker { "Search Emoji & Symbols" } else { "Search apps and commands" }), cx)
+                    });
+                    self.action_input.update(cx, |input, cx| {
+                        input.set_placeholder(&i18n::text("Search actions"), cx)
                     });
                     self.refresh_inline_emoji(cx);
                     self.refresh(cx);
@@ -1168,6 +3891,43 @@ impl Launcher {
                     };
                     appearance.save(&default_db_path().with_file_name("appearance.json"))?;
                     cx.global_mut::<theme::Theme>().appearance = appearance;
+                }
+                Action::ToggleActionPanel => {
+                    self.toggle_action_panel(window, cx);
+                    return Ok(());
+                }
+                Action::ToggleAutostart => {
+                    let next = !self.lifecycle.autostart;
+                    let executable =
+                        std::env::current_exe().context("Locate current XCast executable")?;
+                    xcast_launcher::lifecycle::set_autostart(next, &executable)?;
+                    let mut updated = self.lifecycle.clone();
+                    updated.autostart = next;
+                    xcast_launcher::lifecycle::save(&data_dir()?, &updated)?;
+                    self.lifecycle = updated;
+                    self.status = i18n::text(if next {
+                        "Start at login enabled"
+                    } else {
+                        "Start at login disabled"
+                    });
+                }
+                Action::ToggleBackgroundClose => {
+                    let next = !self.lifecycle.close_to_background;
+                    let mut updated = self.lifecycle.clone();
+                    updated.close_to_background = next;
+                    xcast_launcher::lifecycle::save(&data_dir()?, &updated)?;
+                    self.lifecycle = updated;
+                    self.close_to_background.store(next, Ordering::Relaxed);
+                    self.status = i18n::text(if next {
+                        "Close window to background enabled"
+                    } else {
+                        "Close window quits XCast"
+                    });
+                }
+                Action::Quit => {
+                    self.quit_requested.store(true, Ordering::Relaxed);
+                    cx.quit();
+                    return Ok(());
                 }
             }
             Ok(())
@@ -1213,7 +3973,48 @@ impl Launcher {
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if (key.modifiers.control || key.modifiers.platform) && key.key == "q" {
+            self.quit_requested.store(true, Ordering::Relaxed);
             cx.quit();
+            return;
+        }
+        if self.action_panel_open {
+            if self.action_input.read(cx).is_composing() {
+                return;
+            }
+            if key.key == "escape"
+                || ((key.modifiers.control || key.modifiers.platform)
+                    && !key.modifiers.alt
+                    && !key.modifiers.shift
+                    && key.key == "k")
+            {
+                self.close_action_panel(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            let items = self.current_panel_actions();
+            let filtered =
+                actions::filter_actions(&items, self.action_input.read(cx).text(), i18n::text);
+            if !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt {
+                match key.key.as_str() {
+                    "up" | "down" | "tab" => {
+                        let backwards = key.key == "up"
+                            || (key.key == "tab" && key.modifiers.shift);
+                        self.action_selected =
+                            actions::step_selection(&filtered, self.action_selected, backwards);
+                        let child =
+                            actions::scroll_child_index(&items, &filtered, self.action_selected);
+                        self.action_scroll.scroll_to_item(child);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }
+                    "enter" if filtered.contains(&self.action_selected) => {
+                        let chosen = items[self.action_selected].action;
+                        self.run_panel_action(chosen, window, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
+                }
+            }
             return;
         }
         if self.snippet_transfer.is_some() {
@@ -1260,7 +4061,16 @@ impl Launcher {
         if !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt && !key.modifiers.shift {
             let input = if let Some(state) = &self.ai {
                 Some(state.prompt.clone())
-            } else if self.emoji_keyword_editor.is_some() || self.alias_editor.is_some() || self.emoji_picker || self.pending_delete.is_some() {
+            } else if self.emoji_keyword_editor.is_some()
+                || self.alias_editor.is_some()
+                || self.emoji_picker
+                || self.pending_delete.is_some()
+                || self.pending_system_command.is_some()
+                || self.run_command_dialog.is_some()
+                || self.backup_transfer.is_some()
+                || self.translator_dialog.is_some()
+                || self.script_dialog.is_some()
+            {
                 None
             } else if let Some(editor) = &self.editor {
                 if editor.title.focus_handle(cx).is_focused(window) { Some(editor.title.clone()) }
@@ -1313,6 +4123,88 @@ impl Launcher {
             }
             return;
         }
+        if let Some(dialog) = &self.run_command_dialog {
+            if dialog.input.read(cx).is_composing() {
+                return;
+            }
+            if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "enter" {
+                if dialog.pending_shell.is_some() {
+                    self.action(Action::ConfirmShellCommand, window, cx);
+                } else {
+                    self.action(Action::SubmitRunCommand, window, cx);
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if let Some(dlg) = &self.translator_dialog {
+            if dlg.input.read(cx).is_composing() {
+                return;
+            }
+            if (key.modifiers.control || key.modifiers.platform)
+                && !key.modifiers.alt
+                && !key.modifiers.shift
+                && key.key == "k"
+            {
+                self.action(Action::ToggleActionPanel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "enter" && (key.modifiers.control || key.modifiers.platform) {
+                self.action(Action::TranslateRun, window, cx);
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if let Some(dialog) = &self.script_dialog {
+            if dialog.inputs.iter().any(|(_, _, input)| input.read(cx).is_composing()) {
+                return;
+            }
+            if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "enter" && !key.modifiers.alt && !key.modifiers.shift {
+                self.action(Action::ScriptDialogSubmit, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "tab" && !dialog.inputs.is_empty() {
+                let current = dialog
+                    .inputs
+                    .iter()
+                    .position(|(_, _, input)| input.focus_handle(cx).is_focused(window))
+                    .unwrap_or(0);
+                let len = dialog.inputs.len();
+                let next = if key.modifiers.shift {
+                    (current + len - 1) % len
+                } else {
+                    (current + 1) % len
+                };
+                window.focus(&dialog.inputs[next].2.focus_handle(cx));
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if self.backup_transfer.is_some() {
+            if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "enter" && (key.modifiers.control || key.modifiers.platform) {
+                match &self.backup_transfer {
+                    Some(BackupTransfer::ExportOptions { .. }) => {
+                        self.action(Action::ConfirmBackupExport, window, cx);
+                    }
+                    Some(BackupTransfer::ReviewImport { .. }) => {
+                        self.action(Action::ConfirmBackupImport, window, cx);
+                    }
+                    None => {}
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
         let composing = self.alias_editor.as_ref().map_or_else(
             || {
                 self.editor.as_ref().map_or_else(
@@ -1326,6 +4218,15 @@ impl Launcher {
             return;
         }
         if key.modifiers.control || key.modifiers.platform {
+            if !key.modifiers.alt
+                && !key.modifiers.shift
+                && key.key == "k"
+                && self.action_panel_allowed()
+            {
+                self.action(Action::ToggleActionPanel, window, cx);
+                cx.stop_propagation();
+                return;
+            }
             if self.emoji_picker {
                 if key.key == "c" && !key.modifiers.alt && ((cfg!(target_os = "macos") && key.modifiers.control && key.modifiers.platform && !key.modifiers.shift)
                     || (!cfg!(target_os = "macos") && key.modifiers.control && !key.modifiers.platform && key.modifiers.shift)) {
@@ -1367,6 +4268,7 @@ impl Launcher {
             }
             let action = match key.key.as_str() {
                 "q" => {
+                    self.quit_requested.store(true, Ordering::Relaxed);
                     cx.quit();
                     return;
                 }
@@ -1380,17 +4282,18 @@ impl Launcher {
                     Some(Action::Snippet)
                 }
                 "n" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Note),
-                "e" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Edit),
+                "e" if self.subview.is_none() && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Edit),
+                "d" if key.modifiers.shift && self.in_calculator_history() && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::ClearCalculatorHistory),
                 "d" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Delete),
-                "f" if self.editor.is_none() && self.alias_editor.is_none() => {
+                "f" if self.subview.is_none() && self.editor.is_none() && self.alias_editor.is_none() => {
                     Some(Action::Favorite)
                 }
-                "a" if key.modifiers.shift && self.editor.is_none() && self.alias_editor.is_none() => {
+                "a" if self.subview.is_none() && key.modifiers.shift && self.editor.is_none() && self.alias_editor.is_none() => {
                     Some(Action::Alias)
                 }
-                "h" if key.modifiers.shift && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Shortcut),
-                "r" if self.editor.is_none() && self.alias_editor.is_none() => {
-                    Some(Action::Refresh)
+                "h" if self.subview.is_none() && key.modifiers.shift && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Shortcut),
+                "r" if (self.subview.is_none() || matches!(self.subview, Some(SubView::Games))) && self.editor.is_none() && self.alias_editor.is_none() => {
+                    Some(if matches!(self.subview, Some(SubView::Games)) { Action::GameRefresh } else { Action::Refresh })
                 }
                 _ => None,
             };
@@ -1406,7 +4309,15 @@ impl Launcher {
             } else if self.emoji_picker {
                 self.status.clear();
                 self.leave_emoji_picker(window, cx);
-            } else if self.editor.is_some() || self.alias_editor.is_some() || self.pending_delete.is_some()
+            } else if matches!(self.subview, Some(SubView::TagBrowser { selected_tag: Some(_) })) {
+                self.action(Action::TagBack, window, cx);
+            } else if self.subview.is_some() {
+                self.status.clear();
+                self.leave_subview(window, cx);
+            } else if self.editor.is_some()
+                || self.alias_editor.is_some()
+                || self.pending_delete.is_some()
+                || self.pending_system_command.is_some()
             {
                 self.action(Action::Cancel, window, cx);
             } else if !self.input.read(cx).text().is_empty() {
@@ -1425,6 +4336,13 @@ impl Launcher {
                 editor.tab(key.modifiers.shift, window, cx);
                 cx.stop_propagation();
             }
+            return;
+        }
+        if self.pending_system_command.is_some() {
+            if key.key == "enter" {
+                self.action(Action::ConfirmSystemCommand, window, cx);
+            }
+            cx.stop_propagation();
             return;
         }
         if self.pending_delete.is_some() {
@@ -1473,16 +4391,20 @@ impl Launcher {
     }
 
     fn button(&self, label: &'static str, action: Action, cx: &Context<Self>) -> impl IntoElement {
+        self.dynamic_button(label, i18n::text(label), action, cx)
+    }
+
+    fn dynamic_button(&self, id: &str, text: String, action: Action, cx: &Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         div()
-            .id(label)
+            .id(gpui::SharedString::from(id.to_owned()))
             .px_3()
             .py_2()
             .rounded_md()
             .cursor_pointer()
             .bg(colors.surface)
             .hover(move |style| style.bg(colors.selected))
-            .child(i18n::text(label))
+            .child(text)
             .on_click(cx.listener(move |this, _, window, cx| this.action(action, window, cx)))
     }
 }
@@ -1498,6 +4420,7 @@ impl Render for Launcher {
                 .child(ai::render(self, cx));
         }
         let mut content = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -1526,7 +4449,253 @@ impl Render for Launcher {
                             .child(self.button("Appearance", Action::Theme, cx)),
                     )),
             );
-        if let Some(transfer) = &self.snippet_transfer {
+        if let Some(dlg) = &self.translator_dialog {
+            let src = &xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx];
+            let tgt = &xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx];
+            let mut panel = div()
+                .id("translator-dialog")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(i18n::text("Translate"))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(self.dynamic_button(
+                            "translate-source",
+                            format!("{}: {} ({})", i18n::text("Source Language"), src.name, src.native_name),
+                            Action::TranslateCycleSource,
+                            cx,
+                        ))
+                        .child(self.button("Swap Languages", Action::TranslateSwap, cx))
+                        .child(self.dynamic_button(
+                            "translate-target",
+                            format!("{}: {} ({})", i18n::text("Target Language"), tgt.name, tgt.native_name),
+                            Action::TranslateCycleTarget,
+                            cx,
+                        )),
+                )
+                .child(dlg.input.clone())
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(self.button(
+                            if dlg.running { "Translating…" } else { "Translate" },
+                            Action::TranslateRun,
+                            cx,
+                        ))
+                        .child(self.button("Copy Translation", Action::TranslateCopy, cx))
+                        .child(self.button("Cancel", Action::Cancel, cx)),
+                );
+            if !dlg.result.is_empty() {
+                panel = panel.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .child(dlg.result.clone()),
+                );
+            }
+            content = content.child(panel);
+        } else if let Some(dialog) = &self.run_command_dialog {
+            let mut panel = div()
+                .id("run-command-dialog")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(i18n::text("Run Command"))
+                .child(dialog.input.clone())
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(self.button("Run", Action::SubmitRunCommand, cx))
+                        .child(self.button("Cancel", Action::Cancel, cx)),
+                );
+            if let Some(pending) = &dialog.pending_shell {
+                panel = panel.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(format!(
+                            "{}: `{}`",
+                            i18n::text("Confirm shell execution"),
+                            pending
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Execute Shell Command", Action::ConfirmShellCommand, cx))
+                                .child(self.button("Cancel", Action::Cancel, cx)),
+                        ),
+                );
+            }
+            if let Some(out) = &dialog.output {
+                panel = panel.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(format!(
+                            "Exit {} · {}{}",
+                            out.exit_code,
+                            if out.timed_out { "timed out · " } else { "" },
+                            if out.truncated { "truncated at 256 KiB" } else { "complete" }
+                        ))
+                        .child(out.stdout.clone())
+                        .when(!out.stderr.is_empty(), |d| d.child(format!("stderr:\n{}", out.stderr))),
+                );
+            }
+            content = content.child(panel);
+        } else if let Some(backup) = &self.backup_transfer {
+            let selection = match backup {
+                BackupTransfer::ExportOptions { selection } => *selection,
+                BackupTransfer::ReviewImport { selection, .. } => *selection,
+            };
+            let is_export = matches!(backup, BackupTransfer::ExportOptions { .. });
+            let mut panel = div()
+                .id("backup-transfer")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(i18n::text(if is_export {
+                    "Export Local Backup"
+                } else {
+                    "Import Local Backup"
+                }));
+            if let BackupTransfer::ReviewImport { doc, .. } = backup {
+                let s = backup_document_summary(doc);
+                panel = panel.child(format!(
+                    "{} snippets · {} quicklinks · {} notes · {} prefs · {} favorites",
+                    s.snippets, s.quicklinks, s.notes, s.launcher_preferences, s.favorites
+                ));
+            }
+            for (idx, label, checked) in [
+                (0usize, "Snippets", selection.snippets),
+                (1usize, "Quicklinks", selection.quicklinks),
+                (2usize, "Notes", selection.notes),
+                (3usize, "Launcher Preferences", selection.launcher_preferences),
+                (4usize, "Favorites", selection.favorites),
+            ] {
+                panel = panel.child(self.dynamic_button(
+                    &format!("backup-toggle-{idx}"),
+                    format!("[{}] {}", if checked { "x" } else { " " }, i18n::text(label)),
+                    Action::BackupToggle(idx),
+                    cx,
+                ));
+            }
+            panel = panel.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(self.button(
+                        if is_export { "Choose Backup File…" } else { "Restore Selected Categories" },
+                        if is_export { Action::ConfirmBackupExport } else { Action::ConfirmBackupImport },
+                        cx,
+                    ))
+                    .child(self.button("Cancel", Action::Cancel, cx)),
+            );
+            content = content.child(panel);
+        } else if let Some(dialog) = &self.script_dialog {
+            let mut panel = div()
+                .id("script-dialog")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(format!(
+                    "{}: {}",
+                    i18n::text("Script Command"),
+                    dialog.script.entry.title
+                ));
+            if dialog.script.needs_confirmation {
+                panel = panel.child(
+                    div()
+                        .p_2()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .text_sm()
+                        .child(i18n::text(
+                            "This script requires explicit confirmation before execution.",
+                        )),
+                );
+            }
+            for (idx, (arg, kind, input)) in dialog.inputs.iter().enumerate() {
+                let title = if arg.placeholder.is_empty() {
+                    arg.name.clone()
+                } else {
+                    format!("{} · {}", arg.name, arg.placeholder)
+                };
+                panel = panel.child(title).child(input.clone());
+                if let xcast_core::script_commands::ScriptArgumentKind::Dropdown(options) = kind {
+                    let mut choices = div().flex().flex_wrap().gap_2();
+                    for (opt_idx, option) in options.iter().enumerate() {
+                        let selected = input.read(cx).text() == option.value;
+                        let val = option.value.clone();
+                        choices = choices.child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "script-arg-{idx}-opt-{opt_idx}"
+                                )))
+                                .px_3()
+                                .py_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .bg(if selected { colors.selected } else { colors.surface })
+                                .child(option.title.clone())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if let Some((_, _, inp)) = this
+                                        .script_dialog
+                                        .as_ref()
+                                        .and_then(|d| d.inputs.get(idx))
+                                    {
+                                        let inp = inp.clone();
+                                        inp.update(cx, |i, cx| i.set_text(&val, cx));
+                                        window.focus(&inp.focus_handle(cx));
+                                        cx.notify();
+                                    }
+                                })),
+                        );
+                    }
+                    panel = panel.child(choices);
+                }
+            }
+            panel = panel.child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(self.button("Confirm & Run Script", Action::ScriptDialogSubmit, cx))
+                    .child(self.button("Cancel", Action::Cancel, cx)),
+            );
+            content = content.child(panel);
+        } else if let Some(transfer) = &self.snippet_transfer {
             let mut view = div().id("snippet-json-transfer").track_focus(&self.snippet_transfer_focus).flex_1().min_h_0().overflow_y_scroll().p_4().flex().flex_col().gap_3();
             match transfer {
                 SnippetTransfer::Review(items) => {
@@ -1650,6 +4819,25 @@ impl Render for Launcher {
                     }))
                     .child(editor.body.clone())
                     .when_some(editor.keyword.as_ref(), |view, keyword| view.child(i18n::text("Keyword")).child(keyword.clone()))
+                    .when(editor.kind == EntryKind::Snippet, |view| {
+                        view.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(self.dynamic_button(
+                                    "snippet-format-cycle",
+                                    format!(
+                                        "{}: {}",
+                                        i18n::text("Format"),
+                                        editor.snippet_format.as_str()
+                                    ),
+                                    Action::CycleSnippetFormat,
+                                    cx,
+                                )),
+                        )
+                    })
+                    .when_some(editor.tags.as_ref(), |view, tags| view.child(i18n::text("Tags")).child(tags.clone()))
                     .child(
                         div()
                             .flex()
@@ -1679,7 +4867,7 @@ impl Render for Launcher {
                         .border_color(colors.divider)
                         .child(self.input.clone()),
                 )
-                .when(!self.emoji_picker, |content| content.child(
+                .when(!self.emoji_picker && self.subview.is_none(), |content| content.child(
                     div()
                         .flex()
                         .gap_2()
@@ -1759,9 +4947,10 @@ impl Render for Launcher {
                                     .usage
                                     .get(&entry.id)
                                     .is_some_and(|usage| usage.favorite);
+                                let note_record = this.root_notes_cache.get(&entry.id);
                                 let symbol = if this.emoji_picker {
                                     entry.target.clone()
-                                } else if favorite {
+                                } else if favorite || note_record.is_some_and(|n| n.pinned) {
                                     "★".into()
                                 } else {
                                     entry
@@ -1771,6 +4960,15 @@ impl Render for Launcher {
                                         .unwrap_or('X')
                                         .to_uppercase()
                                         .to_string()
+                                };
+                                let subtitle_text = if this.emoji_picker || this.subview.is_some() {
+                                    entry.subtitle.clone()
+                                } else {
+                                    format_root_subtitle(
+                                        entry,
+                                        this.root_tags_cache.get(&entry.id).map(Vec::as_slice).unwrap_or(&[]),
+                                        note_record,
+                                    )
                                 };
                                 div()
                                     .id(index)
@@ -1814,24 +5012,7 @@ impl Render for Launcher {
                                                     .text_sm()
                                                     .text_color(colors.muted)
                                                     .truncate()
-                                                    .child(
-                                                        if this.emoji_picker {
-                                                            entry.subtitle.clone()
-                                                        } else if matches!(
-                                                            entry.kind,
-                                                            EntryKind::Note | EntryKind::Snippet
-                                                        ) {
-                                                            i18n::text(
-                                                                if entry.kind == EntryKind::Note {
-                                                                    "Note"
-                                                                } else {
-                                                                    "Snippet"
-                                                                },
-                                                            )
-                                                        } else {
-                                                            i18n::entry_subtitle(entry)
-                                                        },
-                                                    ),
+                                                    .child(subtitle_text),
                                             ),
                                     )
                                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -1881,16 +5062,234 @@ impl Render for Launcher {
                     .child(div().py_2().child(format!("{}: {}", i18n::text("Grid Columns"), self.emoji_preferences.grid_columns)))
                     .child(self.button("Increase Columns", Action::EmojiColumnsIncrease, cx))
                     .child(self.button("Reset Columns", Action::EmojiColumnsReset, cx)));
-                content = content.child(div().flex().gap_2().px_4().py_2().text_sm()
+                content = content.child(div().flex().flex_wrap().items_center().gap_2().px_4().py_2().text_sm()
                     .child(self.button(if pinned { "Unpin" } else { "Pin" }, Action::EmojiPin, cx))
                     .when(supports_tone, |row| row.child(self.button("Copy with Skin Tone", Action::EmojiVariants, cx)))
                     .child(self.button("Default Skin Tone", Action::EmojiDefaultTone, cx))
-                    .child(div().py_2().child(i18n::text(emoji_tone_name(self.emoji_preferences.default_skin_tone)))));
+                    .child(div().py_2().child(i18n::text(emoji_tone_name(self.emoji_preferences.default_skin_tone))))
+                    .child(div().ml_auto().flex().items_center().gap_2()
+                        .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                        .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))));
             }
-            if !self.emoji_picker {
+            match &self.subview {
+                Some(SubView::CalculatorHistory) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Delete Calculation", Action::Delete, cx))
+                            .child(self.button("Clear Calculator History", Action::ClearCalculatorHistory, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::ClipboardHistory { filter }) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button(
+                                if self.clipboard_capture_enabled {
+                                    "Pause Clipboard History"
+                                } else {
+                                    "Enable Clipboard History"
+                                },
+                                Action::ClipboardToggleCapture,
+                                cx,
+                            ))
+                            .child(self.dynamic_button(
+                                "clipboard-cycle-filter",
+                                format!("{}: {}", i18n::text("Filter"), clipboard_filter_label(*filter)),
+                                Action::ClipboardCycleFilter,
+                                cx,
+                            ))
+                            .child(self.button("Pin / Unpin", Action::ClipboardPin, cx))
+                            .child(self.button("Delete Unpinned Items", Action::ClipboardClearUnpinned, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::FileSearch) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Open", Action::FileOpen, cx))
+                            .child(self.button("Reveal in File Manager", Action::FileReveal, cx))
+                            .child(self.button("Copy Path", Action::FileCopyPath, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::Games) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Launch Game", Action::GameLaunch, cx))
+                            .child(self.button("Reveal Install Folder", Action::GameReveal, cx))
+                            .child(self.button("Refresh Game Library", Action::GameRefresh, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::QuicklinkLibrary) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Install Quicklink Preset", Action::QuicklinkInstallPreset, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::WindowSwitcher) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Focus Window", Action::WindowFocus, cx))
+                            .child(self.button("Restore Last Window", Action::WindowRestore, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::WindowLayouts) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Capture Current Layout", Action::WindowCaptureLayout, cx))
+                            .child(self.button("Apply Layout", Action::WindowApplyLayout, cx))
+                            .child(self.button("Delete Layout", Action::WindowDeleteLayout, cx))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::Scripts) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Register Folder", Action::ScriptRegisterFolder, cx))
+                            .child(self.button("Rescan", Action::ScriptRescanFolders, cx))
+                            .when(self.script_running, |row| {
+                                row.child(self.button("Cancel Run", Action::ScriptCancelRun, cx))
+                            })
+                            .when(self.script_output.is_some(), |row| {
+                                row.child(self.button("Copy Output", Action::ScriptCopyOutput, cx))
+                                    .child(self.button("Dismiss Output", Action::ScriptDismissOutput, cx))
+                            })
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(
+                    SubView::Focus
+                    | SubView::SystemCommands
+                    | SubView::Themes
+                    | SubView::TagBrowser { .. }
+                    | SubView::AutoQuit
+                    | SubView::OnlineCalculator
+                    | SubView::BackupSchedule
+                    | SubView::Dictation
+                    | SubView::CliProviders
+                    | SubView::ImageGeneration
+                    | SubView::SyncCategories
+                    | SubView::EnterprisePolicy,
+                ) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .when(matches!(self.subview, Some(SubView::TagBrowser { selected_tag: Some(_) })), |row| {
+                                row.child(self.button("All Tags", Action::TagBack, cx))
+                            })
+                            .when(matches!(self.subview, Some(SubView::Themes)), |row| {
+                                row.child(self.button("Reset Custom Theme", Action::ThemeReset, cx))
+                            })
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                None if !self.emoji_picker => {
             content = content.child(
                 div()
                     .flex()
+                    .flex_wrap()
+                    .items_center()
                     .gap_2()
                     .px_4()
                     .py_2()
@@ -1903,8 +5302,29 @@ impl Render for Launcher {
                     .child(self.button("Alias", Action::Alias, cx))
                     .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+A"))
                     .child(self.button("Global Shortcut", Action::Shortcut, cx))
-                    .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+H")),
+                    .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+H"))
+                    .child(div().ml_auto().flex().items_center().gap_2()
+                        .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                        .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
             );
+                }
+                None => {}
+            }
+            if let Some(spec) = &self.pending_system_command {
+                content = content.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .p_3()
+                        .bg(colors.card)
+                        .child(format!(
+                            "{} {}?",
+                            i18n::text("Confirm"),
+                            i18n::text(spec.title)
+                        ))
+                        .child(self.button("Confirm", Action::ConfirmSystemCommand, cx))
+                        .child(self.button("Cancel", Action::Cancel, cx)),
+                );
             }
             if self.pending_delete.is_some() {
                 content = content.child(
@@ -1925,6 +5345,20 @@ impl Render for Launcher {
                         .child(self.button("Cancel", Action::Cancel, cx)),
                 );
             }
+            if let Some((title, output, _mode)) = &self.script_output {
+                content = content.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .p_3()
+                        .mx_4()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .child(div().text_sm().child(format!("{}: {}", i18n::text("Script Output"), title)))
+                        .child(div().text_xs().child(output.clone())),
+                );
+            }
         }
         if !self.status.is_empty() {
             content = content.child(div().px_4().py_2().text_sm().child(self.status.clone()));
@@ -1943,6 +5377,23 @@ impl Render for Launcher {
                     format!("Tab / Shift+Tab   {} · {}   Esc · {}", if self.snippet_arguments.as_ref().is_some_and(|form| form.selection.is_some()) { "Ctrl+Enter" } else { "Enter" }, i18n::text(if self.snippet_arguments.as_ref().is_some_and(|form| form.entry.kind == EntryKind::Quicklink) { "Open" } else { "Copy" }), i18n::text("Cancel"))
                 } else if self.emoji_picker {
                     format!("{}\n{}\n{} · {}   {} · {}", i18n::text("←→↑↓ · Select   Enter · Copy   Esc · Back   Ctrl+. · Pin/Unpin   Ctrl+Alt+←/→ · Category   Ctrl+-/+ · Columns   Ctrl+0 · Reset"), i18n::text("Ctrl+Alt+C · Skin Tone   Ctrl+Shift+T · Default Skin Tone"), if cfg!(target_os = "macos") { "Ctrl+Cmd+C" } else { "Ctrl+Shift+C" }, i18n::text("Copy All Emojis from Section"), if cfg!(target_os = "macos") { "Cmd+S" } else { "Ctrl+S" }, i18n::text("Save as Snippet"))
+                } else if self.in_calculator_history() {
+                    format!(
+                        "↑↓ · {}   Enter · {}   Ctrl+D · {}   Ctrl+Shift+D · {}   Esc · {}",
+                        i18n::text("Select"),
+                        i18n::text("Copy Result"),
+                        i18n::text("Delete"),
+                        i18n::text("Clear"),
+                        i18n::text("Back")
+                    )
+                } else if self.subview.is_some() {
+                    format!(
+                        "↑↓ · {}   Enter · {}   Ctrl+K · {}   Esc · {}",
+                        i18n::text("Select"),
+                        i18n::text("Open"),
+                        i18n::text("Actions"),
+                        i18n::text("Back")
+                    )
                 } else { format!(
                     "Ctrl+L/S/N · {} / {} / {}   ↑↓ · {}   Enter · {}",
                     i18n::text("Quicklink"),
@@ -1952,7 +5403,7 @@ impl Render for Launcher {
                     i18n::text("Open")
                 ) }),
         ); }
-        content.child(
+        content = content.child(
             div()
                 .px_4()
                 .py_2()
@@ -1961,16 +5412,160 @@ impl Render for Launcher {
                 .border_t_1()
                 .border_color(colors.divider)
                 .child(format!(
-                    "{} · {} · {}",
+                    "{} · {} · {}{}",
                     self.results.len(),
                     i18n::text(if self.scanning {
                         "Scanning applications"
                     } else {
                         "Local · No account required"
                     }),
-                    self.hotkey_status
+                    self.hotkey_status,
+                    if self.tray_status.active {
+                        format!(" · {}", i18n::text("Tray"))
+                    } else if !self.tray_status.note.is_empty() {
+                        format!(" · {}", i18n::text(&self.tray_status.note))
+                    } else {
+                        String::new()
+                    }
                 )),
-        )
+        );
+        if self.action_panel_open {
+            let items = self.current_panel_actions();
+            let filtered =
+                actions::filter_actions(&items, self.action_input.read(cx).text(), i18n::text);
+            let panel_title = self
+                .results
+                .get(self.selected)
+                .map(i18n::entry_title)
+                .unwrap_or_else(|| i18n::text("Actions"));
+            let mut list = div()
+                .id("action-panel-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .track_scroll(&self.action_scroll)
+                .flex()
+                .flex_col();
+            if filtered.is_empty() {
+                list = list.child(
+                    div()
+                        .p_3()
+                        .text_color(colors.muted)
+                        .child(i18n::text("No matching actions")),
+                );
+            } else {
+                let mut previous_section: Option<&'static str> = None;
+                for index in filtered {
+                    let item = items[index];
+                    if !item.section.is_empty() && previous_section != Some(item.section) {
+                        list = list.child(
+                            div()
+                                .px_2()
+                                .pt_2()
+                                .pb_1()
+                                .text_xs()
+                                .text_color(colors.muted)
+                                .child(i18n::text(item.section)),
+                        );
+                        previous_section = Some(item.section);
+                    }
+                    let selected = index == self.action_selected;
+                    let row_action = item.action;
+                    list = list.child(
+                        div()
+                            .id(("launcher-action", index))
+                            .px_2()
+                            .h(px(34.))
+                            .rounded_md()
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .bg(if selected {
+                                colors.selected
+                            } else {
+                                colors.surface
+                            })
+                            .hover(move |style| style.bg(colors.selected))
+                            .text_color(if item.destructive {
+                                colors.danger
+                            } else {
+                                colors.text
+                            })
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .flex_1()
+                                    .truncate()
+                                    .child(i18n::text(item.title)),
+                            )
+                            .when(!item.shortcut.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .text_xs()
+                                        .text_color(colors.muted)
+                                        .child(item.shortcut),
+                                )
+                            })
+                            .on_mouse_down(
+                                gpui::MouseButton::Left,
+                                cx.listener(move |this, _, window, cx| {
+                                    this.run_panel_action(row_action, window, cx);
+                                }),
+                            ),
+                    );
+                }
+            }
+            content = content.child(
+                div()
+                    .id("action-panel")
+                    .absolute()
+                    .right_4()
+                    .bottom(px(56.))
+                    .w(px(340.))
+                    .max_w_full()
+                    .max_h(px(340.))
+                    .p_2()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(colors.border)
+                    .bg(colors.surface)
+                    .shadow_lg()
+                    .text_sm()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .occlude()
+                    .on_mouse_down_out(cx.listener(
+                        |this, event: &gpui::MouseDownEvent, window, cx| {
+                            if event.position.y >= window.viewport_size().height - px(120.) {
+                                return;
+                            }
+                            this.close_action_panel(window, cx);
+                        },
+                    ))
+                    .child(
+                        div()
+                            .px_2()
+                            .pb_1()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .truncate()
+                            .child(panel_title),
+                    )
+                    .child(list)
+                    .child(
+                        div()
+                            .pt_1()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.action_input.clone()),
+                    ),
+            );
+        }
+        content
     }
 }
 
@@ -2103,13 +5698,82 @@ fn application_marker(symbol: String, colors: theme::Palette) -> gpui::Div {
 }
 
 fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
+    cx.activate(true);
     window.activate_window();
     // An open editor keeps its current title/body focus; only the root search
-    // field is refocused explicitly. Applies to the hotkey and single-instance
-    // activation alike.
-    if this.ai.is_none() && this.editor.is_none() && this.alias_editor.is_none() && this.snippet_arguments.is_none() {
+    // field (or open Action Panel search) is refocused explicitly. Applies to
+    // the hotkey, tray, and single-instance activation alike.
+    if this.action_panel_open {
+        window.focus(&this.action_input.focus_handle(cx));
+    } else if this.ai.is_none()
+        && this.editor.is_none()
+        && this.alias_editor.is_none()
+        && this.snippet_arguments.is_none()
+    {
         window.focus(&this.input.focus_handle(cx));
     }
+}
+
+fn data_dir() -> Result<PathBuf> {
+    default_db_path()
+        .parent()
+        .map(Path::to_path_buf)
+        .context("XCast data directory is missing")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum LifecycleCli {
+    Status,
+    BackgroundClose(bool),
+    Autostart(bool),
+}
+
+fn parse_bool_toggle(value: &str) -> Option<bool> {
+    match value {
+        "on" | "true" | "enable" | "enabled" => Some(true),
+        "off" | "false" | "disable" | "disabled" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_lifecycle_cli(args: &[String]) -> Result<LifecycleCli> {
+    match args {
+        [command] if command == "status" => Ok(LifecycleCli::Status),
+        [command, value] if command == "background-close" => parse_bool_toggle(value)
+            .map(LifecycleCli::BackgroundClose)
+            .ok_or_else(|| {
+                anyhow::anyhow!("Usage: xcast-launcher lifecycle background-close on|off")
+            }),
+        [command, value] if command == "autostart" => parse_bool_toggle(value)
+            .map(LifecycleCli::Autostart)
+            .ok_or_else(|| anyhow::anyhow!("Usage: xcast-launcher lifecycle autostart on|off")),
+        _ => anyhow::bail!(
+            "Usage: xcast-launcher lifecycle status | background-close on|off | autostart on|off"
+        ),
+    }
+}
+
+fn run_lifecycle_cli(args: &[String]) -> Result<()> {
+    let dir = data_dir()?;
+    let mut settings = xcast_launcher::lifecycle::load(&dir)?;
+    match parse_lifecycle_cli(args)? {
+        LifecycleCli::Status => {
+            println!("{}", serde_json::to_string_pretty(&settings)?);
+        }
+        LifecycleCli::BackgroundClose(enabled) => {
+            settings.close_to_background = enabled;
+            xcast_launcher::lifecycle::save(&dir, &settings)?;
+            println!("{}", serde_json::to_string_pretty(&settings)?);
+        }
+        LifecycleCli::Autostart(enabled) => {
+            let executable = std::env::current_exe().context("Locate current XCast executable")?;
+            xcast_launcher::lifecycle::set_autostart(enabled, &executable)?;
+            settings.autostart = enabled;
+            xcast_launcher::lifecycle::save(&dir, &settings)?;
+            println!("{}", serde_json::to_string_pretty(&settings)?);
+        }
+    }
+    Ok(())
 }
 
 
@@ -2263,11 +5927,11 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
+    if args.first().is_some_and(|arg| arg == "lifecycle") {
+        return run_lifecycle_cli(&args[1..]);
+    }
     anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
-    let data_dir = default_db_path()
-        .parent()
-        .map(Path::to_path_buf)
-        .context("XCast data directory is missing")?;
+    let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
         Ok(Claim::Primary(primary)) => primary,
         Ok(Claim::Forwarded) => return Ok(()),
@@ -2277,14 +5941,24 @@ fn main() -> Result<()> {
             return Err(error);
         }
     };
+    let lifecycle = match xcast_launcher::lifecycle::load(&data_dir) {
+        Ok(settings) => settings,
+        Err(error) => {
+            eprintln!("xcast: could not read lifecycle settings ({error:#}); using defaults");
+            LifecycleSettings::default()
+        }
+    };
+    let (tray, tray_rx, tray_status) = xcast_launcher::tray::start(&data_dir);
     let store = Store::open(&default_db_path())?;
     Application::new().run(move |cx: &mut App| {
+        let _tray = tray;
         input::bind_keys(cx);
         cx.set_global(theme::Theme {
             appearance: theme::Appearance::load(
                 &default_db_path().with_file_name("appearance.json"),
             ),
             system: gpui::WindowAppearance::Dark,
+            custom: theme::CustomTheme::load_active(),
         });
         cx.on_window_closed(|cx| {
             if cx.windows().is_empty() {
@@ -2292,6 +5966,8 @@ fn main() -> Result<()> {
             }
         })
         .detach();
+        let close_to_background = Arc::new(AtomicBool::new(lifecycle.close_to_background));
+        let quit_requested = Arc::new(AtomicBool::new(false));
         let bounds = Bounds::centered(None, size(px(750.), px(760.)), cx);
         let handle = match cx.open_window(
             WindowOptions {
@@ -2304,7 +5980,19 @@ fn main() -> Result<()> {
                 app_id: Some("cc.corrin.xcast".into()),
                 ..Default::default()
             },
-            |window, cx| cx.new(|cx| Launcher::new(store, window, cx)),
+            |window, cx| {
+                cx.new(|cx| {
+                    Launcher::new(
+                        store,
+                        lifecycle,
+                        tray_status,
+                        Arc::clone(&close_to_background),
+                        Arc::clone(&quit_requested),
+                        window,
+                        cx,
+                    )
+                })
+            },
         ) {
             Ok(handle) => handle,
             Err(error) => {
@@ -2313,6 +6001,24 @@ fn main() -> Result<()> {
                 return;
             }
         };
+        let close_flag = Arc::clone(&close_to_background);
+        let quit_flag = Arc::clone(&quit_requested);
+        let _ = handle.update(cx, |_, window, cx| {
+            window.on_window_should_close(cx, move |window, cx| {
+                if close_flag.load(Ordering::Relaxed) && !quit_flag.load(Ordering::Relaxed) {
+                    #[cfg(target_os = "macos")]
+                    {
+                        let _ = window;
+                        cx.hide();
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    window.minimize_window();
+                    false
+                } else {
+                    true
+                }
+            });
+        });
         let shortcut_view = handle.entity(cx).expect("read launcher entity");
         cx.intercept_keystrokes(move |event, window, cx| {
             let key = &event.keystroke;
@@ -2321,8 +6027,13 @@ fn main() -> Result<()> {
                 || key.modifiers.control || key.modifiers.platform || key.modifiers.alt || key.modifiers.shift
             { return; }
             let handled = shortcut_view.update(cx, |this, cx| {
-                if !this.emoji_picker || this.input.read(cx).is_composing()
-                    || !this.input.read(cx).focus_handle(cx).is_focused(window) { return false; }
+                if this.action_panel_open
+                    || !this.emoji_picker
+                    || this.input.read(cx).is_composing()
+                    || !this.input.read(cx).focus_handle(cx).is_focused(window)
+                {
+                    return false;
+                }
                 this.selected = emoji_grid_move(this.selected, this.emoji_navigation_len(), this.emoji_local_count, this.emoji_ai_showing, this.emoji_preferences.grid_columns as usize, &key.key);
                 this.scroll.scroll_to_item(this.selected_scroll_index(), ScrollStrategy::Top);
                 cx.notify();
@@ -2337,12 +6048,30 @@ fn main() -> Result<()> {
                 if handle
                     .update(cx, |this, window, cx| {
                         let mut activate = primary.activation_pending();
+                        let mut tray_quit = false;
+                        while let Ok(command) = tray_rx.try_recv() {
+                            match command {
+                                TrayCommand::Show => activate = true,
+                                TrayCommand::Quit => tray_quit = true,
+                            }
+                        }
+                        if tray_quit {
+                            this.quit_requested.store(true, Ordering::Relaxed);
+                            cx.quit();
+                            return;
+                        }
                         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
                             if event.state == HotKeyState::Pressed {
                                 if let Some(registry) = &this.hotkeys {
                                     if registry.is_launcher(event.id) { activate = true; }
                                     else if let Some(id) = registry.command(event.id) {
-                                        if this.editor.is_some() || this.alias_editor.is_some() || this.snippet_arguments.is_some() || this.ai.is_some() || this.emoji_picker {
+                                        if this.action_panel_open
+                                            || this.editor.is_some()
+                                            || this.alias_editor.is_some()
+                                            || this.snippet_arguments.is_some()
+                                            || this.ai.is_some()
+                                            || this.emoji_picker
+                                        {
                                             this.status = "Finish editing before running a shortcut".into();
                                             activate = true;
                                             cx.notify();
@@ -2361,8 +6090,287 @@ fn main() -> Result<()> {
                         if activate {
                             activate_launcher(this, window, cx);
                         }
-                        if ai::drain(this) {
+                        if ai::drain(this, cx) {
                             cx.notify();
+                        }
+                        if let Some(rx) = &this.currency_rx {
+                            if let Ok(result) = rx.try_recv() {
+                                this.currency_rx = None;
+                                this.currency.finish(result);
+                                this.refresh(cx);
+                            }
+                        }
+                        if let Some(rx) = &this.online_calc_rx {
+                            if let Ok((q, result)) = rx.try_recv() {
+                                this.online_calc_rx = None;
+                                if this.online_calc_query == q {
+                                    match result {
+                                        Ok(Some(res)) => {
+                                            this.online_calc_entry =
+                                                Some(build_online_calc_entry(&res));
+                                            this.online_calc_status = None;
+                                        }
+                                        Ok(None) => {
+                                            this.online_calc_entry = None;
+                                            this.online_calc_status = Some(i18n::text(
+                                                "No online calculator match found",
+                                            ));
+                                        }
+                                        Err(err) => {
+                                            this.online_calc_entry = None;
+                                            this.online_calc_status = Some(err.to_string());
+                                        }
+                                    }
+                                    this.refresh(cx);
+                                }
+                            }
+                        }
+                        if let Some(dlg) = &mut this.translator_dialog {
+                            if let Some(rx) = &dlg.receiver {
+                                if let Ok(res) = rx.try_recv() {
+                                    dlg.receiver = None;
+                                    dlg.running = false;
+                                    match res {
+                                        Ok(translated) => {
+                                            let src = xcast_core::translator::TRANSLATION_LANGUAGES
+                                                [dlg.source_idx]
+                                                .id
+                                                .to_owned();
+                                            let tgt = xcast_core::translator::TRANSLATION_LANGUAGES
+                                                [dlg.target_idx]
+                                                .id
+                                                .to_owned();
+                                            let source_text = dlg.input.read(cx).text().to_owned();
+                                            dlg.result = translated.clone();
+                                            let hist_path = xcast_core::translator::TranslationHistory::default_path();
+                                            let mut history = xcast_core::translator::TranslationHistory::load_from(&hist_path).unwrap_or_default();
+                                            history.add(&src, &tgt, &source_text, &translated, "AI");
+                                            let _ = history.save_to(&hist_path);
+                                            this.status = i18n::text("Translation ready");
+                                        }
+                                        Err(err) => {
+                                            this.status = err.to_string();
+                                        }
+                                    }
+                                    cx.notify();
+                                }
+                            }
+                        }
+                        if let Some(rx) = &this.dictation_rx {
+                            if let Ok(res) = rx.try_recv() {
+                                this.dictation_rx = None;
+                                match res {
+                                    Ok((draft, formatted, style)) => {
+                                        this.dictation_preview = formatted.clone();
+                                        let _ = xcast_core::dictation::record_dictation(&draft, &formatted, style, true);
+                                        cx.write_to_clipboard(ClipboardItem::new_string(formatted));
+                                        this.status = i18n::text("Copied formatted dictation");
+                                    }
+                                    Err(err) => this.status = err.to_string(),
+                                }
+                                this.refresh(cx);
+                            }
+                        }
+                        if let Some(rx) = &this.image_gen_rx {
+                            if let Ok(res) = rx.try_recv() {
+                                this.image_gen_rx = None;
+                                match res {
+                                    Ok((saved_path, revised)) => {
+                                        this.last_generated_image_path = Some(saved_path.clone());
+                                        cx.write_to_clipboard(ClipboardItem::new_string(saved_path.clone()));
+                                        let note = revised.map(|r| format!(" · {r}")).unwrap_or_default();
+                                        this.status = format!("{}: {saved_path}{note}", i18n::text("Image saved"));
+                                        let _ = xcast_launcher::platform_ops::open_local_path(
+                                            std::path::Path::new(&saved_path),
+                                        );
+                                    }
+                                    Err(err) => this.status = err.to_string(),
+                                }
+                                this.refresh(cx);
+                            }
+                        }
+                        if let Some(rx) = &this.script_rx {
+                            if let Ok((run_gen, mode, script_id, res)) = rx.try_recv() {
+                                if run_gen == this.script_generation.load(Ordering::Relaxed) {
+                                    this.script_rx = None;
+                                    this.script_running = false;
+                                    match res {
+                                        Ok(output) => {
+                                            use xcast_core::script_commands::OutputMode;
+                                            let one_line = output
+                                                .lines()
+                                                .find(|l| !l.trim().is_empty())
+                                                .unwrap_or("")
+                                                .trim()
+                                                .to_owned();
+                                            match mode {
+                                                OutputMode::Silent => {
+                                                    this.status = if one_line.is_empty() {
+                                                        i18n::text("Script finished")
+                                                    } else {
+                                                        one_line
+                                                    };
+                                                }
+                                                OutputMode::Inline => {
+                                                    this.script_inline_outputs.insert(
+                                                        script_id,
+                                                        (one_line.clone(), Instant::now()),
+                                                    );
+                                                    if !one_line.is_empty() {
+                                                        this.status = one_line;
+                                                    }
+                                                }
+                                                OutputMode::Compact => {
+                                                    this.status = if one_line.is_empty() {
+                                                        i18n::text("Script finished")
+                                                    } else {
+                                                        one_line
+                                                    };
+                                                }
+                                                OutputMode::Full => {
+                                                    let title = this
+                                                        .store
+                                                        .list()
+                                                        .ok()
+                                                        .and_then(|all| {
+                                                            all.into_iter()
+                                                                .find(|e| e.id == script_id)
+                                                                .map(|e| e.title)
+                                                        })
+                                                        .unwrap_or_else(|| "Script".into());
+                                                    this.script_output = Some((title, output, mode));
+                                                    this.status = i18n::text("Script output ready");
+                                                }
+                                            }
+                                        }
+                                        Err(err) => this.status = err.to_string(),
+                                    }
+                                    this.refresh(cx);
+                                }
+                            }
+                        }
+                        if matches!(this.subview, Some(SubView::Scripts))
+                            && !this.script_running
+                            && this.script_refresh_last_check.elapsed() >= Duration::from_secs(5)
+                        {
+                            this.script_refresh_last_check = Instant::now();
+                            if let Ok(all) = this.store.list() {
+                                for entry in all.into_iter().filter(|e| e.kind == EntryKind::ScriptCommand) {
+                                    if let Ok(script) = xcast_core::script_commands::load_script(&this.store, &entry) {
+                                        if let Some(interval) = script.automatic_refresh_interval() {
+                                            let due = this
+                                                .script_inline_outputs
+                                                .get(&entry.id)
+                                                .is_none_or(|(_, at)| at.elapsed() >= interval);
+                                            if due {
+                                                let gen = this.script_generation.fetch_add(1, Ordering::Relaxed) + 1;
+                                                this.script_running = true;
+                                                let cancel = this.script_generation.clone();
+                                                let (tx, rx) = std::sync::mpsc::channel();
+                                                this.script_rx = Some(rx);
+                                                let id = script.entry.id.clone();
+                                                let mode = script.mode;
+                                                cx.background_executor()
+                                                    .spawn(async move {
+                                                        let res = xcast_core::script_commands::run_portable_script(
+                                                            &script,
+                                                            &[],
+                                                            cancel,
+                                                            gen,
+                                                            false,
+                                                            xcast_core::script_commands::DEFAULT_SCRIPT_TIMEOUT,
+                                                        );
+                                                        let _ = tx.send((gen, mode, id, res));
+                                                    })
+                                                    .detach();
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(session) = &this.focus_session {
+                            let now = xcast_core::focus::unix_now();
+                            if session.is_expired(now) {
+                                if let Some(done) = this.focus_session.take() {
+                                    let _ = xcast_core::focus::record_history(
+                                        &xcast_core::focus::history_path(),
+                                        done.into_history_entry(now, true),
+                                    );
+                                    let _ = xcast_core::focus::FocusSession::clear_file(
+                                        &xcast_core::focus::session_path(),
+                                    );
+                                    this.status = i18n::text("Focus session completed");
+                                    if matches!(this.subview, Some(SubView::Focus)) {
+                                        this.refresh(cx);
+                                    }
+                                    cx.notify();
+                                }
+                            } else if this.focus_last_enforce.elapsed() >= Duration::from_secs(5) {
+                                this.focus_last_enforce = Instant::now();
+                                let _ = xcast_launcher::platform_ops::enforce_focus_windows(session);
+                            }
+                        }
+                        if this.auto_quit_last_check.elapsed() >= Duration::from_secs(30) {
+                            this.auto_quit_last_check = Instant::now();
+                            if !this.auto_quit_config.rules.is_empty() {
+                                if let Ok((running, frontmost)) =
+                                    xcast_launcher::platform_ops::running_app_ids_and_frontmost()
+                                {
+                                    let due = this.auto_quit_tracker.due_to_quit(
+                                        &this.auto_quit_config,
+                                        xcast_core::focus::unix_now(),
+                                        frontmost.as_deref(),
+                                        &running,
+                                    );
+                                    if !due.is_empty() {
+                                        let _ = xcast_launcher::platform_ops::polite_quit_apps(&due);
+                                    }
+                                }
+                            }
+                        }
+                        if this.backup_last_check.elapsed() >= Duration::from_secs(300) {
+                            this.backup_last_check = Instant::now();
+                            let _ = xcast_core::run_scheduled_backup_if_due(
+                                &this.store,
+                                &xcast_core::BackupScheduleConfig::default_path(),
+                                xcast_core::focus::unix_now(),
+                                false,
+                            );
+                        }
+                        if this.clipboard_last_poll.elapsed() >= Duration::from_millis(500) {
+                            this.clipboard_last_poll = Instant::now();
+                            if let Ok(settings) = this.store.clipboard_settings() {
+                                this.clipboard_capture_enabled = settings.enabled;
+                                if settings.enabled {
+                                    if let Some(text) =
+                                        cx.read_from_clipboard().and_then(|item| item.text())
+                                    {
+                                        if !text.is_empty() {
+                                            let clip = xcast_core::ClipboardItem {
+                                                text: Some(text),
+                                                ..Default::default()
+                                            };
+                                            let hash = clip.content_hash();
+                                            if this.clipboard_last_hash.as_deref() != Some(&hash) {
+                                                this.clipboard_last_hash = Some(hash);
+                                                if let Ok(true) = this.store.capture_clipboard(
+                                                    &clip,
+                                                    xcast_core::focus::unix_now(),
+                                                ) {
+                                                    if matches!(
+                                                        this.subview,
+                                                        Some(SubView::ClipboardHistory { .. })
+                                                    ) {
+                                                        this.refresh(cx);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         if this.emoji_ai.poll() && this.emoji_picker {
                             this.refresh(cx);
@@ -2387,6 +6395,194 @@ fn main() -> Result<()> {
         cx.activate(true);
     });
     Ok(())
+}
+
+fn evaluate_root_online_calc_offline_guard(
+    query: &str,
+    settings: &xcast_core::calculator_online::OnlineCalculatorSettings,
+) -> Option<&'static str> {
+    if !settings.enabled && xcast_core::calculator_online::parse_online_query(query).is_some() {
+        Some("Online calculator is disabled — open Online Calculator Settings to opt in")
+    } else {
+        None
+    }
+}
+
+fn build_online_calc_entry(res: &xcast_core::calculator_online::OnlineCalcResult) -> Entry {
+    Entry {
+        id: "calculator:online".into(),
+        kind: EntryKind::Calculator,
+        title: res.title.clone(),
+        subtitle: res.subtitle.clone(),
+        target: res.copy_value.clone(),
+    }
+}
+
+fn resolve_nested_snippet_text(store: &Store, body: &str) -> Result<String> {
+    if !body.contains("{snippet") || body.contains(" | ") {
+        return Ok(body.to_owned());
+    }
+    let all_snippets = store
+        .list()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.kind == EntryKind::Snippet)
+        .collect::<Vec<_>>();
+    xcast_core::expand_nested_snippets_bounded(body, 8, |name| {
+        let mut matches = all_snippets.iter().filter(|e| e.title == name);
+        let first = matches.next();
+        anyhow::ensure!(matches.next().is_none(), "Ambiguous snippet name: {name}");
+        Ok(first.map(|e| e.target.clone()))
+    })
+}
+
+fn next_clipboard_filter(filter: xcast_core::ClipboardFilter) -> xcast_core::ClipboardFilter {
+    use xcast_core::ClipboardFilter::*;
+    match filter {
+        All => Text,
+        Text => Links,
+        Links => Files,
+        Files => Pinned,
+        Pinned | Images => All,
+    }
+}
+
+fn clipboard_filter_label(filter: xcast_core::ClipboardFilter) -> String {
+    use xcast_core::ClipboardFilter::*;
+    i18n::text(match filter {
+        All => "All",
+        Text => "Text",
+        Images => "Images",
+        Links => "Links",
+        Files => "Files",
+        Pinned => "Pinned",
+    })
+}
+
+fn clipboard_entry_row(item: &xcast_core::ClipboardItem) -> Entry {
+    let preview = item
+        .display_title()
+        .or_else(|| item.text.as_deref().and_then(|t| t.lines().next()))
+        .unwrap_or("Clipboard item")
+        .trim()
+        .chars()
+        .take(80)
+        .collect::<String>();
+    let title = if item.pinned {
+        format!("★ {preview}")
+    } else {
+        preview
+    };
+    let subtitle = item
+        .source_app
+        .clone()
+        .unwrap_or_else(|| i18n::text("Clipboard History"));
+    Entry {
+        id: format!("clip:{}", item.id),
+        kind: EntryKind::Command,
+        title,
+        subtitle,
+        target: item.id.clone(),
+    }
+}
+
+fn game_entry_row(game: &xcast_core::games::GameEntry) -> Entry {
+    let detail = if game.available {
+        game.install_dir
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| i18n::text("Ready"))
+    } else {
+        game.unavailable_reason
+            .clone()
+            .unwrap_or_else(|| i18n::text("Drive or folder unavailable"))
+    };
+    Entry {
+        id: game.id.clone(),
+        kind: EntryKind::Command,
+        title: game.title.clone(),
+        subtitle: format!("{} · {detail}", game.launcher.label()),
+        target: game.launch_uri.clone(),
+    }
+}
+
+fn format_root_subtitle(
+    entry: &Entry,
+    tags: &[String],
+    note: Option<&xcast_core::notes::NoteRecord>,
+) -> String {
+    match entry.kind {
+        EntryKind::Note => {
+            let mut parts = vec![i18n::text("Note")];
+            if let Some(rec) = note {
+                if rec.pinned {
+                    parts.push("★".into());
+                }
+                let checks = xcast_core::notes::parse_checklists(&rec.entry.target);
+                if !checks.is_empty() {
+                    let done = checks.iter().filter(|c| c.checked).count();
+                    parts.push(format!("[{done}/{}]", checks.len()));
+                }
+            }
+            parts.join(" · ")
+        }
+        EntryKind::Snippet => {
+            let mut parts = vec![i18n::text("Snippet")];
+            if !tags.is_empty() {
+                parts.push(
+                    tags.iter()
+                        .map(|t| format!("#{t}"))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                );
+            }
+            parts.join(" · ")
+        }
+        EntryKind::Quicklink => {
+            let mut base = i18n::entry_subtitle(entry);
+            if !tags.is_empty() {
+                let badge = tags
+                    .iter()
+                    .map(|t| format!("#{t}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                base = format!("{base} · {badge}");
+            }
+            base
+        }
+        _ => i18n::entry_subtitle(entry),
+    }
+}
+
+fn backup_document_summary(doc: &xcast_core::BackupDocument) -> xcast_core::BackupSummary {
+    let mut summary = xcast_core::BackupSummary::default();
+    for item in &doc.documents {
+        match item.entry.kind {
+            EntryKind::Snippet => summary.snippets += 1,
+            EntryKind::Quicklink => summary.quicklinks += 1,
+            EntryKind::Note => summary.notes += 1,
+            _ => {}
+        }
+    }
+    summary.launcher_preferences = doc.launcher_preferences.len();
+    summary.favorites = doc.favorites.len();
+    summary
+}
+
+fn filter_calculator_history(items: &[Entry], query: &str) -> Vec<Entry> {
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        return items.to_vec();
+    }
+    items
+        .iter()
+        .filter(|entry| {
+            entry.title.to_lowercase().contains(&query)
+                || entry.subtitle.to_lowercase().contains(&query)
+                || entry.target.to_lowercase().contains(&query)
+        })
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -2613,5 +6809,305 @@ mod ai_cli_tests {
         assert!(parse_ai_cli(&[]).is_err());
         assert!(parse_ai_cli(&["unknown".into()]).is_err());
         assert!(parse_ai_cli(&["init".into(), "extra".into()]).is_err());
+    }
+
+    #[test]
+    fn parses_lifecycle_cli_commands() {
+        assert_eq!(
+            parse_lifecycle_cli(&["status".into()]).unwrap(),
+            LifecycleCli::Status
+        );
+        assert_eq!(
+            parse_lifecycle_cli(&["background-close".into(), "on".into()]).unwrap(),
+            LifecycleCli::BackgroundClose(true)
+        );
+        assert_eq!(
+            parse_lifecycle_cli(&["background-close".into(), "off".into()]).unwrap(),
+            LifecycleCli::BackgroundClose(false)
+        );
+        assert_eq!(
+            parse_lifecycle_cli(&["autostart".into(), "enable".into()]).unwrap(),
+            LifecycleCli::Autostart(true)
+        );
+        assert_eq!(
+            parse_lifecycle_cli(&["autostart".into(), "false".into()]).unwrap(),
+            LifecycleCli::Autostart(false)
+        );
+        assert!(parse_lifecycle_cli(&[]).is_err());
+        assert!(parse_lifecycle_cli(&["status".into(), "extra".into()]).is_err());
+        assert!(parse_lifecycle_cli(&["background-close".into(), "maybe".into()]).is_err());
+        assert!(parse_lifecycle_cli(&["autostart".into()]).is_err());
+    }
+
+    #[test]
+    fn calculator_history_records_filters_deletes_and_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("xcast.sqlite")).unwrap();
+        let date_calc = xcast_core::calculator_entry("2026-12-31 - 2026-12-02").unwrap();
+        let math_calc = xcast_core::calculator_entry("21 * 2").unwrap();
+        store.record_calculation(&date_calc).unwrap();
+        store.record_calculation(&math_calc).unwrap();
+
+        let history = store.calculator_history().unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(filter_calculator_history(&history, "").len(), 2);
+        assert_eq!(filter_calculator_history(&history, "2026-12")[0].id, date_calc.id);
+        assert_eq!(filter_calculator_history(&history, "42")[0].id, math_calc.id);
+        assert!(filter_calculator_history(&history, "nonexistent").is_empty());
+
+        let with_selection = actions::calculator_history_actions(Some(&math_calc));
+        assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::RunPrimary));
+        assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::Delete));
+        assert!(with_selection
+            .iter()
+            .any(|item| item.action == actions::PanelAction::ClearCalculatorHistory));
+
+        let empty_selection = actions::calculator_history_actions(None);
+        assert_eq!(empty_selection.len(), 1);
+        assert_eq!(empty_selection[0].action, actions::PanelAction::ClearCalculatorHistory);
+
+        store.delete_calculation(Some(&math_calc.id)).unwrap();
+        assert_eq!(store.calculator_history().unwrap().len(), 1);
+        store.delete_calculation(None).unwrap();
+        assert!(store.calculator_history().unwrap().is_empty());
+    }
+
+    #[test]
+    fn root_subtitles_and_game_and_clipboard_rows_surface_metadata() {
+        let note = Entry {
+            id: "n1".into(),
+            kind: EntryKind::Note,
+            title: "Plan".into(),
+            subtitle: String::new(),
+            target: "- [x] one\n- [ ] two".into(),
+        };
+        let rec = xcast_core::notes::NoteRecord {
+            entry: note.clone(),
+            pinned: true,
+            sort_order: 0,
+            updated_at: 10,
+            created_at: 10,
+        };
+        let note_sub = format_root_subtitle(&note, &[], Some(&rec));
+        assert!(note_sub.contains("★") && note_sub.contains("[1/2]"));
+
+        let snippet = Entry {
+            id: "s1".into(),
+            kind: EntryKind::Snippet,
+            title: "Sig".into(),
+            subtitle: String::new(),
+            target: "hi".into(),
+        };
+        let snip_sub = format_root_subtitle(&snippet, &["work".into(), "sig".into()], None);
+        assert!(snip_sub.contains("#work #sig"));
+
+        let game = xcast_core::games::GameEntry {
+            id: "game:steam:123".into(),
+            title: "Hades".into(),
+            launcher: xcast_core::games::GameLauncher::Steam,
+            app_id: "123".into(),
+            install_dir: None,
+            launch_uri: "steam://rungameid/123".into(),
+            available: false,
+            unavailable_reason: Some("Drive missing".into()),
+        };
+        let row = game_entry_row(&game);
+        assert!(row.subtitle.contains("Steam") && row.subtitle.contains("Drive missing"));
+
+        assert_eq!(next_clipboard_filter(xcast_core::ClipboardFilter::All), xcast_core::ClipboardFilter::Text);
+        assert_eq!(next_clipboard_filter(xcast_core::ClipboardFilter::Pinned), xcast_core::ClipboardFilter::All);
+    }
+
+    #[test]
+    fn p1_currency_online_calc_guard_quicklink_preset_and_nested_snippets_work() {
+        assert!(xcast_core::currency::is_query("= 25 USD to EUR"));
+        let disabled = xcast_core::calculator_online::OnlineCalculatorSettings::default();
+        assert!(!disabled.enabled);
+        assert!(evaluate_root_online_calc_offline_guard("= weather in Tokyo", &disabled).is_some());
+
+        let enabled = xcast_core::calculator_online::OnlineCalculatorSettings {
+            enabled: true,
+            ..Default::default()
+        };
+        assert!(evaluate_root_online_calc_offline_guard("= weather in Tokyo", &enabled).is_none());
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        let preset_id = xcast_core::quicklink_library::QUICKLINK_PRESETS[0].id;
+        let first = xcast_core::quicklink_library::install_preset(&store, preset_id).unwrap();
+        let second = xcast_core::quicklink_library::install_preset(&store, preset_id).unwrap();
+        assert_eq!(first.id, second.id);
+
+        store
+            .upsert(&Entry {
+                id: "snip-sig".into(),
+                kind: EntryKind::Snippet,
+                title: "sig".into(),
+                subtitle: String::new(),
+                target: "Best,\nTeam".into(),
+            })
+            .unwrap();
+        let expanded = resolve_nested_snippet_text(&store, r#"Hi! {snippet name="sig"}"#).unwrap();
+        assert_eq!(expanded, "Hi! Best,\nTeam");
+
+        store
+            .upsert(&Entry {
+                id: "snip-loop-a".into(),
+                kind: EntryKind::Snippet,
+                title: "loop_a".into(),
+                subtitle: String::new(),
+                target: r#"{snippet name="loop_b"}"#.into(),
+            })
+            .unwrap();
+        store
+            .upsert(&Entry {
+                id: "snip-loop-b".into(),
+                kind: EntryKind::Snippet,
+                title: "loop_b".into(),
+                subtitle: String::new(),
+                target: r#"{snippet name="loop_a"}"#.into(),
+            })
+            .unwrap();
+        assert!(resolve_nested_snippet_text(&store, r#"{snippet name="loop_a"}"#).is_err());
+    }
+
+    #[test]
+    fn r7_dictation_cli_presets_citations_and_image_save_work() {
+        let formatted = xcast_core::dictation::format_transcript_offline(
+            "um ship slice ten today",
+            xcast_core::dictation::DictationStyle::Clean,
+        );
+        assert_eq!(formatted, "Ship slice ten today.");
+
+        let cli_presets: Vec<_> = xcast_core::ai::starter_presets()
+            .into_iter()
+            .filter(|p| p.id == "claude-cli" || p.id == "codex-cli")
+            .collect();
+        assert_eq!(cli_presets.len(), 2);
+
+        let docs = vec![xcast_core::ai::Document {
+            name: "spec.md".into(),
+            text: "first line\nverified line".into(),
+        }];
+        let citations = xcast_core::ai::extract_verified_citations("See [D1:L2] and [D1:L5]", &docs);
+        assert_eq!(citations.len(), 2);
+        assert!(citations[0].verified);
+        assert!(!citations[1].verified);
+
+        let img = xcast_core::ai::GeneratedImage {
+            mime_type: "image/png".into(),
+            data_base64: "iVBORw0KGgo=".into(),
+            revised_prompt: None,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let saved = xcast_core::ai::save_generated_image(&img, dir.path()).unwrap();
+        assert!(saved.exists());
+        assert_eq!(saved.extension().and_then(|e| e.to_str()), Some("png"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn r9_script_commands_register_list_and_execute_portably() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let scripts_dir = dir.path().join("scripts");
+        std::fs::create_dir_all(&scripts_dir).unwrap();
+        let script_path = scripts_dir.join("hello.sh");
+        std::fs::write(
+            &script_path,
+            "#!/bin/sh\n# @raycast.schemaVersion 1\n# @raycast.title Portable Hello\n# @raycast.mode fullOutput\n# @raycast.platform all\necho hello-r9\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&script_path, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let store = Store::open(&dir.path().join("store.db")).unwrap();
+        let registered =
+            xcast_core::script_commands::register_folder(&store, &scripts_dir).unwrap();
+        assert_eq!(registered, 1);
+
+        let entry = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.kind == EntryKind::ScriptCommand && e.title == "Portable Hello")
+            .unwrap();
+        let script = xcast_core::script_commands::load_script(&store, &entry).unwrap();
+        let gen = Arc::new(AtomicU64::new(1));
+        let out = xcast_core::script_commands::run_portable_script_with_storage(
+            &script,
+            &[],
+            gen,
+            1,
+            false,
+            Duration::from_secs(10),
+            &dir.path().join("storage"),
+        )
+        .unwrap();
+        assert_eq!(out, "hello-r9");
+    }
+
+    #[test]
+    fn r10_sync_categories_toggle_and_persist_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sync-categories.json");
+        let mut settings = xcast_core::SyncCategorySettings::load_from(&path).unwrap();
+        assert!(settings.is_enabled(xcast_core::SyncCategory::Quicklinks));
+        assert!(!settings.is_enabled(xcast_core::SyncCategory::AiCommands));
+
+        settings.set_enabled(xcast_core::SyncCategory::AiCommands, true);
+        settings.set_enabled(xcast_core::SyncCategory::WindowLayouts, true);
+        settings.save_to(&path).unwrap();
+
+        let reloaded = xcast_core::SyncCategorySettings::load_from(&path).unwrap();
+        assert!(reloaded.is_enabled(xcast_core::SyncCategory::AiCommands));
+        assert!(reloaded.is_enabled(xcast_core::SyncCategory::WindowLayouts));
+        assert!(!reloaded.is_enabled(xcast_core::SyncCategory::AiChats));
+    }
+
+    #[test]
+    fn r12_enterprise_policy_enforces_mdm_and_allows_unmanaged() {
+        let dir = tempfile::tempdir().unwrap();
+        let mdm_path = dir.path().join("mdm-policy.json");
+        let cache_path = dir.path().join("policy-cache.json");
+
+        assert!(
+            xcast_core::enterprise_policy::load_managed_policy_from(&mdm_path, &cache_path)
+                .unwrap()
+                .is_none()
+        );
+
+        let policy = xcast_core::enterprise_policy::EnterprisePolicy {
+            org_id: "acme-corp".into(),
+            sync_allowed: true,
+            sync_require_e2ee: true,
+            ai_allowed: false,
+            allowed_extensions: vec!["approved-ext".into()],
+            block_unlisted_extensions: true,
+            require_2fa: true,
+            require_sso: true,
+            ..Default::default()
+        };
+        std::fs::write(&mdm_path, serde_json::to_vec_pretty(&policy).unwrap()).unwrap();
+
+        let env =
+            xcast_core::enterprise_policy::load_managed_policy_from(&mdm_path, &cache_path)
+                .unwrap()
+                .expect("mdm policy should load");
+        assert_eq!(env.source, xcast_core::enterprise_policy::PolicySource::Mdm);
+        let now = xcast_core::enterprise_policy::unix_now();
+        assert!(env.enforce_ai_request("openai", "https://api.openai.com/v1", "gpt-5", now).is_err());
+        assert!(env.enforce_extension("approved-ext", None, now).is_ok());
+        assert!(env.enforce_extension("unapproved-ext", None, now).is_err());
+        let cats = xcast_core::SyncCategorySettings::default();
+        assert!(env.enforce_sync(false, &cats, now).is_err());
+        assert!(env.enforce_sync(true, &cats, now).is_ok());
+
+        std::fs::remove_file(&mdm_path).unwrap();
+        assert!(
+            xcast_core::enterprise_policy::load_managed_policy_from(&mdm_path, &cache_path)
+                .unwrap()
+                .is_none()
+        );
     }
 }
