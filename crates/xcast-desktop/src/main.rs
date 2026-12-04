@@ -8144,10 +8144,22 @@ impl Launcher {
                 Ok((mut view, complete)) => {
                     let _ = this.update(cx, |launcher, cx| {
                         if launcher.extension_generation != generation || !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastStore"] == true) { return; }
-                        extension_store_ui::filter(&mut view, launcher.input.read(cx).text());
+                        let prev_id = match &launcher.mode {
+                            Mode::ExtensionView { view, .. } => view["items"][launcher.selected]["id"].as_str().map(str::to_owned),
+                            _ => None,
+                        };
+                        let query = launcher.input.read(cx).text().to_owned();
+                        view["xcastFilterQuery"] = serde_json::json!(&query);
+                        extension_store_ui::filter(&mut view, &query);
+                        launcher.selected = prev_id
+                            .and_then(|id| {
+                                view["items"]
+                                    .as_array()
+                                    .and_then(|items| items.iter().position(|item| item["id"].as_str() == Some(id.as_str())))
+                            })
+                            .unwrap_or(0);
                         launcher.mode = Mode::ExtensionView { title: crate::i18n::text("Extension Store"), view };
-                        launcher.selected = 0;
-                        launcher.results_scroll.scroll_to_item(0);
+                        launcher.results_scroll.scroll_to_item(launcher.selected);
                         cx.notify();
                     });
                     if complete { break; }
@@ -22590,10 +22602,16 @@ fn main() -> Result<()> {
                             launcher.results_scroll.scroll_to_item(launcher.selected);
                         } else if view["xcastStore"] == true {
                             if composing { return; }
+                            let query_changed = view["xcastFilterQuery"].as_str() != Some(query.as_str());
+                            view["xcastFilterQuery"] = serde_json::json!(&query);
                             extension_store_ui::filter(view, &query);
-                            launcher.selected = 0;
+                            launcher.selected = if user_edited && query_changed {
+                                0
+                            } else {
+                                launcher.selected.min(view["items"].as_array().map_or(0, |items| items.len().saturating_sub(1)))
+                            };
                             launcher.action_selection = 0;
-                            launcher.results_scroll.scroll_to_item(0);
+                            launcher.results_scroll.scroll_to_item(launcher.selected);
                         } else if (view["xcastSaas"].is_string()
                             || view["xcastDockerVolumes"] == true
                             || view["xcastSettings"] == true

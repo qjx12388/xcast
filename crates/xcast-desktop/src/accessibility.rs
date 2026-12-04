@@ -901,6 +901,36 @@ impl Launcher {
                         &self.input
                     };
                     input.update(cx, |input, cx| input.set_accessible_text(value, cx));
+                    if !self.action_panel_open {
+                        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+                            if view["kind"] == "form" {
+                                let field = &view["fields"][self.selected];
+                                if host_text_editable_form_row(field)
+                                    && (field["kind"] != "date"
+                                        || date_text_edit_ready(field, value, true))
+                                {
+                                    if let Some(field_id) = field["id"].as_str().map(str::to_owned)
+                                    {
+                                        if field["value"].as_str() != Some(value) {
+                                            if let Some(control) = self.extension_control.as_ref() {
+                                                let _ = control.send(serde_json::json!({
+                                                    "type": "field",
+                                                    "field_id": field_id,
+                                                    "value": value,
+                                                }));
+                                            } else {
+                                                update_host_form_field(
+                                                    view,
+                                                    self.selected,
+                                                    serde_json::Value::String(value.to_owned()),
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             } else if action == "selection" {
                 let start = event["value"][0].as_u64().unwrap_or(0) as usize;

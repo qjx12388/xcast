@@ -457,6 +457,13 @@ impl TextInput {
     }
 
     pub fn reset_inline_emoji(&mut self, cx: &mut Context<Self>) {
+        if self.inline_query.is_none()
+            && self.inline_items.is_empty()
+            && self.inline_selected == 0
+            && self.inline_dismissed.is_none()
+        {
+            return;
+        }
         self.inline_query = None;
         self.inline_items.clear();
         self.inline_selected = 0;
