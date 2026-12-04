@@ -110,6 +110,11 @@ pub(crate) enum PanelAction {
     CloudEnterpriseToggleRequire2fa,
     CloudEnterpriseToggleRequireE2ee,
     CloudEnterpriseAuditPrune,
+    CloudHostedAiRefresh,
+    CloudHostedAiCycleTeam,
+    CloudHostedAiCycleModel,
+    CloudHostedAiSendPrompt,
+    CloudHostedAiCopyReply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -734,6 +739,51 @@ pub(crate) fn cloud_enterprise_actions(selected_id: Option<&str>) -> Vec<ActionI
     items
 }
 
+pub(crate) fn cloud_hosted_ai_actions(has_reply: bool) -> Vec<ActionItem> {
+    let section = "Hosted Team AI & Billing";
+    let mut items = vec![
+        item(
+            PanelAction::CloudHostedAiSendPrompt,
+            "Send Hosted AI Prompt",
+            section,
+            "Ctrl+Enter",
+        ),
+        item(
+            PanelAction::CloudHostedAiRefresh,
+            "Refresh Models, Billing & Ledger",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudHostedAiCycleTeam,
+            "Switch Active Team",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudHostedAiCycleModel,
+            "Cycle Hosted AI Model",
+            section,
+            "",
+        ),
+    ];
+    if has_reply {
+        items.push(item(
+            PanelAction::CloudHostedAiCopyReply,
+            "Copy Last Hosted AI Reply",
+            section,
+            "",
+        ));
+    }
+    items.push(item(
+        PanelAction::SyncCloudAccount,
+        "Cloud Account & Sync…",
+        "Cloud Sync",
+        "",
+    ));
+    items
+}
+
 pub(crate) fn dictation_actions() -> Vec<ActionItem> {
     let section = "Dictation";
     vec![
@@ -1199,5 +1249,15 @@ mod tests {
         assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseDomainVerify));
         assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseDomainRemove && i.destructive));
         assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseAuditPrune && i.destructive));
+
+        let hosted = cloud_hosted_ai_actions(true);
+        assert!(hosted.iter().any(|i| i.action == PanelAction::CloudHostedAiSendPrompt));
+        assert!(hosted.iter().any(|i| i.action == PanelAction::CloudHostedAiRefresh));
+        assert!(hosted.iter().any(|i| i.action == PanelAction::CloudHostedAiCycleTeam));
+        assert!(hosted.iter().any(|i| i.action == PanelAction::CloudHostedAiCycleModel));
+        assert!(hosted.iter().any(|i| i.action == PanelAction::CloudHostedAiCopyReply));
+        assert!(!cloud_hosted_ai_actions(false)
+            .iter()
+            .any(|i| i.action == PanelAction::CloudHostedAiCopyReply));
     }
 }

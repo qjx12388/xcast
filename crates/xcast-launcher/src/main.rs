@@ -184,6 +184,11 @@ enum Action {
     CloudEnterpriseToggleRequire2fa,
     CloudEnterpriseToggleRequireE2ee,
     CloudEnterpriseAuditPrune,
+    CloudHostedAiRefresh,
+    CloudHostedAiCycleTeam,
+    CloudHostedAiCycleModel,
+    CloudHostedAiSendPrompt,
+    CloudHostedAiCopyReply,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,6 +247,22 @@ enum CloudOpOutcome {
         scim_tokens: Vec<xcast_core::cloud_sync::ScimTokenInfo>,
         policy: Option<Box<xcast_core::cloud_sync::TeamPolicyEnvelope>>,
         clipboard_secret: Option<String>,
+    },
+    HostedAiLoaded {
+        message: String,
+        teams: Vec<xcast_core::cloud_sharing::TeamSummary>,
+        selected_team: Option<String>,
+        models: Vec<String>,
+        selected_model: Option<String>,
+        billing: Option<Box<xcast_core::cloud_sync::TeamBillingSummary>>,
+        ledger: Option<Box<xcast_core::cloud_sync::TeamAiLedger>>,
+    },
+    HostedAiReplied {
+        message: String,
+        model: String,
+        content: String,
+        billing: Option<Box<xcast_core::cloud_sync::TeamBillingSummary>>,
+        ledger: Option<Box<xcast_core::cloud_sync::TeamAiLedger>>,
     },
     Wiped,
 }
@@ -330,6 +351,7 @@ enum SubView {
     CloudTeam,
     CloudAuditLogs,
     CloudEnterpriseAdmin,
+    CloudHostedAi,
 }
 struct ScriptDialog {
     script: xcast_core::script_commands::PortableScript,
@@ -477,6 +499,12 @@ struct Launcher {
     cloud_enterprise_domains: Vec<xcast_core::cloud_sync::TeamDomainInfo>,
     cloud_enterprise_scim: Vec<xcast_core::cloud_sync::ScimTokenInfo>,
     cloud_enterprise_policy: Option<xcast_core::cloud_sync::TeamPolicyEnvelope>,
+    cloud_hosted_ai_models: Vec<String>,
+    cloud_hosted_ai_selected_model: Option<String>,
+    cloud_hosted_ai_billing: Option<xcast_core::cloud_sync::TeamBillingSummary>,
+    cloud_hosted_ai_ledger: Option<xcast_core::cloud_sync::TeamAiLedger>,
+    cloud_hosted_ai_prompt: Entity<TextInput>,
+    cloud_hosted_ai_reply: Option<(String, String)>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -653,6 +681,189 @@ fn load_enterprise_snapshot(
     })
 }
 
+fn select_hosted_ai_model(models: &[String], desired: Option<&str>, cycle: bool) -> Option<String> {
+    if models.is_empty() {
+        return None;
+    }
+    let idx = desired.and_then(|m| models.iter().position(|item| item == m));
+    let next = match (idx, cycle) {
+        (Some(i), true) => (i + 1) % models.len(),
+        (Some(i), false) => i,
+        (None, _) => 0,
+    };
+    Some(models[next].clone())
+}
+
+fn load_hosted_ai_snapshot(
+    base: &url::Url,
+    token: &str,
+    desired_team: Option<&str>,
+    cycle_team: bool,
+    desired_model: Option<&str>,
+    base_message: String,
+) -> Result<CloudOpOutcome> {
+    let teams = xcast_core::cloud_sharing::list_teams(base, token)?;
+    let selected_team = select_team_id(&teams, desired_team, cycle_team);
+    let (models, model_note) = match xcast_core::cloud_sync::list_hosted_ai_models(base, token) {
+        Ok(list) => (list, None),
+        Err(err) => (Vec::new(), Some(err.to_string())),
+    };
+    let selected_model = select_hosted_ai_model(&models, desired_model, false);
+    let (billing, ledger) = if let Some(ref tid) = selected_team {
+        (
+            xcast_core::cloud_sync::get_team_billing(base, token, tid).ok(),
+            xcast_core::cloud_sync::get_team_ai_ledger(base, token, tid).ok(),
+        )
+    } else {
+        (None, None)
+    };
+    let message = match model_note {
+        Some(note) => format!("{base_message} ({note})"),
+        None => base_message,
+    };
+    Ok(CloudOpOutcome::HostedAiLoaded {
+        message,
+        teams,
+        selected_team,
+        models,
+        selected_model,
+        billing: billing.map(Box::new),
+        ledger: ledger.map(Box::new),
+    })
+}
+
+fn build_hosted_ai_entries(
+    teams: &[xcast_core::cloud_sharing::TeamSummary],
+    active_team: Option<&str>,
+    models: &[String],
+    selected_model: Option<&str>,
+    billing: Option<&xcast_core::cloud_sync::TeamBillingSummary>,
+    ledger: Option<&xcast_core::cloud_sync::TeamAiLedger>,
+    query: &str,
+) -> Vec<Entry> {
+    let ql = query.trim().to_lowercase();
+    let mut list = Vec::new();
+    let Some(team_id) = active_team else {
+        list.push(Entry {
+            id: "hosted-ai:empty".into(),
+            kind: EntryKind::Command,
+            title: i18n::text("No teams available or loaded"),
+            subtitle: i18n::text("Press Enter or Ctrl+K to refresh hosted team AI & billing"),
+            target: String::new(),
+        });
+        return list;
+    };
+    let team_label = teams
+        .iter()
+        .find(|t| t.id == team_id)
+        .map(|t| format!("{} ({})", t.name, t.role))
+        .unwrap_or_else(|| team_id.to_owned());
+    list.push(Entry {
+        id: "hosted-ai:team".into(),
+        kind: EntryKind::Command,
+        title: format!(
+            "{}: {team_label} ({} teams)",
+            i18n::text("Hosted AI Team"),
+            teams.len()
+        ),
+        subtitle: i18n::text("Press Enter to switch team, or Ctrl+K for refresh, models & prompt"),
+        target: team_id.to_owned(),
+    });
+    if let Some(b) = billing {
+        let limit_text = b
+            .limits
+            .ai_spending_limit_cents
+            .map(xcast_core::cloud_sync::format_cents)
+            .unwrap_or_else(|| "None (quota & prepaid credits)".to_owned());
+        let credits_text = xcast_core::cloud_sync::format_cents(b.credits.balance_cents);
+        let spend_text = xcast_core::cloud_sync::format_cents(b.usage.ai_spend_cents);
+        let quota_text = match b.limits.ai_requests_per_month {
+            Some(cap) => format!(
+                "{}/{} ({} remaining)",
+                b.usage.ai_requests, cap, b.usage.ai_remaining
+            ),
+            None => format!("{} requests", b.usage.ai_requests),
+        };
+        list.push(Entry {
+            id: "hosted-ai:billing".into(),
+            kind: EntryKind::Command,
+            title: format!(
+                "Billing: {} ({}) · Credits {credits_text} · Limit {limit_text}",
+                b.plan, b.status
+            ),
+            subtitle: format!(
+                "Monthly AI: {quota_text} · Spend {spend_text} · Provider: {}",
+                if b.provider.is_empty() { "none" } else { b.provider.as_str() }
+            ),
+            target: team_id.to_owned(),
+        });
+    }
+    let active_model_label = selected_model
+        .or_else(|| models.first().map(String::as_str))
+        .unwrap_or("default");
+    list.push(Entry {
+        id: "hosted-ai:prompt".into(),
+        kind: EntryKind::Command,
+        title: format!("Send Hosted Team AI Prompt (Model: {active_model_label})"),
+        subtitle: i18n::text(
+            "Press Enter to focus prompt box below, or Ctrl+Enter to send non-blocking request",
+        ),
+        target: active_model_label.to_owned(),
+    });
+    for model in models {
+        let is_selected = selected_model == Some(model.as_str());
+        list.push(Entry {
+            id: format!("hosted-ai:model:{model}"),
+            kind: EntryKind::Command,
+            title: if is_selected {
+                format!("Model: {model} [Active]")
+            } else {
+                format!("Model: {model}")
+            },
+            subtitle: i18n::text("Press Enter to select this hosted AI model"),
+            target: model.clone(),
+        });
+    }
+    if let Some(ledger) = ledger {
+        if ledger.entries.is_empty() {
+            list.push(Entry {
+                id: "hosted-ai:ledger-empty".into(),
+                kind: EntryKind::Command,
+                title: "AI Usage Ledger: no entries yet".into(),
+                subtitle: format!(
+                    "Balance: {}",
+                    xcast_core::cloud_sync::format_cents(ledger.balance_cents)
+                ),
+                target: String::new(),
+            });
+        } else {
+            for entry in &ledger.entries {
+                let delta = xcast_core::cloud_sync::format_cents(entry.delta_cents);
+                let note = if entry.note.is_empty() {
+                    entry.created_at.clone()
+                } else {
+                    format!("{} · {}", entry.note, entry.created_at)
+                };
+                list.push(Entry {
+                    id: format!("hosted-ai:ledger:{}", entry.id),
+                    kind: EntryKind::Command,
+                    title: format!("Ledger: {delta} · {}", entry.kind),
+                    subtitle: note,
+                    target: entry.id.clone(),
+                });
+            }
+        }
+    }
+    if !ql.is_empty() {
+        list.retain(|e| {
+            e.title.to_lowercase().contains(&ql)
+                || e.subtitle.to_lowercase().contains(&ql)
+                || e.target.to_lowercase().contains(&ql)
+        });
+    }
+    list
+}
+
 impl Launcher {
     fn configure_inline_emoji(&mut self, input: &Entity<TextInput>, enabled: bool, cx: &mut Context<Self>) {
         let prefs = match self.store.emoji_preferences() {
@@ -702,6 +913,10 @@ impl Launcher {
         let action_input = cx.new(TextInput::new);
         action_input.update(cx, |input, cx| {
             input.set_placeholder(&i18n::text("Search actions"), cx)
+        });
+        let cloud_hosted_ai_prompt = cx.new(TextInput::new);
+        cloud_hosted_ai_prompt.update(cx, |input, cx| {
+            input.set_placeholder(&i18n::text("Ask hosted team AI (Ctrl+Enter to send)"), cx)
         });
         window.focus(&input.focus_handle(cx));
         let observer = cx.observe(&input, |this, _, cx| {
@@ -857,6 +1072,12 @@ impl Launcher {
             cloud_enterprise_domains: Vec::new(),
             cloud_enterprise_scim: Vec::new(),
             cloud_enterprise_policy: None,
+            cloud_hosted_ai_models: Vec::new(),
+            cloud_hosted_ai_selected_model: None,
+            cloud_hosted_ai_billing: None,
+            cloud_hosted_ai_ledger: None,
+            cloud_hosted_ai_prompt,
+            cloud_hosted_ai_reply: None,
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -1004,6 +1225,9 @@ impl Launcher {
             Some(SubView::CloudAuditLogs) => actions::cloud_audit_actions(),
             Some(SubView::CloudEnterpriseAdmin) => {
                 actions::cloud_enterprise_actions(entry.map(|e| e.id.as_str()))
+            }
+            Some(SubView::CloudHostedAi) => {
+                actions::cloud_hosted_ai_actions(self.cloud_hosted_ai_reply.is_some())
             }
             Some(SubView::SystemCommands) => {
                 let favorite = entry
@@ -1230,6 +1454,21 @@ impl Launcher {
             }
             PanelAction::CloudEnterpriseAuditPrune => {
                 self.action(Action::CloudEnterpriseAuditPrune, window, cx)
+            }
+            PanelAction::CloudHostedAiRefresh => {
+                self.action(Action::CloudHostedAiRefresh, window, cx)
+            }
+            PanelAction::CloudHostedAiCycleTeam => {
+                self.action(Action::CloudHostedAiCycleTeam, window, cx)
+            }
+            PanelAction::CloudHostedAiCycleModel => {
+                self.action(Action::CloudHostedAiCycleModel, window, cx)
+            }
+            PanelAction::CloudHostedAiSendPrompt => {
+                self.action(Action::CloudHostedAiSendPrompt, window, cx)
+            }
+            PanelAction::CloudHostedAiCopyReply => {
+                self.action(Action::CloudHostedAiCopyReply, window, cx)
             }
         }
     }
@@ -2533,6 +2772,34 @@ impl Launcher {
                     }
                     self.results = list;
                 }
+                SubView::CloudHostedAi => {
+                    let dir =
+                        data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let base_res = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    let signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, base_res.as_ref().ok());
+                    if !signed_in {
+                        self.results = vec![Entry {
+                            id: "cloud:signin".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Cloud Sign-In Required (Local Mode Active)"),
+                            subtitle: i18n::text(
+                                "Press Enter to open Cloud Account & Sync · Local BYOK & CLI AI remain usable without an account",
+                            ),
+                            target: String::new(),
+                        }];
+                    } else {
+                        self.results = build_hosted_ai_entries(
+                            &self.cloud_teams,
+                            self.cloud_active_team.as_deref(),
+                            &self.cloud_hosted_ai_models,
+                            self.cloud_hosted_ai_selected_model.as_deref(),
+                            self.cloud_hosted_ai_billing.as_ref(),
+                            self.cloud_hosted_ai_ledger.as_ref(),
+                            &ql,
+                        );
+                    }
+                }
             }
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             cx.notify();
@@ -2611,9 +2878,10 @@ impl Launcher {
                 ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles"),
                 ("xcast:scripts", "Script Commands", "Register folders and run @raycast/@xcast script commands"),
                 ("xcast:sync-categories", "Sync Categories", "Choose which categories participate in opt-in cloud sync"),
-                ("xcast:cloud-sync", "Cloud Account & Sync", "Configure cloud URL, sign in (Password/OIDC SSO), and manage E2EE recovery keys"),
+                ("xcast:cloud-sync", "Cloud Account & Sync", "Configure cloud URL, sign in (Password/OIDC/SAML SSO), and manage E2EE recovery keys"),
                 ("xcast:sessions", "Device Sessions", "View, rename, and revoke signed-in cloud device sessions"),
                 ("xcast:team-sharing", "Team Sharing & Invitations", "Browse team shared items, AI/extension assets, and invitations"),
+                ("xcast:hosted-ai", "Hosted Team AI & Billing", "Send hosted team AI prompts, inspect models, billing, credits & usage ledger"),
                 ("xcast:audit-logs", "Enterprise Audit Logs", "Inspect organization hash-chained security audit events"),
                 ("xcast:enterprise-admin", "Enterprise Admin", "Manage org SSO, SAML metadata, verified domains, SCIM tokens, policy & audit prune"),
                 ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
@@ -3310,6 +3578,16 @@ impl Launcher {
             self.action(Action::CloudEnterpriseRefresh, window, cx);
             return;
         }
+        if entry.id == "xcast:hosted-ai" {
+            self.enter_subview(
+                SubView::CloudHostedAi,
+                "Filter hosted AI teams, models, billing & ledger (Tab for prompt)",
+                window,
+                cx,
+            );
+            self.action(Action::CloudHostedAiRefresh, window, cx);
+            return;
+        }
         if entry.id == "xcast:enterprise-policy" {
             self.enter_subview(
                 SubView::EnterprisePolicy,
@@ -3598,6 +3876,34 @@ impl Launcher {
                         self.action(Action::CloudEnterpriseDomainVerify, window, cx);
                     } else if entry.id == "ent:audit-prune" {
                         self.action(Action::CloudEnterpriseAuditPrune, window, cx);
+                    }
+                    return;
+                }
+                SubView::CloudHostedAi => {
+                    if entry.id == "cloud:signin" {
+                        self.action(Action::SyncCloudAccount, window, cx);
+                    } else if entry.id == "hosted-ai:empty" {
+                        self.action(Action::CloudHostedAiRefresh, window, cx);
+                    } else if entry.id == "hosted-ai:team" {
+                        self.action(Action::CloudHostedAiCycleTeam, window, cx);
+                    } else if entry.id == "hosted-ai:billing" {
+                        self.action(Action::CloudHostedAiRefresh, window, cx);
+                    } else if entry.id == "hosted-ai:prompt" {
+                        let has_prompt =
+                            !self.cloud_hosted_ai_prompt.read(cx).text().trim().is_empty();
+                        if has_prompt {
+                            self.action(Action::CloudHostedAiSendPrompt, window, cx);
+                        } else {
+                            window.focus(&self.cloud_hosted_ai_prompt.focus_handle(cx));
+                            self.status = i18n::text(
+                                "Type your hosted team AI prompt and press Enter or Ctrl+Enter",
+                            );
+                            cx.notify();
+                        }
+                    } else if let Some(model) = entry.id.strip_prefix("hosted-ai:model:") {
+                        self.cloud_hosted_ai_selected_model = Some(model.to_owned());
+                        self.status = format!("Selected hosted AI model: {model}");
+                        self.refresh(cx);
                     }
                     return;
                 }
@@ -5874,6 +6180,116 @@ impl Launcher {
                         load_enterprise_snapshot(&base, &token, Some(&team_id), false, msg, None)
                     })?;
                 }
+                Action::CloudHostedAiRefresh | Action::CloudHostedAiCycleTeam => {
+                    let dir = data_dir()?;
+                    let Ok(base) = xcast_core::cloud_sync::resolve_sync_url(&dir) else {
+                        self.cloud_hosted_ai_models.clear();
+                        self.cloud_hosted_ai_billing = None;
+                        self.cloud_hosted_ai_ledger = None;
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let Ok(token) = xcast_core::cloud_sync::load_session_token(&dir, &base) else {
+                        self.cloud_hosted_ai_models.clear();
+                        self.cloud_hosted_ai_billing = None;
+                        self.cloud_hosted_ai_ledger = None;
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let cycle = matches!(action, Action::CloudHostedAiCycleTeam);
+                    let desired_team = self.cloud_active_team.clone();
+                    let desired_model = self.cloud_hosted_ai_selected_model.clone();
+                    let msg = i18n::text("Loaded hosted team AI & billing");
+                    self.spawn_cloud_op(cx, move || {
+                        load_hosted_ai_snapshot(
+                            &base,
+                            &token,
+                            desired_team.as_deref(),
+                            cycle,
+                            desired_model.as_deref(),
+                            msg,
+                        )
+                    })?;
+                }
+                Action::CloudHostedAiCycleModel => {
+                    let next = select_hosted_ai_model(
+                        &self.cloud_hosted_ai_models,
+                        self.cloud_hosted_ai_selected_model.as_deref(),
+                        true,
+                    );
+                    if let Some(ref model) = next {
+                        self.cloud_hosted_ai_selected_model = Some(model.clone());
+                        self.status = format!("Selected hosted AI model: {model}");
+                    } else {
+                        self.status = i18n::text("No hosted AI models available");
+                    }
+                    self.refresh(cx);
+                }
+                Action::CloudHostedAiSendPrompt => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected; refresh Hosted Team AI first")?;
+                    let prompt_box = self.cloud_hosted_ai_prompt.read(cx).text().trim().to_owned();
+                    let prompt = if prompt_box.is_empty() {
+                        self.input.read(cx).text().trim().to_owned()
+                    } else {
+                        prompt_box
+                    };
+                    anyhow::ensure!(
+                        !prompt.is_empty(),
+                        "Type a prompt in the Hosted AI prompt box first"
+                    );
+                    let model = self
+                        .cloud_hosted_ai_selected_model
+                        .clone()
+                        .or_else(|| self.cloud_hosted_ai_models.first().cloned());
+                    let (dir, base, token) = resolve_cloud_credentials()?;
+                    self.status = i18n::text("Sending hosted team AI request…");
+                    cx.notify();
+                    self.spawn_cloud_op(cx, move || {
+                        let policy_model = model.as_deref().unwrap_or("");
+                        xcast_core::cloud_sync::enforce_hosted_ai_policy(
+                            &dir,
+                            &base,
+                            policy_model,
+                        )?;
+                        let reply = xcast_core::cloud_sync::send_hosted_team_ai_chat(
+                            &base,
+                            &token,
+                            &team_id,
+                            model.as_deref(),
+                            &[xcast_core::cloud_sync::HostedAiMessage {
+                                role: "user".into(),
+                                content: prompt,
+                            }],
+                        )?;
+                        let billing =
+                            xcast_core::cloud_sync::get_team_billing(&base, &token, &team_id).ok();
+                        let ledger =
+                            xcast_core::cloud_sync::get_team_ai_ledger(&base, &token, &team_id)
+                                .ok();
+                        let used_model = reply
+                            .model
+                            .or(model)
+                            .unwrap_or_else(|| "default".to_owned());
+                        Ok(CloudOpOutcome::HostedAiReplied {
+                            message: format!("Hosted AI replied ({used_model})"),
+                            model: used_model,
+                            content: reply.content,
+                            billing: billing.map(Box::new),
+                            ledger: ledger.map(Box::new),
+                        })
+                    })?;
+                }
+                Action::CloudHostedAiCopyReply => {
+                    let (_, content) = self
+                        .cloud_hosted_ai_reply
+                        .as_ref()
+                        .context("No hosted AI reply to copy")?;
+                    cx.write_to_clipboard(ClipboardItem::new_string(content.clone()));
+                    self.status = i18n::text("Copied hosted AI reply to clipboard");
+                }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
                         if let Some(registry) = &mut self.hotkeys {
@@ -6281,7 +6697,11 @@ impl Launcher {
         let composing = self.alias_editor.as_ref().map_or_else(
             || {
                 self.editor.as_ref().map_or_else(
-                    || self.input.read(cx).is_composing(),
+                    || {
+                        self.input.read(cx).is_composing()
+                            || (matches!(self.subview, Some(SubView::CloudHostedAi))
+                                && self.cloud_hosted_ai_prompt.read(cx).is_composing())
+                    },
                     |e| e.is_composing(cx),
                 )
             },
@@ -6297,6 +6717,14 @@ impl Launcher {
                 && self.action_panel_allowed()
             {
                 self.action(Action::ToggleActionPanel, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if matches!(self.subview, Some(SubView::CloudHostedAi))
+                && key.key == "enter"
+                && !key.modifiers.alt
+            {
+                self.action(Action::CloudHostedAiSendPrompt, window, cx);
                 cx.stop_propagation();
                 return;
             }
@@ -6424,6 +6852,25 @@ impl Launcher {
             }
             cx.stop_propagation();
             return;
+        }
+        if matches!(self.subview, Some(SubView::CloudHostedAi)) {
+            let prompt_focused = self.cloud_hosted_ai_prompt.focus_handle(cx).is_focused(window);
+            if key.key == "tab" && !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt {
+                if prompt_focused {
+                    window.focus(&self.input.focus_handle(cx));
+                } else {
+                    window.focus(&self.cloud_hosted_ai_prompt.focus_handle(cx));
+                }
+                cx.stop_propagation();
+                return;
+            }
+            if prompt_focused {
+                if key.key == "enter" && !key.modifiers.shift && !key.modifiers.alt {
+                    self.action(Action::CloudHostedAiSendPrompt, window, cx);
+                    cx.stop_propagation();
+                }
+                return;
+            }
         }
         if self.emoji_picker && (key.modifiers.alt || key.modifiers.shift)
             && matches!(key.key.as_str(), "up" | "down" | "left" | "right") { return; }
@@ -7534,6 +7981,78 @@ impl Render for Launcher {
                                 .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
                     );
                 }
+                Some(SubView::CloudHostedAi) => {
+                    let active_model = self
+                        .cloud_hosted_ai_selected_model
+                        .as_deref()
+                        .or_else(|| self.cloud_hosted_ai_models.first().map(String::as_str))
+                        .unwrap_or("default");
+                    let mut panel = div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .px_4()
+                        .py_2()
+                        .text_sm()
+                        .border_t_1()
+                        .border_color(colors.divider);
+                    if let Some((model, reply)) = &self.cloud_hosted_ai_reply {
+                        panel = panel.child(
+                            div()
+                                .id("hosted-ai-reply")
+                                .max_h(px(140.))
+                                .overflow_y_scroll()
+                                .p_2()
+                                .rounded_md()
+                                .bg(colors.card)
+                                .flex()
+                                .flex_col()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(colors.muted)
+                                        .child(format!("Hosted Team AI Reply ({model})")),
+                                )
+                                .child(reply.clone()),
+                        );
+                    }
+                    panel = panel
+                        .child(self.cloud_hosted_ai_prompt.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_2()
+                                .child(self.button("Send Prompt", Action::CloudHostedAiSendPrompt, cx))
+                                .child(self.button("Switch Team", Action::CloudHostedAiCycleTeam, cx))
+                                .child(self.dynamic_button(
+                                    "hosted-ai-cycle-model",
+                                    format!("Model: {active_model}"),
+                                    Action::CloudHostedAiCycleModel,
+                                    cx,
+                                ))
+                                .child(self.button("Refresh", Action::CloudHostedAiRefresh, cx))
+                                .when(self.cloud_hosted_ai_reply.is_some(), |row| {
+                                    row.child(self.button(
+                                        "Copy Reply",
+                                        Action::CloudHostedAiCopyReply,
+                                        cx,
+                                    ))
+                                })
+                                .child(
+                                    div()
+                                        .ml_auto()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
+                                        .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                        .child(div().py_2().text_color(colors.muted).child("Ctrl+K")),
+                                ),
+                        );
+                    content = content.child(panel);
+                }
                 Some(
                     SubView::Focus
                     | SubView::SystemCommands
@@ -8247,6 +8766,93 @@ fn run_sso_login_cli(team_id: &str, use_saml: bool) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum HostedAiCli {
+    Models,
+    Billing { team: String },
+    Ledger { team: String },
+    Chat {
+        team: String,
+        model: String,
+        prompt: String,
+    },
+}
+
+fn parse_hosted_ai_cli(args: &[String]) -> Result<HostedAiCli> {
+    let usage = "Usage: xcast-launcher hosted-ai models | billing <TEAM_UUID> | ledger <TEAM_UUID> | chat <TEAM_UUID> <MODEL> <PROMPT>";
+    match args {
+        [cmd] if cmd == "models" => Ok(HostedAiCli::Models),
+        [cmd, team] if cmd == "billing" => {
+            let team = uuid::Uuid::parse_str(team.trim())
+                .context("TEAM_UUID must be a valid UUID")?
+                .to_string();
+            Ok(HostedAiCli::Billing { team })
+        }
+        [cmd, team] if cmd == "ledger" => {
+            let team = uuid::Uuid::parse_str(team.trim())
+                .context("TEAM_UUID must be a valid UUID")?
+                .to_string();
+            Ok(HostedAiCli::Ledger { team })
+        }
+        [cmd, team, model, prompt_parts @ ..] if cmd == "chat" && !prompt_parts.is_empty() => {
+            let team = uuid::Uuid::parse_str(team.trim())
+                .context("TEAM_UUID must be a valid UUID")?
+                .to_string();
+            let model = model.trim().to_owned();
+            anyhow::ensure!(!model.is_empty(), "{usage}");
+            let prompt = prompt_parts.join(" ");
+            anyhow::ensure!(!prompt.trim().is_empty(), "hosted AI prompt must not be empty");
+            Ok(HostedAiCli::Chat {
+                team,
+                model,
+                prompt,
+            })
+        }
+        _ => anyhow::bail!("{usage}"),
+    }
+}
+
+fn run_hosted_ai_cli(args: &[String]) -> Result<()> {
+    let cmd = parse_hosted_ai_cli(args)?;
+    let (dir, base, token) = resolve_cloud_credentials()?;
+    match cmd {
+        HostedAiCli::Models => {
+            let models = xcast_core::cloud_sync::list_hosted_ai_models(&base, &token)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({ "models": models }))?
+            );
+        }
+        HostedAiCli::Billing { team } => {
+            let billing = xcast_core::cloud_sync::get_team_billing(&base, &token, &team)?;
+            println!("{}", serde_json::to_string_pretty(&billing)?);
+        }
+        HostedAiCli::Ledger { team } => {
+            let ledger = xcast_core::cloud_sync::get_team_ai_ledger(&base, &token, &team)?;
+            println!("{}", serde_json::to_string_pretty(&ledger)?);
+        }
+        HostedAiCli::Chat {
+            team,
+            model,
+            prompt,
+        } => {
+            xcast_core::cloud_sync::enforce_hosted_ai_policy(&dir, &base, &model)?;
+            let reply = xcast_core::cloud_sync::send_hosted_team_ai_chat(
+                &base,
+                &token,
+                &team,
+                Some(&model),
+                &[xcast_core::cloud_sync::HostedAiMessage {
+                    role: "user".into(),
+                    content: prompt,
+                }],
+            )?;
+            println!("{}", reply.content);
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -8626,7 +9232,10 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | sharing | sessions | 2fa | lifecycle]");
+    if args.first().is_some_and(|arg| arg == "hosted-ai") {
+        return run_hosted_ai_cli(&args[1..]);
+    }
+    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | saml-login | logout | sync | encryption | sharing | sessions | 2fa | enterprise | hosted-ai | lifecycle]");
     let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
         Ok(Claim::Primary(primary)) => primary,
@@ -9167,6 +9776,47 @@ fn main() -> Result<()> {
                                                 this.subview,
                                                 Some(SubView::CloudEnterpriseAdmin)
                                             ) {
+                                                this.refresh(cx);
+                                            }
+                                        }
+                                        CloudOpOutcome::HostedAiLoaded {
+                                            message,
+                                            teams,
+                                            selected_team,
+                                            models,
+                                            selected_model,
+                                            billing,
+                                            ledger,
+                                        } => {
+                                            this.cloud_teams = teams;
+                                            this.cloud_active_team = selected_team;
+                                            this.cloud_hosted_ai_models = models;
+                                            this.cloud_hosted_ai_selected_model = selected_model;
+                                            this.cloud_hosted_ai_billing = billing.map(|b| *b);
+                                            this.cloud_hosted_ai_ledger = ledger.map(|l| *l);
+                                            this.status = message;
+                                            if matches!(this.subview, Some(SubView::CloudHostedAi)) {
+                                                this.refresh(cx);
+                                            }
+                                        }
+                                        CloudOpOutcome::HostedAiReplied {
+                                            message,
+                                            model,
+                                            content,
+                                            billing,
+                                            ledger,
+                                        } => {
+                                            this.cloud_hosted_ai_reply = Some((model, content));
+                                            if let Some(b) = billing {
+                                                this.cloud_hosted_ai_billing = Some(*b);
+                                            }
+                                            if let Some(l) = ledger {
+                                                this.cloud_hosted_ai_ledger = Some(*l);
+                                            }
+                                            this.cloud_hosted_ai_prompt
+                                                .update(cx, |input, cx| input.set_text("", cx));
+                                            this.status = message;
+                                            if matches!(this.subview, Some(SubView::CloudHostedAi)) {
                                                 this.refresh(cx);
                                             }
                                         }
@@ -10050,5 +10700,127 @@ mod ai_cli_tests {
         assert_eq!(select_team_id(&teams, Some("t1"), false).as_deref(), Some("t1"));
         assert_eq!(select_team_id(&teams, Some("t1"), true).as_deref(), Some("t2"));
         assert_eq!(select_team_id(&teams, Some("t2"), true).as_deref(), Some("t1"));
+    }
+
+    #[test]
+    fn parses_hosted_ai_and_store_cli_subcommands() {
+        let team = "11111111-2222-4333-8444-555555555555";
+        assert_eq!(
+            parse_hosted_ai_cli(&["models".into()]).unwrap(),
+            HostedAiCli::Models
+        );
+        assert_eq!(
+            parse_hosted_ai_cli(&["billing".into(), team.into()]).unwrap(),
+            HostedAiCli::Billing { team: team.into() }
+        );
+        assert_eq!(
+            parse_hosted_ai_cli(&["ledger".into(), team.into()]).unwrap(),
+            HostedAiCli::Ledger { team: team.into() }
+        );
+        assert_eq!(
+            parse_hosted_ai_cli(&[
+                "chat".into(),
+                team.into(),
+                "gpt-4o-mini".into(),
+                "Summarize".into(),
+                "release".into(),
+                "notes".into(),
+            ])
+            .unwrap(),
+            HostedAiCli::Chat {
+                team: team.into(),
+                model: "gpt-4o-mini".into(),
+                prompt: "Summarize release notes".into(),
+            }
+        );
+        assert!(parse_hosted_ai_cli(&[]).is_err());
+        assert!(parse_hosted_ai_cli(&["billing".into(), "not-a-uuid".into()]).is_err());
+        assert!(parse_hosted_ai_cli(&["chat".into(), team.into(), "gpt-4o".into()]).is_err());
+        assert!(parse_hosted_ai_cli(&[
+            "chat".into(),
+            team.into(),
+            "gpt-4o".into(),
+            "   ".into()
+        ])
+        .is_err());
+    }
+
+    #[test]
+    fn hosted_ai_entries_and_filtering_work() {
+        let models = vec!["gpt-4o-mini".into(), "claude-sonnet".into()];
+        assert_eq!(
+            select_hosted_ai_model(&models, Some("gpt-4o-mini"), true).as_deref(),
+            Some("claude-sonnet")
+        );
+        assert_eq!(
+            select_hosted_ai_model(&models, Some("claude-sonnet"), true).as_deref(),
+            Some("gpt-4o-mini")
+        );
+
+        let teams = vec![xcast_core::cloud_sharing::TeamSummary {
+            id: "t1".into(),
+            name: "Platform".into(),
+            role: "owner".into(),
+        }];
+        let billing = xcast_core::cloud_sync::TeamBillingSummary {
+            plan: "pro".into(),
+            status: "active".into(),
+            provider: "stripe".into(),
+            features: serde_json::json!({"ai": true}),
+            limits: xcast_core::cloud_sync::TeamEntitlementLimits {
+                ai_requests_per_month: Some(1000),
+                ai_spending_limit_cents: Some(2500),
+                shared_assets_limit: None,
+            },
+            usage: xcast_core::cloud_sync::TeamEntitlementUsage {
+                month: "2026-12".into(),
+                ai_requests: 12,
+                ai_remaining: 988,
+                ai_spend_cents: 45,
+            },
+            credits: xcast_core::cloud_sync::TeamEntitlementCredits {
+                balance_cents: 1200,
+            },
+        };
+        let ledger = xcast_core::cloud_sync::TeamAiLedger {
+            balance_cents: 1200,
+            spending_limit_cents: Some(2500),
+            entries: vec![xcast_core::cloud_sync::TeamAiLedgerEntry {
+                id: "l1".into(),
+                delta_cents: -5,
+                kind: "usage".into(),
+                note: "AI request (gpt-4o-mini)".into(),
+                created_at: "2026-12-03T20:00:00Z".into(),
+            }],
+        };
+        let hosted_rows = build_hosted_ai_entries(
+            &teams,
+            Some("t1"),
+            &models,
+            Some("gpt-4o-mini"),
+            Some(&billing),
+            Some(&ledger),
+            "",
+        );
+        assert!(hosted_rows
+            .iter()
+            .any(|e| e.id == "hosted-ai:billing" && e.title.contains("$12.00") && e.title.contains("$25.00")));
+        assert!(hosted_rows
+            .iter()
+            .any(|e| e.id == "hosted-ai:model:gpt-4o-mini" && e.title.contains("[Active]")));
+        assert!(hosted_rows
+            .iter()
+            .any(|e| e.id == "hosted-ai:ledger:l1" && e.title.contains("-$0.05")));
+        let filtered_hosted = build_hosted_ai_entries(
+            &teams,
+            Some("t1"),
+            &models,
+            Some("gpt-4o-mini"),
+            Some(&billing),
+            Some(&ledger),
+            "claude",
+        );
+        assert_eq!(filtered_hosted.len(), 1);
+        assert_eq!(filtered_hosted[0].id, "hosted-ai:model:claude-sonnet");
     }
 }

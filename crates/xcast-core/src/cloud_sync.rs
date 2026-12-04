@@ -36,6 +36,12 @@ const MAX_LOOPBACK_CALLBACK_BYTES: u64 = 16 * 1024;
 const MAX_EXTENDED_STATE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_TOKEN_BYTES: usize = 16 * 1024;
 const MAX_SAML_METADATA_XML_BYTES: usize = 256 * 1024;
+const MAX_HOSTED_AI_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_HOSTED_AI_SSE_LINE_BYTES: usize = 262_144;
+const MAX_HOSTED_AI_MESSAGES: usize = 100;
+const MAX_HOSTED_AI_MESSAGE_BYTES: usize = 50_000;
+const MAX_JSON_API_RESPONSE_BYTES: u64 = 1024 * 1024;
+const MAX_ERROR_BODY_BYTES: u64 = 64 * 1024;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -156,6 +162,91 @@ pub struct AuditPruneResult {
     pub team_id: String,
     pub retention_days: i64,
     pub pruned: u64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostedAiMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HostedAiChatResponse {
+    pub content: String,
+    pub model: Option<String>,
+    pub idempotency_key: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamEntitlementLimits {
+    #[serde(default)]
+    pub ai_requests_per_month: Option<i64>,
+    #[serde(default)]
+    pub ai_spending_limit_cents: Option<i64>,
+    #[serde(default)]
+    pub shared_assets_limit: Option<usize>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamEntitlementUsage {
+    #[serde(default)]
+    pub month: String,
+    #[serde(default)]
+    pub ai_requests: i64,
+    #[serde(default)]
+    pub ai_remaining: i64,
+    #[serde(default)]
+    pub ai_spend_cents: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamEntitlementCredits {
+    #[serde(default)]
+    pub balance_cents: i64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TeamBillingSummary {
+    #[serde(default)]
+    pub plan: String,
+    #[serde(default)]
+    pub status: String,
+    #[serde(default)]
+    pub provider: String,
+    #[serde(default)]
+    pub features: Value,
+    #[serde(default)]
+    pub limits: TeamEntitlementLimits,
+    #[serde(default)]
+    pub usage: TeamEntitlementUsage,
+    #[serde(default)]
+    pub credits: TeamEntitlementCredits,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamAiLedgerEntry {
+    pub id: String,
+    pub delta_cents: i64,
+    pub kind: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeamAiLedger {
+    #[serde(default)]
+    pub balance_cents: i64,
+    #[serde(default)]
+    pub spending_limit_cents: Option<i64>,
+    #[serde(default)]
+    pub entries: Vec<TeamAiLedgerEntry>,
 }
 
 #[derive(Deserialize)]
@@ -332,11 +423,32 @@ pub fn resolve_sync_url(data_dir: &Path) -> Result<Url> {
     validate_sync_url(&settings.url)
 }
 
+fn is_loopback_url(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    host == "localhost"
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
 fn http_client(timeout_secs: u64) -> Result<Client> {
     Ok(Client::builder()
         .timeout(Duration::from_secs(timeout_secs))
         .redirect(reqwest::redirect::Policy::none())
         .build()?)
+}
+
+fn http_client_for(base: &Url, timeout_secs: u64) -> Result<Client> {
+    let builder = Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .redirect(reqwest::redirect::Policy::none());
+    let builder = if is_loopback_url(base) {
+        builder.no_proxy()
+    } else {
+        builder
+    };
+    Ok(builder.build()?)
 }
 
 pub fn endpoint(base: &Url, segments: &[&str]) -> Result<Url> {
@@ -1983,6 +2095,370 @@ pub fn prune_audit_logs(base: &Url, token: &str, team: &str) -> Result<AuditPrun
     Ok(serde_json::from_value(resp)?)
 }
 
+pub fn format_cents(cents: i64) -> String {
+    let abs = cents.unsigned_abs();
+    let dollars = abs / 100;
+    let rem = abs % 100;
+    if cents < 0 {
+        format!("-${dollars}.{rem:02}")
+    } else {
+        format!("${dollars}.{rem:02}")
+    }
+}
+
+pub fn enforce_hosted_ai_policy(data_dir: &Path, base: &Url, model: &str) -> Result<()> {
+    if let Some(managed) = load_effective_policy(data_dir)? {
+        managed.enforce_ai_request("saas", base.as_str(), model, enterprise_policy::unix_now())?;
+    }
+    Ok(())
+}
+
+fn read_bounded_body(
+    mut response: reqwest::blocking::Response,
+    max_bytes: u64,
+    label: &str,
+) -> Result<Vec<u8>> {
+    ensure!(
+        response.content_length().is_none_or(|len| len <= max_bytes),
+        "{label} exceeds {max_bytes} byte limit"
+    );
+    let mut bytes = Vec::new();
+    response
+        .by_ref()
+        .take(max_bytes + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= max_bytes,
+        "{label} exceeds {max_bytes} byte limit"
+    );
+    Ok(bytes)
+}
+
+fn extract_http_error(status: StatusCode, bytes: &[u8]) -> anyhow::Error {
+    let detail = serde_json::from_slice::<Value>(bytes)
+        .ok()
+        .and_then(|v| {
+            v.get("error").and_then(|e| {
+                e.as_str()
+                    .map(str::to_owned)
+                    .or_else(|| e.get("message").and_then(Value::as_str).map(str::to_owned))
+            })
+        })
+        .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+    anyhow::anyhow!("{detail}")
+}
+
+fn send_bounded_json_get(
+    base: &Url,
+    token: Option<&str>,
+    segments: &[&str],
+    max_bytes: u64,
+    label: &str,
+) -> Result<(StatusCode, Vec<u8>)> {
+    let validated = validate_sync_url(base.as_str())?;
+    let mut req = http_client_for(&validated, 30)?.get(endpoint(&validated, segments)?);
+    if let Some(tok) = token {
+        validate_token(tok)?;
+        req = req.bearer_auth(tok);
+    }
+    let resp = req.send()?;
+    let status = resp.status();
+    if !status.is_success() {
+        let mut err_bytes = Vec::new();
+        let _ = resp.take(MAX_ERROR_BODY_BYTES).read_to_end(&mut err_bytes);
+        return Ok((status, err_bytes));
+    }
+    let bytes = read_bounded_body(resp, max_bytes, label)?;
+    Ok((status, bytes))
+}
+
+pub fn list_hosted_ai_models(base: &Url, token: &str) -> Result<Vec<String>> {
+    let (status, bytes) = send_bounded_json_get(
+        base,
+        Some(token),
+        &["v1", "ai", "models"],
+        MAX_JSON_API_RESPONSE_BYTES,
+        "hosted AI models response",
+    )?;
+    if !status.is_success() {
+        return Err(extract_http_error(status, &bytes));
+    }
+    let val: Value = serde_json::from_slice(&bytes).context("invalid hosted AI models response")?;
+    let arr = val
+        .get("models")
+        .and_then(Value::as_array)
+        .context("hosted AI models response missing models array")?;
+    let mut models = Vec::with_capacity(arr.len());
+    for item in arr {
+        let model = item
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+            .context("invalid model entry in hosted AI models response")?;
+        models.push(model.to_owned());
+    }
+    Ok(models)
+}
+
+pub fn get_team_entitlements(
+    base: &Url,
+    token: &str,
+    team: &str,
+) -> Result<TeamBillingSummary> {
+    let team_id = parse_team_uuid(team)?;
+    let (status, bytes) = send_bounded_json_get(
+        base,
+        Some(token),
+        &["v1", "teams", &team_id, "entitlements"],
+        MAX_JSON_API_RESPONSE_BYTES,
+        "team entitlements response",
+    )?;
+    if !status.is_success() {
+        return Err(extract_http_error(status, &bytes));
+    }
+    serde_json::from_slice(&bytes).context("invalid team entitlements response")
+}
+
+pub fn get_team_billing(base: &Url, token: &str, team: &str) -> Result<TeamBillingSummary> {
+    let team_id = parse_team_uuid(team)?;
+    let (status, bytes) = send_bounded_json_get(
+        base,
+        Some(token),
+        &["v1", "teams", &team_id, "entitlements"],
+        MAX_JSON_API_RESPONSE_BYTES,
+        "team entitlements response",
+    )?;
+    if status.is_success() {
+        return serde_json::from_slice(&bytes).context("invalid team entitlements response");
+    }
+    if status == StatusCode::NOT_FOUND {
+        let (billing_status, billing_bytes) = send_bounded_json_get(
+            base,
+            Some(token),
+            &["v1", "teams", &team_id, "billing"],
+            MAX_JSON_API_RESPONSE_BYTES,
+            "team billing response",
+        )?;
+        if !billing_status.is_success() {
+            return Err(extract_http_error(billing_status, &billing_bytes));
+        }
+        return serde_json::from_slice(&billing_bytes).context("invalid team billing response");
+    }
+    Err(extract_http_error(status, &bytes))
+}
+
+pub fn get_team_ai_ledger(base: &Url, token: &str, team: &str) -> Result<TeamAiLedger> {
+    let team_id = parse_team_uuid(team)?;
+    let (status, bytes) = send_bounded_json_get(
+        base,
+        Some(token),
+        &["v1", "teams", &team_id, "ai", "ledger"],
+        MAX_JSON_API_RESPONSE_BYTES,
+        "team AI ledger response",
+    )?;
+    if !status.is_success() {
+        return Err(extract_http_error(status, &bytes));
+    }
+    serde_json::from_slice(&bytes).context("invalid team AI ledger response")
+}
+
+fn read_bounded_sse_line<R: BufRead>(reader: &mut R, line: &mut String) -> Result<usize> {
+    let mut buf = Vec::new();
+    let n = reader
+        .by_ref()
+        .take((MAX_HOSTED_AI_SSE_LINE_BYTES + 1) as u64)
+        .read_until(b'\n', &mut buf)?;
+    ensure!(
+        buf.len() <= MAX_HOSTED_AI_SSE_LINE_BYTES,
+        "hosted AI stream line exceeds 256 KiB limit"
+    );
+    *line = String::from_utf8(buf).context("hosted AI stream is not valid UTF-8")?;
+    Ok(n)
+}
+
+fn apply_hosted_ai_sse_event(
+    event_data: &mut String,
+    output: &mut String,
+    model: &mut Option<String>,
+) -> Result<bool> {
+    if event_data.is_empty() {
+        return Ok(false);
+    }
+    if event_data == "[DONE]" {
+        event_data.clear();
+        return Ok(true);
+    }
+    let event: Value =
+        serde_json::from_str(event_data).context("invalid hosted AI stream event")?;
+    event_data.clear();
+    if let Some(error) = event.get("error") {
+        let detail = error
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| {
+                error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| error.to_string());
+        bail!("hosted AI provider error: {detail}");
+    }
+    if model.is_none() {
+        if let Some(m) = event
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            *model = Some(m.to_owned());
+        }
+    }
+    if let Some(chunk) = event["choices"][0]["delta"]["content"]
+        .as_str()
+        .or_else(|| event["choices"][0]["message"]["content"].as_str())
+    {
+        ensure!(
+            output.len().saturating_add(chunk.len()) <= MAX_HOSTED_AI_RESPONSE_BYTES,
+            "hosted AI response exceeds 2 MiB limit"
+        );
+        output.push_str(chunk);
+    }
+    Ok(false)
+}
+
+fn parse_hosted_ai_sse<R: BufRead>(mut reader: R) -> Result<(String, Option<String>)> {
+    let mut line = String::new();
+    let mut event_data = String::new();
+    let mut output = String::new();
+    let mut model = None;
+    loop {
+        line.clear();
+        if read_bounded_sse_line(&mut reader, &mut line)? == 0 {
+            break;
+        }
+        if line.trim().is_empty() {
+            if apply_hosted_ai_sse_event(&mut event_data, &mut output, &mut model)? {
+                return Ok((output, model));
+            }
+        } else if let Some(data) = line.strip_prefix("data:") {
+            let trimmed = data.trim();
+            if !event_data.is_empty() {
+                event_data.push('\n');
+            }
+            ensure!(
+                event_data.len().saturating_add(trimmed.len()) <= MAX_HOSTED_AI_RESPONSE_BYTES,
+                "hosted AI stream event exceeds 2 MiB limit"
+            );
+            event_data.push_str(trimmed);
+        }
+    }
+    let _ = apply_hosted_ai_sse_event(&mut event_data, &mut output, &mut model)?;
+    Ok((output, model))
+}
+
+pub fn send_hosted_team_ai_chat(
+    base: &Url,
+    token: &str,
+    team: &str,
+    model: Option<&str>,
+    messages: &[HostedAiMessage],
+) -> Result<HostedAiChatResponse> {
+    let validated = validate_sync_url(base.as_str())?;
+    validate_token(token)?;
+    let team_id = parse_team_uuid(team)?;
+    ensure!(
+        !messages.is_empty() && messages.len() <= MAX_HOSTED_AI_MESSAGES,
+        "hosted AI chat requires 1..=100 messages"
+    );
+    for msg in messages {
+        ensure!(
+            matches!(msg.role.as_str(), "system" | "user" | "assistant"),
+            "invalid hosted AI message role"
+        );
+        ensure!(
+            !msg.content.is_empty() && msg.content.len() <= MAX_HOSTED_AI_MESSAGE_BYTES,
+            "hosted AI message content must be 1..=50000 bytes"
+        );
+    }
+    let requested_model = match model.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(m) => {
+            ensure!(
+                m.len() <= 256 && !m.chars().any(char::is_control),
+                "invalid hosted AI model name"
+            );
+            Some(m.to_owned())
+        }
+        None => None,
+    };
+    let idempotency_key = Uuid::new_v4().to_string();
+    let payload = match &requested_model {
+        Some(m) => json!({ "messages": messages, "model": m }),
+        None => json!({ "messages": messages }),
+    };
+    let resp = http_client_for(&validated, 120)?
+        .post(endpoint(&validated, &["v1", "teams", &team_id, "ai", "chat"])?)
+        .bearer_auth(token)
+        .header("Idempotency-Key", &idempotency_key)
+        .json(&payload)
+        .send()?;
+    let status = resp.status();
+    if !status.is_success() {
+        let mut err_bytes = Vec::new();
+        let _ = resp.take(MAX_ERROR_BODY_BYTES).read_to_end(&mut err_bytes);
+        return Err(extract_http_error(status, &err_bytes));
+    }
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let (content, response_model) = if content_type.starts_with("text/event-stream") {
+        parse_hosted_ai_sse(BufReader::new(resp))?
+    } else if content_type.starts_with("application/json") {
+        let bytes = read_bounded_body(
+            resp,
+            MAX_HOSTED_AI_RESPONSE_BYTES as u64,
+            "hosted AI JSON response",
+        )?;
+        let val: Value =
+            serde_json::from_slice(&bytes).context("invalid hosted AI JSON response")?;
+        if let Some(error) = val.get("error") {
+            let detail = error
+                .as_str()
+                .map(str::to_owned)
+                .or_else(|| {
+                    error
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| error.to_string());
+            bail!("hosted AI provider error: {detail}");
+        }
+        let text = val["choices"][0]["message"]["content"]
+            .as_str()
+            .or_else(|| val["choices"][0]["delta"]["content"].as_str())
+            .or_else(|| val["content"].as_str())
+            .context("hosted AI JSON response missing assistant content")?;
+        let m = val
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        (text.to_owned(), m)
+    } else {
+        bail!("hosted AI endpoint returned unsupported content type: {content_type}");
+    };
+    Ok(HostedAiChatResponse {
+        content,
+        model: response_model.or(requested_model),
+        idempotency_key,
+    })
+}
+
 type DecodedChanges = Vec<(String, Option<Value>, i64)>;
 
 fn fetch_page(
@@ -3492,6 +3968,230 @@ mod tests {
                 default_role: Some("owner".into()),
                 ..Default::default()
             }
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn hosted_team_ai_models_billing_ledger_and_chat_roundtrip_and_errors() {
+        assert_eq!(format_cents(0), "$0.00");
+        assert_eq!(format_cents(1250), "$12.50");
+        assert_eq!(format_cents(-5), "-$0.05");
+
+        let team_id = "11111111-2222-4333-8444-555555555555";
+        let seen_keys: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let seen_srv = Arc::clone(&seen_keys);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+
+        let handle = std::thread::spawn(move || {
+            for idx in 0..9 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                let mut idem_key: Option<String> = None;
+                let mut auth_hdr: Option<String> = None;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    } else if lower.starts_with("idempotency-key:") {
+                        idem_key = line.split_once(':').map(|(_, v)| v.trim().to_owned());
+                    } else if lower.starts_with("authorization:") {
+                        auth_hdr = line.split_once(':').map(|(_, v)| v.trim().to_owned());
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                let parts: Vec<&str> = first.split_whitespace().collect();
+                let (method, path) = (parts[0], parts[1]);
+                assert_eq!(auth_hdr.as_deref(), Some("Bearer tok-ai"));
+                let send = |s: &mut std::net::TcpStream, status: &str, ct: &str, body: &str| {
+                    write!(
+                        s,
+                        "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                };
+                match (idx, method, path) {
+                    (0, "GET", "/v1/ai/models") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({"models": ["gpt-4o-mini", "claude-sonnet"]}).to_string(),
+                    ),
+                    (1, "GET", p) if p == format!("/v1/teams/{team_id}/entitlements") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({
+                            "plan": "pro",
+                            "status": "active",
+                            "provider": "stripe",
+                            "features": {"teamSync": true, "ai": true, "privateExtensions": true},
+                            "limits": {"aiRequestsPerMonth": 1000, "aiSpendingLimitCents": 2500, "sharedAssetsLimit": null},
+                            "usage": {"month": "2026-12", "aiRequests": 14, "aiRemaining": 986, "aiSpendCents": 35},
+                            "credits": {"balanceCents": 1500}
+                        })
+                        .to_string(),
+                    ),
+                    // 404 on /entitlements -> fallback to /billing
+                    (2, "GET", p) if p == format!("/v1/teams/{team_id}/entitlements") => send(
+                        &mut stream,
+                        "404 Not Found",
+                        "application/json",
+                        &json!({"error": "not found"}).to_string(),
+                    ),
+                    (3, "GET", p) if p == format!("/v1/teams/{team_id}/billing") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({"plan": "free", "status": "inactive", "provider": "none"}).to_string(),
+                    ),
+                    (4, "GET", p) if p == format!("/v1/teams/{team_id}/ai/ledger") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({
+                            "balanceCents": 1500,
+                            "spendingLimitCents": 2500,
+                            "entries": [
+                                {"id": "e1", "deltaCents": -5, "kind": "usage", "note": "AI request (gpt-4o-mini)", "createdAt": "2026-12-03T20:00:00Z"},
+                                {"id": "e2", "deltaCents": 1505, "kind": "topup", "note": "Initial topup", "createdAt": "2026-12-03T19:00:00Z"}
+                            ]
+                        })
+                        .to_string(),
+                    ),
+                    (5, "POST", p) if p == format!("/v1/teams/{team_id}/ai/chat") => {
+                        let key = idem_key.expect("Idempotency-Key header missing");
+                        assert!((8..=128).contains(&key.len()));
+                        seen_srv.lock().unwrap().push(key);
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["model"], "gpt-4o-mini");
+                        assert_eq!(b["messages"][0]["role"], "user");
+                        let sse = concat!(
+                            "data: {\"model\":\"gpt-4o-mini\",\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n",
+                            "data: {\"choices\":[{\"delta\":{\"content\":\"team!\"}}]}\n\n",
+                            "data: [DONE]\n\n"
+                        );
+                        send(&mut stream, "200 OK", "text/event-stream", sse);
+                    }
+                    (6, "POST", p) if p == format!("/v1/teams/{team_id}/ai/chat") => {
+                        let key = idem_key.expect("Idempotency-Key header missing");
+                        seen_srv.lock().unwrap().push(key);
+                        let resp = json!({
+                            "model": "claude-sonnet",
+                            "choices": [{"message": {"role": "assistant", "content": "JSON answer"}}]
+                        })
+                        .to_string();
+                        send(&mut stream, "200 OK", "application/json", &resp);
+                    }
+                    (7, "POST", p) if p == format!("/v1/teams/{team_id}/ai/chat") => send(
+                        &mut stream,
+                        "402 Payment Required",
+                        "application/json",
+                        &json!({"error": "AI monthly quota, credits and spending cap reached"}).to_string(),
+                    ),
+                    (8, "POST", p) if p == format!("/v1/teams/{team_id}/ai/chat") => send(
+                        &mut stream,
+                        "200 OK",
+                        "text/event-stream",
+                        "data: {\"error\":\"upstream timeout\"}\n\n",
+                    ),
+                    other => panic!("unexpected hosted AI mock request: {other:?}"),
+                }
+            }
+        });
+
+        let models = list_hosted_ai_models(&base, "tok-ai").unwrap();
+        assert_eq!(models, vec!["gpt-4o-mini", "claude-sonnet"]);
+
+        let billing = get_team_billing(&base, "tok-ai", team_id).unwrap();
+        assert_eq!(billing.plan, "pro");
+        assert_eq!(billing.status, "active");
+        assert_eq!(billing.limits.ai_requests_per_month, Some(1000));
+        assert_eq!(billing.limits.ai_spending_limit_cents, Some(2500));
+        assert_eq!(billing.usage.ai_requests, 14);
+        assert_eq!(billing.usage.ai_remaining, 986);
+        assert_eq!(billing.credits.balance_cents, 1500);
+
+        let fallback_billing = get_team_billing(&base, "tok-ai", team_id).unwrap();
+        assert_eq!(fallback_billing.plan, "free");
+        assert_eq!(fallback_billing.status, "inactive");
+
+        let ledger = get_team_ai_ledger(&base, "tok-ai", team_id).unwrap();
+        assert_eq!(ledger.balance_cents, 1500);
+        assert_eq!(ledger.spending_limit_cents, Some(2500));
+        assert_eq!(ledger.entries.len(), 2);
+        assert_eq!(ledger.entries[0].delta_cents, -5);
+
+        let msg = vec![HostedAiMessage {
+            role: "user".into(),
+            content: "Summarize sprint".into(),
+        }];
+        let sse_reply =
+            send_hosted_team_ai_chat(&base, "tok-ai", team_id, Some("gpt-4o-mini"), &msg).unwrap();
+        assert_eq!(sse_reply.content, "Hello team!");
+        assert_eq!(sse_reply.model.as_deref(), Some("gpt-4o-mini"));
+
+        let json_reply =
+            send_hosted_team_ai_chat(&base, "tok-ai", team_id, Some("claude-sonnet"), &msg)
+                .unwrap();
+        assert_eq!(json_reply.content, "JSON answer");
+        assert_ne!(sse_reply.idempotency_key, json_reply.idempotency_key);
+
+        let err_402 = send_hosted_team_ai_chat(&base, "tok-ai", team_id, None, &msg)
+            .unwrap_err()
+            .to_string();
+        assert!(err_402.contains("quota"));
+
+        let err_sse = send_hosted_team_ai_chat(&base, "tok-ai", team_id, None, &msg)
+            .unwrap_err()
+            .to_string();
+        assert!(err_sse.contains("upstream timeout"));
+
+        handle.join().unwrap();
+
+        let keys = seen_keys.lock().unwrap();
+        assert_eq!(keys.len(), 2);
+        assert_ne!(keys[0], keys[1]);
+
+        // Client-side validation guards (no HTTP call)
+        let bad_url = Url::parse("http://remote.example/").unwrap();
+        assert!(list_hosted_ai_models(&bad_url, "tok-ai").is_err());
+        assert!(send_hosted_team_ai_chat(&bad_url, "tok-ai", team_id, None, &msg).is_err());
+        assert!(send_hosted_team_ai_chat(&base, "tok-ai", "bad-uuid", None, &msg).is_err());
+        assert!(send_hosted_team_ai_chat(&base, "tok-ai", team_id, None, &[]).is_err());
+        assert!(send_hosted_team_ai_chat(
+            &base,
+            "tok-ai",
+            team_id,
+            None,
+            &[HostedAiMessage {
+                role: "tool".into(),
+                content: "nope".into(),
+            }]
+        )
+        .is_err());
+        assert!(send_hosted_team_ai_chat(
+            &base,
+            "tok-ai",
+            team_id,
+            None,
+            &[HostedAiMessage {
+                role: "user".into(),
+                content: "x".repeat(MAX_HOSTED_AI_MESSAGE_BYTES + 1),
+            }]
         )
         .is_err());
     }
