@@ -17,7 +17,14 @@ pub fn account_login() -> Value {
       {"id":"email","kind":"textfield","title":crate::i18n::text("Email"),"value":""},
       {"id":"password","kind":"password","title":crate::i18n::text("Password"),"value":""},
       {"id":"totp","kind":"textfield","title":crate::i18n::text("2FA Code (optional)"),"value":""}],
-      "actions":[{"id":"login","title":crate::i18n::text("Log in")},{"id":"register","title":crate::i18n::text("Register")},{"id":"forgot","title":crate::i18n::text("Forgot password")},{"id":"verify","title":crate::i18n::text("Verify email")},{"id":"reset","title":crate::i18n::text("Reset password")}]})
+      "actions":[{"id":"login","title":crate::i18n::text("Log in")},{"id":"register","title":crate::i18n::text("Register")},{"id":"forgot","title":crate::i18n::text("Forgot password")},{"id":"verify","title":crate::i18n::text("Verify email")},{"id":"reset","title":crate::i18n::text("Reset password")},{"id":"sso-login","title":crate::i18n::text("Sign in with SSO (OIDC)")}]})
+}
+
+pub fn account_sso_login() -> Value {
+    json!({"kind":"form","xcastSaas":"account-sso","fields":[
+      {"id":"team_id","kind":"textfield","title":crate::i18n::text("Team ID (UUID)"),"value":"","placeholder":"00000000-0000-0000-0000-000000000000"},
+      {"kind":"description","title":crate::i18n::text("Browser PKCE SSO"),"text":crate::i18n::text("Opens your organization's OIDC identity provider in the browser using PKCE (S256) and completes sign-in automatically on callback.")}],
+      "actions":[{"id":"sso-login-submit","title":crate::i18n::text("Continue in Browser")},{"id":"back-login","title":crate::i18n::text("Back to Login")}]})
 }
 
 pub fn teams(value: &Value) -> Value {
@@ -936,6 +943,14 @@ mod tests {
             .any(|a| a["id"] == "account-2fa"));
         let login = account_login();
         assert_eq!(login["fields"][2]["id"], "totp");
+        assert_eq!(login["actions"][0]["id"], "login");
+        assert_eq!(login["actions"][1]["id"], "register");
+        assert_eq!(login["actions"][5]["id"], "sso-login");
+        let sso = account_sso_login();
+        assert_eq!(sso["xcastSaas"], "account-sso");
+        assert_eq!(sso["fields"][0]["id"], "team_id");
+        assert_eq!(sso["actions"][0]["id"], "sso-login-submit");
+        assert_eq!(sso["actions"][1]["id"], "back-login");
 
         let team_val = json!([{"id":"t1","name":"Corp","role":"security_admin"}]);
         let tview = teams(&team_val);

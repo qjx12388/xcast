@@ -8,7 +8,7 @@ use std::{
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
     os::unix::{
-        fs::PermissionsExt,
+        fs::{OpenOptionsExt, PermissionsExt},
         net::{UnixListener, UnixStream},
     },
     path::Path,
@@ -287,6 +287,102 @@ pub fn authorize_reserved(payload: &Value, cancelled: &AtomicBool, reserved: Opt
             .context("open OAuth provider")?;
     }
     wait_for_callback(registration, listener, cancelled)
+}
+
+fn write_private_auth_url(path: &Path, url: &str) -> Result<()> {
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        fs::create_dir_all(parent)?;
+    }
+    let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
+    file.write_all(url.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        anyhow::ensure!(
+            !meta.file_type().is_symlink(),
+            "refusing to overwrite symlinked OIDC auth URL file"
+        );
+    }
+    fs::rename(temp, path)?;
+    Ok(())
+}
+
+pub fn authorize_server_oidc(
+    authorization_url: &str,
+    expected_state: &str,
+    cancelled: &AtomicBool,
+) -> Result<String> {
+    authorize_server_oidc_with(authorization_url, expected_state, cancelled, |url| {
+        if std::env::var("XCAST_OAUTH_TEST_NO_BROWSER").as_deref() == Ok("1") {
+            if let Some(path) =
+                std::env::var_os("XCAST_SSO_AUTH_URL_FILE").filter(|v| !v.is_empty())
+            {
+                write_private_auth_url(Path::new(&path), url.as_str())?;
+            }
+        } else {
+            Command::new("/usr/bin/open")
+                .arg(url.as_str())
+                .spawn()
+                .context("open OAuth provider")?;
+        }
+        Ok(())
+    })
+}
+
+fn authorize_server_oidc_with(
+    authorization_url: &str,
+    expected_state: &str,
+    cancelled: &AtomicBool,
+    open_url: impl FnOnce(&Url) -> Result<()>,
+) -> Result<String> {
+    let url = endpoint(authorization_url)?;
+    validate_state(expected_state)?;
+    anyhow::ensure!(
+        one(&url, "state")?.as_deref() == Some(expected_state),
+        "OIDC state mismatch"
+    );
+    anyhow::ensure!(
+        one(&url, "response_type")?.as_deref() == Some("code"),
+        "OIDC response_type mismatch"
+    );
+    anyhow::ensure!(
+        one(&url, "code_challenge_method")?.as_deref() == Some("S256"),
+        "OIDC code_challenge_method mismatch"
+    );
+    let challenge = one(&url, "code_challenge")?.context("OIDC code_challenge required")?;
+    anyhow::ensure!(
+        challenge.len() == 43
+            && challenge
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+        "invalid OIDC PKCE challenge"
+    );
+    let redirect_uri = one(&url, "redirect_uri")?.context("OIDC redirect_uri required")?;
+    let redirect = redirect(&redirect_uri)?;
+    let registration = Registration::new(expected_state, redirect.clone())?;
+    let listener = if redirect.scheme() == "http" {
+        let port = redirect.port().context("OAuth callback port required")?;
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+            .context("OAuth callback port unavailable; close the conflicting service or configure another registered redirect")?;
+        anyhow::ensure!(
+            redirect.as_str() == format!("http://{}/callback", listener.local_addr()?),
+            "OAuth listener redirect mismatch"
+        );
+        Some(listener)
+    } else {
+        None
+    };
+    open_url(&url)?;
+    let result = wait_for_callback(registration, listener, cancelled)?;
+    result["authorizationCode"]
+        .as_str()
+        .map(str::to_owned)
+        .context("OIDC callback missing authorization code")
 }
 
 fn wait_for_callback(
@@ -692,6 +788,72 @@ mod tests {
         ] {
             assert!(super::redirect(uri).is_err());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn server_oidc_loopback_validates_state_and_delivers_code() -> Result<()> {
+        let expected_state = state();
+        let challenge = "b".repeat(43);
+        let probe = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let port = probe.local_addr()?.port();
+        drop(probe);
+        let callback_uri = format!("http://127.0.0.1:{port}/callback");
+        let mut auth_url = Url::parse("https://idp.example/authorize")?;
+        for (k, v) in [
+            ("response_type", "code"),
+            ("client_id", "xcast-cli"),
+            ("redirect_uri", callback_uri.as_str()),
+            ("state", expected_state.as_str()),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+        ] {
+            auth_url.query_pairs_mut().append_pair(k, v);
+        }
+
+        // State mismatch rejected before binding or opening browser.
+        assert!(authorize_server_oidc_with(
+            auth_url.as_str(),
+            &state(),
+            &AtomicBool::new(false),
+            |_| panic!("must not open browser on state mismatch"),
+        )
+        .is_err());
+
+        let expected_url = auth_url.to_string();
+        let state_for_req = expected_state.clone();
+        let delivered = authorize_server_oidc_with(
+            &expected_url,
+            &expected_state,
+            &AtomicBool::new(false),
+            |opened| {
+                assert_eq!(opened.as_str(), expected_url);
+                thread::spawn(move || {
+                    let client = reqwest::blocking::Client::new();
+                    let wrong_path = client
+                        .get(format!("http://127.0.0.1:{port}/other?state=x&code=y"))
+                        .send()
+                        .unwrap();
+                    assert_eq!(wrong_path.status().as_u16(), 400);
+                    let wrong_state = client
+                        .get(format!(
+                            "http://127.0.0.1:{port}/callback?state=wrong_state_value_12345&code=bad"
+                        ))
+                        .send()
+                        .unwrap();
+                    assert_eq!(wrong_state.status().as_u16(), 400);
+                    let matched = client
+                        .get(format!(
+                            "http://127.0.0.1:{port}/callback?state={state_for_req}&code=oidc-auth-code-123"
+                        ))
+                        .send()
+                        .unwrap();
+                    assert_eq!(matched.status().as_u16(), 200);
+                });
+                Ok(())
+            },
+        )?;
+        assert_eq!(delivered, "oidc-auth-code-123");
         Ok(())
     }
 }

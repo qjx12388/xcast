@@ -15074,6 +15074,77 @@ impl Launcher {
                         }}).detach();
                         return Ok(());
                     }
+                    if view["xcastSaas"] == "account" && action == "sso-login" {
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Sign in with SSO (OIDC)"),
+                                view: crate::saas_ui::account_sso_login(),
+                            },
+                            "",
+                            "Team ID (UUID)",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "account-sso" && action == "back-login" {
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("SaaS Account"),
+                                view: crate::saas_ui::account_login(),
+                            },
+                            "",
+                            "Email",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if view["xcastSaas"] == "account-sso" && action == "sso-login-submit" {
+                        let team_id = view["fields"]
+                            .as_array()
+                            .and_then(|arr| arr.iter().find(|f| f["id"] == "team_id"))
+                            .and_then(|f| f["value"].as_str())
+                            .unwrap_or("")
+                            .trim()
+                            .to_owned();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        std::thread::spawn(move || {
+                            let r = crate::saas::login_with_oidc(&team_id, None);
+                            let _ = tx.send(r);
+                        });
+                        self.status = Some(crate::i18n::text("Waiting for browser SSO sign-in…"));
+                        cx.spawn(async move |this, cx| loop {
+                            match rx.try_recv() {
+                                Ok(Ok(())) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.set_mode(
+                                            Mode::ExtensionView {
+                                                title: crate::i18n::text("SaaS Account"),
+                                                view: serde_json::json!({"kind":"detail","markdown":crate::i18n::text("Signed in successfully.")}),
+                                            },
+                                            "",
+                                            "Escape to return",
+                                            cx,
+                                        );
+                                        l.status = None;
+                                    });
+                                    break;
+                                }
+                                Ok(Err(e)) => {
+                                    let _ = this.update(cx, |l, cx| {
+                                        l.status = Some(e.to_string());
+                                        cx.notify();
+                                    });
+                                    break;
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                                    Timer::after(Duration::from_millis(40)).await;
+                                }
+                                Err(_) => break,
+                            }
+                        })
+                        .detach();
+                        return Ok(());
+                    }
                     if action == "account-2fa" {
                         self.set_mode(
                             Mode::ExtensionView {
@@ -21341,6 +21412,7 @@ fn main() -> Result<()> {
             "snippets" => return snippet_json::run(&store, &args[1..]),
             "quicklinks" => return quicklink_json::run(&store, &args[1..]),
             "login" if args.len() == 2 => return saas::login(&args[1]),
+            "sso-login" if args.len() == 2 => return saas::sso_login(&args[1]),
             "register" if args.len() == 2 => return saas::register(&args[1]),
             "verify-email" if args.len() == 1 => return saas::verify_email_stdin(),
             "forgot-password" if args.len() == 2 => return saas::forgot_password(&args[1]),

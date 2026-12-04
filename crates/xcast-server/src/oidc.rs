@@ -210,12 +210,45 @@ pub(crate) fn validate_oidc_url(raw: &str) -> Result<reqwest::Url, &'static str>
     validate_oidc_url_with_loopback(raw, allow_insecure_oidc_loopback())
 }
 
+fn is_xcast_app_callback(url: &reqwest::Url) -> bool {
+    (url.scheme() == "xcast"
+        && url.host_str() == Some("oauth")
+        && url.port().is_none()
+        && url.path().is_empty())
+        || (url.scheme() == "dev.xcast.xcast"
+            && url.host_str().is_none()
+            && url.port().is_none()
+            && url.path() == "/oauth")
+}
+
+fn is_rfc8252_native_loopback_callback(url: &reqwest::Url) -> bool {
+    url.scheme() == "http"
+        && parse_ip_host(url).is_some_and(is_loopback_ip_literal)
+        && url.port().is_some_and(|port| port > 0)
+        && url.path() == "/callback"
+        && url.query().is_none()
+}
+
 pub(crate) fn validate_redirect_uri_with_loopback(
     raw: &str,
     allow_insecure_loopback: bool,
 ) -> Result<reqwest::Url, &'static str> {
-    validate_oidc_url_with_loopback(raw, allow_insecure_loopback)
-        .map_err(|_| "invalid OIDC redirect_uri")
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 || trimmed.chars().any(char::is_control) {
+        return Err("invalid OIDC redirect_uri");
+    }
+    let url = reqwest::Url::parse(trimmed).map_err(|_| "invalid OIDC redirect_uri")?;
+    if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return Err("invalid OIDC redirect_uri");
+    }
+    // RFC 8252 §7.3 loopback and XCast custom-scheme callbacks stay local to the client and are never fetched server-side.
+    match url.scheme() {
+        "https" => validate_oidc_url_with_loopback(raw, allow_insecure_loopback)
+            .map_err(|_| "invalid OIDC redirect_uri"),
+        "http" if is_rfc8252_native_loopback_callback(&url) => Ok(url),
+        _ if is_xcast_app_callback(&url) && url.query().is_none() => Ok(url),
+        _ => Err("invalid OIDC redirect_uri"),
+    }
 }
 
 pub(crate) fn validate_redirect_uri(raw: &str) -> Result<reqwest::Url, &'static str> {
@@ -1755,5 +1788,42 @@ mod tests {
         assert!(validate_oidc_url_with_loopback("http://idp.okta.com/token", true).is_err());
         assert!(validate_oidc_url_with_loopback("http://169.254.169.254/token", true).is_err());
         assert!(validate_oidc_url_with_loopback("https://10.0.0.1/token", true).is_err());
+    }
+
+    #[test]
+    fn redirect_uri_allows_rfc8252_native_loopback_and_app_schemes_without_relaxing_ssrf() {
+        for allow in [false, true] {
+            for ok in [
+                "http://127.0.0.1:18443/callback",
+                "http://[::1]:18443/callback",
+                "xcast://oauth",
+                "dev.xcast.xcast:/oauth",
+                "https://app.acme.example/callback",
+            ] {
+                assert!(
+                    validate_redirect_uri_with_loopback(ok, allow).is_ok(),
+                    "expected valid redirect_uri {ok} (allow={allow})"
+                );
+            }
+            for bad in [
+                "http://127.0.0.1/callback",
+                "http://127.0.0.1:0/callback",
+                "http://127.0.0.1:18443/other",
+                "http://127.0.0.1:18443/callback?x=1",
+                "http://localhost:18443/callback",
+                "http://169.254.169.254/callback",
+                "http://10.0.0.1:18443/callback",
+                "https://10.0.0.1/callback",
+                "xcast://evil",
+                "xcast://oauth?foo=bar",
+                "xcast://oauth/extra",
+                "javascript:alert(1)",
+            ] {
+                assert!(
+                    validate_redirect_uri_with_loopback(bad, allow).is_err(),
+                    "expected rejection for redirect_uri {bad} (allow={allow})"
+                );
+            }
+        }
     }
 }

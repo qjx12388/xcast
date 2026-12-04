@@ -244,6 +244,18 @@ where
     let issued = value["token"]
         .as_str()
         .context("login response has no token")?;
+    finalize_login_token_with_store(base, issued, policy_cache_path, store_session)
+}
+
+fn finalize_login_token_with_store<F>(
+    base: &Url,
+    issued: &str,
+    policy_cache_path: &std::path::Path,
+    store_session: F,
+) -> Result<()>
+where
+    F: FnOnce(&Url, &str) -> Result<()>,
+{
     let policy_sync = match fetch_enterprise_policy_for_login(base, issued) {
         Ok(sync) => sync,
         Err(err) => {
@@ -281,6 +293,89 @@ where
             }
         }
     }
+    Ok(())
+}
+
+fn default_sso_device_name() -> String {
+    std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty() && s.len() <= 64 && !s.chars().any(char::is_control))
+        .unwrap_or_else(|| "XCast Desktop".to_owned())
+}
+
+pub(crate) fn login_with_oidc_using<A, F>(
+    base: &Url,
+    team_id: &str,
+    redirect_uri: Option<&str>,
+    policy_cache_path: &std::path::Path,
+    authorize_fn: A,
+    store_session: F,
+) -> Result<()>
+where
+    A: FnOnce(&str, &str) -> Result<String>,
+    F: FnOnce(&Url, &str) -> Result<()>,
+{
+    let team_uuid = uuid::Uuid::parse_str(team_id.trim())
+        .context("Team ID must be a valid UUID")?
+        .to_string();
+    let start_payload = match redirect_uri.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(uri) => json!({ "redirect_uri": uri }),
+        None => json!({}),
+    };
+    let start_resp: Value = client()?
+        .post(endpoint(base, &["v1", "sso", &team_uuid, "oidc", "start"])?)
+        .json(&start_payload)
+        .send()?
+        .error_for_status()
+        .context("failed to initiate OIDC SSO login")?
+        .json()?;
+    let auth_url = start_resp["authorization_url"]
+        .as_str()
+        .context("OIDC start response missing authorization_url")?;
+    let state = start_resp["state"]
+        .as_str()
+        .context("OIDC start response missing state")?;
+    let code = authorize_fn(auth_url, state)?;
+    let callback_resp: Value = client()?
+        .post(endpoint(base, &["v1", "sso", &team_uuid, "oidc", "callback"])?)
+        .json(&json!({
+            "code": code,
+            "state": state,
+            "device_name": default_sso_device_name(),
+        }))
+        .send()?
+        .error_for_status()
+        .context("OIDC SSO callback rejected")?
+        .json()?;
+    let issued = callback_resp["token"]
+        .as_str()
+        .context("OIDC callback response has no token")?;
+    finalize_login_token_with_store(base, issued, policy_cache_path, store_session)
+}
+
+pub fn login_with_oidc(team_id: &str, redirect_uri: Option<&str>) -> Result<()> {
+    let base = base_url()?;
+    let cache_path = xcast_core::enterprise_policy::default_policy_cache_path();
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    login_with_oidc_using(
+        &base,
+        team_id,
+        redirect_uri,
+        &cache_path,
+        |auth_url, state| crate::oauth::authorize_server_oidc(auth_url, state, &cancelled),
+        session::store,
+    )
+}
+
+pub fn sso_login(team_id: &str) -> Result<()> {
+    let redirect_uri = std::env::var("XCAST_SSO_REDIRECT_URI")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    login_with_oidc(team_id, redirect_uri.as_deref())?;
+    println!("Logged in via SSO successfully");
     Ok(())
 }
 
@@ -1204,5 +1299,210 @@ mod tests {
             before_cache,
             "404 policy endpoint must not clear existing policy cache"
         );
+    }
+
+    #[test]
+    fn oidc_login_stores_session_and_caches_managed_policy_or_revokes_on_403() {
+        use std::{
+            io::{BufRead, BufReader, Read, Write},
+            net::TcpListener,
+            thread,
+        };
+        let team_id = "11111111-2222-3333-4444-555555555555";
+        let dir = tempfile::tempdir().unwrap();
+        let cache_path = dir.path().join("enterprise-policy-cache.json");
+
+        // Reject invalid UUID before hitting network
+        assert!(super::login_with_oidc_using(
+            &reqwest::Url::parse("http://127.0.0.1:9/").unwrap(),
+            "not-a-uuid",
+            None,
+            &cache_path,
+            |_, _| panic!("must not call authorize on bad team id"),
+            |_, _| panic!("must not store session on bad team id"),
+        )
+        .is_err());
+
+        // 1. Success flow: start -> authorize_fn -> callback -> /v1/enterprise/policy -> stored + cached
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base =
+            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                if first.starts_with(&format!("POST /v1/sso/{team_id}/oidc/start ")) {
+                    let resp = json!({
+                        "authorization_url": "https://idp.example/auth?state=state1234567890abcdef",
+                        "state": "state1234567890abcdef",
+                    })
+                    .to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with(&format!("POST /v1/sso/{team_id}/oidc/callback ")) {
+                    let body: serde_json::Value = serde_json::from_slice(&req_body).unwrap();
+                    assert_eq!(body["code"], "code-xyz");
+                    assert_eq!(body["state"], "state1234567890abcdef");
+                    let resp = json!({"token": "oidc-session-token"}).to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with("GET /v1/enterprise/policy ") {
+                    let resp = json!({
+                        "managed": true,
+                        "policy": {"schema_version": 1, "org_id": "acme-oidc", "require_sso": true}
+                    })
+                    .to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else {
+                    panic!("unexpected request: {first}");
+                }
+            }
+        });
+        let mut stored_token = String::new();
+        super::login_with_oidc_using(
+            &base,
+            team_id,
+            Some("http://127.0.0.1:18443/callback"),
+            &cache_path,
+            |auth_url, state| {
+                assert!(auth_url.contains("state=state1234567890abcdef"));
+                assert_eq!(state, "state1234567890abcdef");
+                Ok("code-xyz".to_owned())
+            },
+            |_, tok| {
+                stored_token = tok.to_owned();
+                Ok(())
+            },
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(stored_token, "oidc-session-token");
+        let cached = xcast_core::enterprise_policy::load_managed_policy_from(
+            &dir.path().join("missing-mdm.json"),
+            &cache_path,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(cached.policy.org_id, "acme-oidc");
+        assert!(cached.policy.require_sso);
+
+        // 2. Policy 403 fail-closed rollback calls DELETE /v1/tokens/current and skips session store.
+        let cache_path_2 = dir.path().join("policy-denied.json");
+        let listener2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base2 =
+            reqwest::Url::parse(&format!("http://{}/", listener2.local_addr().unwrap())).unwrap();
+        let server2 = thread::spawn(move || {
+            let mut revoked = false;
+            for _ in 0..4 {
+                let (mut stream, _) = listener2.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                if first.starts_with(&format!("POST /v1/sso/{team_id}/oidc/start ")) {
+                    let resp = json!({
+                        "authorization_url": "https://idp.example/auth?state=state2234567890abcdef",
+                        "state": "state2234567890abcdef",
+                    })
+                    .to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with(&format!("POST /v1/sso/{team_id}/oidc/callback ")) {
+                    let resp = json!({"token": "revoked-oidc-token"}).to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with("GET /v1/enterprise/policy ") {
+                    let resp = json!({"error": "IP blocked"}).to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 403 Forbidden\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with("DELETE /v1/tokens/current ") {
+                    revoked = true;
+                    write!(
+                        stream,
+                        "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                }
+            }
+            revoked
+        });
+        let mut stored_on_fail = false;
+        assert!(super::login_with_oidc_using(
+            &base2,
+            team_id,
+            None,
+            &cache_path_2,
+            |_, _| Ok("code-403".to_owned()),
+            |_, _| {
+                stored_on_fail = true;
+                Ok(())
+            },
+        )
+        .is_err());
+        assert!(server2.join().unwrap());
+        assert!(!stored_on_fail);
+        assert!(!cache_path_2.exists());
     }
 }
