@@ -136,10 +136,14 @@ do {
         }
         for _ in 0..<3 {
             AXUIElementSetAttributeValue(app, kAXHiddenAttribute as CFString, kCFBooleanTrue)
-            try wait(process, stage: "warm hide", seconds: 5) { boolAttribute(app, kAXHiddenAttribute) }
+            try wait(process, stage: "warm hide", seconds: 5) {
+                boolAttribute(app, kAXHiddenAttribute) && !boolAttribute(app, kAXFrontmostAttribute)
+            }
             let began = ProcessInfo.processInfo.systemUptime
-            running.activate()
+            AXUIElementSetAttributeValue(app, kAXHiddenAttribute as CFString, kCFBooleanFalse)
+            running.unhide()
             AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+            running.activate()
             try wait(process, stage: "warm activation", seconds: 10) {
                 boolAttribute(app, kAXFrontmostAttribute)
                     && !boolAttribute(app, kAXHiddenAttribute)
