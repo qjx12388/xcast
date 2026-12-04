@@ -2,6 +2,26 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-03 — Track 1–4 Engineering Parity: SP-Initiated SAML 2.0 SSO, Enterprise Admin UI/CLI, Live macOS GUI Acceptance & Launcher Quicklink Parity
+
+- **Track 1 (`a97768d` — `xcast-server`, `xcast-core`, `xcast-desktop`, `xcast-launcher`, `mobile/ios/`):**
+  - Added SP-initiated SAML 2.0 browser SSO & SP metadata (`015_enterprise_saml_states.sql`, `GET /v1/sso/{team}/saml/metadata`, `POST /v1/sso/{team}/saml/start`, `POST /v1/sso/{team}/acs` returning `303 See Other` with `InResponseTo` check when `RelayState` is present while preserving direct `200 OK` JSON when absent, and `POST /v1/sso/{team}/saml/exchange`).
+  - Wired SAML browser login across `xcast-core` (`login_with_saml_loopback`), `xcast-desktop` (`authorize_server_saml`, `login_with_saml`, `saml-login` GUI/CLI), `xcast-launcher` (`CloudDialogMode::SamlSso`, `Action::CloudSubmitSamlLogin`, `saml-login` CLI), and `mobile/ios/` (`startSAMLLogin`/`completeSAMLLogin`/`signInWithSAML` via `ASWebAuthenticationSession`), verified live against PG17 + mock SAML IdP in `r9-r10-r12-server-live.py` and `client-oidc-sync-live.py` (while keeping local features account-free and `xcast-core --no-default-features` unchanged).
+- **Track 2 (`6083ecd` — `xcast-core`, `xcast-desktop`, `xcast-launcher`, `xcast-server/src/store_web/app.js`):**
+  - Added full Enterprise Admin UI & CLI covering SSO config + SAML SP metadata, verified domains, SCIM tokens, policy/CIDRs, and audit log pruning across `xcast-core` (6 DTOs, 13 HTTP methods), `xcast-desktop` (`saas::enterprise` CLI, `saas_ui` views/forms, plus 93 localized `[zh-CN, zh-TW, ja]` entries bringing `crates/xcast-desktop/locales/messages.json` to 2,416 keys), `xcast-launcher` (`xcast:enterprise-admin` UI + `enterprise <TEAM_UUID>` CLI), and the localized web console (`enterprise` tab in `store_web/app.js` using strict DOM/`textContent` rendering without `innerHTML`).
+- **Track 3 (`d8ca66b` & `06c2b2d` — `scripts/acceptance/`):**
+  - Fixed foreground editor activation in `text-expansion-fixture.swift` / `text-expansion.py` (`15/15` cases passed on debug standalone `XCast.app`), verified live PG17 `sync-security-window.py` (`6/6` native controls passed with isolated Keychain service cleanup), verified `saas-ui-window.py --case all` (`PASS: native SaaS UI routes and OCR`), and fixed `performance-ax.swift` (`06c2b2d`) to settle hide focus transitions (`!kAXFrontmostAttribute`) and explicitly unhide (`kAXHiddenAttribute = false` + `running.unhide()`) before warm activation.
+- **Track 4 (`f4e2620` — `crates/xcast-launcher/src/{lib,main}.rs`):**
+  - Added cross-platform Quicklink local-path support (`~` expansion via `expand_quicklink_local_path`, Unix `/...`, Windows `C:\...`/`C:/...`), strict `validate_quicklink_target` and `validate_open_with` checks (rejecting NUL/control chars/`file://`/leading `-`), cross-platform `open_quicklink_with` (macOS `/usr/bin/open [-a app]`, Linux `gio launch`/direct spawn/`xdg-open`, Windows direct spawn/`shell_open`), and accurate UI disclosure text.
+- **Release Standalone Verification & Performance Budget:**
+  - Release standalone `target/release/bundle/XCast.app` (`--release --standalone --runtime-shaders`) passed `codesign --verify --deep --strict`, `scripts/acceptance/standalone-bundle.py` (`standalone copied bundle: signature, isolated extension and GUI process PASS`), and `scripts/acceptance/local-performance.py --gui --check-budget --binary target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop --build-profile release` (`budget_passed: true` over 20 samples / 40 searches / 60 warm activations on macOS 27.2.1 arm64 Apple M2 Max): cold startup p95 `402.11 ms` (budget `1500.0 ms`), warm activation p95 `39.14 ms` (budget `250.0 ms`), AX search p95 `166.74 ms` (budget `250.0 ms`), peak RSS `160,544 KiB` (`156.78 MiB`, budget `512.0 MiB`).
+  - Release SHA-256 digests (`shasum -a 256`):
+    - `27bc81af84c494d970d5f44d62f610eee58821c79b6fd44ebe7059d6bad3373a  target/release/bundle/XCast.app/Contents/MacOS/xcast-desktop`
+    - `b4141dc13a7d6191d64c8c6d869e4ec316ae951341f07ddb0ef3584c0b52bc15  target/release/xcast-launcher`
+    - `32e261ef4039b4ef95608e3cc8d1402e091abc6dbc542be8dc78abdbb12e5ba2  target/release/xcast-server`
+- **Untrusted Process Boundary & Held Release Gates:**
+  - Extension workers, local scripts, and MCP servers remain untrusted processes bounded by explicit stdio/HTTP transports and Node `--permission` controls; local features remain 100% usable without an account; `Cargo.toml` and `Cargo.lock` remain unchanged (`8a45979`); release tag `0.1.0` remains withheld; external blockers remain GitHub Actions billing/quota limits, Developer ID / Apple Team ID / Authenticode signing, optional Xcode `MetalToolchain`, physical Windows/Linux/iOS hardware, and live external IdP/SCIM fleet verification.
+
 ### 2026-12-03 — Track 1–4 Engineering Parity: Launcher Cloud UI/Audio, iOS Rotation/AI-MCP, SAML XML-DSig/SCIM Bulk & GUI Acceptance Hardening
 
 - **Track 1 (`71ec018` — `xcast-launcher`, `xcast-core`, `xcast-desktop/locales/messages.json`):**
