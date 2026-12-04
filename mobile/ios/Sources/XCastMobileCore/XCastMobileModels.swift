@@ -150,6 +150,78 @@ public struct MobileAIProjectSummary: Sendable, Codable, Equatable, Identifiable
     }
 }
 
+public struct MobileAICommandSummary: Sendable, Codable, Equatable, Identifiable {
+    public var id: String
+    public var title: String
+    public var prompt: String
+    public var model: String?
+    public var updatedAtUnix: Int64
+
+    public init(
+        id: String,
+        title: String,
+        prompt: String,
+        model: String? = nil,
+        updatedAtUnix: Int64 = Int64(Date().timeIntervalSince1970)
+    ) {
+        self.id = id
+        self.title = title
+        self.prompt = prompt
+        self.model = model
+        self.updatedAtUnix = updatedAtUnix
+    }
+}
+
+public struct MobileSessionInfo: Sendable, Codable, Equatable, Identifiable {
+    public var id: String
+    public var deviceName: String
+    public var createdAt: String
+    public var lastUsedAt: String?
+    public var expiresAt: String
+    public var revokedAt: String?
+    public var current: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case deviceName = "device_name"
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+        case expiresAt = "expires_at"
+        case revokedAt = "revoked_at"
+        case current
+    }
+
+    public init(
+        id: String,
+        deviceName: String,
+        createdAt: String,
+        lastUsedAt: String? = nil,
+        expiresAt: String,
+        revokedAt: String? = nil,
+        current: Bool
+    ) {
+        self.id = id
+        self.deviceName = deviceName
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+        self.expiresAt = expiresAt
+        self.revokedAt = revokedAt
+        self.current = current
+    }
+}
+
+public struct MobileRotationResult: Sendable, Equatable {
+    public let newKeyID: String
+    public let recoveryKey: String
+    public let reencryptedCount: Int
+
+    public init(newKeyID: String, recoveryKey: String, reencryptedCount: Int) {
+        self.newKeyID = newKeyID
+        self.recoveryKey = recoveryKey
+        self.reencryptedCount = reencryptedCount
+    }
+}
+
 public enum XCastMobileValidationError: Error, Sendable, Equatable {
     case invalidMCPTransport(String)
     case invalidMCPName
@@ -213,6 +285,7 @@ public struct XCastMobileState: Sendable, Codable, Equatable {
     public var aiChats: [MobileAIChatSummary]
     public var aiAgents: [MobileAIAgentSummary]
     public var aiProjects: [MobileAIProjectSummary]
+    public var aiCommands: [MobileAICommandSummary]
 
     public init(
         entries: [XCastEntry] = [],
@@ -220,7 +293,8 @@ public struct XCastMobileState: Sendable, Codable, Equatable {
         remoteMCPs: [MobileRemoteMcpConfig] = [],
         aiChats: [MobileAIChatSummary] = [],
         aiAgents: [MobileAIAgentSummary] = [],
-        aiProjects: [MobileAIProjectSummary] = []
+        aiProjects: [MobileAIProjectSummary] = [],
+        aiCommands: [MobileAICommandSummary] = []
     ) {
         self.entries = entries
         self.homeConfig = homeConfig
@@ -228,6 +302,22 @@ public struct XCastMobileState: Sendable, Codable, Equatable {
         self.aiChats = aiChats
         self.aiAgents = aiAgents
         self.aiProjects = aiProjects
+        self.aiCommands = aiCommands
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case entries, homeConfig, remoteMCPs, aiChats, aiAgents, aiProjects, aiCommands
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.entries = try c.decodeIfPresent([XCastEntry].self, forKey: .entries) ?? []
+        self.homeConfig = try c.decodeIfPresent(MobileHomeConfig.self, forKey: .homeConfig) ?? MobileHomeConfig()
+        self.remoteMCPs = try c.decodeIfPresent([MobileRemoteMcpConfig].self, forKey: .remoteMCPs) ?? []
+        self.aiChats = try c.decodeIfPresent([MobileAIChatSummary].self, forKey: .aiChats) ?? []
+        self.aiAgents = try c.decodeIfPresent([MobileAIAgentSummary].self, forKey: .aiAgents) ?? []
+        self.aiProjects = try c.decodeIfPresent([MobileAIProjectSummary].self, forKey: .aiProjects) ?? []
+        self.aiCommands = try c.decodeIfPresent([MobileAICommandSummary].self, forKey: .aiCommands) ?? []
     }
 }
 
@@ -292,6 +382,76 @@ public final class XCastMobileStore: @unchecked Sendable {
         defer { lock.unlock() }
         var state = try readUnlocked()
         state.homeConfig = config
+        try writeUnlocked(state)
+    }
+
+    public func upsertAICommand(_ item: MobileAICommandSummary) throws {
+        try upsertElement(in: \.aiCommands, item: item)
+    }
+
+    public func deleteAICommand(id: String) throws {
+        try deleteElement(in: \.aiCommands, id: id)
+    }
+
+    public func upsertAIAgent(_ item: MobileAIAgentSummary) throws {
+        try upsertElement(in: \.aiAgents, item: item)
+    }
+
+    public func deleteAIAgent(id: String) throws {
+        try deleteElement(in: \.aiAgents, id: id)
+    }
+
+    public func upsertAIProject(_ item: MobileAIProjectSummary) throws {
+        try upsertElement(in: \.aiProjects, item: item)
+    }
+
+    public func deleteAIProject(id: String) throws {
+        try deleteElement(in: \.aiProjects, id: id)
+    }
+
+    public func upsertRemoteMCP(_ item: MobileRemoteMcpConfig) throws {
+        try upsertElement(in: \.remoteMCPs, item: item)
+    }
+
+    public func deleteRemoteMCP(name: String) throws {
+        try deleteElement(in: \.remoteMCPs, id: name)
+    }
+
+    public func appendAIChatSummary(_ item: MobileAIChatSummary, maxCount: Int = 50) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var state = try readUnlocked()
+        state.aiChats.removeAll(where: { $0.id == item.id })
+        state.aiChats.insert(item, at: 0)
+        if state.aiChats.count > max(1, maxCount) {
+            state.aiChats = Array(state.aiChats.prefix(max(1, maxCount)))
+        }
+        try writeUnlocked(state)
+    }
+
+    private func upsertElement<T: Identifiable>(
+        in keyPath: WritableKeyPath<XCastMobileState, [T]>,
+        item: T
+    ) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var state = try readUnlocked()
+        if let idx = state[keyPath: keyPath].firstIndex(where: { $0.id == item.id }) {
+            state[keyPath: keyPath][idx] = item
+        } else {
+            state[keyPath: keyPath].append(item)
+        }
+        try writeUnlocked(state)
+    }
+
+    private func deleteElement<T: Identifiable>(
+        in keyPath: WritableKeyPath<XCastMobileState, [T]>,
+        id: T.ID
+    ) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var state = try readUnlocked()
+        state[keyPath: keyPath].removeAll(where: { $0.id == id })
         try writeUnlocked(state)
     }
 

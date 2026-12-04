@@ -70,6 +70,7 @@ public struct MobileCloudSyncConfig: Sendable, Codable, Equatable {
     public var syncedRevisions: [String: Int64]
     public var syncedHashes: [String: String]
     public var syncEnabled: Bool
+    public var enabledExtendedCollections: Set<String>
 
     public init(
         serverURL: String = "",
@@ -79,7 +80,8 @@ public struct MobileCloudSyncConfig: Sendable, Codable, Equatable {
         cursors: [String: Int64] = [:],
         syncedRevisions: [String: Int64] = [:],
         syncedHashes: [String: String] = [:],
-        syncEnabled: Bool = false
+        syncEnabled: Bool = false,
+        enabledExtendedCollections: Set<String> = []
     ) {
         self.serverURL = serverURL
         self.teamID = teamID
@@ -89,6 +91,24 @@ public struct MobileCloudSyncConfig: Sendable, Codable, Equatable {
         self.syncedRevisions = syncedRevisions
         self.syncedHashes = syncedHashes
         self.syncEnabled = syncEnabled
+        self.enabledExtendedCollections = enabledExtendedCollections
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case serverURL, teamID, accountID, pinnedKeyID, cursors, syncedRevisions, syncedHashes, syncEnabled, enabledExtendedCollections
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.serverURL = try c.decodeIfPresent(String.self, forKey: .serverURL) ?? ""
+        self.teamID = try c.decodeIfPresent(String.self, forKey: .teamID) ?? ""
+        self.accountID = try c.decodeIfPresent(String.self, forKey: .accountID) ?? ""
+        self.pinnedKeyID = try c.decodeIfPresent(String.self, forKey: .pinnedKeyID)
+        self.cursors = try c.decodeIfPresent([String: Int64].self, forKey: .cursors) ?? [:]
+        self.syncedRevisions = try c.decodeIfPresent([String: Int64].self, forKey: .syncedRevisions) ?? [:]
+        self.syncedHashes = try c.decodeIfPresent([String: String].self, forKey: .syncedHashes) ?? [:]
+        self.syncEnabled = try c.decodeIfPresent(Bool.self, forKey: .syncEnabled) ?? false
+        self.enabledExtendedCollections = try c.decodeIfPresent(Set<String>.self, forKey: .enabledExtendedCollections) ?? []
     }
 }
 
@@ -269,12 +289,42 @@ private struct EnableEncryptionSnapshotItemDTO: Codable {
     let deleted: Bool
 }
 
+private struct RotateEncryptionRequestDTO: Codable {
+    let old_key_id: String
+    let new_key_id: String
+    let verifier: XCastSyncEnvelope
+    let items: [EnableEncryptionSnapshotItemDTO]
+}
+
 public actor XCastSyncClient {
     private static let syncedCollections: [(collection: String, kind: XCastEntryKind)] = [
         ("quicklinks", .quicklink),
         ("snippets", .snippet),
         ("notes", .note),
     ]
+    public static let extendedSyncCollections: [String] = [
+        "ai_commands",
+        "ai_agents",
+        "ai_projects",
+        "mcp_configs",
+    ]
+    // Must stay synchronized with Rust `sync_config::SYNC_COLLECTIONS` so key rotation re-encrypts every server collection.
+    private static let allServerCollections: [String] = [
+        "settings",
+        "quicklinks",
+        "snippets",
+        "notes",
+        "note_assets",
+        "ai_commands",
+        "ai_agents",
+        "ai_projects",
+        "ai_chats",
+        "mcp_configs",
+        "themes",
+        "window_layouts",
+        "dictation_styles",
+    ]
+    private static let maxRotationPayloadBytes = 64 * 1024 * 1024
     private static let sessionAccount = "cloud-session"
 
     private let store: XCastMobileStore
@@ -549,8 +599,7 @@ public actor XCastSyncClient {
         let verified: Bool
         if let keyID = enc.key_id,
            let verifier = enc.verifier,
-           let key = try loadKey(scope: scope),
-           key.keyID == keyID {
+           let key = try loadOrRecoverKey(scope: scope, expectedKeyID: keyID, accountID: accountID, verifier: verifier) {
             verified = (try? key.verify(account: accountID, verifier: verifier)) != nil
         } else {
             verified = false
@@ -558,9 +607,228 @@ public actor XCastSyncClient {
         return MobileEncryptionStatus(enabled: enc.key_id != nil, keyID: enc.key_id, keyVerified: verified)
     }
 
+    public func setExtendedCollectionEnabled(_ collection: String, enabled: Bool) throws {
+        guard Self.extendedSyncCollections.contains(collection) else {
+            throw XCastSyncClientError.invalidPayload("Unsupported extended collection: \(collection)")
+        }
+        var config = try loadConfig()
+        if enabled {
+            config.enabledExtendedCollections.insert(collection)
+        } else {
+            config.enabledExtendedCollections.remove(collection)
+        }
+        try saveConfig(config)
+    }
+
+    public func rotateRecoveryKey() async throws -> MobileRotationResult {
+        let (base, token) = try requireSession()
+        _ = try await refreshAndEnforcePolicy(base: base, token: token)
+        let accountID = try await fetchAccountID(base: base, token: token)
+        let enc = try await fetchEncryptionConfig(base: base, token: token)
+        var config = try loadConfig()
+
+        guard let oldKeyID = enc.key_id, let oldVerifier = enc.verifier else {
+            throw XCastSyncClientError.encryptionRequired
+        }
+        if let pinned = config.pinnedKeyID, pinned != oldKeyID {
+            throw XCastSyncClientError.encryptionKeyMismatch
+        }
+        let scope = "\(base.absoluteString)\n\(accountID)"
+        guard let oldKey = try loadOrRecoverKey(
+            scope: scope,
+            expectedKeyID: oldKeyID,
+            accountID: accountID,
+            verifier: oldVerifier
+        ) else {
+            throw XCastSyncClientError.recoveryKeyMissing
+        }
+        try oldKey.verify(account: accountID, verifier: oldVerifier)
+
+        let newKey = try XCastSyncKey.generate()
+        try saveKey(newKey, scope: scope, pending: true)
+
+        var snapshot: [EnableEncryptionSnapshotItemDTO] = []
+        for collection in Self.allServerCollections {
+            var cursor: Int64 = 0
+            while true {
+                let (data, status) = try await requestJSON(
+                    base: base,
+                    path: "/v1/sync/\(collection)?after=\(cursor)",
+                    method: "GET",
+                    token: token
+                )
+                guard status == 200 else {
+                    throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Rotation pull failed")
+                }
+                let page = try JSONDecoder().decode(ChangesDTO.self, from: data)
+                for item in page.items {
+                    guard item.revision > cursor else {
+                        throw XCastSyncClientError.invalidPayload("Invalid sync revision sequence")
+                    }
+                    guard let envelope = item.payload else {
+                        throw XCastSyncClientError.invalidPayload("Missing encrypted payload")
+                    }
+                    let plainData = try oldKey.open(
+                        account: accountID,
+                        collection: collection,
+                        itemID: item.item_id,
+                        deleted: item.deleted,
+                        envelope: envelope
+                    )
+                    let wrapper = try parseJSONObject(plainData)
+                    guard let localID = wrapper["id"] as? String, !localID.isEmpty else {
+                        throw XCastSyncClientError.invalidPayload("Encrypted identity missing")
+                    }
+                    guard try oldKey.remoteID(account: accountID, collection: collection, localID: localID) == item.item_id else {
+                        throw XCastSyncClientError.invalidPayload("Encrypted identity mismatch")
+                    }
+                    let newRemoteID = try newKey.remoteID(account: accountID, collection: collection, localID: localID)
+                    let newEnvelope = try newKey.seal(
+                        account: accountID,
+                        collection: collection,
+                        itemID: newRemoteID,
+                        deleted: item.deleted,
+                        plaintext: plainData
+                    )
+                    cursor = item.revision
+                    snapshot.append(EnableEncryptionSnapshotItemDTO(
+                        collection: collection,
+                        item_id: item.item_id,
+                        expected_revision: item.revision,
+                        encrypted_id: newRemoteID,
+                        payload: newEnvelope,
+                        deleted: item.deleted
+                    ))
+                }
+                if page.items.count < 500 {
+                    break
+                }
+            }
+        }
+
+        let newVerifier = try newKey.makeVerifier(account: accountID)
+        let reqDTO = RotateEncryptionRequestDTO(
+            old_key_id: oldKeyID,
+            new_key_id: newKey.keyID,
+            verifier: newVerifier,
+            items: snapshot
+        )
+        let encoded = try JSONEncoder().encode(reqDTO)
+        guard encoded.count <= Self.maxRotationPayloadBytes else {
+            throw XCastSyncClientError.invalidPayload("Rotation snapshot exceeds 64 MiB limit")
+        }
+        let (respData, respStatus) = try await sendRequest(
+            base: base,
+            path: "/v1/sync-encryption/rotate",
+            method: "POST",
+            token: token,
+            bodyData: encoded
+        )
+        guard respStatus == 204 || respStatus == 200 else {
+            throw XCastSyncClientError.serverError(respStatus, errorMessage(from: respData) ?? "Key rotation failed")
+        }
+
+        try saveKey(newKey, scope: scope, pending: false)
+        try? secrets.deleteSecret(account: keyAccount(scope: scope, pending: true))
+        config.pinnedKeyID = newKey.keyID
+        config.accountID = accountID
+        config.cursors = [:]
+        config.syncedRevisions = [:]
+        config.syncedHashes = [:]
+        try saveConfig(config)
+        return MobileRotationResult(
+            newKeyID: newKey.keyID,
+            recoveryKey: newKey.exportBase64(),
+            reencryptedCount: snapshot.count
+        )
+    }
+
+    public func wipeCloudSync() async throws {
+        let (base, token) = try requireSession()
+        let accountID = try await fetchAccountID(base: base, token: token)
+        let scope = "\(base.absoluteString)\n\(accountID)"
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/sync",
+            method: "DELETE",
+            token: token
+        )
+        guard status == 204 || status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Cloud wipe failed")
+        }
+        try? secrets.deleteSecret(account: keyAccount(scope: scope, pending: false))
+        try? secrets.deleteSecret(account: keyAccount(scope: scope, pending: true))
+        var config = try loadConfig()
+        config.pinnedKeyID = nil
+        config.cursors = [:]
+        config.syncedRevisions = [:]
+        config.syncedHashes = [:]
+        config.syncEnabled = false
+        try saveConfig(config)
+    }
+
+    public func listSessions() async throws -> [MobileSessionInfo] {
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/sessions",
+            method: "GET",
+            token: token
+        )
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to list device sessions")
+        }
+        return try JSONDecoder().decode([MobileSessionInfo].self, from: data)
+    }
+
+    public func renameCurrentSession(_ deviceName: String) async throws {
+        let clean = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, clean.count <= 100 else {
+            throw XCastSyncClientError.invalidPayload("Device name must be 1..=100 characters")
+        }
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/sessions/current",
+            method: "PATCH",
+            token: token,
+            bodyObject: ["device_name": clean]
+        )
+        guard status == 204 || status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to rename session")
+        }
+    }
+
+    public func revokeSession(id: String) async throws {
+        let cleanID = try normalizedUUID(id, label: "Session ID")
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/sessions/\(cleanID)",
+            method: "DELETE",
+            token: token
+        )
+        guard status == 204 || status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to revoke session")
+        }
+    }
+
+    public func revokeOtherSessions() async throws {
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/sessions/others",
+            method: "DELETE",
+            token: token
+        )
+        guard status == 204 || status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to revoke other sessions")
+        }
+    }
+
     public func syncNow() async throws -> MobileSyncReport {
         let (base, token) = try requireSession()
-        try await refreshAndEnforcePolicy(base: base, token: token)
+        let allowedPolicyCats = try await refreshAndEnforcePolicy(base: base, token: token)
         let accountID = try await fetchAccountID(base: base, token: token)
         let enc = try await fetchEncryptionConfig(base: base, token: token)
         var config = try loadConfig()
@@ -576,7 +844,12 @@ public actor XCastSyncClient {
         }
         let scope = "\(base.absoluteString)\n\(accountID)"
         guard let verifier = enc.verifier,
-              let key = try loadKey(scope: scope),
+              let key = try loadOrRecoverKey(
+                scope: scope,
+                expectedKeyID: expectedKeyID,
+                accountID: accountID,
+                verifier: verifier
+              ),
               key.keyID == expectedKeyID else {
             throw XCastSyncClientError.recoveryKeyMissing
         }
@@ -700,6 +973,26 @@ public actor XCastSyncClient {
             }
         }
 
+        // Sync opt-in extended collections when enabled and permitted by enterprise policy.
+        for extCol in Self.extendedSyncCollections where config.enabledExtendedCollections.contains(extCol) {
+            if let allowedPolicyCats, !allowedPolicyCats.isEmpty, !allowedPolicyCats.contains(extCol) {
+                throw XCastSyncClientError.enterprisePolicyBlocked(
+                    "Sync category '\(extCol)' is disabled by organization policy."
+                )
+            }
+            let (dl, ul) = try await syncExtendedCollection(
+                collection: extCol,
+                base: base,
+                token: token,
+                accountID: accountID,
+                key: key,
+                config: &config
+            )
+            downloadedCount += dl
+            uploadedCount += ul
+            appliedCollections.append(extCol)
+        }
+
         _ = try? store.refreshWidgetSnapshot(maxItems: 8)
         try saveConfig(config)
         return MobileSyncReport(downloaded: downloadedCount, uploaded: uploadedCount, collections: appliedCollections)
@@ -709,7 +1002,7 @@ public actor XCastSyncClient {
 
     private func finalizeLogin(base: URL, token: String, teamID: String?) async throws {
         do {
-            try await refreshAndEnforcePolicy(base: base, token: token)
+            _ = try await refreshAndEnforcePolicy(base: base, token: token)
         } catch {
             _ = try? await requestJSON(base: base, path: "/v1/tokens/current", method: "DELETE", token: token)
             throw error
@@ -724,7 +1017,8 @@ public actor XCastSyncClient {
         try saveConfig(config)
     }
 
-    private func refreshAndEnforcePolicy(base: URL, token: String) async throws {
+    @discardableResult
+    private func refreshAndEnforcePolicy(base: URL, token: String) async throws -> Set<String>? {
         let (data, status) = try await requestJSON(base: base, path: "/v1/enterprise/policy", method: "GET", token: token)
         guard status == 200 else {
             throw XCastSyncClientError.enterprisePolicyBlocked(errorMessage(from: data) ?? "Organization policy blocked access (HTTP \(status))")
@@ -739,8 +1033,10 @@ public actor XCastSyncClient {
             #else
             try data.write(to: policyURL, options: [.atomic])
             #endif
+            return env.policy?.allowed_sync_categories.map(Set.init)
         } else {
             try? FileManager.default.removeItem(at: policyURL)
+            return nil
         }
     }
 
@@ -788,21 +1084,274 @@ public actor XCastSyncClient {
         return try JSONDecoder().decode(EncryptionConfigDTO.self, from: data)
     }
 
-    private func saveKey(_ key: XCastSyncKey, scope: String) throws {
-        try secrets.saveSecret(Data(key.exportBase64().utf8), account: keyAccount(scope: scope))
+    private func saveKey(_ key: XCastSyncKey, scope: String, pending: Bool = false) throws {
+        try secrets.saveSecret(Data(key.exportBase64().utf8), account: keyAccount(scope: scope, pending: pending))
     }
 
-    private func loadKey(scope: String) throws -> XCastSyncKey? {
-        guard let data = try secrets.loadSecret(account: keyAccount(scope: scope)),
+    private func loadKey(scope: String, pending: Bool = false) throws -> XCastSyncKey? {
+        guard let data = try secrets.loadSecret(account: keyAccount(scope: scope, pending: pending)),
               let text = String(data: data, encoding: .utf8) else {
             return nil
         }
         return try XCastSyncKey.parse(base64Encoded: text)
     }
 
-    private func keyAccount(scope: String) -> String {
+    private func loadOrRecoverKey(
+        scope: String,
+        expectedKeyID: String,
+        accountID: String,
+        verifier: XCastSyncEnvelope
+    ) throws -> XCastSyncKey? {
+        if let key = try loadKey(scope: scope, pending: false), key.keyID == expectedKeyID {
+            return key
+        }
+        if let pendingKey = try loadKey(scope: scope, pending: true), pendingKey.keyID == expectedKeyID {
+            try pendingKey.verify(account: accountID, verifier: verifier)
+            try saveKey(pendingKey, scope: scope, pending: false)
+            try? secrets.deleteSecret(account: keyAccount(scope: scope, pending: true))
+            return pendingKey
+        }
+        return try loadKey(scope: scope, pending: false)
+    }
+
+    private func keyAccount(scope: String, pending: Bool = false) -> String {
         let digest = Data(SHA256.hash(data: Data(scope.utf8))).map { String(format: "%02x", $0) }.joined()
-        return "private-sync-key:\(digest)"
+        return pending ? "private-sync-key-pending:\(digest)" : "private-sync-key:\(digest)"
+    }
+
+    private func syncExtendedCollection(
+        collection: String,
+        base: URL,
+        token: String,
+        accountID: String,
+        key: XCastSyncKey,
+        config: inout MobileCloudSyncConfig
+    ) async throws -> (Int, Int) {
+        var cursor = config.cursors[collection] ?? 0
+        var downloaded = 0
+        var uploaded = 0
+
+        var pulled: [(localID: String, payload: [String: Any]?, rev: Int64)] = []
+        while true {
+            let (data, status) = try await requestJSON(
+                base: base,
+                path: "/v1/sync/\(collection)?after=\(cursor)",
+                method: "GET",
+                token: token
+            )
+            guard status == 200 else {
+                throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Extended sync pull failed")
+            }
+            let page = try JSONDecoder().decode(ChangesDTO.self, from: data)
+            for item in page.items {
+                guard item.revision > cursor else {
+                    throw XCastSyncClientError.invalidPayload("Invalid sync revision sequence")
+                }
+                guard let envelope = item.payload else {
+                    throw XCastSyncClientError.invalidPayload("Missing encrypted payload")
+                }
+                let plain = try key.open(
+                    account: accountID,
+                    collection: collection,
+                    itemID: item.item_id,
+                    deleted: item.deleted,
+                    envelope: envelope
+                )
+                let wrapper = try parseJSONObject(plain)
+                guard let localID = wrapper["id"] as? String, !localID.isEmpty else {
+                    throw XCastSyncClientError.invalidPayload("Encrypted identity missing")
+                }
+                guard try key.remoteID(account: accountID, collection: collection, localID: localID) == item.item_id else {
+                    throw XCastSyncClientError.invalidPayload("Encrypted identity mismatch")
+                }
+                if item.deleted {
+                    pulled.append((localID, nil, item.revision))
+                } else {
+                    guard let obj = wrapper["payload"] as? [String: Any] else {
+                        throw XCastSyncClientError.invalidPayload("Missing extended document payload")
+                    }
+                    pulled.append((localID, obj, item.revision))
+                }
+                cursor = item.revision
+            }
+            if page.items.count < 500 {
+                break
+            }
+        }
+
+        for rec in pulled {
+            let trackKey = "\(collection)/\(rec.localID)"
+            if let obj = rec.payload {
+                if let hash = try applyExtendedRemote(collection: collection, localID: rec.localID, payload: obj) {
+                    config.syncedHashes[trackKey] = hash
+                    config.syncedRevisions[trackKey] = rec.rev
+                    downloaded += 1
+                }
+            } else {
+                try deleteExtendedLocal(collection: collection, localID: rec.localID)
+                config.syncedHashes.removeValue(forKey: trackKey)
+                config.syncedRevisions.removeValue(forKey: trackKey)
+                downloaded += 1
+            }
+        }
+        config.cursors[collection] = cursor
+
+        let localWire = try collectExtendedLocalWireItems(collection: collection)
+        for (localID, wireObj, hash) in localWire {
+            let trackKey = "\(collection)/\(localID)"
+            if config.syncedHashes[trackKey] == hash {
+                continue
+            }
+            let expectedRev = config.syncedRevisions[trackKey]
+            let remoteID = try key.remoteID(account: accountID, collection: collection, localID: localID)
+            let plainData = try JSONSerialization.data(withJSONObject: ["id": localID, "payload": wireObj])
+            let envelope = try key.seal(
+                account: accountID,
+                collection: collection,
+                itemID: remoteID,
+                deleted: false,
+                plaintext: plainData
+            )
+            let putBody = PutItemRequestDTO(payload: envelope, deleted: false, expected_revision: expectedRev)
+            let (data, status) = try await requestEncodable(
+                base: base,
+                path: "/v1/sync/\(collection)/\(remoteID)",
+                method: "PUT",
+                token: token,
+                body: putBody
+            )
+            guard status == 200 else {
+                throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Extended sync upload failed")
+            }
+            let ack = try JSONDecoder().decode(RemoteItemDTO.self, from: data)
+            config.syncedHashes[trackKey] = hash
+            config.syncedRevisions[trackKey] = ack.revision
+            uploaded += 1
+        }
+        return (downloaded, uploaded)
+    }
+
+    private func applyExtendedRemote(collection: String, localID: String, payload: [String: Any]) throws -> String? {
+        switch collection {
+        case "ai_commands":
+            guard let title = payload["title"] as? String,
+                  let prompt = payload["prompt"] as? String else {
+                return nil
+            }
+            let model = payload["model_override"] as? String
+            let updated = (payload["updated_at_unix"] as? NSNumber)?.int64Value ?? Int64(Date().timeIntervalSince1970)
+            let cmd = MobileAICommandSummary(id: localID, title: title, prompt: prompt, model: model, updatedAtUnix: updated)
+            try store.upsertAICommand(cmd)
+            return try canonicalJSONHash(["id": localID, "title": title, "prompt": prompt, "model_override": model as Any])
+        case "ai_agents":
+            guard let name = payload["name"] as? String else { return nil }
+            let desc = (payload["description"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+                ?? (payload["instructions"] as? String ?? "")
+            let agent = MobileAIAgentSummary(id: localID, name: name, description: desc)
+            try store.upsertAIAgent(agent)
+            return try canonicalJSONHash(["id": localID, "name": name, "description": desc])
+        case "ai_projects":
+            guard let name = payload["name"] as? String else { return nil }
+            let instructions = payload["instructions"] as? String ?? ""
+            let proj = MobileAIProjectSummary(id: localID, name: name, instructions: instructions)
+            try store.upsertAIProject(proj)
+            return try canonicalJSONHash(["id": localID, "name": name, "instructions": instructions])
+        case "mcp_configs":
+            let transport = (payload["transport"] as? String)?.lowercased() ?? ""
+            if transport == "stdio" {
+                // Desktop stdio MCP servers do not run on iOS; skip gracefully without failing sync.
+                return nil
+            }
+            let name = (payload["name"] as? String) ?? localID
+            guard let rawURL = payload["url"] as? String,
+                  let mcp = try? store.validateRemoteMCP(
+                      transport: transport.isEmpty ? "streamable_http" : transport,
+                      name: name,
+                      urlString: rawURL,
+                      description: payload["description"] as? String ?? ""
+                  ) else {
+                return nil
+            }
+            try store.upsertRemoteMCP(mcp)
+            return try canonicalJSONHash(["name": mcp.name, "transport": "streamable_http", "url": mcp.url, "description": mcp.description])
+        default:
+            return nil
+        }
+    }
+
+    private func deleteExtendedLocal(collection: String, localID: String) throws {
+        switch collection {
+        case "ai_commands": try store.deleteAICommand(id: localID)
+        case "ai_agents": try store.deleteAIAgent(id: localID)
+        case "ai_projects": try store.deleteAIProject(id: localID)
+        case "mcp_configs": try store.deleteRemoteMCP(name: localID)
+        default: break
+        }
+    }
+
+    private func collectExtendedLocalWireItems(collection: String) throws -> [(String, [String: Any], String)] {
+        let state = try store.loadState()
+        switch collection {
+        case "ai_commands":
+            return try state.aiCommands.map { cmd in
+                var wire: [String: Any] = [
+                    "id": cmd.id,
+                    "title": cmd.title,
+                    "subtitle": "",
+                    "prompt": cmd.prompt,
+                    "builtin": false,
+                    "updated_at_unix": cmd.updatedAtUnix,
+                ]
+                if let m = cmd.model { wire["model_override"] = m }
+                let hash = try canonicalJSONHash(["id": cmd.id, "title": cmd.title, "prompt": cmd.prompt, "model_override": cmd.model as Any])
+                return (cmd.id, wire, hash)
+            }
+        case "ai_agents":
+            return try state.aiAgents.map { agent in
+                let wire: [String: Any] = [
+                    "id": agent.id,
+                    "name": agent.name,
+                    "description": agent.description,
+                    "instructions": agent.description,
+                    "builtin": false,
+                ]
+                let hash = try canonicalJSONHash(["id": agent.id, "name": agent.name, "description": agent.description])
+                return (agent.id, wire, hash)
+            }
+        case "ai_projects":
+            return try state.aiProjects.map { proj in
+                let wire: [String: Any] = [
+                    "id": proj.id,
+                    "name": proj.name,
+                    "description": "",
+                    "instructions": proj.instructions,
+                ]
+                let hash = try canonicalJSONHash(["id": proj.id, "name": proj.name, "instructions": proj.instructions])
+                return (proj.id, wire, hash)
+            }
+        case "mcp_configs":
+            return try state.remoteMCPs.compactMap { mcp in
+                guard mcp.url.hasPrefix("https://") else { return nil }
+                // Omit any client headers/credentials matching Rust `sanitize_mcp_server_for_sync`.
+                let wire: [String: Any] = [
+                    "name": mcp.name,
+                    "transport": "streamable_http",
+                    "url": mcp.url,
+                    "headers": [String: String](),
+                    "description": mcp.description,
+                ]
+                let hash = try canonicalJSONHash(["name": mcp.name, "transport": "streamable_http", "url": mcp.url, "description": mcp.description])
+                return (mcp.name, wire, hash)
+            }
+        default:
+            return []
+        }
+    }
+
+    private func canonicalJSONHash(_ object: [String: Any]) throws -> String {
+        let filtered = object.filter { !($0.value is NSNull) }
+        let data = try JSONSerialization.data(withJSONObject: filtered, options: [.sortedKeys])
+        return Data(SHA256.hash(data: data)).map { String(format: "%02x", $0) }.joined()
     }
 
     private func pinKeyID(_ keyID: String) throws {

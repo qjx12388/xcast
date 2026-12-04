@@ -13,6 +13,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import http.server
 import importlib.util
 import json
 import os
@@ -40,6 +41,7 @@ PLAINTEXT_MARKERS = [
     "confidential-marker-note-A",
     "secret-marker-link-B",
     "device-b-marker-note-B",
+    "ios-interop-marker-body",
     "offline-after-rotate-marker-B",
 ]
 
@@ -476,6 +478,111 @@ def run_live(database_url_arg: str | None) -> None:
             f"Device A missing Device B note: {by_title_a}"
         )
 
+        # Live iOS XCastSyncClient (OIDC PKCE + E2EE) + MCP + AI interop against PG17 server.
+        if sys.platform == "darwin" and shutil.which("swift"):
+            class IosToolStub(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *_):
+                    pass
+
+                def do_GET(self):
+                    parsed = urllib.parse.urlparse(self.path)
+                    if parsed.path == "/authorize":
+                        full_auth_url = f"{idp.issuer}/authorize?{parsed.query}"
+                        code = idp.issue_code(
+                            full_auth_url,
+                            email="alice@corp.example",
+                            sub="sub-alice-e2ee",
+                            alg="RS256",
+                        )
+                        state = (urllib.parse.parse_qs(parsed.query).get("state") or [""])[0]
+                        loc = f"xcast://oauth?code={urllib.parse.quote(code)}&state={urllib.parse.quote(state)}"
+                        self.send_response(302)
+                        self.send_header("Location", loc)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    self.send_response(404)
+                    self.end_headers()
+
+                def do_POST(self):
+                    n = int(self.headers.get("Content-Length", "0"))
+                    req_obj = json.loads(self.rfile.read(n) or b"{}")
+                    if self.path == "/mcp":
+                        resp = {
+                            "jsonrpc": "2.0",
+                            "id": req_obj.get("id", 1),
+                            "result": {"tools": [{"name": "live_ping", "description": "Live PG17 fixture MCP"}]},
+                        }
+                    elif self.path == "/v1/chat/completions":
+                        resp = {"choices": [{"message": {"content": "live-ios-byok-pong"}}]}
+                    else:
+                        self.send_response(404)
+                        self.end_headers()
+                        return
+                    raw = json.dumps(resp).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+
+            ios_stub = http.server.ThreadingHTTPServer(("127.0.0.1", 0), IosToolStub)
+            threading.Thread(target=ios_stub.serve_forever, daemon=True).start()
+            try:
+                idp.redirect_uri = "xcast://oauth"
+                live.http_req(
+                    base_url,
+                    "PUT",
+                    f"/v1/teams/{team_id}/sso",
+                    {
+                        **sso_cfg_base,
+                        "oidc_authorization_endpoint": f"http://127.0.0.1:{ios_stub.server_port}/authorize",
+                        "oidc_redirect_uri": "xcast://oauth",
+                    },
+                    owner_tok,
+                    expected=204,
+                )
+                ios_env = {
+                    **os.environ,
+                    "XCAST_LIVE_SERVER_URL": base_url,
+                    "XCAST_LIVE_TEAM_ID": team_id,
+                    "XCAST_LIVE_RECOVERY_KEY": recovery_key,
+                    "XCAST_LIVE_MCP_URL": f"http://127.0.0.1:{ios_stub.server_port}/mcp",
+                    "XCAST_LIVE_AI_URL": f"http://127.0.0.1:{ios_stub.server_port}",
+                    "NO_PROXY": "127.0.0.1,localhost",
+                    "no_proxy": "127.0.0.1,localhost",
+                }
+                ios_res = subprocess.run(
+                    [
+                        "swift",
+                        "test",
+                        "--package-path",
+                        str(ROOT / "mobile/ios"),
+                        "--filter",
+                        "testLiveServerInteropWithDesktopAndLauncher",
+                    ],
+                    env=ios_env,
+                    text=True,
+                    capture_output=True,
+                    timeout=120,
+                )
+                assert ios_res.returncode == 0, (
+                    f"iOS live interop test failed:\n{ios_res.stdout}\n{ios_res.stderr}"
+                )
+            finally:
+                ios_stub.shutdown()
+                ios_stub.server_close()
+
+            run_cli([str(LAUNCHER), "sync"], env_b)
+            with sqlite3.connect(db_b) as conn:
+                rows_b_ios = {
+                    title: (kind, target)
+                    for kind, title, target in conn.execute("SELECT kind, title, target FROM entries").fetchall()
+                }
+            assert rows_b_ios.get("iOS Live Note") == ("note", "ios-interop-marker-body"), (
+                f"Device B launcher missing synced iOS Live Note: {rows_b_ios}"
+            )
+
         # Key rotation + offline edit + fail-closed pin mismatch -> rotated key import -> resumed sync
         run_cli([str(DESKTOP), "encryption", "rotate"], env_a)
         rotated_key = run_cli([str(DESKTOP), "encryption", "export"], env_a).stdout.strip()
@@ -529,7 +636,7 @@ def run_live(database_url_arg: str | None) -> None:
         run_cli([str(LAUNCHER), "encryption", "import"], env_b2, input_text=f"{rotated_key}\n")
         sync_b_rot = run_cli([str(LAUNCHER), "sync"], env_b2).stdout
         assert "Sync complete" in sync_b_rot, f"expected Device B post-rotation sync to succeed, got:\n{sync_b_rot}"
-        assert_postgres_e2ee(docker_id, db_url, db_name, expected_min_rows=6)
+        assert_postgres_e2ee(docker_id, db_url, db_name, expected_min_rows=7)
 
         run_cli([str(DESKTOP), "sync"], env_a)
         list_a_rot = json.loads(run_cli([str(DESKTOP), "list"], env_a).stdout)
@@ -586,7 +693,7 @@ def run_live(database_url_arg: str | None) -> None:
             f"local Device B entries were not preserved across wipe: {local_titles}"
         )
 
-        print("CLIENT_OIDC_SYNC_LIVE_OK items=6 rotated_and_wiped=1")
+        print("CLIENT_OIDC_SYNC_LIVE_OK items=7 ios_interop=1 rotated_and_wiped=1")
     finally:
         if server_proc is not None:
             server_proc.terminate()

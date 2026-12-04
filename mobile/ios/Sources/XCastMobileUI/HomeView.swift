@@ -11,11 +11,16 @@ public final class XCastMobileHomeViewModel: ObservableObject {
     @Published public var aiChats: [MobileAIChatSummary] = []
     @Published public var aiAgents: [MobileAIAgentSummary] = []
     @Published public var aiProjects: [MobileAIProjectSummary] = []
+    @Published public var aiCommands: [MobileAICommandSummary] = []
+    @Published public var discoveredMCPTools: [MobileMCPTool] = []
+    @Published public var aiToolsStatus: String = "Account-free BYOK AI & HTTPS Remote MCP"
     @Published public var selectedEntryID: String?
     @Published public var statusMessage: String = "Local data works without an account"
 
     public let capabilities = MobileCapabilityReport()
     public let syncClient: XCastSyncClient
+    private let aiClient = XCastMobileAIClient()
+    private let mcpClient = XCastRemoteMCPClient()
     private let store: XCastMobileStore
     private var activeHandoffStatus: String?
     private var preserveHandoffOnEmptyQuery = false
@@ -37,10 +42,62 @@ public final class XCastMobileHomeViewModel: ObservableObject {
             aiChats = state.aiChats
             aiAgents = state.aiAgents
             aiProjects = state.aiProjects
+            aiCommands = state.aiCommands
             entries = try store.search(query: query, limit: 50)
             statusMessage = activeHandoffStatus ?? "Offline ready · Local account-free mode"
         } catch {
             statusMessage = "Failed to load local store: \(error.localizedDescription)"
+        }
+    }
+
+    public func sendBYOKChat(
+        endpointURL: String,
+        apiKey: String?,
+        model: String,
+        prompt: String
+    ) async {
+        do {
+            let reply = try await aiClient.sendBYOKChat(
+                endpointURL: endpointURL,
+                apiKey: apiKey,
+                model: model,
+                prompt: prompt
+            )
+            let summary = MobileAIChatSummary(
+                id: "chat:\(UUID().uuidString.lowercased())",
+                title: String(prompt.prefix(64)),
+                preview: String(reply.prefix(160)),
+                updatedAtUnix: Int64(Date().timeIntervalSince1970)
+            )
+            try store.appendAIChatSummary(summary)
+            aiToolsStatus = reply
+            reload()
+        } catch {
+            aiToolsStatus = error.localizedDescription
+        }
+    }
+
+    public func addAndProbeRemoteMCP(
+        name: String,
+        urlString: String,
+        bearerToken: String?
+    ) async {
+        do {
+            let cfg = try store.validateRemoteMCP(
+                transport: "streamable_http",
+                name: name,
+                urlString: urlString
+            )
+            try store.upsertRemoteMCP(cfg)
+            let tools = try await mcpClient.listTools(
+                serverURL: cfg.url,
+                bearerToken: bearerToken
+            )
+            discoveredMCPTools = tools
+            aiToolsStatus = "Connected to \(cfg.name): \(tools.count) tool(s)"
+            reload()
+        } catch {
+            aiToolsStatus = error.localizedDescription
         }
     }
 
@@ -84,6 +141,7 @@ public struct XCastMobileHomeView: View {
     @ObservedObject private var viewModel: XCastMobileHomeViewModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var showingCloudSync = false
+    @State private var showingAITools = false
     @StateObject private var cloudSyncViewModel: CloudSyncSettingsViewModel
 
     public init(viewModel: XCastMobileHomeViewModel) {
@@ -114,6 +172,9 @@ public struct XCastMobileHomeView: View {
         }
         .sheet(isPresented: $showingCloudSync) {
             CloudSyncSettingsView(viewModel: cloudSyncViewModel)
+        }
+        .sheet(isPresented: $showingAITools) {
+            MobileAIToolsView(viewModel: viewModel)
         }
     }
 
@@ -158,12 +219,18 @@ public struct XCastMobileHomeView: View {
                 }
             }
 
-            if !viewModel.aiChats.isEmpty || !viewModel.aiAgents.isEmpty || !viewModel.aiProjects.isEmpty {
-                Section("AI Chats, Agents & Projects") {
+            if !viewModel.aiChats.isEmpty || !viewModel.aiAgents.isEmpty || !viewModel.aiProjects.isEmpty || !viewModel.aiCommands.isEmpty {
+                Section("AI Chats, Commands, Agents & Projects") {
                     ForEach(viewModel.aiChats) { chat in
                         VStack(alignment: .leading) {
                             Text(chat.title).font(.subheadline)
                             Text(chat.preview).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    ForEach(viewModel.aiCommands) { cmd in
+                        VStack(alignment: .leading) {
+                            Text("Command: \(cmd.title)").font(.subheadline)
+                            Text(cmd.prompt).font(.caption).foregroundStyle(.secondary)
                         }
                     }
                     ForEach(viewModel.aiAgents) { agent in
@@ -195,6 +262,15 @@ public struct XCastMobileHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    showingAITools = true
+                } label: {
+                    Image(systemName: "sparkles")
+                }
+                .accessibilityLabel("AI & Remote MCP")
+                .accessibilityIdentifier("xcast.aiToolsButton")
+            }
             ToolbarItem(placement: .automatic) {
                 Button {
                     showingCloudSync = true
@@ -240,6 +316,95 @@ public struct XCastMobileHomeView: View {
                     systemImage: "sparkles.rectangle.stack",
                     description: Text("Use ⌘F to search offline or configure E2EE Cloud Sync & HTTPS MCP in Settings.")
                 )
+            }
+        }
+    }
+}
+
+private struct MobileAIToolsView: View {
+    @ObservedObject var viewModel: XCastMobileHomeViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var endpointURL = "https://api.openai.com"
+    @State private var apiKey = ""
+    @State private var model = "gpt-4o-mini"
+    @State private var prompt = ""
+    @State private var mcpName = ""
+    @State private var mcpURL = ""
+    @State private var mcpToken = ""
+    @State private var busy = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Status") {
+                    Text(viewModel.aiToolsStatus)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("BYOK AI Chat (Account-Free)") {
+                    TextField("https://api.openai.com", text: $endpointURL)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        #endif
+                    SecureField("API Key (optional for local gateway)", text: $apiKey)
+                    TextField("Model", text: $model)
+                        .autocorrectionDisabled()
+                    TextField("Prompt", text: $prompt, axis: .vertical)
+                    Button("Send AI Prompt") {
+                        busy = true
+                        Task {
+                            await viewModel.sendBYOKChat(
+                                endpointURL: endpointURL,
+                                apiKey: apiKey.isEmpty ? nil : apiKey,
+                                model: model,
+                                prompt: prompt
+                            )
+                            busy = false
+                        }
+                    }
+                    .disabled(busy)
+                }
+
+                Section("Remote HTTPS MCP Server") {
+                    TextField("Server Name", text: $mcpName)
+                    TextField("https://mcp.example/sse", text: $mcpURL)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .keyboardType(.URL)
+                        #endif
+                    SecureField("Bearer Token (optional)", text: $mcpToken)
+                    Button("Save & List Tools") {
+                        busy = true
+                        Task {
+                            await viewModel.addAndProbeRemoteMCP(
+                                name: mcpName,
+                                urlString: mcpURL,
+                                bearerToken: mcpToken.isEmpty ? nil : mcpToken
+                            )
+                            busy = false
+                        }
+                    }
+                    .disabled(busy)
+
+                    ForEach(viewModel.discoveredMCPTools) { tool in
+                        VStack(alignment: .leading) {
+                            Text(tool.name).font(.subheadline)
+                            if !tool.description.isEmpty {
+                                Text(tool.description).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("AI & Remote MCP")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
             }
         }
     }

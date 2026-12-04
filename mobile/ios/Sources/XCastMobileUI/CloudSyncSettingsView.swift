@@ -21,6 +21,10 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
     @Published public var encryptionEnabled: Bool = false
     @Published public var keyVerified: Bool = false
     @Published public var keyID: String?
+    @Published public var sessions: [MobileSessionInfo] = []
+    @Published public var enabledExtendedCollections: Set<String> = []
+    @Published public var showRotateConfirm: Bool = false
+    @Published public var showWipeConfirm: Bool = false
     @Published public var statusText: String = "Local data works offline without an account."
     @Published public var busy: Bool = false
 
@@ -41,6 +45,7 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
             if !config.teamID.isEmpty {
                 teamIDInput = config.teamID
             }
+            enabledExtendedCollections = config.enabledExtendedCollections
             isSignedIn = try await client.hasSession()
             if isSignedIn {
                 let st = try await client.encryptionStatus()
@@ -51,6 +56,7 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
                 encryptionEnabled = false
                 keyVerified = false
                 keyID = nil
+                sessions = []
             }
         } catch {
             statusText = error.localizedDescription
@@ -176,6 +182,76 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
             statusText = error.localizedDescription
         }
     }
+
+    public func rotateRecoveryKey() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await client.rotateRecoveryKey()
+            exportedKeyOnce = result.recoveryKey
+            statusText = "Recovery key rotated (\(result.reencryptedCount) items re-encrypted). Back up the new key below."
+            await refresh()
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func wipeCloudSync() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.wipeCloudSync()
+            exportedKeyOnce = nil
+            statusText = "Cloud sync data wiped; local data on this device was preserved."
+            await refresh()
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func loadSessions() async {
+        busy = true
+        defer { busy = false }
+        do {
+            sessions = try await client.listSessions()
+            statusText = "Loaded \(sessions.count) device session(s)."
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func revokeSession(id: String) async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.revokeSession(id: id)
+            sessions = try await client.listSessions()
+            statusText = "Session revoked."
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func revokeOtherSessions() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await client.revokeOtherSessions()
+            sessions = try await client.listSessions()
+            statusText = "Revoked all other device sessions."
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func toggleExtendedCollection(_ collection: String, enabled: Bool) async {
+        do {
+            try await client.setExtendedCollectionEnabled(collection, enabled: enabled)
+            enabledExtendedCollections = try await client.loadConfig().enabledExtendedCollections
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
 }
 
 public struct CloudSyncSettingsView: View {
@@ -259,6 +335,16 @@ public struct CloudSyncSettingsView: View {
                                 Task { await viewModel.exportRecoveryKey() }
                             }
                             .disabled(viewModel.busy)
+
+                            Button("Rotate Recovery Key") {
+                                viewModel.showRotateConfirm = true
+                            }
+                            .disabled(viewModel.busy)
+
+                            Button("Wipe Cloud Sync Data", role: .destructive) {
+                                viewModel.showWipeConfirm = true
+                            }
+                            .disabled(viewModel.busy)
                         }
 
                         SecureField("Import Base64 Recovery Key", text: $viewModel.recoveryKeyInput)
@@ -293,9 +379,72 @@ public struct CloudSyncSettingsView: View {
                         }
                         .disabled(viewModel.busy)
                     }
+
+                    Section("Extended Sync Categories (Opt-In)") {
+                        ForEach(XCastSyncClient.extendedSyncCollections, id: \.self) { collection in
+                            Toggle(
+                                collection,
+                                isOn: Binding(
+                                    get: { viewModel.enabledExtendedCollections.contains(collection) },
+                                    set: { newValue in
+                                        Task { await viewModel.toggleExtendedCollection(collection, enabled: newValue) }
+                                    }
+                                )
+                            )
+                        }
+                    }
+
+                    Section("Device Sessions") {
+                        Button("Refresh Sessions") {
+                            Task { await viewModel.loadSessions() }
+                        }
+                        .disabled(viewModel.busy)
+
+                        ForEach(viewModel.sessions) { sess in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(sess.current ? "\(sess.deviceName) (This Device)" : sess.deviceName)
+                                        .font(.subheadline)
+                                    Text(sess.revokedAt != nil ? "Revoked" : "Expires: \(sess.expiresAt)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if !sess.current && sess.revokedAt == nil {
+                                    Button("Revoke", role: .destructive) {
+                                        Task { await viewModel.revokeSession(id: sess.id) }
+                                    }
+                                    .disabled(viewModel.busy)
+                                }
+                            }
+                        }
+
+                        if viewModel.sessions.contains(where: { !$0.current && $0.revokedAt == nil }) {
+                            Button("Revoke All Other Sessions", role: .destructive) {
+                                Task { await viewModel.revokeOtherSessions() }
+                            }
+                            .disabled(viewModel.busy)
+                        }
+                    }
                 }
             }
             .navigationTitle("Cloud Sync")
+            .alert("Rotate E2EE Recovery Key?", isPresented: $viewModel.showRotateConfirm) {
+                Button("Rotate Key", role: .destructive) {
+                    Task { await viewModel.rotateRecoveryKey() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("All synced collections will be re-encrypted with a new recovery key and other device sessions will require re-authentication.")
+            }
+            .alert("Wipe Cloud Sync Data?", isPresented: $viewModel.showWipeConfirm) {
+                Button("Wipe Cloud Data", role: .destructive) {
+                    Task { await viewModel.wipeCloudSync() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("Encrypted data on the cloud server will be deleted. Notes, snippets, and quicklinks on this device remain intact.")
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

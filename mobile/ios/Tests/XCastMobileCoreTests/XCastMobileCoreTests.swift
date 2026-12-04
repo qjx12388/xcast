@@ -334,6 +334,342 @@ final class XCastMobileCoreTests: XCTestCase {
         XCTAssertEqual(try storeB.search(query: "", limit: 20).count, 3)
     }
 
+    func testSyncRotationWipeSessionsExtendedCollectionsAndLiveClients() async throws {
+        actor LifecycleMockTransport: XCastHTTPTransport {
+            var accountID = "11111111-1111-1111-1111-111111111111"
+            var keyID: String?
+            var verifier: XCastSyncEnvelope?
+            var revisionSeq: Int64 = 0
+            var itemsByCollection: [String: [[String: Any]]] = [:]
+            var deviceNames: [String: String] = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa": "iPhone Test"]
+            var revokedIDs: Set<String> = []
+            var wipeCount = 0
+            var lastIdempotencyKey: String?
+
+            func seedRemoteSetting(key: XCastSyncKey) throws {
+                let raw = Data(#"{"id":"theme","payload":{"theme":"dark"}}"#.utf8)
+                let rid = try key.remoteID(account: accountID, collection: "settings", localID: "theme")
+                let env = try key.seal(account: accountID, collection: "settings", itemID: rid, deleted: false, plaintext: raw)
+                let envObj = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(env))
+                revisionSeq += 1
+                itemsByCollection["settings"] = [[
+                    "item_id": rid,
+                    "deleted": false,
+                    "revision": revisionSeq,
+                    "payload": envObj,
+                ]]
+            }
+
+            func getKeyID() -> String? { keyID }
+            func getWipeCount() -> Int { wipeCount }
+            func getLastIdempotencyKey() -> String? { lastIdempotencyKey }
+
+            func itemsDataFor(collection: String) throws -> Data {
+                try JSONSerialization.data(withJSONObject: itemsByCollection[collection] ?? [])
+            }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                guard let url = request.url else {
+                    throw XCastSyncClientError.invalidPayload("Missing URL")
+                }
+                let method = request.httpMethod ?? "GET"
+                let path = url.path
+                let bodyObj: [String: Any] = request.httpBody
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+
+                func reply(_ status: Int, _ json: Any, contentType: String = "application/json") -> (Data, HTTPURLResponse) {
+                    let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data("{}".utf8)
+                    let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": contentType])!
+                    return (data, resp)
+                }
+
+                if method == "POST", path == "/v1/login" {
+                    return reply(200, ["token": "tok-ios-1"])
+                }
+                if method == "GET", path == "/v1/enterprise/policy" {
+                    return reply(200, ["managed": false])
+                }
+                if method == "GET", path == "/v1/account" {
+                    return reply(200, ["id": accountID, "email": "ios@corp.example"])
+                }
+                if method == "GET", path == "/v1/sync-encryption" {
+                    var payload: [String: Any] = [:]
+                    if let keyID { payload["key_id"] = keyID }
+                    if let verifier, let vData = try? JSONEncoder().encode(verifier),
+                       let vObj = try? JSONSerialization.jsonObject(with: vData) {
+                        payload["verifier"] = vObj
+                    }
+                    return reply(200, payload)
+                }
+                if method == "PUT", path == "/v1/sync-encryption" {
+                    keyID = bodyObj["key_id"] as? String
+                    if let vObj = bodyObj["verifier"],
+                       let vData = try? JSONSerialization.data(withJSONObject: vObj),
+                       let decoded = try? JSONDecoder().decode(XCastSyncEnvelope.self, from: vData) {
+                        verifier = decoded
+                    }
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "POST", path == "/v1/sync-encryption/rotate" {
+                    guard keyID == (bodyObj["old_key_id"] as? String) else {
+                        return reply(409, ["error": "old_key_id mismatch"])
+                    }
+                    keyID = bodyObj["new_key_id"] as? String
+                    if let vObj = bodyObj["verifier"],
+                       let vData = try? JSONSerialization.data(withJSONObject: vObj),
+                       let decoded = try? JSONDecoder().decode(XCastSyncEnvelope.self, from: vData) {
+                        verifier = decoded
+                    }
+                    for item in (bodyObj["items"] as? [[String: Any]]) ?? [] {
+                        guard let col = item["collection"] as? String,
+                              let oldID = item["item_id"] as? String,
+                              let newID = item["encrypted_id"] as? String else { continue }
+                        revisionSeq += 1
+                        var list = itemsByCollection[col] ?? []
+                        list.removeAll(where: { ($0["item_id"] as? String) == oldID })
+                        list.append([
+                            "item_id": newID,
+                            "deleted": (item["deleted"] as? Bool) ?? false,
+                            "revision": revisionSeq,
+                            "payload": item["payload"] as Any,
+                        ])
+                        itemsByCollection[col] = list
+                    }
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "DELETE", path == "/v1/sync" {
+                    wipeCount += 1
+                    itemsByCollection.removeAll()
+                    keyID = nil
+                    verifier = nil
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "GET", path == "/v1/sessions" {
+                    let s1: [String: Any] = [
+                        "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                        "device_name": deviceNames["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] ?? "iPhone",
+                        "created_at": "2026-12-03T18:00:00Z",
+                        "expires_at": "2026-12-10T18:00:00Z",
+                        "current": true,
+                    ]
+                    var s2: [String: Any] = [
+                        "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                        "device_name": "Old iPad",
+                        "created_at": "2026-12-01T18:00:00Z",
+                        "expires_at": "2026-12-10T18:00:00Z",
+                        "current": false,
+                    ]
+                    if revokedIDs.contains("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb") {
+                        s2["revoked_at"] = "2026-12-03T18:05:00Z"
+                    }
+                    let data = try JSONSerialization.data(withJSONObject: [s1, s2])
+                    return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "PATCH", path == "/v1/sessions/current" {
+                    deviceNames["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] = bodyObj["device_name"] as? String
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "DELETE", path.hasPrefix("/v1/sessions/") {
+                    let tail = String(path.dropFirst("/v1/sessions/".count))
+                    if tail == "others" {
+                        revokedIDs.insert("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+                    } else {
+                        revokedIDs.insert(tail)
+                    }
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "GET", path.hasPrefix("/v1/sync/") {
+                    let col = String(path.dropFirst("/v1/sync/".count))
+                    let afterStr = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                        .queryItems?.first(where: { $0.name == "after" })?.value ?? "0"
+                    let after = Int64(afterStr) ?? 0
+                    let items = (itemsByCollection[col] ?? []).filter { ($0["revision"] as? Int64 ?? 0) > after }
+                    let nextCursor = items.last?["revision"] as? Int64 ?? after
+                    return reply(200, ["items": items, "next_cursor": nextCursor])
+                }
+                if method == "PUT", path.hasPrefix("/v1/sync/") {
+                    let rest = String(path.dropFirst("/v1/sync/".count))
+                    let parts = rest.split(separator: "/", maxSplits: 1).map(String.init)
+                    let col = parts[0]
+                    let itemID = parts[1]
+                    revisionSeq += 1
+                    var row: [String: Any] = [
+                        "item_id": itemID,
+                        "deleted": (bodyObj["deleted"] as? Bool) ?? false,
+                        "revision": revisionSeq,
+                    ]
+                    if let payload = bodyObj["payload"] {
+                        row["payload"] = payload
+                    }
+                    var list = itemsByCollection[col] ?? []
+                    list.removeAll(where: { ($0["item_id"] as? String) == itemID })
+                    list.append(row)
+                    itemsByCollection[col] = list
+                    return reply(200, row)
+                }
+                if path == "/mcp" {
+                    let rpcMethod = bodyObj["method"] as? String
+                    if rpcMethod == "tools/list" {
+                        let sse = "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"tools\":[{\"name\":\"search_docs\",\"description\":\"Search documentation\"}]}}\n\n"
+                        return (Data(sse.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!)
+                    }
+                    if rpcMethod == "tools/call" {
+                        return reply(200, ["jsonrpc": "2.0", "id": 2, "result": ["content": [["type": "text", "text": "matched-doc"]]]])
+                    }
+                }
+                if path == "/v1/chat/completions" {
+                    return reply(200, ["choices": [["message": ["content": "BYOK reply"]]]])
+                }
+                if path.hasSuffix("/ai/chat") {
+                    lastIdempotencyKey = request.value(forHTTPHeaderField: "Idempotency-Key")
+                    let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Hosted \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"Team Reply\"}}]}\n\ndata: [DONE]\n\n"
+                    return (Data(sse.utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/event-stream"])!)
+                }
+                return reply(404, ["error": "not found"])
+            }
+        }
+
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = LifecycleMockTransport()
+        let secrets = InMemorySecretStore()
+        let client = XCastSyncClient(store: store, baseDirectory: dir, secrets: secrets, transport: transport)
+
+        _ = try await client.setServerURL("https://sync.acme.example")
+        try await client.loginWithPassword(email: "ios@corp.example", password: "secret")
+        let initialKeyStr = try await client.enableEncryption()
+        let initialKey = try XCastSyncKey.parse(base64Encoded: initialKeyStr)
+
+        // Seed opaque desktop setting on server + local extended AI/MCP items on iOS.
+        try await transport.seedRemoteSetting(key: initialKey)
+        try store.upsertEntry(XCastEntry(id: "note:local-keep", kind: .note, title: "Local Keep", target: "Preserved on wipe"))
+        try store.upsertAICommand(MobileAICommandSummary(id: "cmd-1", title: "Summarize", prompt: "Summarize clipboard"))
+        try store.upsertRemoteMCP(MobileRemoteMcpConfig(name: "DocsMCP", url: "https://mcp.acme.example/mcp"))
+        try await client.setExtendedCollectionEnabled("ai_commands", enabled: true)
+        try await client.setExtendedCollectionEnabled("mcp_configs", enabled: true)
+
+        let syncReport = try await client.syncNow()
+        XCTAssertGreaterThanOrEqual(syncReport.uploaded, 3)
+
+        // Key rotation re-encrypts quicklinks, extended items, and opaque desktop settings.
+        let rotated = try await client.rotateRecoveryKey()
+        XCTAssertNotEqual(rotated.recoveryKey, initialKeyStr)
+        XCTAssertEqual(rotated.reencryptedCount, 4)
+        let activeKeyID = await transport.getKeyID()
+        XCTAssertEqual(activeKeyID, rotated.newKeyID)
+
+        let settingsRaw = try await transport.itemsDataFor(collection: "settings")
+        let settingsRows = try XCTUnwrap(try JSONSerialization.jsonObject(with: settingsRaw) as? [[String: Any]])
+        XCTAssertEqual(settingsRows.count, 1)
+        let rotatedKey = try XCastSyncKey.parse(base64Encoded: rotated.recoveryKey)
+        let envData = try JSONSerialization.data(withJSONObject: settingsRows[0]["payload"] as Any)
+        let rotatedEnv = try JSONDecoder().decode(XCastSyncEnvelope.self, from: envData)
+        let plainSetting = try rotatedKey.open(
+            account: "11111111-1111-1111-1111-111111111111",
+            collection: "settings",
+            itemID: settingsRows[0]["item_id"] as! String,
+            deleted: false,
+            envelope: rotatedEnv
+        )
+        XCTAssertTrue(String(decoding: plainSetting, as: UTF8.self).contains("dark"))
+
+        // Sessions list/rename/revoke.
+        let sessions = try await client.listSessions()
+        XCTAssertEqual(sessions.count, 2)
+        try await client.renameCurrentSession("iPhone Studio")
+        try await client.revokeOtherSessions()
+        let refreshedSessions = try await client.listSessions()
+        XCTAssertEqual(refreshedSessions.first(where: { $0.current })?.deviceName, "iPhone Studio")
+        XCTAssertNotNil(refreshedSessions.first(where: { !$0.current })?.revokedAt)
+
+        // Remote HTTPS MCP + AI clients.
+        let mcpClient = XCastRemoteMCPClient(transport: transport)
+        await XCTAssertThrowsErrorAsync(try await mcpClient.listTools(serverURL: "http://mcp.insecure.example/mcp"))
+        let tools = try await mcpClient.listTools(serverURL: "https://mcp.acme.example/mcp")
+        XCTAssertEqual(tools, [MobileMCPTool(name: "search_docs", description: "Search documentation")])
+        let callOut = try await mcpClient.callTool(serverURL: "https://mcp.acme.example/mcp", name: "search_docs", arguments: ["q": "sync"])
+        XCTAssertEqual(callOut, "matched-doc")
+
+        let aiClient = XCastMobileAIClient(transport: transport)
+        let byokReply = try await aiClient.sendBYOKChat(endpointURL: "https://ai.acme.example", apiKey: "sk-test", model: "gpt-4o-mini", prompt: "Hi")
+        XCTAssertEqual(byokReply, "BYOK reply")
+        let hostedReply = try await aiClient.sendHostedTeamChat(serverOrigin: "https://sync.acme.example", sessionToken: "tok-ios-1", teamID: "22222222-2222-2222-2222-222222222222", prompt: "Hi")
+        XCTAssertEqual(hostedReply, "Hosted Team Reply")
+        let idemKey = await transport.getLastIdempotencyKey()
+        XCTAssertNotNil(idemKey)
+
+        // Cloud wipe removes remote server data and clears local key material while keeping local SQLite/JSON entries.
+        try await client.wipeCloudSync()
+        let wipeCount = await transport.getWipeCount()
+        XCTAssertEqual(wipeCount, 1)
+        let stAfterWipe = try await client.encryptionStatus()
+        XCTAssertFalse(stAfterWipe.enabled)
+        XCTAssertEqual(try store.search(query: "Local Keep", limit: 10).count, 1)
+    }
+
+    func testLiveServerInteropWithDesktopAndLauncher() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let serverURL = env["XCAST_LIVE_SERVER_URL"], !serverURL.isEmpty,
+              let teamID = env["XCAST_LIVE_TEAM_ID"], !teamID.isEmpty,
+              let recoveryKey = env["XCAST_LIVE_RECOVERY_KEY"], !recoveryKey.isEmpty else {
+            return
+        }
+
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = URLSessionTransport(timeoutSeconds: 30)
+        let client = XCastSyncClient(
+            store: store,
+            baseDirectory: dir,
+            secrets: InMemorySecretStore(),
+            transport: transport
+        )
+        _ = try await client.setServerURL(serverURL)
+        let oidcStart = try await client.startOIDCLogin(teamID: teamID, redirectURI: "xcast://oauth")
+        let (_, authHTTP) = try await transport.send(URLRequest(url: oidcStart.authorizationURL))
+        guard (300..<400).contains(authHTTP.statusCode),
+              let location = authHTTP.value(forHTTPHeaderField: "Location"),
+              let callbackURL = URL(string: location) else {
+            XCTFail("Expected 302 Location callback from mock IdP, got HTTP \(authHTTP.statusCode)")
+            return
+        }
+        try await client.completeOIDCLogin(teamID: teamID, callbackURL: callbackURL, expectedState: oidcStart.state)
+        try await client.importRecoveryKey(recoveryKey)
+
+        let downReport = try await client.syncNow()
+        XCTAssertGreaterThanOrEqual(downReport.downloaded, 5)
+        let titles = Set(try store.search(query: "", limit: 50).map(\.title))
+        XCTAssertTrue(titles.isSuperset(of: ["Acme Portal", "Deploy Sig", "Runbook Alpha", "Beta Link", "Field Note Beta"]), "Missing synced desktop/launcher titles: \(titles)")
+
+        let iosNote = XCastEntry(
+            id: "ios-live-note-1",
+            kind: .note,
+            title: "iOS Live Note",
+            subtitle: "ios-interop-marker-body",
+            target: "ios-interop-marker-body"
+        )
+        try store.upsertEntry(iosNote)
+        let upReport = try await client.syncNow()
+        XCTAssertGreaterThanOrEqual(upReport.uploaded, 1)
+
+        let sessions = try await client.listSessions()
+        XCTAssertTrue(sessions.contains(where: \.current))
+
+        if let mcpURL = env["XCAST_LIVE_MCP_URL"], !mcpURL.isEmpty {
+            let tools = try await XCastRemoteMCPClient().listTools(serverURL: mcpURL)
+            XCTAssertFalse(tools.isEmpty)
+        }
+        if let aiURL = env["XCAST_LIVE_AI_URL"], !aiURL.isEmpty {
+            let reply = try await XCastMobileAIClient().sendBYOKChat(
+                endpointURL: aiURL,
+                apiKey: nil,
+                model: "gpt-4o-mini",
+                prompt: "ping"
+            )
+            XCTAssertFalse(reply.isEmpty)
+        }
+    }
+
     private func XCTAssertThrowsErrorAsync<T>(
         _ expression: @autoclosure () async throws -> T
     ) async {
