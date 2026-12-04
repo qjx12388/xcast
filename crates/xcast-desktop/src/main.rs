@@ -15511,6 +15511,15 @@ impl Launcher {
                         );
                         return Ok(());
                     }
+                    if let Some(team) = action.strip_prefix("enterprise-sso-import-form:") {
+                        self.open_saas_resource(
+                            "Import SAML IdP Metadata",
+                            vec!["v1".into(), "teams".into(), team.into(), "sso".into()],
+                            "enterprise-sso-import-form",
+                            cx,
+                        );
+                        return Ok(());
+                    }
                     if let Some(team) = action.strip_prefix("enterprise-saml-metadata:") {
                         let req_team = team.to_owned();
                         let view_team = req_team.clone();
@@ -15905,6 +15914,70 @@ impl Launcher {
                                     cx,
                                 );
                                 l.status = Some(crate::i18n::text("SSO configuration saved"));
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("import-saml-metadata:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        let field = |id: &str| {
+                            view["fields"]
+                                .as_array()
+                                .and_then(|a| a.iter().find(|f| f["id"] == id))
+                                .and_then(|f| f["value"].as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_owned()
+                        };
+                        let metadata_xml = field("metadata_xml");
+                        anyhow::ensure!(
+                            !metadata_xml.is_empty(),
+                            "SAML IdP metadata XML is required"
+                        );
+                        anyhow::ensure!(
+                            metadata_xml.len() <= 256 * 1024,
+                            "SAML IdP metadata XML exceeds 256 KiB limit"
+                        );
+                        let mut obj = serde_json::Map::new();
+                        obj.insert(
+                            "metadata_xml".into(),
+                            serde_json::Value::String(metadata_xml),
+                        );
+                        obj.insert(
+                            "enforced".into(),
+                            serde_json::Value::Bool(field("enforced") == "true"),
+                        );
+                        let role = field("default_role");
+                        if !role.is_empty() {
+                            obj.insert("default_role".into(), serde_json::Value::String(role));
+                        }
+                        for key in ["sp_entity_id", "acs_url"] {
+                            let val = field(key);
+                            if !val.is_empty() {
+                                obj.insert(key.into(), serde_json::Value::String(val));
+                            }
+                        }
+                        self.run_saas_bg(
+                            "Importing SAML IdP metadata…",
+                            move || {
+                                crate::saas::post_json_body(
+                                    &["v1", "teams", &req_team, "sso", "import-metadata"],
+                                    serde_json::Value::Object(obj),
+                                )
+                            },
+                            move |l, cfg, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Organization SSO"),
+                                        view: crate::saas_ui::enterprise_sso(&view_team, &cfg),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.status = Some(crate::i18n::text("SAML IdP metadata imported"));
                             },
                             cx,
                         );
@@ -18115,6 +18188,9 @@ impl Launcher {
                         }
                         "enterprise-sso" => crate::saas_ui::enterprise_sso(&team, &value),
                         "enterprise-sso-form" => crate::saas_ui::enterprise_sso_form(&team, &value),
+                        "enterprise-sso-import-form" => {
+                            crate::saas_ui::enterprise_sso_import_form(&team, &value)
+                        }
                         "enterprise-domains" => crate::saas_ui::enterprise_domains(&team, &value),
                         "enterprise-scim" => crate::saas_ui::enterprise_scim_tokens(&team, &value),
                         "audit-logs" => crate::saas_ui::audit_logs(&team, &value),

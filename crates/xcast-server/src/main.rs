@@ -557,6 +557,11 @@ async fn main() -> Result<()> {
             "/v1/teams/{team}/sso",
             get(enterprise::get_sso).put(enterprise::configure_sso),
         )
+        .route(
+            "/v1/teams/{team}/sso/import-metadata",
+            post(enterprise::import_saml_metadata)
+                .layer(axum::extract::DefaultBodyLimit::max(512 * 1024)),
+        )
         .route("/v1/sso/{team}/acs", post(enterprise::sso_acs))
         .route("/v1/sso/{team}/saml/metadata", get(enterprise::saml_metadata))
         .route("/v1/sso/{team}/saml/start", post(enterprise::saml_start))

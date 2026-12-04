@@ -790,7 +790,7 @@ fn read_json_stdin(label: &str) -> Result<Value> {
 
 pub fn enterprise(args: &[String]) -> Result<()> {
     let Some((team_raw, rest)) = args.split_first() else {
-        bail!("usage: xcast-desktop enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ...");
+        bail!("usage: xcast-desktop enterprise TEAM_UUID sso|sso-set|sso-import-metadata|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ...");
     };
     let team = uuid::Uuid::parse_str(team_raw.trim())
         .context("Team ID must be a valid UUID")?
@@ -807,6 +807,19 @@ pub fn enterprise(args: &[String]) -> Result<()> {
                 reqwest::Method::PUT,
                 &["v1", "teams", &team, "sso"],
                 Some(body),
+            )?)
+        }
+        [op, tail @ ..] if op == "sso-import-metadata" => {
+            let (file_path, opts) =
+                xcast_core::cloud_sync::parse_saml_metadata_import_cli_args(tail)?;
+            let xml = match file_path {
+                Some(path) => xcast_core::cloud_sync::read_saml_metadata_xml_file(&path)?,
+                None => xcast_core::cloud_sync::read_saml_metadata_xml_reader(std::io::stdin())?,
+            };
+            let payload = xcast_core::cloud_sync::build_saml_metadata_import_payload(&xml, &opts)?;
+            print_val(post_json_body(
+                &["v1", "teams", &team, "sso", "import-metadata"],
+                payload,
             )?)
         }
         [op] if op == "saml-metadata" => {
@@ -869,7 +882,7 @@ pub fn enterprise(args: &[String]) -> Result<()> {
         [op] if op == "audit-prune" => {
             print_val(post_json(&["v1", "teams", &team, "audit-logs", "prune"])?)
         }
-        _ => bail!("usage: xcast-desktop enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune"),
+        _ => bail!("usage: xcast-desktop enterprise TEAM_UUID sso|sso-set|sso-import-metadata|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune"),
     }
 }
 

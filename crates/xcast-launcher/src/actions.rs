@@ -100,6 +100,7 @@ pub(crate) enum PanelAction {
     CloudEnterpriseRefresh,
     CloudEnterpriseCycleTeam,
     CloudEnterpriseCopySamlMetadata,
+    CloudEnterpriseImportSamlMetadata,
     CloudEnterpriseDomainAdd,
     CloudEnterpriseDomainVerify,
     CloudEnterpriseDomainRemove,
@@ -660,6 +661,12 @@ pub(crate) fn cloud_enterprise_actions(selected_id: Option<&str>) -> Vec<ActionI
             "",
         ),
         item(
+            PanelAction::CloudEnterpriseImportSamlMetadata,
+            "Import SAML IdP Metadata XML (File or Query)",
+            section,
+            "",
+        ),
+        item(
             PanelAction::CloudEnterpriseDomainAdd,
             "Claim Domain from Query Box",
             section,
@@ -1188,6 +1195,7 @@ mod tests {
         assert!(audit.iter().any(|i| i.action == PanelAction::CloudAuditCycleTeam));
 
         let ent = cloud_enterprise_actions(Some("ent:domain:d1"));
+        assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseImportSamlMetadata));
         assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseDomainVerify));
         assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseDomainRemove && i.destructive));
         assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseAuditPrune && i.destructive));

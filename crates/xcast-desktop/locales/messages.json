@@ -1844,6 +1844,11 @@
     "選擇匯出檔案",
     "エクスポート先を選択"
   ],
+  "Choose SAML IdP Metadata XML": [
+    "选择 SAML IdP 元数据 XML",
+    "選擇 SAML IdP 中繼資料 XML",
+    "SAML IdP メタデータ XML を選択"
+  ],
   "Choose Search Directories…": [
     "选择搜索目录…",
     "選擇搜尋目錄…",
@@ -4929,6 +4934,11 @@
     "匯入 / 在本機套用",
     "インポート / ローカルに適用"
   ],
+  "Import IdP Metadata": [
+    "导入 IdP 元数据",
+    "匯入 IdP 中繼資料",
+    "IdP メタデータをインポート"
+  ],
   "Import Key": [
     "导入密钥",
     "匯入金鑰",
@@ -4948,6 +4958,26 @@
     "导入恢复密钥…",
     "導入恢復密鑰…",
     "復旧キーを読み込む…"
+  ],
+  "Import SAML IdP Metadata": [
+    "导入 SAML IdP 元数据",
+    "匯入 SAML IdP 中繼資料",
+    "SAML IdP メタデータをインポート"
+  ],
+  "Import SAML IdP Metadata XML": [
+    "导入 SAML IdP 元数据 XML",
+    "匯入 SAML IdP 中繼資料 XML",
+    "SAML IdP メタデータ XML をインポート"
+  ],
+  "Import SAML IdP Metadata XML (File or Query)": [
+    "导入 SAML IdP 元数据 XML（文件或搜索框）",
+    "匯入 SAML IdP 中繼資料 XML（檔案或搜尋框）",
+    "SAML IdP メタデータ XML をインポート（ファイルまたは検索欄）"
+  ],
+  "Import SAML IdP Metadata XML…": [
+    "导入 SAML IdP 元数据 XML…",
+    "匯入 SAML IdP 中繼資料 XML…",
+    "SAML IdP メタデータ XML をインポート…"
   ],
   "Import Selected Shared Item": [
     "导入所选共享项目",
@@ -4988,6 +5018,11 @@
     "已导入共享项目",
     "已匯入共享項目",
     "共有アイテムをインポートしました"
+  ],
+  "Importing SAML IdP metadata…": [
+    "正在导入 SAML IdP 元数据…",
+    "正在匯入 SAML IdP 中繼資料…",
+    "SAML IdP メタデータをインポート中…"
   ],
   "Inactive": [
     "未启用",
@@ -7224,6 +7259,11 @@
     "貼上佇列下一項（剩餘 {count} 項）",
     "次のキュー項目をペースト（残り {count} 件）"
   ],
+  "Paste Okta, Entra ID, or generic SAML 2.0 EntityDescriptor XML. Entity ID, SSO URL, and signing certificate are extracted automatically; omitted optional fields keep existing settings.": [
+    "粘贴 Okta、Entra ID 或通用 SAML 2.0 EntityDescriptor XML。系统将自动提取实体 ID、SSO 地址和签名证书；留空的可选字段将保留现有设置。",
+    "貼上 Okta、Entra ID 或通用 SAML 2.0 EntityDescriptor XML。系統會自動擷取實體 ID、SSO 位址與簽章憑證；留空的選填欄位將保留現有設定。",
+    "Okta、Entra ID、または標準的な SAML 2.0 EntityDescriptor XML を貼り付けてください。エンティティ ID、SSO URL、署名証明書は自動的に抽出され、省略した任意項目は既存設定を維持します。"
+  ],
   "Paste Screenshot": [
     "粘贴截图",
     "貼上截圖",
@@ -7683,6 +7723,11 @@
     "按 Enter 打开云端账号与同步并登录",
     "按 Enter 開啟雲端帳號與同步並登入",
     "Enter を押してクラウドアカウントと同期を開きサインイン"
+  ],
+  "Press Enter to pick a metadata .xml file, or type a file path / paste XML in the query box": [
+    "按 Enter 选择元数据 .xml 文件，或在搜索框输入文件路径 / 粘贴 XML",
+    "按 Enter 選擇中繼資料 .xml 檔案，或在搜尋框輸入檔案路徑 / 貼上 XML",
+    "Enter でメタデータ .xml ファイルを選択、または検索欄にファイルパス入力・XML を貼り付け"
   ],
   "Press Enter to refresh, or Ctrl+K for team switch, domain claim, SCIM token, policy toggles & prune": [
     "按 Enter 刷新，或按 Ctrl+K 切换团队、声明域名、管理 SCIM 令牌、切换策略与清理日志",
@@ -8958,6 +9003,16 @@
     "SAML ACS 地址",
     "SAML ACS 位址",
     "SAML ACS URL"
+  ],
+  "SAML IdP Metadata XML": [
+    "SAML IdP 元数据 XML",
+    "SAML IdP 中繼資料 XML",
+    "SAML IdP メタデータ XML"
+  ],
+  "SAML IdP metadata imported": [
+    "SAML IdP 元数据已导入",
+    "SAML IdP 中繼資料已匯入",
+    "SAML IdP メタデータをインポートしました"
   ],
   "SAML SP Entity ID": [
     "SAML SP 实体 ID",

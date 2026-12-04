@@ -174,6 +174,7 @@ enum Action {
     CloudEnterpriseRefresh,
     CloudEnterpriseCycleTeam,
     CloudEnterpriseCopySamlMetadata,
+    CloudEnterpriseImportSamlMetadata,
     CloudEnterpriseDomainAdd,
     CloudEnterpriseDomainVerify,
     CloudEnterpriseDomainRemove,
@@ -1199,6 +1200,9 @@ impl Launcher {
             }
             PanelAction::CloudEnterpriseCopySamlMetadata => {
                 self.action(Action::CloudEnterpriseCopySamlMetadata, window, cx)
+            }
+            PanelAction::CloudEnterpriseImportSamlMetadata => {
+                self.action(Action::CloudEnterpriseImportSamlMetadata, window, cx)
             }
             PanelAction::CloudEnterpriseDomainAdd => {
                 self.action(Action::CloudEnterpriseDomainAdd, window, cx)
@@ -2449,6 +2453,13 @@ impl Launcher {
                                 subtitle: sub,
                                 target: team_id.clone(),
                             });
+                            list.push(Entry {
+                                id: "ent:saml-import".into(),
+                                kind: EntryKind::Command,
+                                title: i18n::text("Import SAML IdP Metadata XML"),
+                                subtitle: i18n::text("Press Enter to pick a metadata .xml file, or type a file path / paste XML in the query box"),
+                                target: team_id.clone(),
+                            });
                         }
                         if let Some(pol_env) = &self.cloud_enterprise_policy {
                             let p = &pol_env.policy;
@@ -3575,6 +3586,8 @@ impl Launcher {
                         self.action(Action::CloudEnterpriseRefresh, window, cx);
                     } else if entry.id == "ent:sso" {
                         self.action(Action::CloudEnterpriseCopySamlMetadata, window, cx);
+                    } else if entry.id == "ent:saml-import" {
+                        self.action(Action::CloudEnterpriseImportSamlMetadata, window, cx);
                     } else if entry.id == "ent:pol:require_sso" {
                         self.action(Action::CloudEnterpriseToggleRequireSso, window, cx);
                     } else if entry.id == "ent:pol:require_2fa" {
@@ -5624,6 +5637,86 @@ impl Launcher {
                             Some(xml),
                         )
                     })?;
+                }
+                Action::CloudEnterpriseImportSamlMetadata => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    let raw = self.input.read(cx).text().trim().to_owned();
+                    if raw.is_empty() {
+                        let receiver = cx.prompt_for_paths(PathPromptOptions {
+                            files: true,
+                            directories: false,
+                            multiple: false,
+                            prompt: Some(i18n::text("Choose SAML IdP Metadata XML").into()),
+                        });
+                        cx.spawn_in(window, async move |this, cx| {
+                            let Ok(Ok(Some(paths))) = receiver.await else {
+                                return;
+                            };
+                            let Some(path) = paths.into_iter().next() else {
+                                return;
+                            };
+                            let _ = this.update(cx, |this, cx| {
+                                if let Err(err) = this.spawn_cloud_op(cx, move || {
+                                    let xml =
+                                        xcast_core::cloud_sync::read_saml_metadata_xml_file(&path)?;
+                                    xcast_core::cloud_sync::import_saml_idp_metadata(
+                                        &base,
+                                        &token,
+                                        &team_id,
+                                        &xml,
+                                        &xcast_core::cloud_sync::SamlIdpMetadataImportOptions::default(),
+                                    )?;
+                                    load_enterprise_snapshot(
+                                        &base,
+                                        &token,
+                                        Some(&team_id),
+                                        false,
+                                        i18n::text("SAML IdP metadata imported"),
+                                        None,
+                                    )
+                                }) {
+                                    this.status = err.to_string();
+                                    cx.notify();
+                                }
+                            });
+                        })
+                        .detach();
+                    } else {
+                        self.spawn_cloud_op(cx, move || {
+                            let xml = if raw.starts_with('<') {
+                                raw
+                            } else {
+                                let expanded = if let Some(rest) = raw.strip_prefix("~/") {
+                                    std::env::var_os("HOME")
+                                        .or_else(|| std::env::var_os("USERPROFILE"))
+                                        .map(|h| PathBuf::from(h).join(rest))
+                                        .unwrap_or_else(|| PathBuf::from(&raw))
+                                } else {
+                                    PathBuf::from(&raw)
+                                };
+                                xcast_core::cloud_sync::read_saml_metadata_xml_file(&expanded)?
+                            };
+                            xcast_core::cloud_sync::import_saml_idp_metadata(
+                                &base,
+                                &token,
+                                &team_id,
+                                &xml,
+                                &xcast_core::cloud_sync::SamlIdpMetadataImportOptions::default(),
+                            )?;
+                            load_enterprise_snapshot(
+                                &base,
+                                &token,
+                                Some(&team_id),
+                                false,
+                                i18n::text("SAML IdP metadata imported"),
+                                None,
+                            )
+                        })?;
+                    }
                 }
                 Action::CloudEnterpriseDomainAdd => {
                     let team_id = self
@@ -8417,7 +8510,7 @@ fn main() -> Result<()> {
             anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID <subcommand>");
         };
         let Some((team_raw, rest)) = sub.split_first() else {
-            anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ...");
+            anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID sso|sso-set|sso-import-metadata|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ...");
         };
         let dir = data_dir()?;
         let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
@@ -8444,6 +8537,22 @@ fn main() -> Result<()> {
                 let body = read_stdin_json("SSO configuration")?;
                 xcast_core::cloud_sync::configure_team_sso(&base, &token, team_raw, &body)?;
                 println!("SSO configuration updated");
+            }
+            [op, tail @ ..] if op == "sso-import-metadata" => {
+                let (file_path, opts) =
+                    xcast_core::cloud_sync::parse_saml_metadata_import_cli_args(tail)?;
+                let xml = match file_path {
+                    Some(path) => xcast_core::cloud_sync::read_saml_metadata_xml_file(&path)?,
+                    None => xcast_core::cloud_sync::read_saml_metadata_xml_reader(std::io::stdin())?,
+                };
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(
+                        &xcast_core::cloud_sync::import_saml_idp_metadata(
+                            &base, &token, team_raw, &xml, &opts,
+                        )?
+                    )?
+                );
             }
             [op] if op == "domains" => println!(
                 "{}",
@@ -8513,7 +8622,7 @@ fn main() -> Result<()> {
                     &base, &token, team_raw
                 )?)?
             ),
-            _ => anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ..."),
+            _ => anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID sso|sso-set|sso-import-metadata|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ..."),
         }
         return Ok(());
     }

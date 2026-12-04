@@ -35,6 +35,7 @@ const MAX_SYNC_DOWNLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MAX_LOOPBACK_CALLBACK_BYTES: u64 = 16 * 1024;
 const MAX_EXTENDED_STATE_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_TOKEN_BYTES: usize = 16 * 1024;
+const MAX_SAML_METADATA_XML_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -108,6 +109,14 @@ pub struct TeamSsoConfig {
     pub saml_sp_entity_id: Option<String>,
     pub saml_acs_url: Option<String>,
     pub updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SamlIdpMetadataImportOptions {
+    pub enforced: Option<bool>,
+    pub default_role: Option<String>,
+    pub sp_entity_id: Option<String>,
+    pub acs_url: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -1666,6 +1675,157 @@ pub fn get_saml_metadata(base: &Url, team: &str) -> Result<String> {
     String::from_utf8(bytes.to_vec()).context("SAML metadata is not valid UTF-8")
 }
 
+pub fn read_saml_metadata_xml_reader<R: Read>(reader: R) -> Result<String> {
+    let mut bytes = Vec::new();
+    reader
+        .take((MAX_SAML_METADATA_XML_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= MAX_SAML_METADATA_XML_BYTES,
+        "SAML IdP metadata XML exceeds 256 KiB limit"
+    );
+    let xml = String::from_utf8(bytes).context("SAML IdP metadata XML is not valid UTF-8")?;
+    ensure!(!xml.trim().is_empty(), "SAML IdP metadata XML is empty");
+    Ok(xml)
+}
+
+pub fn read_saml_metadata_xml_file(path: &Path) -> Result<String> {
+    let meta = fs::metadata(path).with_context(|| format!("failed to inspect {}", path.display()))?;
+    ensure!(
+        meta.is_file(),
+        "SAML IdP metadata path must be a regular file"
+    );
+    ensure!(
+        meta.len() <= MAX_SAML_METADATA_XML_BYTES as u64,
+        "SAML IdP metadata XML file exceeds 256 KiB limit"
+    );
+    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
+    read_saml_metadata_xml_reader(file)
+}
+
+pub fn parse_saml_metadata_import_cli_args(
+    args: &[String],
+) -> Result<(Option<PathBuf>, SamlIdpMetadataImportOptions)> {
+    let mut file_path: Option<PathBuf> = None;
+    let mut saw_stdin_dash = false;
+    let mut opts = SamlIdpMetadataImportOptions::default();
+    let mut i = 0usize;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--enforced" {
+            opts.enforced = Some(true);
+        } else if arg == "--no-enforced" {
+            opts.enforced = Some(false);
+        } else if let Some(val) = arg.strip_prefix("--enforced=") {
+            match val {
+                "true" => opts.enforced = Some(true),
+                "false" => opts.enforced = Some(false),
+                _ => bail!("--enforced must be true or false"),
+            }
+        } else if arg == "--default-role" {
+            i += 1;
+            let val = args.get(i).context("--default-role requires a value")?;
+            opts.default_role = Some(val.trim().to_owned());
+        } else if let Some(val) = arg.strip_prefix("--default-role=") {
+            opts.default_role = Some(val.trim().to_owned());
+        } else if arg == "--sp-entity-id" {
+            i += 1;
+            let val = args.get(i).context("--sp-entity-id requires a value")?;
+            opts.sp_entity_id = Some(val.trim().to_owned());
+        } else if let Some(val) = arg.strip_prefix("--sp-entity-id=") {
+            opts.sp_entity_id = Some(val.trim().to_owned());
+        } else if arg == "--acs-url" {
+            i += 1;
+            let val = args.get(i).context("--acs-url requires a value")?;
+            opts.acs_url = Some(val.trim().to_owned());
+        } else if let Some(val) = arg.strip_prefix("--acs-url=") {
+            opts.acs_url = Some(val.trim().to_owned());
+        } else if arg == "-" {
+            ensure!(
+                file_path.is_none() && !saw_stdin_dash,
+                "multiple metadata input paths specified"
+            );
+            saw_stdin_dash = true;
+        } else if arg.starts_with("--") {
+            bail!("unknown sso-import-metadata option: {arg}");
+        } else {
+            ensure!(
+                file_path.is_none() && !saw_stdin_dash,
+                "multiple metadata input paths specified"
+            );
+            file_path = Some(PathBuf::from(arg));
+        }
+        i += 1;
+    }
+    Ok((file_path, opts))
+}
+
+pub fn build_saml_metadata_import_payload(
+    metadata_xml: &str,
+    options: &SamlIdpMetadataImportOptions,
+) -> Result<Value> {
+    ensure!(
+        metadata_xml.len() <= MAX_SAML_METADATA_XML_BYTES,
+        "SAML IdP metadata XML exceeds 256 KiB limit"
+    );
+    let trimmed = metadata_xml.trim();
+    ensure!(!trimmed.is_empty(), "SAML IdP metadata XML is required");
+    let mut payload = serde_json::Map::new();
+    payload.insert("metadata_xml".into(), Value::String(trimmed.to_owned()));
+    if let Some(enforced) = options.enforced {
+        payload.insert("enforced".into(), Value::Bool(enforced));
+    }
+    if let Some(role) = options
+        .default_role
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        ensure!(
+            matches!(role, "admin" | "security_admin" | "member" | "auditor"),
+            "invalid default_role"
+        );
+        payload.insert("default_role".into(), Value::String(role.to_owned()));
+    }
+    if let Some(sp) = options
+        .sp_entity_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        payload.insert("sp_entity_id".into(), Value::String(sp.to_owned()));
+    }
+    if let Some(acs) = options
+        .acs_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        payload.insert("acs_url".into(), Value::String(acs.to_owned()));
+    }
+    Ok(Value::Object(payload))
+}
+
+pub fn import_saml_idp_metadata(
+    base: &Url,
+    token: &str,
+    team: &str,
+    metadata_xml: &str,
+    options: &SamlIdpMetadataImportOptions,
+) -> Result<TeamSsoConfig> {
+    let team_id = parse_team_uuid(team)?;
+    let payload = build_saml_metadata_import_payload(metadata_xml, options)?;
+    let val = send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "sso", "import-metadata"],
+        &[],
+        Some(&payload),
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
 pub fn list_domains(base: &Url, token: &str, team: &str) -> Result<Vec<TeamDomainInfo>> {
     let team_id = parse_team_uuid(team)?;
     let val = send_json_request(base, token, Method::GET, &["v1", "teams", &team_id, "domains"], &[], None)?;
@@ -3193,5 +3353,146 @@ mod tests {
         let pruned = prune_audit_logs(&base, "tok", team_id).unwrap();
         assert_eq!(pruned.pruned, 4);
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn import_saml_idp_metadata_roundtrip_cli_args_and_bounds_work() {
+        let team_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        let sample_xml = "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" entityID=\"https://idp.example\"/>";
+
+        // File & reader bounds
+        let dir = tempfile::tempdir().unwrap();
+        let valid_path = dir.path().join("idp.xml");
+        fs::write(&valid_path, sample_xml).unwrap();
+        assert_eq!(
+            read_saml_metadata_xml_file(&valid_path).unwrap(),
+            sample_xml
+        );
+        let empty_path = dir.path().join("empty.xml");
+        fs::write(&empty_path, "   \n").unwrap();
+        assert!(read_saml_metadata_xml_file(&empty_path).is_err());
+        let big_path = dir.path().join("big.xml");
+        fs::write(&big_path, vec![b'a'; MAX_SAML_METADATA_XML_BYTES + 1]).unwrap();
+        assert!(read_saml_metadata_xml_file(&big_path).is_err());
+        assert!(read_saml_metadata_xml_file(dir.path()).is_err());
+
+        // CLI argument parsing
+        let parsed_args = parse_saml_metadata_import_cli_args(&[
+            valid_path.to_string_lossy().into_owned(),
+            "--enforced".into(),
+            "--default-role".into(),
+            "security_admin".into(),
+            "--sp-entity-id=https://sp.example".into(),
+            "--acs-url".into(),
+            "https://sp.example/acs".into(),
+        ])
+        .unwrap();
+        assert_eq!(parsed_args.0.as_deref(), Some(valid_path.as_path()));
+        assert_eq!(parsed_args.1.enforced, Some(true));
+        assert_eq!(
+            parsed_args.1.default_role.as_deref(),
+            Some("security_admin")
+        );
+        assert_eq!(
+            parsed_args.1.sp_entity_id.as_deref(),
+            Some("https://sp.example")
+        );
+        assert_eq!(
+            parsed_args.1.acs_url.as_deref(),
+            Some("https://sp.example/acs")
+        );
+        assert!(parse_saml_metadata_import_cli_args(&["--unknown".into()]).is_err());
+        assert!(parse_saml_metadata_import_cli_args(&["a.xml".into(), "b.xml".into()]).is_err());
+
+        // HTTP roundtrip + validation rejections
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0usize;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap_or(0);
+                }
+            }
+            let mut req_body = vec![0; length];
+            reader.read_exact(&mut req_body).unwrap();
+            let parts: Vec<&str> = first.split_whitespace().collect();
+            assert_eq!(parts[0], "POST");
+            assert_eq!(parts[1], format!("/v1/teams/{team_id}/sso/import-metadata"));
+            let b: Value = serde_json::from_slice(&req_body).unwrap();
+            assert_eq!(b["metadata_xml"], sample_xml);
+            assert_eq!(b["enforced"], true);
+            assert_eq!(b["default_role"], "security_admin");
+            assert_eq!(b["sp_entity_id"], "https://sp.example");
+            assert_eq!(b["acs_url"], "https://sp.example/acs");
+            let resp = json!({
+                "configured": true,
+                "protocol": "saml",
+                "entity_id": "https://idp.example",
+                "sso_url": "https://idp.example/sso",
+                "certificate_sha256": "aa".repeat(32),
+                "enforced": true,
+                "default_role": "security_admin",
+                "saml_xml_configured": true,
+                "saml_sp_entity_id": "https://sp.example",
+                "saml_acs_url": "https://sp.example/acs"
+            })
+            .to_string();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resp}",
+                resp.len()
+            )
+            .unwrap();
+        });
+
+        let imported =
+            import_saml_idp_metadata(&base, "tok", team_id, sample_xml, &parsed_args.1).unwrap();
+        assert!(imported.configured);
+        assert_eq!(imported.protocol.as_deref(), Some("saml"));
+        assert_eq!(imported.entity_id.as_deref(), Some("https://idp.example"));
+        assert_eq!(imported.saml_xml_configured, Some(true));
+        handle.join().unwrap();
+
+        // Client-side validation rejects empty, oversized, bad UUID, bad role
+        assert!(
+            import_saml_idp_metadata(&base, "tok", team_id, "   ", &Default::default()).is_err()
+        );
+        assert!(import_saml_idp_metadata(
+            &base,
+            "tok",
+            team_id,
+            &"x".repeat(MAX_SAML_METADATA_XML_BYTES + 1),
+            &Default::default()
+        )
+        .is_err());
+        assert!(import_saml_idp_metadata(
+            &base,
+            "tok",
+            "not-a-uuid",
+            sample_xml,
+            &Default::default()
+        )
+        .is_err());
+        assert!(import_saml_idp_metadata(
+            &base,
+            "tok",
+            team_id,
+            sample_xml,
+            &SamlIdpMetadataImportOptions {
+                default_role: Some("owner".into()),
+                ..Default::default()
+            }
+        )
+        .is_err());
     }
 }

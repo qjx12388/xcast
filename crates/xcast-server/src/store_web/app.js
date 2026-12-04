@@ -34,11 +34,11 @@ for (const lang of Object.keys(translations)) {
  translations[lang]['package-suspended']=translations[lang].packageSuspended;
 }
 for (const [lang, words] of Object.entries({
- en:['Enterprise Admin','Team','No teams found.','Organization SSO','Protocol','Entity ID','SSO URL','Enforced','Default Role','SAML SP Entity ID','SAML ACS URL','SAML Signing Cert PEM','Save SSO','Load SAML SP Metadata','Copy XML','Verified Domains','Domain','Capture Mode','Claim Domain','Verify','Verified','Pending','SCIM 2.0 Tokens','Token Label','Create SCIM Token','Copy token once (hidden after leaving):','Revoke','Revoked','Active','Enterprise Policy','Require SSO','Require 2FA','Require E2EE','Cloud Sync','AI Allowed','Block Unlisted Extensions','Audit Retention Days','Max Stale Hours','IP Allowlist CIDRs','Allowed Extensions','Allowed AI Models','Save Policy','Security Audit Log','Prune Expired Audit Logs','Pruned'],
- 'zh-CN':['企业管理','团队','暂无团队。','组织单点登录 (SSO)','协议','实体 ID (Entity ID)','SSO 地址','强制 SSO','默认角色','SAML SP Entity ID','SAML ACS 地址','SAML 签名证书 PEM','保存 SSO 配置','加载 SAML SP 元数据','复制 XML','已验证域名','域名','捕获模式','声明域名','验证','已验证','待验证','SCIM 2.0 令牌','令牌标签','创建 SCIM 令牌','请立即复制此一次性令牌（离开后不再显示）：','吊销','已吊销','有效','企业策略','强制 SSO','强制 2FA','强制端到端加密','云同步','允许 AI','拦截未列出的扩展','审计保留天数','策略最大过期小时数','IP 白名单 CIDR','允许的扩展列表','允许的 AI 模型','保存策略','安全审计日志','清理过期审计日志','已清理'],
- 'zh-TW':['企業管理','團隊','暫無團隊。','組織單一登入 (SSO)','協定','實體 ID (Entity ID)','SSO 位址','強制 SSO','預設角色','SAML SP Entity ID','SAML ACS 位址','SAML 簽章憑證 PEM','儲存 SSO 設定','載入 SAML SP 中繼資料','複製 XML','已驗證網域','網域','擷取模式','宣告網域','驗證','已驗證','待驗證','SCIM 2.0 權杖','權杖標籤','建立 SCIM 權杖','請立即複製此一次性權杖（離開後不再顯示）：','撤銷','已撤銷','啟用中','企業政策','強制 SSO','強制 2FA','強制端到端加密','雲端同步','允許 AI','封鎖未列出擴充','稽核保留天數','政策最大過期時數','IP 允許清單 CIDR','允許的擴充清單','允許的 AI 模型','儲存政策','安全稽核日誌','清理過期稽核日誌','已清理'],
- ja:['エンタープライズ管理','チーム','チームが見つかりません。','組織 SSO','プロトコル','エンティティ ID','SSO URL','SSO を強制','既定ロール','SAML SP Entity ID','SAML ACS URL','SAML 署名証明書 PEM','SSO を保存','SAML SP メタデータ読込','XML をコピー','検証済みドメイン','ドメイン','キャプチャモード','ドメインを追加','検証','検証済み','未検証','SCIM 2.0 トークン','トークンラベル','SCIM トークン作成','一度限りのトークンを今すぐコピーしてください：','失効','失効済み','有効','エンタープライズポリシー','SSO 必須','2FA 必須','E2EE 必須','クラウド同期','AI を許可','未許可拡張をブロック','監査保持日数','最大キャッシュ期限 (時間)','IP 許可リスト (CIDR)','許可拡張機能','許可 AI モデル','ポリシーを保存','セキュリティ監査ログ','期限切れ監査ログを削除','削除済み']
-})) ['enterprise','team','noTeams','entSso','protocol','entityId','ssoUrl','enforced','defaultRole','samlSpEntity','samlAcs','samlCertPem','saveSso','loadSamlMeta','copyXml','domains','domain','captureMode','claimDomain','verifyDomain','verified','pendingVerify','scimTokens','tokenLabel','createToken','tokenOnceNote','revoke','revoked','active','entPolicy','requireSso','require2fa','requireE2ee','cloudSync','aiAllowed','blockUnlisted','retentionDays','maxStaleHours','ipAllowlist','allowedExts','allowedModels','savePolicy','entAudit','pruneAudit','prunedCount'].forEach((key,i)=>translations[lang][key]=words[i]);
+ en:['Enterprise Admin','Team','No teams found.','Organization SSO','Protocol','Entity ID','SSO URL','Enforced','Default Role','SAML SP Entity ID','SAML ACS URL','SAML Signing Cert PEM','Save SSO','Load SAML SP Metadata','Copy XML','Verified Domains','Domain','Capture Mode','Claim Domain','Verify','Verified','Pending','SCIM 2.0 Tokens','Token Label','Create SCIM Token','Copy token once (hidden after leaving):','Revoke','Revoked','Active','Enterprise Policy','Require SSO','Require 2FA','Require E2EE','Cloud Sync','AI Allowed','Block Unlisted Extensions','Audit Retention Days','Max Stale Hours','IP Allowlist CIDRs','Allowed Extensions','Allowed AI Models','Save Policy','Security Audit Log','Prune Expired Audit Logs','Pruned','Import SAML IdP Metadata XML','SAML IdP Metadata XML','Paste Okta, Entra ID, or generic SAML 2.0 EntityDescriptor XML to auto-configure IdP Entity ID, SSO URL, and signing certificate.','Or load .xml file','Paste or load SAML IdP Metadata XML first.','SAML IdP Metadata XML must be at most 256 KiB.','SAML IdP metadata imported.'],
+ 'zh-CN':['企业管理','团队','暂无团队。','组织单点登录 (SSO)','协议','实体 ID (Entity ID)','SSO 地址','强制 SSO','默认角色','SAML SP Entity ID','SAML ACS 地址','SAML 签名证书 PEM','保存 SSO 配置','加载 SAML SP 元数据','复制 XML','已验证域名','域名','捕获模式','声明域名','验证','已验证','待验证','SCIM 2.0 令牌','令牌标签','创建 SCIM 令牌','请立即复制此一次性令牌（离开后不再显示）：','吊销','已吊销','有效','企业策略','强制 SSO','强制 2FA','强制端到端加密','云同步','允许 AI','拦截未列出的扩展','审计保留天数','策略最大过期小时数','IP 白名单 CIDR','允许的扩展列表','允许的 AI 模型','保存策略','安全审计日志','清理过期审计日志','已清理','导入 SAML IdP 元数据 XML','SAML IdP 元数据 XML','粘贴 Okta、Entra ID 或通用 SAML 2.0 EntityDescriptor XML，自动配置 IdP 实体 ID、SSO 地址与签名证书。','或选择 .xml 文件','请先粘贴或选择 SAML IdP 元数据 XML。','SAML IdP 元数据 XML 不能超过 256 KiB。','SAML IdP 元数据已导入。'],
+ 'zh-TW':['企業管理','團隊','暫無團隊。','組織單一登入 (SSO)','協定','實體 ID (Entity ID)','SSO 位址','強制 SSO','預設角色','SAML SP Entity ID','SAML ACS 位址','SAML 簽章憑證 PEM','儲存 SSO 設定','載入 SAML SP 中繼資料','複製 XML','已驗證網域','網域','擷取模式','宣告網域','驗證','已驗證','待驗證','SCIM 2.0 權杖','權杖標籤','建立 SCIM 權杖','請立即複製此一次性權杖（離開後不再顯示）：','撤銷','已撤銷','啟用中','企業政策','強制 SSO','強制 2FA','強制端到端加密','雲端同步','允許 AI','封鎖未列出擴充','稽核保留天數','政策最大過期時數','IP 允許清單 CIDR','允許的擴充清單','允許的 AI 模型','儲存政策','安全稽核日誌','清理過期稽核日誌','已清理','匯入 SAML IdP 中繼資料 XML','SAML IdP 中繼資料 XML','貼上 Okta、Entra ID 或通用 SAML 2.0 EntityDescriptor XML，自動設定 IdP 實體 ID、SSO 位址與簽章憑證。','或選擇 .xml 檔案','請先貼上或選擇 SAML IdP 中繼資料 XML。','SAML IdP 中繼資料 XML 不可超過 256 KiB。','SAML IdP 中繼資料已匯入。'],
+ ja:['エンタープライズ管理','チーム','チームが見つかりません。','組織 SSO','プロトコル','エンティティ ID','SSO URL','SSO を強制','既定ロール','SAML SP Entity ID','SAML ACS URL','SAML 署名証明書 PEM','SSO を保存','SAML SP メタデータ読込','XML をコピー','検証済みドメイン','ドメイン','キャプチャモード','ドメインを追加','検証','検証済み','未検証','SCIM 2.0 トークン','トークンラベル','SCIM トークン作成','一度限りのトークンを今すぐコピーしてください：','失効','失効済み','有効','エンタープライズポリシー','SSO 必須','2FA 必須','E2EE 必須','クラウド同期','AI を許可','未許可拡張をブロック','監査保持日数','最大キャッシュ期限 (時間)','IP 許可リスト (CIDR)','許可拡張機能','許可 AI モデル','ポリシーを保存','セキュリティ監査ログ','期限切れ監査ログを削除','削除済み','SAML IdP メタデータ XML をインポート','SAML IdP メタデータ XML','Okta、Entra ID、または標準的な SAML 2.0 EntityDescriptor XML を貼り付けて、IdP エンティティ ID・SSO URL・署名証明書を自動設定します。','または .xml ファイルを選択','先に SAML IdP メタデータ XML を貼り付けるか選択してください。','SAML IdP メタデータ XML は 256 KiB 以下にしてください。','SAML IdP メタデータをインポートしました。']
+})) ['enterprise','team','noTeams','entSso','protocol','entityId','ssoUrl','enforced','defaultRole','samlSpEntity','samlAcs','samlCertPem','saveSso','loadSamlMeta','copyXml','domains','domain','captureMode','claimDomain','verifyDomain','verified','pendingVerify','scimTokens','tokenLabel','createToken','tokenOnceNote','revoke','revoked','active','entPolicy','requireSso','require2fa','requireE2ee','cloudSync','aiAllowed','blockUnlisted','retentionDays','maxStaleHours','ipAllowlist','allowedExts','allowedModels','savePolicy','entAudit','pruneAudit','prunedCount','importIdpMeta','idpMetaXml','idpMetaNote','idpMetaFile','idpMetaRequired','idpMetaLimit','idpMetaImported'].forEach((key,i)=>translations[lang][key]=words[i]);
 let choice = 'system';
 try { choice = localStorage.getItem('xcast-store-language') || 'system'; } catch {}
 function locale() {
@@ -304,6 +304,48 @@ async function enterprisePanel(root) {
   await load(); notice(t('saved'));
  });
  root.append(ssoForm);
+
+ if (!sso._err) {
+  const metaTextarea = el('textarea', {name:'metadata_xml', rows:5, placeholder:'<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" ...>'});
+  const metaFile = el('input', {type:'file', accept:'.xml,application/xml,text/xml'});
+  metaFile.addEventListener('change', async () => {
+   const file = metaFile.files?.[0];
+   if (!file) return;
+   if (file.size > 256 * 1024) { notice(t('idpMetaLimit'), true); metaFile.value = ''; return; }
+   metaTextarea.value = await file.text();
+  });
+  const metaForm = el('form', {class:'card'},
+   el('h2', {}, t('importIdpMeta')),
+   el('p', {class:'muted'}, t('idpMetaNote')),
+   label('idpMetaFile', metaFile),
+   label('idpMetaXml', metaTextarea),
+   fields([
+    ['defaultRole', el('select', {name:'default_role'},
+     ...['member','admin','security_admin','auditor'].map(r => el('option', {value:r, selected:(sso.default_role||'member')===r}, r)))],
+    ['enforced', el('input', {name:'enforced', type:'checkbox', checked:!!sso.enforced})],
+    ['samlSpEntity', el('input', {name:'sp_entity_id', value:sso.saml_sp_entity_id||''})],
+    ['samlAcs', el('input', {name:'acs_url', value:sso.saml_acs_url||''})],
+   ]),
+   el('div', {class:'actions'}, el('button', {type:'submit', class:'primary'}, t('importIdpMeta')))
+  );
+  formSubmit(metaForm, async data => {
+   const xml = String(data.get('metadata_xml') || '').trim();
+   if (!xml) throw new Error(t('idpMetaRequired'));
+   if (new TextEncoder().encode(xml).length > 256 * 1024) throw new Error(t('idpMetaLimit'));
+   const payload = {
+    metadata_xml: xml,
+    default_role: data.get('default_role') || 'member',
+    enforced: !!metaForm.querySelector('[name=enforced]')?.checked,
+   };
+   for (const key of ['sp_entity_id', 'acs_url']) {
+    const v = String(data.get(key) || '').trim();
+    if (v) payload[key] = v;
+   }
+   await api(`/v1/teams/${tid}/sso/import-metadata`, {method:'POST', data:payload});
+   await load(); notice(t('idpMetaImported'));
+  });
+  root.append(metaForm);
+ }
 
  const domCard = el('article', {class:'card'}, el('h2', {}, t('domains')));
  for (const d of (Array.isArray(domains) ? domains : [])) {

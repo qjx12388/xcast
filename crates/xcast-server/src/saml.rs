@@ -15,9 +15,12 @@ const MAX_XML_NODES: usize = 4096;
 
 const NS_SAMLP: &str = "urn:oasis:names:tc:SAML:2.0:protocol";
 const NS_SAML: &str = "urn:oasis:names:tc:SAML:2.0:assertion";
+const NS_MD: &str = "urn:oasis:names:tc:SAML:2.0:metadata";
 const NS_DSIG: &str = "http://www.w3.org/2000/09/xmldsig#";
 const NS_EXC_C14N: &str = "http://www.w3.org/2001/10/xml-exc-c14n#";
 const NS_XML: &str = "http://www.w3.org/XML/1998/namespace";
+const BINDING_HTTP_REDIRECT: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect";
+const BINDING_HTTP_POST: &str = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST";
 
 const ALG_ENVELOPED_SIG: &str = "http://www.w3.org/2000/09/xmldsig#enveloped-signature";
 const ALG_SHA256_DIGEST: &str = "http://www.w3.org/2001/04/xmlenc#sha256";
@@ -49,6 +52,14 @@ pub(crate) struct VerifiedSamlAssertion {
     pub(crate) not_before: i64,
     pub(crate) not_on_or_after: i64,
     pub(crate) in_response_to: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ParsedSamlIdpMetadata {
+    pub(crate) entity_id: String,
+    pub(crate) sso_url: String,
+    pub(crate) certificate_pem: String,
+    pub(crate) certificate_sha256: String,
 }
 
 pub(crate) fn escape_xml_attr(raw: &str) -> String {
@@ -405,13 +416,12 @@ impl XmlParser {
         }
         let no_bom = raw.strip_prefix('\u{feff}').unwrap_or(raw);
         let normalized = no_bom.replace("\r\n", "\n").replace('\r', "\n");
-        if normalized.contains("<!DOCTYPE")
-            || normalized.contains("<!doctype")
-            || normalized.contains("<!ENTITY")
-            || normalized.contains("<!entity")
-            || normalized.contains("<!ELEMENT")
-            || normalized.contains("<!ATTLIST")
-            || normalized.contains("<!NOTATION")
+        let lowered = normalized.to_ascii_lowercase();
+        if lowered.contains("<!doctype")
+            || lowered.contains("<!entity")
+            || lowered.contains("<!element")
+            || lowered.contains("<!attlist")
+            || lowered.contains("<!notation")
         {
             return Err("DTD and XML entity declarations are forbidden");
         }
@@ -1156,6 +1166,151 @@ pub(crate) fn verify_saml_response(
     })
 }
 
+pub(crate) fn validate_saml_sso_url(raw: &str) -> Result<String, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.len() > 512 || trimmed.chars().any(char::is_control) {
+        return Err("invalid SAML SSO URL");
+    }
+    let url = reqwest::Url::parse(trimmed).map_err(|_| "invalid SAML SSO URL")?;
+    if !url.username().is_empty() || url.password().is_some() || url.fragment().is_some() {
+        return Err("SAML SSO URL must not embed credentials or fragment");
+    }
+    let Some(host) = url.host_str() else {
+        return Err("SAML SSO URL host required");
+    };
+    match url.scheme() {
+        "https" => Ok(trimmed.to_owned()),
+        "http" => {
+            let is_loopback = host.eq_ignore_ascii_case("localhost")
+                || host
+                    .trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback());
+            if is_loopback {
+                Ok(trimmed.to_owned())
+            } else {
+                Err("SAML SSO URL must use https:// (or loopback http://127.0.0.1|localhost)")
+            }
+        }
+        _ => Err("SAML SSO URL must use https://"),
+    }
+}
+
+fn format_x509_pem(der: &[u8]) -> String {
+    let b64 = STANDARD.encode(der);
+    let mut pem = String::with_capacity(b64.len() + 64 + b64.len() / 64);
+    pem.push_str("-----BEGIN CERTIFICATE-----\n");
+    for chunk in b64.as_bytes().chunks(64) {
+        if let Ok(line) = std::str::from_utf8(chunk) {
+            pem.push_str(line);
+            pem.push('\n');
+        }
+    }
+    pem.push_str("-----END CERTIFICATE-----\n");
+    pem
+}
+
+fn extract_signing_cert_from_key_descriptors(
+    key_descriptors: &[&XmlElement],
+) -> Result<Option<(String, String)>, &'static str> {
+    for kd in key_descriptors {
+        for key_info in kd.child_elements(NS_DSIG, "KeyInfo") {
+            for x509_data in key_info.child_elements(NS_DSIG, "X509Data") {
+                if let Some(cert_elem) = x509_data
+                    .child_elements(NS_DSIG, "X509Certificate")
+                    .into_iter()
+                    .next()
+                {
+                    let der = decode_b64_ignoring_ws(&cert_elem.text_content())
+                        .map_err(|_| "invalid X509Certificate base64 in SAML IdP metadata")?;
+                    let parsed = parse_x509_der(&der)?;
+                    let pem = format_x509_pem(&der);
+                    return Ok(Some((pem, parsed.fingerprint_sha256)));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn parse_idp_metadata_xml(raw_xml: &str) -> Result<ParsedSamlIdpMetadata, &'static str> {
+    if raw_xml.len() > MAX_SAML_XML_BYTES {
+        return Err("SAML IdP metadata XML exceeds size limit");
+    }
+    let trimmed = raw_xml.strip_prefix('\u{feff}').unwrap_or(raw_xml).trim();
+    if trimmed.is_empty() {
+        return Err("SAML IdP metadata XML is empty");
+    }
+    let root = XmlParser::new(trimmed)?.parse_document()?;
+    if root.ns_uri != NS_MD || root.local_name != "EntityDescriptor" {
+        return Err("SAML IdP metadata root element must be md:EntityDescriptor");
+    }
+    let entity_id = root
+        .attr("entityID")
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+        .ok_or("SAML IdP metadata missing valid entityID attribute")?
+        .to_owned();
+
+    let idp_descriptors = root.child_elements(NS_MD, "IDPSSODescriptor");
+    let idp_desc = idp_descriptors
+        .iter()
+        .copied()
+        .find(|d| match d.attr("protocolSupportEnumeration") {
+            Some(protocols) => protocols.split_whitespace().any(|p| p == NS_SAMLP),
+            None => true,
+        })
+        .ok_or("SAML IdP metadata missing SAML 2.0 IDPSSODescriptor")?;
+
+    let mut redirect_loc: Option<&str> = None;
+    let mut post_loc: Option<&str> = None;
+    for sso in idp_desc.child_elements(NS_MD, "SingleSignOnService") {
+        let Some(binding) = sso.attr("Binding").map(str::trim) else {
+            continue;
+        };
+        let Some(location) = sso.attr("Location").map(str::trim).filter(|s| !s.is_empty()) else {
+            continue;
+        };
+        if binding == BINDING_HTTP_REDIRECT && redirect_loc.is_none() {
+            redirect_loc = Some(location);
+        } else if binding == BINDING_HTTP_POST && post_loc.is_none() {
+            post_loc = Some(location);
+        }
+    }
+    let raw_sso_url = redirect_loc
+        .or(post_loc)
+        .ok_or("SAML IdP metadata missing HTTP-Redirect or HTTP-POST SingleSignOnService")?;
+    let sso_url = validate_saml_sso_url(raw_sso_url)?;
+
+    let all_kds = idp_desc.child_elements(NS_MD, "KeyDescriptor");
+    let explicit_signing: Vec<&XmlElement> = all_kds
+        .iter()
+        .copied()
+        .filter(|kd| kd.attr("use").map(str::trim) == Some("signing"))
+        .collect();
+    let untyped_kds: Vec<&XmlElement> = all_kds
+        .iter()
+        .copied()
+        .filter(|kd| kd.attr("use").is_none())
+        .collect();
+
+    let (certificate_pem, certificate_sha256) =
+        if let Some(found) = extract_signing_cert_from_key_descriptors(&explicit_signing)? {
+            found
+        } else if let Some(found) = extract_signing_cert_from_key_descriptors(&untyped_kds)? {
+            found
+        } else {
+            return Err("SAML IdP metadata missing signing X509Certificate");
+        };
+
+    Ok(ParsedSamlIdpMetadata {
+        entity_id,
+        sso_url,
+        certificate_pem,
+        certificate_sha256,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1456,5 +1611,124 @@ mod tests {
         let ok = verify_saml_response(&make_b64("_req_match", "_req_match"), issuer, &cert, Some(sp), Some(acs), now).unwrap();
         assert_eq!(ok.in_response_to.as_deref(), Some("_req_match"));
         assert!(verify_saml_response(&make_b64("_req_a", "_req_b"), issuer, &cert, Some(sp), Some(acs), now).is_err());
+    }
+
+    #[test]
+    fn parse_idp_metadata_xml_handles_okta_entra_bindings_and_rejects_xxe_or_bad_certs() {
+        let sk = SigningKey::from_bytes(&[11u8; 32]);
+        let (pem, parsed_cert) = make_ed25519_cert_pem(&sk);
+        let cert_b64: String = pem
+            .lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect::<Vec<_>>()
+            .join("");
+        let wrapped_b64 = format!("  {}\n  {}  ", &cert_b64[..20], &cert_b64[20..]);
+
+        // 1. Okta-style IdP XML with HTTP-POST listed before HTTP-Redirect: must prefer HTTP-Redirect
+        let okta_xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+            <md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="http://www.okta.com/exk12345">
+              <md:IDPSSODescriptor WantAuthnRequestsSigned="false" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <md:KeyDescriptor use="encryption">
+                  <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+                    <ds:X509Data><ds:X509Certificate>NOT_EVEN_CHECKED_ENCRYPTION_ONLY</ds:X509Certificate></ds:X509Data>
+                  </ds:KeyInfo>
+                </md:KeyDescriptor>
+                <md:KeyDescriptor use="signing">
+                  <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+                    <ds:X509Data><ds:X509Certificate>{wrapped_b64}</ds:X509Certificate></ds:X509Data>
+                  </ds:KeyInfo>
+                </md:KeyDescriptor>
+                <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://acme.okta.com/app/xcast/sso/post"/>
+                <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://acme.okta.com/app/xcast/sso/redirect"/>
+              </md:IDPSSODescriptor>
+            </md:EntityDescriptor>"#
+        );
+        let okta = parse_idp_metadata_xml(&okta_xml).unwrap();
+        assert_eq!(okta.entity_id, "http://www.okta.com/exk12345");
+        assert_eq!(okta.sso_url, "https://acme.okta.com/app/xcast/sso/redirect");
+        assert_eq!(okta.certificate_sha256, parsed_cert.fingerprint_sha256);
+        assert!(okta.certificate_pem.starts_with("-----BEGIN CERTIFICATE-----\n"));
+        assert!(okta.certificate_pem.ends_with("-----END CERTIFICATE-----\n"));
+        assert_eq!(
+            parse_x509_pem(&okta.certificate_pem).unwrap().fingerprint_sha256,
+            parsed_cert.fingerprint_sha256
+        );
+
+        // 2. Entra ID-style default-namespace XML with HTTP-POST fallback & omitted KeyDescriptor @use
+        let entra_xml = format!(
+            r#"<EntityDescriptor xmlns="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sts.windows.net/tenant-123/">
+              <IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <KeyDescriptor>
+                  <KeyInfo xmlns="http://www.w3.org/2000/09/xmldsig#">
+                    <X509Data><X509Certificate>{cert_b64}</X509Certificate></X509Data>
+                  </KeyInfo>
+                </KeyDescriptor>
+                <SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://login.microsoftonline.com/tenant-123/saml2"/>
+              </IDPSSODescriptor>
+            </EntityDescriptor>"#
+        );
+        let entra = parse_idp_metadata_xml(&entra_xml).unwrap();
+        assert_eq!(entra.entity_id, "https://sts.windows.net/tenant-123/");
+        assert_eq!(entra.sso_url, "https://login.microsoftonline.com/tenant-123/saml2");
+        assert_eq!(entra.certificate_sha256, parsed_cert.fingerprint_sha256);
+
+        // 3. Loopback HTTP allowed for local IdP testing; non-loopback HTTP rejected
+        let loopback_xml = entra_xml.replace(
+            "https://login.microsoftonline.com/tenant-123/saml2",
+            "http://127.0.0.1:18443/saml/sso",
+        );
+        assert_eq!(
+            parse_idp_metadata_xml(&loopback_xml).unwrap().sso_url,
+            "http://127.0.0.1:18443/saml/sso"
+        );
+        let localhost_xml = entra_xml.replace(
+            "https://login.microsoftonline.com/tenant-123/saml2",
+            "http://localhost:18443/saml/sso",
+        );
+        assert_eq!(
+            parse_idp_metadata_xml(&localhost_xml).unwrap().sso_url,
+            "http://localhost:18443/saml/sso"
+        );
+        let insecure_http = entra_xml.replace(
+            "https://login.microsoftonline.com/tenant-123/saml2",
+            "http://evil.idp.example/saml/sso",
+        );
+        assert!(parse_idp_metadata_xml(&insecure_http).is_err());
+
+        // 4. Missing signing cert (encryption-only KeyDescriptor) rejected
+        let enc_only = format!(
+            r#"<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://idp.example">
+              <md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+                <md:KeyDescriptor use="encryption">
+                  <ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+                    <ds:X509Data><ds:X509Certificate>{cert_b64}</ds:X509Certificate></ds:X509Data>
+                  </ds:KeyInfo>
+                </md:KeyDescriptor>
+                <md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://idp.example/sso"/>
+              </md:IDPSSODescriptor>
+            </md:EntityDescriptor>"#
+        );
+        assert!(parse_idp_metadata_xml(&enc_only).is_err());
+
+        // 5. XXE / DOCTYPE / mixed-case DOCTYPE rejected
+        let xxe_doc = format!(
+            "<!DOCTYPE md:EntityDescriptor [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]>{okta_xml}"
+        );
+        assert!(parse_idp_metadata_xml(&xxe_doc).is_err());
+        let xxe_mixed = format!("<!DoCtYpE foo []>{okta_xml}");
+        assert!(parse_idp_metadata_xml(&xxe_mixed).is_err());
+
+        // 6. Invalid cert base64 / invalid ASN.1 DER rejected
+        let bad_cert_b64 = entra_xml.replace(&cert_b64, "!!!not-base64!!!");
+        assert!(parse_idp_metadata_xml(&bad_cert_b64).is_err());
+        let bad_cert_der = entra_xml.replace(&cert_b64, &STANDARD.encode(b"not-a-valid-x509-der"));
+        assert!(parse_idp_metadata_xml(&bad_cert_der).is_err());
+
+        // 7. Oversized (> 256 KiB) & malformed XML rejected
+        let oversized = format!("{entra_xml}{}", " ".repeat(MAX_SAML_XML_BYTES + 1));
+        assert!(parse_idp_metadata_xml(&oversized).is_err());
+        assert!(parse_idp_metadata_xml("<not-closed>").is_err());
+        assert!(parse_idp_metadata_xml("<foo/>").is_err());
     }
 }

@@ -1350,6 +1350,102 @@ def run_live(database_url_arg: str | None) -> None:
             expected=401,
         )
 
+        # SAML IdP Metadata XML import (POST /v1/teams/{team}/sso/import-metadata): valid import, preservation, RBAC & XXE rejection
+        cert_b64_raw = "".join(
+            line.strip() for line in saml_cert_pem.splitlines() if not line.startswith("-----")
+        )
+        imported_entity_id = "https://idp-imported.corp.example/saml"
+        imported_redirect_url = "https://idp-imported.corp.example/sso/redirect"
+        idp_metadata_xml = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            f'<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{imported_entity_id}">'
+            '<md:IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">'
+            '<md:KeyDescriptor use="encryption"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">'
+            '<ds:X509Data><ds:X509Certificate>IGNORED_ENCRYPTION_CERT</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>'
+            '<md:KeyDescriptor use="signing"><ds:KeyInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">'
+            f'<ds:X509Data><ds:X509Certificate>\n{cert_b64_raw[:64]}\n{cert_b64_raw[64:]}\n</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>'
+            '<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://idp-imported.corp.example/sso/post"/>'
+            f'<md:SingleSignOnService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="{imported_redirect_url}"/>'
+            '</md:IDPSSODescriptor></md:EntityDescriptor>'
+        )
+        # Member and auditor cannot import SSO metadata
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{team_id}/sso/import-metadata",
+            {"metadata_xml": idp_metadata_xml},
+            member_tok,
+            expected=403,
+        )
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{team_id}/sso/import-metadata",
+            {"metadata_xml": idp_metadata_xml},
+            auditor_tok,
+            expected=403,
+        )
+        # XXE / DOCTYPE and invalid certificate rejected with 400
+        xxe_metadata = f'<!DOCTYPE md:EntityDescriptor [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>{idp_metadata_xml}'
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{team_id}/sso/import-metadata",
+            {"metadata_xml": xxe_metadata},
+            owner_tok,
+            expected=400,
+        )
+        bad_cert_metadata = idp_metadata_xml.replace(cert_b64_raw[:64], "!!!bad-base64!!!")
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{team_id}/sso/import-metadata",
+            {"metadata_xml": bad_cert_metadata},
+            owner_tok,
+            expected=400,
+        )
+        # Valid import omitting optional fields preserves enforced/default_role/sp_entity_id/acs_url
+        _, imported_sso = http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{team_id}/sso/import-metadata",
+            {"metadata_xml": idp_metadata_xml},
+            owner_tok,
+            expected=200,
+        )
+        assert imported_sso["configured"] is True and imported_sso["protocol"] == "saml", imported_sso
+        assert imported_sso["entity_id"] == imported_entity_id, imported_sso
+        assert imported_sso["sso_url"] == imported_redirect_url, imported_sso
+        assert imported_sso["certificate_sha256"] == expected_cert_sha, imported_sso
+        assert imported_sso["saml_xml_configured"] is True, imported_sso
+        assert imported_sso["enforced"] is True and imported_sso["default_role"] == "member", imported_sso
+        assert imported_sso["saml_sp_entity_id"] == saml_sp_entity and imported_sso["saml_acs_url"] == saml_acs_url, imported_sso
+        _, imported_sso_get = http_req(base_url, "GET", f"/v1/teams/{team_id}/sso", token=owner_tok, expected=200)
+        assert imported_sso_get["entity_id"] == imported_entity_id and imported_sso_get["sso_url"] == imported_redirect_url, imported_sso_get
+        # Live ACS verification using the newly imported IdP metadata issuer & cert
+        imported_saml_b64, _ = sign_saml_xml_rsa256(
+            find_openssl_ed25519(),
+            saml_key_pem,
+            saml_cert_pem,
+            issuer=imported_entity_id,
+            email="imported-meta-user@corp.example",
+            assertion_id="_saml_imported_meta_1",
+            sp_entity=saml_sp_entity,
+            acs_url=saml_acs_url,
+            not_before_unix=now - 30,
+            not_on_or_after_unix=now + 180,
+        )
+        _, imported_acs_resp = http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/acs",
+            urllib.parse.urlencode({"SAMLResponse": imported_saml_b64}).encode("utf-8"),
+            extra_headers={"Content-Type": "application/x-www-form-urlencoded"},
+            expected=200,
+        )
+        _, imported_acct = http_req(base_url, "GET", "/v1/account", token=imported_acs_resp["token"], expected=200)
+        assert imported_acct["email"] == "imported-meta-user@corp.example", imported_acct
+
         _, scim_tok_obj = http_req(base_url, "POST", f"/v1/teams/{team_id}/scim-tokens", {"label": "okta-prod"}, owner_tok, expected=201)
         scim_tok = scim_tok_obj["token"]
 
@@ -1807,11 +1903,14 @@ def run_live(database_url_arg: str | None) -> None:
         assert any(row["action"].startswith("sso.oidc") for row in asc), (
             f"missing sso.oidc.* audit events in {[r['action'] for r in asc]}"
         )
+        assert any(row["action"] == "sso.import_metadata" for row in asc), (
+            f"missing sso.import_metadata audit event in {[r['action'] for r in asc]}"
+        )
         _, auditor_audit = http_req(base_url, "GET", f"/v1/teams/{team_id}/audit-logs?limit=500", token=auditor_tok, expected=200)
         auditor_asc = parse_and_verify_audit_response(auditor_audit, team_id)
         assert len(auditor_asc) == len(asc)
         _, web_js = http_req(base_url, "GET", "/store/app.js", expected=200)
-        assert isinstance(web_js, str) and "enterprisePanel" in web_js and "/saml/metadata" in web_js and "/audit-logs/prune" in web_js, "store web console missing Enterprise Admin module"
+        assert isinstance(web_js, str) and "enterprisePanel" in web_js and "/saml/metadata" in web_js and "/sso/import-metadata" in web_js and "/audit-logs/prune" in web_js, "store web console missing Enterprise Admin module"
         print(f"R9_R10_R12_LIVE_OK audit_events={len(asc)}")
     finally:
         if server_proc is not None:

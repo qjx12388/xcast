@@ -724,6 +724,7 @@ pub fn enterprise_sso(team: &str, value: &Value) -> Value {
         "actions": [
             {"id": format!("enterprise-sso-form:{team}"), "title": crate::i18n::text("Configure SSO")},
             {"id": format!("enterprise-saml-metadata:{team}"), "title": crate::i18n::text("View SAML SP Metadata")},
+            {"id": format!("enterprise-sso-import-form:{team}"), "title": crate::i18n::text("Import SAML IdP Metadata XML…")},
             {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Back to Policy")}
         ]
     })
@@ -770,6 +771,73 @@ pub fn enterprise_saml_metadata(team: &str, xml: &str) -> Value {
         "markdown": format!("## {}\n\n```xml\n{xml}\n```", crate::i18n::text("SAML SP Metadata XML")),
         "actions": [
             {"id": format!("enterprise-sso:{team}"), "title": crate::i18n::text("Back to SSO")}
+        ]
+    })
+}
+
+pub fn enterprise_sso_import_form(team: &str, value: &Value) -> Value {
+    let s = |k: &str| value[k].as_str().unwrap_or("").to_owned();
+    let enforced = if value["enforced"].as_bool().unwrap_or(false) {
+        "true"
+    } else {
+        "false"
+    };
+    let role = value["default_role"].as_str().unwrap_or("member");
+    json!({
+        "kind": "form",
+        "xcastSaas": "enterprise-sso-import-form",
+        "xcastTeam": team,
+        "fields": [
+            {
+                "kind": "description",
+                "title": crate::i18n::text("Import SAML IdP Metadata XML"),
+                "text": crate::i18n::text("Paste Okta, Entra ID, or generic SAML 2.0 EntityDescriptor XML. Entity ID, SSO URL, and signing certificate are extracted automatically; omitted optional fields keep existing settings.")
+            },
+            {
+                "id": "metadata_xml",
+                "kind": "textarea",
+                "title": crate::i18n::text("SAML IdP Metadata XML"),
+                "value": "",
+                "placeholder": "<md:EntityDescriptor xmlns:md=\"urn:oasis:names:tc:SAML:2.0:metadata\" ...>"
+            },
+            {
+                "id": "default_role",
+                "kind": "dropdown",
+                "title": crate::i18n::text("Default Role"),
+                "value": role,
+                "options": [
+                    {"value": "member", "title": "member"},
+                    {"value": "admin", "title": "admin"},
+                    {"value": "security_admin", "title": "security_admin"},
+                    {"value": "auditor", "title": "auditor"}
+                ]
+            },
+            {
+                "id": "enforced",
+                "kind": "dropdown",
+                "title": crate::i18n::text("Enforce SSO"),
+                "value": enforced,
+                "options": [
+                    {"value": "false", "title": crate::i18n::text("Disabled")},
+                    {"value": "true", "title": crate::i18n::text("Enabled")}
+                ]
+            },
+            {
+                "id": "sp_entity_id",
+                "kind": "textfield",
+                "title": crate::i18n::text("SAML SP Entity ID"),
+                "value": s("saml_sp_entity_id")
+            },
+            {
+                "id": "acs_url",
+                "kind": "textfield",
+                "title": crate::i18n::text("SAML ACS URL"),
+                "value": s("saml_acs_url")
+            }
+        ],
+        "actions": [
+            {"id": format!("import-saml-metadata:{team}"), "title": crate::i18n::text("Import IdP Metadata")},
+            {"id": format!("enterprise-sso:{team}"), "title": crate::i18n::text("Cancel")}
         ]
     })
 }
@@ -1269,8 +1337,13 @@ mod tests {
 
         let sso_view = enterprise_sso("t1", &json!({"configured":true,"protocol":"saml","entity_id":"idp","sso_url":"https://idp/sso","enforced":true,"saml_xml_configured":true}));
         assert_eq!(sso_view["actions"][1]["id"], "enterprise-saml-metadata:t1");
+        assert_eq!(sso_view["actions"][2]["id"], "enterprise-sso-import-form:t1");
         let sso_form = enterprise_sso_form("t1", &json!({"protocol":"oidc","entity_id":"e"}));
         assert_eq!(sso_form["actions"][0]["id"], "save-sso:t1");
+        let sso_import_form = enterprise_sso_import_form("t1", &json!({"enforced":true,"default_role":"admin","saml_sp_entity_id":"https://sp.example"}));
+        assert_eq!(sso_import_form["xcastSaas"], "enterprise-sso-import-form");
+        assert_eq!(sso_import_form["actions"][0]["id"], "import-saml-metadata:t1");
+        assert_eq!(sso_import_form["fields"][1]["id"], "metadata_xml");
         let meta = enterprise_saml_metadata("t1", "<md:EntityDescriptor/>");
         assert!(meta["markdown"].as_str().unwrap().contains("EntityDescriptor"));
 

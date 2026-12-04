@@ -1086,6 +1086,59 @@ pub struct ConfigureSso {
     saml_sp_entity_id: Option<String>,
     #[serde(default)]
     saml_acs_url: Option<String>,
+    #[serde(default)]
+    idp_metadata_xml: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct ImportSamlMetadataBody {
+    metadata_xml: String,
+    #[serde(default)]
+    enforced: Option<bool>,
+    #[serde(default)]
+    default_role: Option<String>,
+    #[serde(default)]
+    sp_entity_id: Option<String>,
+    #[serde(default)]
+    acs_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ExistingSsoDefaults {
+    enforced: bool,
+    default_role: String,
+    saml_sp_entity_id: Option<String>,
+    saml_acs_url: Option<String>,
+}
+
+fn resolve_import_metadata_overrides(
+    body: &ImportSamlMetadataBody,
+    existing: Option<&ExistingSsoDefaults>,
+) -> (bool, String, Option<String>, Option<String>) {
+    let enforced = body
+        .enforced
+        .unwrap_or_else(|| existing.is_some_and(|e| e.enforced));
+    let default_role = match body.default_role.as_deref() {
+        Some(raw) => raw.trim().to_owned(),
+        None => existing
+            .map(|e| e.default_role.clone())
+            .unwrap_or_else(default_member),
+    };
+    let resolve_opt = |incoming: Option<&str>, fallback: Option<&String>| -> Option<String> {
+        match incoming.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(v) => Some(v.to_owned()),
+            None => fallback.cloned(),
+        }
+    };
+    let sp_entity_id = resolve_opt(
+        body.sp_entity_id.as_deref(),
+        existing.and_then(|e| e.saml_sp_entity_id.as_ref()),
+    );
+    let acs_url = resolve_opt(
+        body.acs_url.as_deref(),
+        existing.and_then(|e| e.saml_acs_url.as_ref()),
+    );
+    (enforced, default_role, sp_entity_id, acs_url)
 }
 
 fn default_member() -> String {
@@ -1277,18 +1330,65 @@ fn validate_optional_saml_xml_fields(
     }))
 }
 
-pub async fn configure_sso(
-    State(state): State<AppState>,
-    PeerIp(peer): PeerIp,
-    headers: HeaderMap,
-    Path(team): Path<Uuid>,
-    Json(body): Json<ConfigureSso>,
-) -> Result<StatusCode, ApiError> {
-    let actor = require_owner_role(&state, &headers, peer, team).await?;
+struct ValidatedSsoUpsert {
+    protocol: String,
+    entity_id: String,
+    sso_url: String,
+    certificate_sha256: String,
+    secret_hex: String,
+    enforced: bool,
+    default_role: String,
+    oidc: Option<ValidatedOidcConfig>,
+    saml_xml: Option<ValidatedSamlXmlConfig>,
+}
+
+fn prepare_validated_sso_config(mut body: ConfigureSso) -> Result<ValidatedSsoUpsert, ApiError> {
     if !matches!(body.protocol.as_str(), "saml" | "oidc")
-        || !matches!(body.default_role.as_str(), "admin" | "security_admin" | "member" | "auditor")
+        || !matches!(
+            body.default_role.as_str(),
+            "admin" | "security_admin" | "member" | "auditor"
+        )
     {
         return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration"));
+    }
+    if let Some(raw_xml) = body
+        .idp_metadata_xml
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if body.protocol != "saml" {
+            return Err(error(
+                StatusCode::BAD_REQUEST,
+                "idp_metadata_xml requires protocol saml",
+            ));
+        }
+        let parsed = crate::saml::parse_idp_metadata_xml(raw_xml)
+            .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+        if body
+            .entity_id
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            body.entity_id = Some(parsed.entity_id);
+        }
+        if body
+            .sso_url
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            body.sso_url = Some(parsed.sso_url);
+        }
+        if body
+            .saml_certificate_pem
+            .as_deref()
+            .map(str::trim)
+            .is_none_or(str::is_empty)
+        {
+            body.saml_certificate_pem = Some(parsed.certificate_pem);
+        }
     }
     let oidc = validate_optional_oidc_fields(&body)?;
     let saml_xml = validate_optional_saml_xml_fields(&body)?;
@@ -1337,17 +1437,14 @@ pub async fn configure_sso(
             .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
             .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
             .to_owned();
-        let sso_url = body
+        let raw_sso_url = body
             .sso_url
             .as_deref()
             .map(str::trim)
-            .filter(|s| {
-                !s.is_empty()
-                    && s.len() <= 512
-                    && (s.starts_with("https://") || crate::oidc::validate_oidc_url(s).is_ok())
-            })
-            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
-            .to_owned();
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?;
+        let sso_url = crate::saml::validate_saml_sso_url(raw_sso_url)
+            .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
         if let Some(raw_sha) = body
             .certificate_sha256
             .as_deref()
@@ -1409,7 +1506,25 @@ pub async fn configure_sso(
         (entity_id, sso_url, cert, sha256_hex(secret.trim()))
     };
 
-    let secret_update = match oidc.as_ref() {
+    Ok(ValidatedSsoUpsert {
+        protocol: body.protocol,
+        entity_id,
+        sso_url,
+        certificate_sha256,
+        secret_hex,
+        enforced: body.enforced,
+        default_role: body.default_role,
+        oidc,
+        saml_xml,
+    })
+}
+
+async fn upsert_sso_config_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team: Uuid,
+    cfg: &ValidatedSsoUpsert,
+) -> Result<String, ApiError> {
+    let secret_update = match cfg.oidc.as_ref() {
         Some(c) => &c.client_secret,
         None => &ClientSecretUpdate::Clear,
     };
@@ -1419,12 +1534,7 @@ pub async fn configure_sso(
         ClientSecretUpdate::Preserve | ClientSecretUpdate::Clear => None,
     };
 
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    sqlx::query(
+    let updated_at: String = sqlx::query_scalar(
         "INSERT INTO enterprise_sso_configs(
              team_id,protocol,entity_id,sso_url,certificate_sha256,assertion_secret_hash,enforced,default_role,
              oidc_issuer,oidc_client_id,oidc_client_secret,oidc_authorization_endpoint,oidc_token_endpoint,oidc_jwks_uri,oidc_redirect_uri,
@@ -1442,54 +1552,74 @@ pub async fn configure_sso(
          saml_certificate_pem=excluded.saml_certificate_pem,
          saml_sp_entity_id=excluded.saml_sp_entity_id,
          saml_acs_url=excluded.saml_acs_url,
-         updated_at=now()",
+         updated_at=now()
+         RETURNING to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
     )
     .bind(team)
-    .bind(&body.protocol)
-    .bind(&entity_id)
-    .bind(&sso_url)
-    .bind(&certificate_sha256)
-    .bind(&secret_hex)
-    .bind(body.enforced)
-    .bind(&body.default_role)
-    .bind(oidc.as_ref().map(|c| c.issuer.as_str()))
-    .bind(oidc.as_ref().map(|c| c.client_id.as_str()))
+    .bind(&cfg.protocol)
+    .bind(&cfg.entity_id)
+    .bind(&cfg.sso_url)
+    .bind(&cfg.certificate_sha256)
+    .bind(&cfg.secret_hex)
+    .bind(cfg.enforced)
+    .bind(&cfg.default_role)
+    .bind(cfg.oidc.as_ref().map(|c| c.issuer.as_str()))
+    .bind(cfg.oidc.as_ref().map(|c| c.client_id.as_str()))
     .bind(new_client_secret)
-    .bind(oidc.as_ref().map(|c| c.authorization_endpoint.as_str()))
-    .bind(oidc.as_ref().map(|c| c.token_endpoint.as_str()))
-    .bind(oidc.as_ref().map(|c| c.jwks_uri.as_str()))
-    .bind(oidc.as_ref().map(|c| c.redirect_uri.as_str()))
+    .bind(cfg.oidc.as_ref().map(|c| c.authorization_endpoint.as_str()))
+    .bind(cfg.oidc.as_ref().map(|c| c.token_endpoint.as_str()))
+    .bind(cfg.oidc.as_ref().map(|c| c.jwks_uri.as_str()))
+    .bind(cfg.oidc.as_ref().map(|c| c.redirect_uri.as_str()))
     .bind(preserve_client_secret)
-    .bind(saml_xml.as_ref().map(|c| c.certificate_pem.as_str()))
-    .bind(saml_xml.as_ref().and_then(|c| c.sp_entity_id.as_deref()))
-    .bind(saml_xml.as_ref().and_then(|c| c.acs_url.as_deref()))
-    .execute(&mut *tx)
+    .bind(cfg.saml_xml.as_ref().map(|c| c.certificate_pem.as_str()))
+    .bind(cfg.saml_xml.as_ref().and_then(|c| c.sp_entity_id.as_deref()))
+    .bind(cfg.saml_xml.as_ref().and_then(|c| c.acs_url.as_deref()))
+    .fetch_one(&mut **tx)
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
     sqlx::query("DELETE FROM sso_oidc_states WHERE team_id=$1")
         .bind(team)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     sqlx::query("DELETE FROM sso_saml_states WHERE team_id=$1")
         .bind(team)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    Ok(updated_at)
+}
+
+pub async fn configure_sso(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    Path(team): Path<Uuid>,
+    Json(body): Json<ConfigureSso>,
+) -> Result<StatusCode, ApiError> {
+    let actor = require_owner_role(&state, &headers, peer, team).await?;
+    let cfg = prepare_validated_sso_config(body)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    let _ = upsert_sso_config_tx(&mut tx, team, &cfg).await?;
     append_audit_event(
         &mut tx,
         team,
         Some(actor),
         "user",
         "sso.configure",
-        Some(&entity_id),
+        Some(&cfg.entity_id),
         "success",
         extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
         json!({
-            "protocol": body.protocol,
-            "enforced": body.enforced,
-            "oidc_configured": oidc.is_some(),
-            "saml_xml_configured": saml_xml.is_some(),
+            "protocol": cfg.protocol,
+            "enforced": cfg.enforced,
+            "oidc_configured": cfg.oidc.is_some(),
+            "saml_xml_configured": cfg.saml_xml.is_some(),
         }),
     )
     .await?;
@@ -1497,6 +1627,107 @@ pub async fn configure_sso(
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn import_saml_metadata(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    Path(team): Path<Uuid>,
+    Json(body): Json<ImportSamlMetadataBody>,
+) -> Result<Json<Value>, ApiError> {
+    let (actor, _) = require_policy_role(&state, &headers, peer, team).await?;
+    let parsed = crate::saml::parse_idp_metadata_xml(&body.metadata_xml)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    let existing = sqlx::query(
+        "SELECT enforced, default_role, saml_sp_entity_id, saml_acs_url
+         FROM enterprise_sso_configs WHERE team_id=$1 FOR UPDATE",
+    )
+    .bind(team)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
+    .map(|r| ExistingSsoDefaults {
+        enforced: r.get("enforced"),
+        default_role: r.get("default_role"),
+        saml_sp_entity_id: r.get("saml_sp_entity_id"),
+        saml_acs_url: r.get("saml_acs_url"),
+    });
+
+    let (enforced, default_role, sp_entity_id, acs_url) =
+        resolve_import_metadata_overrides(&body, existing.as_ref());
+
+    let cfg = prepare_validated_sso_config(ConfigureSso {
+        protocol: "saml".to_owned(),
+        entity_id: Some(parsed.entity_id),
+        sso_url: Some(parsed.sso_url),
+        certificate_sha256: Some(parsed.certificate_sha256),
+        assertion_secret: None,
+        enforced,
+        default_role,
+        oidc_issuer: None,
+        oidc_client_id: None,
+        oidc_client_secret: None,
+        oidc_authorization_endpoint: None,
+        oidc_token_endpoint: None,
+        oidc_jwks_uri: None,
+        oidc_redirect_uri: None,
+        saml_certificate_pem: Some(parsed.certificate_pem),
+        saml_sp_entity_id: sp_entity_id,
+        saml_acs_url: acs_url,
+        idp_metadata_xml: None,
+    })?;
+
+    let updated_at = upsert_sso_config_tx(&mut tx, team, &cfg).await?;
+    append_audit_event(
+        &mut tx,
+        team,
+        Some(actor),
+        "user",
+        "sso.import_metadata",
+        Some(&cfg.entity_id),
+        "success",
+        extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
+        json!({
+            "protocol": cfg.protocol,
+            "sso_url": cfg.sso_url,
+            "certificate_sha256": cfg.certificate_sha256,
+            "enforced": cfg.enforced,
+            "default_role": cfg.default_role,
+            "saml_xml_configured": true,
+        }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+    Ok(Json(json!({
+        "configured": true,
+        "protocol": cfg.protocol,
+        "entity_id": cfg.entity_id,
+        "sso_url": cfg.sso_url,
+        "certificate_sha256": cfg.certificate_sha256,
+        "enforced": cfg.enforced,
+        "default_role": cfg.default_role,
+        "oidc_issuer": Value::Null,
+        "oidc_client_id": Value::Null,
+        "oidc_has_client_secret": false,
+        "oidc_authorization_endpoint": Value::Null,
+        "oidc_token_endpoint": Value::Null,
+        "oidc_jwks_uri": Value::Null,
+        "oidc_redirect_uri": Value::Null,
+        "saml_xml_configured": true,
+        "saml_sp_entity_id": cfg.saml_xml.as_ref().and_then(|s| s.sp_entity_id.as_deref()),
+        "saml_acs_url": cfg.saml_xml.as_ref().and_then(|s| s.acs_url.as_deref()),
+        "updated_at": updated_at,
+    })))
 }
 
 #[derive(Deserialize)]
@@ -3779,5 +4010,53 @@ mod tests {
         assert_eq!(next["division"], "Trust");
         assert_eq!(next["employeeNumber"], "E-42");
         assert!(next.get("costCenter").is_none());
+    }
+
+    #[test]
+    fn import_metadata_override_resolution_preserves_existing_or_applies_explicit() {
+        let existing = ExistingSsoDefaults {
+            enforced: true,
+            default_role: "security_admin".into(),
+            saml_sp_entity_id: Some("https://sp.acme.example".into()),
+            saml_acs_url: Some("https://sp.acme.example/acs".into()),
+        };
+        let omit_body = ImportSamlMetadataBody {
+            metadata_xml: "<md:EntityDescriptor/>".into(),
+            enforced: None,
+            default_role: None,
+            sp_entity_id: None,
+            acs_url: Some("   ".into()),
+        };
+        assert_eq!(
+            resolve_import_metadata_overrides(&omit_body, Some(&existing)),
+            (
+                true,
+                "security_admin".into(),
+                Some("https://sp.acme.example".into()),
+                Some("https://sp.acme.example/acs".into()),
+            )
+        );
+
+        let override_body = ImportSamlMetadataBody {
+            metadata_xml: "<md:EntityDescriptor/>".into(),
+            enforced: Some(false),
+            default_role: Some("auditor".into()),
+            sp_entity_id: Some("https://sp2.acme.example".into()),
+            acs_url: Some("https://sp2.acme.example/acs".into()),
+        };
+        assert_eq!(
+            resolve_import_metadata_overrides(&override_body, Some(&existing)),
+            (
+                false,
+                "auditor".into(),
+                Some("https://sp2.acme.example".into()),
+                Some("https://sp2.acme.example/acs".into()),
+            )
+        );
+
+        assert_eq!(
+            resolve_import_metadata_overrides(&omit_body, None),
+            (false, "member".into(), None, None)
+        );
     }
 }
