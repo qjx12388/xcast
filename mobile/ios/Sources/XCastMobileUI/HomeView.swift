@@ -15,12 +15,14 @@ public final class XCastMobileHomeViewModel: ObservableObject {
     @Published public var statusMessage: String = "Local data works without an account"
 
     public let capabilities = MobileCapabilityReport()
+    public let syncClient: XCastSyncClient
     private let store: XCastMobileStore
     private var activeHandoffStatus: String?
     private var preserveHandoffOnEmptyQuery = false
 
     public init(store: XCastMobileStore) {
         self.store = store
+        self.syncClient = XCastSyncClient(store: store, baseDirectory: store.baseDirectory)
         reload()
     }
 
@@ -81,9 +83,19 @@ public final class XCastMobileHomeViewModel: ObservableObject {
 public struct XCastMobileHomeView: View {
     @ObservedObject private var viewModel: XCastMobileHomeViewModel
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var showingCloudSync = false
+    @StateObject private var cloudSyncViewModel: CloudSyncSettingsViewModel
 
     public init(viewModel: XCastMobileHomeViewModel) {
         self.viewModel = viewModel
+        self._cloudSyncViewModel = StateObject(
+            wrappedValue: CloudSyncSettingsViewModel(
+                client: viewModel.syncClient,
+                onSynced: {
+                    viewModel.reload()
+                }
+            )
+        )
     }
 
     public var body: some View {
@@ -99,6 +111,9 @@ public struct XCastMobileHomeView: View {
                     sidebarContent
                 }
             }
+        }
+        .sheet(isPresented: $showingCloudSync) {
+            CloudSyncSettingsView(viewModel: cloudSyncViewModel)
         }
     }
 
@@ -180,6 +195,15 @@ public struct XCastMobileHomeView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    showingCloudSync = true
+                } label: {
+                    Image(systemName: "icloud")
+                }
+                .accessibilityLabel("Cloud Sync")
+                .accessibilityIdentifier("xcast.cloudSyncButton")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button {
                     viewModel.reload(clearHandoffStatus: true)

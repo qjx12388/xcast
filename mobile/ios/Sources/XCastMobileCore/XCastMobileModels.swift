@@ -241,6 +241,10 @@ public final class XCastMobileStore: @unchecked Sendable {
         self.widgetSnapshotURL = baseDirectory.appendingPathComponent("xcast-widget-snapshot.json")
     }
 
+    public var baseDirectory: URL {
+        storageURL.deletingLastPathComponent()
+    }
+
     public static func appGroupStore() -> XCastMobileStore? {
         guard let dir = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: XCastMobileConstants.appGroupID
