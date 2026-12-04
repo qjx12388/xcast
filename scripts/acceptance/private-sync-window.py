@@ -135,10 +135,7 @@ def main():
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 assert result.returncode == (1 if title == 'Sync Now' else 0)
                 return
-            ui.osa('tell p to key code 40 using command down', gui)
-            ui.type_ascii(title, gui)
-            ui.visible(gui, title, 'action-' + title.lower().replace(' ', '-'))
-            ui.key(36, gui)
+            ui.panel_action(gui, title, title.lower().replace(' ', '-'))
         def stop():
             nonlocal gui, log
             if gui is not None:

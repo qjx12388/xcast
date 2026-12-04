@@ -28,6 +28,11 @@ def main():
     (output / 'result.json').unlink(missing_ok=True)
     recovery = None if args.enable_only else sys.stdin.readline().strip()
     gui = log = original_source = None
+    env = {
+        **os.environ,
+        'NO_PROXY': '127.0.0.1,localhost',
+        'no_proxy': '127.0.0.1,localhost',
+    }
     results = {'controls': 'native-window'}
     with tempfile.TemporaryDirectory(prefix='xcast-security-tools-') as temp:
         ui.ARTIFACTS = output
@@ -51,16 +56,13 @@ def main():
                 log = None
 
         def action(title):
-            ui.osa('tell p to key code 40 using command down', gui)
-            ui.type_ascii(title, gui)
-            ui.visible(gui, title, 'action-' + title.lower().replace(' ', '-').replace('…', ''))
-            ui.key(36, gui)
+            ui.panel_action(gui, title, title.lower().replace(' ', '-').replace('…', ''))
 
         def visible(text, label):
             ui.visible(gui, text, label)
 
         def sessions():
-            return json.loads(subprocess.check_output([str(ui.BINARY), 'sessions', 'list'], text=True))
+            return json.loads(subprocess.check_output([str(ui.BINARY), 'sessions', 'list'], env=env, text=True))
 
         def revoked_state(predicate, label):
             ui.wait_for(lambda: predicate(sessions()), label)
@@ -74,7 +76,7 @@ def main():
         try:
             original_source = subprocess.check_output([str(ui.INPUT), 'source'], text=True).strip()
             ui.run([str(ui.INPUT), 'source', 'com.apple.keylayout.ABC'])
-            gui, log = ui.launch(os.environ.copy(), 'Private Sync')
+            gui, log = ui.launch(env.copy(), 'Private Sync')
             visible('Private Sync', 'private-sync')
             action('Encryption Settings')
             visible('Private Sync Encryption', 'encryption-settings')
@@ -109,7 +111,7 @@ end tell'''
                 visible('Locally verified key ID', 'imported-key-id')
                 results['nativeMaskedImportAndSync'] = True
                 stop()
-                gui, log = ui.launch(os.environ.copy(), 'Device Sessions')
+                gui, log = ui.launch(env.copy(), 'Device Sessions')
                 visible('This device', 'sessions-current')
                 action('Rename This Device')
                 visible('Device Name', 'rename-form')

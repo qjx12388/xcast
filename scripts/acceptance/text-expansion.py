@@ -134,12 +134,21 @@ def start_editor(secure=False, stall=False):
         delay 0.3
         perform action "AXRaise" of window 1 of p
     end tell'''
-    result = subprocess.run(["osascript", "-e", script], text=True, capture_output=True)
-    if result.returncode:
-        detail = result.stderr.strip()
-        if "-25211" in detail or "not allowed assistive access" in detail.lower():
-            raise RuntimeError(f"System Events Accessibility access denied: {detail}")
-        raise RuntimeError(f"Could not raise the isolated editor window: {detail}")
+    for attempt in range(3):
+        result = subprocess.run(["osascript", "-e", script], text=True, capture_output=True)
+        if result.returncode:
+            detail = result.stderr.strip()
+            if "-25211" in detail or "not allowed assistive access" in detail.lower():
+                raise RuntimeError(f"System Events Accessibility access denied: {detail}")
+            if attempt == 2:
+                raise RuntimeError(f"Could not raise the isolated editor window: {detail}")
+            time.sleep(.2)
+            continue
+        subprocess.run([str(FIXTURE), "click-window", str(editor.pid), "330", "130"], check=False, stdout=subprocess.DEVNULL)
+        time.sleep(.25)
+        focused = any(row.get("focused") and row.get("role") in ("AXTextArea", "AXTextField") for row in rows(editor.pid))
+        if editor_is_frontmost() and focused:
+            break
     wait_for(lambda: any(row.get("focused") and row.get("role") in ("AXTextArea", "AXTextField")
                          for row in rows(editor.pid)), "editor text field did not receive focus")
     time.sleep(.5)  # Let the helper verify the new field through AX.

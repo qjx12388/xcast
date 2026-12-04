@@ -112,7 +112,14 @@ try handler.perform([request])
         pass
 
 def run_search(gui_pid, title, reset=False):
-    focus(gui_pid)
+    for attempt in range(2):
+        focus(gui_pid)
+        subprocess.run([str(FIXTURE), "click-window", str(gui_pid), "320", "85"], check=True, stdout=subprocess.DEVNULL)
+        time.sleep(.25)
+        if frontmost_pid() == gui_pid:
+            break
+        if attempt == 1:
+            raise AssertionError(f"launcher did not become frontmost for search (pid={frontmost_pid()}); inspect {ARTIFACTS}")
     # `keystroke "escape"` types letters; key code 53 is the physical Escape key.
     reset_script = 'key code 53\ndelay 0.3\n' if reset else ""
     script = 'tell application "System Events"\nset p to first application process whose unix id is %d\nset frontmost of p to true\n%skeystroke "a" using {command down}\nkeystroke %s\ndelay 0.5\nkeystroke return\nend tell' % (gui_pid, reset_script, json.dumps(title))
@@ -136,13 +143,13 @@ try:
     wait_for(lambda: RESULT.read_text() == "XCAST_PASTE_ACCEPTED", "target received paste")
     wait_for(lambda: subprocess.run([str(FIXTURE), "window", str(gui.pid)], capture_output=True).returncode == 0, "launcher remains visible")
     wait_for(lambda: storage().get("paste") == "ok", "paste callback")
-    screenshot(editor.pid, "editor-close-false.png"); screenshot(gui.pid, "launcher-restored.png")
-    ocr(ARTIFACTS / "editor-close-false.png", "editor-close-false.ocr.txt")
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline and frontmost_pid() != gui.pid:
         time.sleep(.1)
     if frontmost_pid() != gui.pid:
         raise AssertionError(f"launcher was not restored as frontmost (pid={frontmost_pid()}); inspect {ARTIFACTS}")
+    screenshot(editor.pid, "editor-close-false.png"); screenshot(gui.pid, "launcher-restored.png")
+    ocr(ARTIFACTS / "editor-close-false.png", "editor-close-false.ocr.txt")
 
     # Run the default close=true variant against the same owned fixture.
     click_and_verify_editor(editor.pid)
