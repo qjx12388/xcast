@@ -4,8 +4,9 @@
 use crate::{account_id, bearer_hash, error, saas, ApiError, AppState};
 use argon2::password_hash::rand_core::{OsRng, RngCore};
 use axum::{
+    body::Bytes,
     extract::{ConnectInfo, FromRequestParts, Path, Query, State},
-    http::{request::Parts, HeaderMap, StatusCode},
+    http::{header, request::Parts, HeaderMap, StatusCode},
     Json,
 };
 use hmac::{Hmac, Mac};
@@ -1078,6 +1079,12 @@ pub struct ConfigureSso {
     oidc_jwks_uri: Option<String>,
     #[serde(default)]
     oidc_redirect_uri: Option<String>,
+    #[serde(default)]
+    saml_certificate_pem: Option<String>,
+    #[serde(default)]
+    saml_sp_entity_id: Option<String>,
+    #[serde(default)]
+    saml_acs_url: Option<String>,
 }
 
 fn default_member() -> String {
@@ -1095,6 +1102,7 @@ pub async fn get_sso(
         "SELECT protocol,entity_id,sso_url,certificate_sha256,enforced,default_role,
                 oidc_issuer,oidc_client_id,oidc_client_secret IS NOT NULL AS oidc_has_client_secret,
                 oidc_authorization_endpoint,oidc_token_endpoint,oidc_jwks_uri,oidc_redirect_uri,
+                saml_certificate_pem IS NOT NULL AS saml_xml_configured,saml_sp_entity_id,saml_acs_url,
                 to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS updated_at
          FROM enterprise_sso_configs WHERE team_id=$1",
     )
@@ -1118,6 +1126,9 @@ pub async fn get_sso(
             "oidc_token_endpoint": r.get::<Option<String>, _>("oidc_token_endpoint"),
             "oidc_jwks_uri": r.get::<Option<String>, _>("oidc_jwks_uri"),
             "oidc_redirect_uri": r.get::<Option<String>, _>("oidc_redirect_uri"),
+            "saml_xml_configured": r.get::<bool, _>("saml_xml_configured"),
+            "saml_sp_entity_id": r.get::<Option<String>, _>("saml_sp_entity_id"),
+            "saml_acs_url": r.get::<Option<String>, _>("saml_acs_url"),
             "updated_at": r.get::<String, _>("updated_at"),
         }),
         None => json!({ "configured": false }),
@@ -1216,6 +1227,55 @@ fn validate_optional_oidc_fields(body: &ConfigureSso) -> Result<Option<Validated
     }))
 }
 
+struct ValidatedSamlXmlConfig {
+    certificate_pem: String,
+    fingerprint_sha256: String,
+    sp_entity_id: Option<String>,
+    acs_url: Option<String>,
+}
+
+fn validate_optional_saml_xml_fields(
+    body: &ConfigureSso,
+) -> Result<Option<ValidatedSamlXmlConfig>, ApiError> {
+    let trim_opt = |opt: &Option<String>| {
+        opt.as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let pem = trim_opt(&body.saml_certificate_pem);
+    let sp_entity_id = trim_opt(&body.saml_sp_entity_id);
+    let acs_url = trim_opt(&body.saml_acs_url);
+    if pem.is_none() && sp_entity_id.is_none() && acs_url.is_none() {
+        return Ok(None);
+    }
+    if body.protocol != "saml" {
+        return Err(error(StatusCode::BAD_REQUEST, "SAML fields require protocol saml"));
+    }
+    let pem = pem.ok_or_else(|| {
+        error(
+            StatusCode::BAD_REQUEST,
+            "saml_sp_entity_id and saml_acs_url require saml_certificate_pem",
+        )
+    })?;
+    let parsed = crate::saml::parse_x509_pem(&pem)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    if let Some(ref sp) = sp_entity_id {
+        if sp.len() > 256 || sp.chars().any(char::is_control) {
+            return Err(error(StatusCode::BAD_REQUEST, "invalid saml_sp_entity_id"));
+        }
+    }
+    if let Some(ref acs) = acs_url {
+        crate::oidc::validate_oidc_url(acs).map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    }
+    Ok(Some(ValidatedSamlXmlConfig {
+        certificate_pem: pem,
+        fingerprint_sha256: parsed.fingerprint_sha256,
+        sp_entity_id,
+        acs_url,
+    }))
+}
+
 pub async fn configure_sso(
     State(state): State<AppState>,
     PeerIp(peer): PeerIp,
@@ -1230,6 +1290,7 @@ pub async fn configure_sso(
         return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration"));
     }
     let oidc = validate_optional_oidc_fields(&body)?;
+    let saml_xml = validate_optional_saml_xml_fields(&body)?;
     let (entity_id, sso_url, certificate_sha256, secret_hex) = if let Some(ref oidc_cfg) = oidc {
         let entity_id = match body.entity_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(eid) if eid.len() <= 256 => eid.to_owned(),
@@ -1267,6 +1328,57 @@ pub async fn configure_sso(
             None => String::new(),
         };
         (entity_id, sso_url, cert, secret_hex)
+    } else if let Some(ref saml_cfg) = saml_xml {
+        let entity_id = body
+            .entity_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
+            .to_owned();
+        let sso_url = body
+            .sso_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 512
+                    && (s.starts_with("https://") || crate::oidc::validate_oidc_url(s).is_ok())
+            })
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid SSO configuration"))?
+            .to_owned();
+        if let Some(raw_sha) = body
+            .certificate_sha256
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            if raw_sha.len() != 64
+                || !raw_sha.bytes().all(|b| b.is_ascii_hexdigit())
+                || !raw_sha.eq_ignore_ascii_case(&saml_cfg.fingerprint_sha256)
+            {
+                return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "SAML certificate_sha256 does not match PEM certificate",
+                ));
+            }
+        }
+        let secret_hex = match body
+            .assertion_secret
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            Some(s) if s.len() >= 16 => sha256_hex(s),
+            Some(_) => return Err(error(StatusCode::BAD_REQUEST, "invalid SSO configuration")),
+            None => String::new(),
+        };
+        (
+            entity_id,
+            sso_url,
+            saml_cfg.fingerprint_sha256.clone(),
+            secret_hex,
+        )
     } else {
         let entity_id = body
             .entity_id
@@ -1314,9 +1426,10 @@ pub async fn configure_sso(
     sqlx::query(
         "INSERT INTO enterprise_sso_configs(
              team_id,protocol,entity_id,sso_url,certificate_sha256,assertion_secret_hash,enforced,default_role,
-             oidc_issuer,oidc_client_id,oidc_client_secret,oidc_authorization_endpoint,oidc_token_endpoint,oidc_jwks_uri,oidc_redirect_uri,updated_at
+             oidc_issuer,oidc_client_id,oidc_client_secret,oidc_authorization_endpoint,oidc_token_endpoint,oidc_jwks_uri,oidc_redirect_uri,
+             saml_certificate_pem,saml_sp_entity_id,saml_acs_url,updated_at
          )
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,now())
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$17,$18,$19,now())
          ON CONFLICT(team_id) DO UPDATE SET
          protocol=excluded.protocol,entity_id=excluded.entity_id,sso_url=excluded.sso_url,
          certificate_sha256=excluded.certificate_sha256,assertion_secret_hash=excluded.assertion_secret_hash,
@@ -1324,7 +1437,11 @@ pub async fn configure_sso(
          oidc_issuer=excluded.oidc_issuer,oidc_client_id=excluded.oidc_client_id,
          oidc_client_secret=CASE WHEN $16 THEN enterprise_sso_configs.oidc_client_secret ELSE excluded.oidc_client_secret END,
          oidc_authorization_endpoint=excluded.oidc_authorization_endpoint,oidc_token_endpoint=excluded.oidc_token_endpoint,
-         oidc_jwks_uri=excluded.oidc_jwks_uri,oidc_redirect_uri=excluded.oidc_redirect_uri,updated_at=now()",
+         oidc_jwks_uri=excluded.oidc_jwks_uri,oidc_redirect_uri=excluded.oidc_redirect_uri,
+         saml_certificate_pem=excluded.saml_certificate_pem,
+         saml_sp_entity_id=excluded.saml_sp_entity_id,
+         saml_acs_url=excluded.saml_acs_url,
+         updated_at=now()",
     )
     .bind(team)
     .bind(&body.protocol)
@@ -1342,6 +1459,9 @@ pub async fn configure_sso(
     .bind(oidc.as_ref().map(|c| c.jwks_uri.as_str()))
     .bind(oidc.as_ref().map(|c| c.redirect_uri.as_str()))
     .bind(preserve_client_secret)
+    .bind(saml_xml.as_ref().map(|c| c.certificate_pem.as_str()))
+    .bind(saml_xml.as_ref().and_then(|c| c.sp_entity_id.as_deref()))
+    .bind(saml_xml.as_ref().and_then(|c| c.acs_url.as_deref()))
     .execute(&mut *tx)
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
@@ -1359,7 +1479,12 @@ pub async fn configure_sso(
         Some(&entity_id),
         "success",
         extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
-        json!({ "protocol": body.protocol, "enforced": body.enforced, "oidc_configured": oidc.is_some() }),
+        json!({
+            "protocol": body.protocol,
+            "enforced": body.enforced,
+            "oidc_configured": oidc.is_some(),
+            "saml_xml_configured": saml_xml.is_some(),
+        }),
     )
     .await?;
     tx.commit()
@@ -1419,29 +1544,196 @@ pub(crate) fn verify_sso_assertion(
     Ok(email)
 }
 
+enum SsoAcsInput {
+    Hmac(SsoAssertion),
+    SamlXml {
+        saml_response: String,
+        device_name: Option<String>,
+    },
+}
+
+fn decode_form_component(raw: &[u8]) -> Result<String, &'static str> {
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        match raw[i] {
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b'%' => {
+                if i + 2 >= raw.len() {
+                    return Err("invalid percent encoding in form body");
+                }
+                let hi = (raw[i + 1] as char).to_digit(16);
+                let lo = (raw[i + 2] as char).to_digit(16);
+                let (Some(h), Some(l)) = (hi, lo) else {
+                    return Err("invalid hex digit in form body");
+                };
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| "invalid UTF-8 in form body")
+}
+
+pub(crate) fn parse_form_urlencoded(bytes: &[u8]) -> Result<Vec<(String, String)>, &'static str> {
+    let mut pairs = Vec::new();
+    for part in bytes.split(|&b| b == b'&') {
+        if part.is_empty() {
+            continue;
+        }
+        let (k_raw, v_raw) = match part.iter().position(|&b| b == b'=') {
+            Some(pos) => (&part[..pos], &part[pos + 1..]),
+            None => (part, &[][..]),
+        };
+        pairs.push((decode_form_component(k_raw)?, decode_form_component(v_raw)?));
+    }
+    Ok(pairs)
+}
+
+fn parse_sso_acs_input(
+    headers: &HeaderMap,
+    bytes: &[u8],
+) -> Result<SsoAcsInput, ApiError> {
+    if bytes.len() > 512 * 1024 {
+        return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "SSO payload too large"));
+    }
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
+    if matches!(
+        content_type.as_deref(),
+        Some("application/x-www-form-urlencoded")
+    ) {
+        let pairs = parse_form_urlencoded(bytes)
+            .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+        let mut saml_response = None;
+        let mut device_name = None;
+        for (k, v) in pairs {
+            if k == "SAMLResponse" {
+                saml_response = Some(v);
+            } else if k == "device_name" && !v.trim().is_empty() {
+                device_name = Some(v);
+            }
+        }
+        let saml_response = saml_response
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "missing SAMLResponse field"))?;
+        return Ok(SsoAcsInput::SamlXml {
+            saml_response,
+            device_name,
+        });
+    }
+
+    let val: Value = serde_json::from_slice(bytes)
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid JSON SSO assertion payload"))?;
+    if let Some(raw_saml) = val.get("saml_response") {
+        let saml_response = raw_saml
+            .as_str()
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid saml_response field"))?;
+        let device_name = val
+            .get("device_name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned);
+        return Ok(SsoAcsInput::SamlXml {
+            saml_response,
+            device_name,
+        });
+    }
+    let assertion: SsoAssertion = serde_json::from_value(val)
+        .map_err(|_| error(StatusCode::BAD_REQUEST, "invalid SSO assertion fields"))?;
+    Ok(SsoAcsInput::Hmac(assertion))
+}
+
 pub async fn sso_acs(
     State(state): State<AppState>,
     PeerIp(peer): PeerIp,
     headers: HeaderMap,
     Path(team): Path<Uuid>,
-    Json(body): Json<SsoAssertion>,
+    bytes: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     check_team_ip_policy(&state.db, team, &headers, peer).await?;
+    let input = parse_sso_acs_input(&headers, &bytes)?;
     let row = sqlx::query(
-        "SELECT entity_id,assertion_secret_hash,default_role FROM enterprise_sso_configs WHERE team_id=$1",
+        "SELECT protocol,entity_id,certificate_sha256,assertion_secret_hash,default_role,
+                saml_certificate_pem,saml_sp_entity_id,saml_acs_url
+         FROM enterprise_sso_configs WHERE team_id=$1",
     )
     .bind(team)
     .fetch_optional(&state.db)
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
     .ok_or_else(|| error(StatusCode::NOT_FOUND, "SSO not configured for team"))?;
+    let protocol: String = row.get("protocol");
     let entity_id: String = row.get("entity_id");
+    let cert_sha256: String = row.get("certificate_sha256");
     let secret_hash: String = row.get("assertion_secret_hash");
     let default_role: String = row.get("default_role");
+    let saml_cert_pem: Option<String> = row.get("saml_certificate_pem");
+    let saml_sp_entity_id: Option<String> = row.get("saml_sp_entity_id");
+    let saml_acs_url: Option<String> = row.get("saml_acs_url");
 
     let now = unix_now_u64() as i64;
-    let email = verify_sso_assertion(team, &entity_id, &secret_hash, &body, now)
-        .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
+    let (assertion_id, email, not_on_or_after, device_name_opt) = match input {
+        SsoAcsInput::Hmac(body) => {
+            let email = verify_sso_assertion(team, &entity_id, &secret_hash, &body, now)
+                .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
+            (
+                body.assertion_id.trim().to_owned(),
+                email,
+                body.not_on_or_after,
+                body.device_name,
+            )
+        }
+        SsoAcsInput::SamlXml {
+            saml_response,
+            device_name,
+        } => {
+            if protocol != "saml" {
+                return Err(error(StatusCode::BAD_REQUEST, "team SSO is not configured for SAML"));
+            }
+            let pem = saml_cert_pem.as_deref().ok_or_else(|| {
+                error(
+                    StatusCode::UNAUTHORIZED,
+                    "SAML XML signing certificate not configured",
+                )
+            })?;
+            let cert = crate::saml::parse_x509_pem(pem)
+                .map_err(|msg| error(StatusCode::INTERNAL_SERVER_ERROR, msg))?;
+            if !cert.fingerprint_sha256.eq_ignore_ascii_case(&cert_sha256) {
+                return Err(error(
+                    StatusCode::UNAUTHORIZED,
+                    "pinned SAML certificate fingerprint mismatch",
+                ));
+            }
+            let verified = crate::saml::verify_saml_response(
+                &saml_response,
+                &entity_id,
+                &cert,
+                saml_sp_entity_id.as_deref(),
+                saml_acs_url.as_deref(),
+                now,
+            )
+            .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
+            (
+                verified.assertion_id,
+                verified.email,
+                verified.not_on_or_after,
+                device_name,
+            )
+        }
+    };
+
     let email_domain = email.split_once('@').map(|(_, d)| d).unwrap_or("");
     let domain_verified: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM enterprise_domains WHERE team_id=$1 AND lower(domain)=$2 AND verified_at IS NOT NULL)",
@@ -1467,9 +1759,9 @@ pub async fn sso_acs(
         "INSERT INTO enterprise_sso_nonces(assertion_id,team_id,expires_at)
          VALUES($1,$2,to_timestamp($3)) ON CONFLICT DO NOTHING",
     )
-    .bind(body.assertion_id.trim())
+    .bind(&assertion_id)
     .bind(team)
-    .bind(body.not_on_or_after.saturating_add(300) as f64)
+    .bind(not_on_or_after.saturating_add(300) as f64)
     .execute(&mut *tx)
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
@@ -1513,8 +1805,7 @@ pub async fn sso_acs(
 
     let token = random_hex_32();
     let token_hash = sha256_hex(&token);
-    let device_name = body
-        .device_name
+    let device_name = device_name_opt
         .as_deref()
         .filter(|n| crate::security::valid_name(n))
         .unwrap_or("XCast SSO");
@@ -1963,29 +2254,11 @@ async fn scim_team(headers: &HeaderMap, db: &PgPool) -> Result<Uuid, ApiError> {
     .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "invalid SCIM bearer token"))
 }
 
-fn scim_user_json(
-    id: Uuid,
-    email: &str,
-    external_id: Option<&str>,
-    active: bool,
-    role: &str,
-) -> Value {
-    json!({
-        "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"],
-        "id": id,
-        "userName": email,
-        "externalId": external_id,
-        "active": active,
-        "emails": [{ "value": email, "primary": true }],
-        "xcastRole": role,
-    })
-}
-
 async fn is_verified_team_domain(
     tx: &mut Transaction<'_, Postgres>,
     team: Uuid,
     email: &str,
-) -> Result<bool, ApiError> {
+) -> Result<bool, crate::scim::ScimError> {
     let normalized = email.trim().to_ascii_lowercase();
     let Some((_, domain)) = normalized.split_once('@') else {
         return Ok(false);
@@ -1997,12 +2270,217 @@ async fn is_verified_team_domain(
     .bind(domain)
     .fetch_one(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))
 }
 
+const ENTERPRISE_SCHEMA_LOWER: &str = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:user";
+
+fn canonical_enterprise_attr(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "employeenumber" => Some("employeeNumber"),
+        "costcenter" => Some("costCenter"),
+        "organization" => Some("organization"),
+        "division" => Some("division"),
+        "department" => Some("department"),
+        "manager" => Some("manager"),
+        _ => None,
+    }
+}
+
+fn validate_enterprise_attr_value(
+    canonical: &str,
+    val: &Value,
+) -> Result<Option<Value>, &'static str> {
+    if val.is_null() {
+        return Ok(None);
+    }
+    if canonical == "manager" {
+        let obj = val
+            .as_object()
+            .ok_or("SCIM Enterprise manager attribute must be an object")?;
+        let mut out = serde_json::Map::new();
+        for (k, v) in obj {
+            let trimmed = v
+                .as_str()
+                .map(str::trim)
+                .ok_or("SCIM Enterprise manager sub-attribute must be a string")?;
+            if trimmed.chars().any(char::is_control) {
+                return Err("SCIM Enterprise manager sub-attribute contains control chars");
+            }
+            match k.as_str() {
+                "value" => {
+                    if trimmed.is_empty() || trimmed.len() > 128 {
+                        return Err("SCIM Enterprise manager.value must be 1..=128 chars");
+                    }
+                    out.insert("value".into(), json!(trimmed));
+                }
+                "displayName" => {
+                    if trimmed.len() > 128 {
+                        return Err("SCIM Enterprise manager.displayName exceeds 128 chars");
+                    }
+                    if !trimmed.is_empty() {
+                        out.insert("displayName".into(), json!(trimmed));
+                    }
+                }
+                "$ref" => {
+                    if trimmed.len() > 512 {
+                        return Err("SCIM Enterprise manager.$ref exceeds 512 chars");
+                    }
+                    if !trimmed.is_empty() {
+                        out.insert("$ref".into(), json!(trimmed));
+                    }
+                }
+                _ => return Err("unsupported SCIM Enterprise manager sub-attribute"),
+            }
+        }
+        if !out.contains_key("value") {
+            return Err("SCIM Enterprise manager object requires value");
+        }
+        return Ok(Some(Value::Object(out)));
+    }
+
+    let s = val
+        .as_str()
+        .ok_or("SCIM Enterprise attribute must be a string")?;
+    let trimmed = s.trim();
+    if trimmed.len() > 128 || trimmed.chars().any(char::is_control) {
+        return Err("SCIM Enterprise attribute is too long or contains control chars");
+    }
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(json!(trimmed)))
+    }
+}
+
+pub(crate) fn normalize_scim_enterprise_user(
+    raw: Option<&Value>,
+) -> Result<Option<Value>, &'static str> {
+    let Some(val) = raw else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    let obj = val
+        .as_object()
+        .ok_or("SCIM Enterprise User extension must be a JSON object")?;
+    let mut out = serde_json::Map::new();
+    for (k, v) in obj {
+        let canonical =
+            canonical_enterprise_attr(k).ok_or("unsupported SCIM Enterprise User attribute")?;
+        if let Some(cleaned) = validate_enterprise_attr_value(canonical, v)? {
+            out.insert(canonical.into(), cleaned);
+        }
+    }
+    if out.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(Value::Object(out)))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum EnterprisePatchOp {
+    ReplaceAll(Option<Value>),
+    MergeMap(serde_json::Map<String, Value>),
+    SetField(&'static str, Option<Value>),
+}
+
+pub(crate) fn apply_enterprise_patch_ops(
+    current: Option<Value>,
+    ops: &[EnterprisePatchOp],
+) -> Option<Value> {
+    if ops.is_empty() {
+        return current;
+    }
+    let mut map = match current {
+        Some(Value::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    };
+    for op in ops {
+        match op {
+            EnterprisePatchOp::ReplaceAll(None) => map.clear(),
+            EnterprisePatchOp::ReplaceAll(Some(Value::Object(m))) => {
+                map = m.clone();
+            }
+            EnterprisePatchOp::ReplaceAll(Some(_)) => {}
+            EnterprisePatchOp::MergeMap(m) => {
+                for (k, v) in m {
+                    map.insert(k.clone(), v.clone());
+                }
+            }
+            EnterprisePatchOp::SetField(k, Some(v)) => {
+                map.insert((*k).to_owned(), v.clone());
+            }
+            EnterprisePatchOp::SetField(k, None) => {
+                map.remove(*k);
+            }
+        }
+    }
+    if map.is_empty() {
+        None
+    } else {
+        Some(Value::Object(map))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct ScimUserPatch {
+    pub(crate) active: Option<bool>,
+    pub(crate) xcast_role: Option<String>,
+    pub(crate) enterprise_ops: Vec<EnterprisePatchOp>,
+}
+
+#[cfg(test)]
 pub(crate) fn parse_scim_patch(body: &ScimPatchBody) -> Result<(Option<bool>, Option<String>), &'static str> {
+    let parsed = parse_scim_user_patch(body)?;
+    Ok((parsed.active, parsed.xcast_role))
+}
+
+fn push_enterprise_target_op(
+    enterprise_ops: &mut Vec<EnterprisePatchOp>,
+    op: &str,
+    sub_attr: Option<&str>,
+    val: Option<&Value>,
+) -> Result<(), &'static str> {
+    if let Some(raw_attr) = sub_attr {
+        let canonical = canonical_enterprise_attr(raw_attr)
+            .ok_or("unsupported SCIM Enterprise User attribute")?;
+        if op == "remove" {
+            enterprise_ops.push(EnterprisePatchOp::SetField(canonical, None));
+        } else {
+            let v = val.ok_or("SCIM Enterprise patch requires value")?;
+            let cleaned = validate_enterprise_attr_value(canonical, v)?;
+            enterprise_ops.push(EnterprisePatchOp::SetField(canonical, cleaned));
+        }
+        return Ok(());
+    }
+
+    if op == "remove" {
+        enterprise_ops.push(EnterprisePatchOp::ReplaceAll(None));
+        return Ok(());
+    }
+    let v = val.ok_or("SCIM Enterprise patch requires value")?;
+    let normalized = normalize_scim_enterprise_user(Some(v))?;
+    if op == "add" {
+        if let Some(Value::Object(map)) = normalized {
+            enterprise_ops.push(EnterprisePatchOp::MergeMap(map));
+        }
+    } else {
+        enterprise_ops.push(EnterprisePatchOp::ReplaceAll(normalized));
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_scim_user_patch(body: &ScimPatchBody) -> Result<ScimUserPatch, &'static str> {
     let mut active = body.active;
     let mut new_role = body.xcast_role.clone();
+    let mut enterprise_ops = Vec::new();
+    if let Some(ref ent_val) = body.enterprise_user {
+        let normalized = normalize_scim_enterprise_user(Some(ent_val))?;
+        enterprise_ops.push(EnterprisePatchOp::ReplaceAll(normalized));
+    }
     for op_val in &body.operations {
         let Some(obj) = op_val.as_object() else {
             return Err("invalid SCIM patch operation");
@@ -2042,6 +2520,15 @@ pub(crate) fn parse_scim_patch(body: &ScimPatchBody) -> Result<(Option<bool>, Op
                     .ok_or("SCIM patch xcastRole value must be string")?;
                 new_role = Some(r.to_owned());
             }
+            Some(p) if p == ENTERPRISE_SCHEMA_LOWER => {
+                push_enterprise_target_op(&mut enterprise_ops, &op, None, obj.get("value"))?;
+            }
+            Some(p) if p.starts_with(ENTERPRISE_SCHEMA_LOWER) => {
+                let Some(attr) = p[ENTERPRISE_SCHEMA_LOWER.len()..].strip_prefix(':') else {
+                    return Err("unsupported SCIM patch path");
+                };
+                push_enterprise_target_op(&mut enterprise_ops, &op, Some(attr), obj.get("value"))?;
+            }
             None | Some("") => {
                 if op == "remove" {
                     return Err("SCIM remove op requires a supported path");
@@ -2052,23 +2539,31 @@ pub(crate) fn parse_scim_patch(body: &ScimPatchBody) -> Result<(Option<bool>, Op
                     .ok_or("SCIM patch value must be a JSON object")?;
                 let mut touched = false;
                 for (k, v) in val_obj {
-                    match k.as_str() {
-                        "active" => {
-                            active = Some(
-                                v.as_bool()
-                                    .ok_or("SCIM patch active value must be boolean")?,
-                            );
-                            touched = true;
-                        }
-                        "xcastRole" => {
-                            new_role = Some(
-                                v.as_str()
-                                    .ok_or("SCIM patch xcastRole value must be string")?
-                                    .to_owned(),
-                            );
-                            touched = true;
-                        }
-                        _ => return Err("unsupported SCIM patch attribute"),
+                    let k_lower = k.to_ascii_lowercase();
+                    if k.as_str() == "active" {
+                        active = Some(
+                            v.as_bool()
+                                .ok_or("SCIM patch active value must be boolean")?,
+                        );
+                        touched = true;
+                    } else if k.as_str() == "xcastRole" {
+                        new_role = Some(
+                            v.as_str()
+                                .ok_or("SCIM patch xcastRole value must be string")?
+                                .to_owned(),
+                        );
+                        touched = true;
+                    } else if k_lower == ENTERPRISE_SCHEMA_LOWER {
+                        push_enterprise_target_op(&mut enterprise_ops, &op, None, Some(v))?;
+                        touched = true;
+                    } else if let Some(attr) = k_lower
+                        .strip_prefix(ENTERPRISE_SCHEMA_LOWER)
+                        .and_then(|s| s.strip_prefix(':'))
+                    {
+                        push_enterprise_target_op(&mut enterprise_ops, &op, Some(attr), Some(v))?;
+                        touched = true;
+                    } else {
+                        return Err("unsupported SCIM patch attribute");
                     }
                 }
                 if !touched {
@@ -2078,15 +2573,21 @@ pub(crate) fn parse_scim_patch(body: &ScimPatchBody) -> Result<(Option<bool>, Op
             _ => return Err("unsupported SCIM patch path"),
         }
     }
-    if active.is_none() && new_role.is_none() {
+    if active.is_none() && new_role.is_none() && enterprise_ops.is_empty() {
         return Err("no valid SCIM attributes to update");
     }
-    Ok((active, new_role))
+    Ok(ScimUserPatch {
+        active,
+        xcast_role: new_role,
+        enterprise_ops,
+    })
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScimCreateUser {
+pub(crate) struct ScimCreateUser {
+    #[serde(default)]
+    schemas: Option<Vec<String>>,
     user_name: String,
     #[serde(default)]
     external_id: Option<String>,
@@ -2094,36 +2595,50 @@ pub struct ScimCreateUser {
     active: bool,
     #[serde(default = "default_member")]
     xcast_role: String,
+    #[serde(
+        default,
+        rename = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+    )]
+    enterprise_user: Option<Value>,
 }
 
 fn default_active() -> bool {
     true
 }
 
-pub async fn scim_create_user(
-    State(state): State<AppState>,
-    PeerIp(peer): PeerIp,
-    headers: HeaderMap,
-    Json(body): Json<ScimCreateUser>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
-    let team = scim_team(&headers, &state.db).await?;
-    check_team_ip_policy(&state.db, team, &headers, peer).await?;
+pub(crate) async fn scim_create_user_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team: Uuid,
+    ip: Option<&str>,
+    body: ScimCreateUser,
+) -> Result<(Uuid, Value), crate::scim::ScimError> {
+    if let Some(ref schemas) = body.schemas {
+        if !schemas.iter().any(|s| s == crate::scim::SCHEMA_USER) {
+            return Err(crate::scim::ScimError::bad_request(
+                "invalidSyntax",
+                "User schemas must include urn:ietf:params:scim:schemas:core:2.0:User",
+            ));
+        }
+    }
     let email = saas::validate_invite_email(&body.user_name)
-        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+        .map_err(|msg| crate::scim::ScimError::bad_request("invalidValue", msg))?;
     if !matches!(
         body.xcast_role.as_str(),
         "admin" | "security_admin" | "member" | "auditor"
     ) {
-        return Err(error(StatusCode::BAD_REQUEST, "invalid xcastRole"));
+        return Err(crate::scim::ScimError::bad_request(
+            "invalidValue",
+            "invalid xcastRole",
+        ));
     }
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    if !is_verified_team_domain(&mut tx, team, &email).await? {
-        return Err(error(
+    let enterprise_provided = body.enterprise_user.is_some();
+    let normalized_ent = normalize_scim_enterprise_user(body.enterprise_user.as_ref())
+        .map_err(|msg| crate::scim::ScimError::bad_request("invalidValue", msg))?;
+
+    if !is_verified_team_domain(tx, team, &email).await? {
+        return Err(crate::scim::ScimError::new(
             StatusCode::FORBIDDEN,
+            None,
             "SCIM provisioning requires a verified domain for this organization",
         ));
     }
@@ -2133,141 +2648,187 @@ pub async fn scim_create_user(
     )
     .bind(Uuid::new_v4())
     .bind(&email)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    let resulting_role: String = sqlx::query_scalar(
-        "INSERT INTO team_members(team_id,account_id,role,disabled_at,scim_external_id)
-         VALUES($1,$2,$3,CASE WHEN $4 THEN NULL ELSE now() END,$5)
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    let row = sqlx::query(
+        "INSERT INTO team_members(team_id,account_id,role,disabled_at,scim_external_id,scim_enterprise)
+         VALUES($1,$2,$3,CASE WHEN $4 THEN NULL ELSE now() END,$5,$6)
          ON CONFLICT(team_id,account_id) DO UPDATE SET
          role=CASE WHEN team_members.role='owner' THEN 'owner' ELSE excluded.role END,
          disabled_at=CASE WHEN team_members.role='owner' THEN NULL ELSE excluded.disabled_at END,
-         scim_external_id=COALESCE(excluded.scim_external_id, team_members.scim_external_id)
-         RETURNING role",
+         scim_external_id=COALESCE(excluded.scim_external_id, team_members.scim_external_id),
+         scim_enterprise=CASE WHEN $7 THEN excluded.scim_enterprise ELSE team_members.scim_enterprise END
+         RETURNING role, scim_external_id, scim_enterprise",
     )
     .bind(team)
     .bind(account_id)
     .bind(&body.xcast_role)
     .bind(body.active)
     .bind(body.external_id.as_deref())
-    .fetch_one(&mut *tx)
+    .bind(&normalized_ent)
+    .bind(enterprise_provided)
+    .fetch_one(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    let resulting_role: String = row.get("role");
+    let resulting_ext: Option<String> = row.get("scim_external_id");
+    let resulting_ent: Option<Value> = row.get("scim_enterprise");
     let resulting_active = if resulting_role == "owner" { true } else { body.active };
     if !resulting_active {
         sqlx::query("UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE account_id=$1")
             .bind(account_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
-            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+            .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
     }
+    let groups = crate::scim::fetch_user_groups_tx(tx, team, account_id).await?;
     append_audit_event(
-        &mut tx,
+        tx,
         team,
         None,
         "scim",
         "scim.user.provision",
         Some(&email),
         "success",
-        extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
+        ip,
         json!({ "active": resulting_active, "role": resulting_role }),
     )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    .await
+    .map_err(|e| crate::scim::ScimError::new(e.0, None, e.1 .0.error))?;
     Ok((
-        StatusCode::CREATED,
-        Json(scim_user_json(
+        account_id,
+        crate::scim::scim_user_json(
             account_id,
             &email,
-            body.external_id.as_deref(),
+            resulting_ext.as_deref(),
             resulting_active,
             &resulting_role,
-        )),
+            &groups,
+            resulting_ent.as_ref(),
+        ),
+    ))
+}
+
+pub async fn scim_create_user(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<crate::scim::ScimJson, crate::scim::ScimError> {
+    let team = scim_team(&headers, &state.db)
+        .await
+        .map_err(crate::scim::from_api_error)?;
+    check_team_ip_policy(&state.db, team, &headers, peer)
+        .await
+        .map_err(crate::scim::from_api_error)?;
+    let body: ScimCreateUser = crate::scim::parse_scim_json_body(&headers, &bytes)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    let ip = extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let (user_id, user_json) = scim_create_user_tx(&mut tx, team, ip.as_deref(), body).await?;
+    tx.commit()
+        .await
+        .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    Ok(crate::scim::ScimJson::created(
+        format!("/v1/scim/v2/Users/{user_id}"),
+        user_json,
     ))
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScimPatchBody {
+pub(crate) struct ScimPatchBody {
     #[serde(default)]
     active: Option<bool>,
     #[serde(default)]
     xcast_role: Option<String>,
+    #[serde(
+        default,
+        rename = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+    )]
+    enterprise_user: Option<Value>,
     #[serde(default, rename = "Operations")]
     operations: Vec<Value>,
 }
 
-pub async fn scim_patch_user(
-    State(state): State<AppState>,
-    PeerIp(peer): PeerIp,
-    headers: HeaderMap,
-    Path(member_id): Path<Uuid>,
-    Json(body): Json<ScimPatchBody>,
-) -> Result<Json<Value>, ApiError> {
-    let team = scim_team(&headers, &state.db).await?;
-    check_team_ip_policy(&state.db, team, &headers, peer).await?;
-    let (active, new_role) =
-        parse_scim_patch(&body).map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
-    if let Some(ref r) = new_role {
+pub(crate) async fn scim_patch_user_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team: Uuid,
+    ip: Option<&str>,
+    member_id: Uuid,
+    body: ScimPatchBody,
+) -> Result<Value, crate::scim::ScimError> {
+    let patch = parse_scim_user_patch(&body)
+        .map_err(|msg| crate::scim::ScimError::bad_request("invalidValue", msg))?;
+    if let Some(ref r) = patch.xcast_role {
         if !matches!(r.as_str(), "admin" | "security_admin" | "member" | "auditor") {
-            return Err(error(StatusCode::BAD_REQUEST, "invalid xcastRole"));
+            return Err(crate::scim::ScimError::bad_request(
+                "invalidValue",
+                "invalid xcastRole",
+            ));
         }
     }
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     let row = sqlx::query(
-        "SELECT a.email,m.role,m.disabled_at IS NULL AS active,m.scim_external_id
+        "SELECT a.email,m.role,m.disabled_at IS NULL AS active,m.scim_external_id,m.scim_enterprise
          FROM team_members m JOIN accounts a ON a.id=m.account_id
          WHERE m.team_id=$1 AND m.account_id=$2 FOR UPDATE",
     )
     .bind(team)
     .bind(member_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
-    .ok_or_else(|| error(StatusCode::NOT_FOUND, "SCIM user not found"))?;
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?
+    .ok_or_else(|| crate::scim::ScimError::not_found("SCIM user not found"))?;
     let current_role: String = row.get("role");
-    if current_role == "owner" && active == Some(false) {
-        return Err(error(StatusCode::FORBIDDEN, "cannot deactivate team owner via SCIM"));
+    if current_role == "owner" && patch.active == Some(false) {
+        return Err(crate::scim::ScimError::new(
+            StatusCode::FORBIDDEN,
+            None,
+            "cannot deactivate team owner via SCIM",
+        ));
     }
-    let resolved_active = active.unwrap_or_else(|| row.get("active"));
+    let resolved_active = patch.active.unwrap_or_else(|| row.get("active"));
     let resolved_role = if current_role == "owner" {
         current_role
     } else {
-        new_role.unwrap_or(current_role)
+        patch.xcast_role.unwrap_or(current_role)
     };
+    let current_ent: Option<Value> = row.get("scim_enterprise");
+    let resolved_ent = apply_enterprise_patch_ops(current_ent, &patch.enterprise_ops);
     sqlx::query(
-        "UPDATE team_members SET role=$3,disabled_at=CASE WHEN $4 THEN NULL ELSE now() END
+        "UPDATE team_members
+         SET role=$3,disabled_at=CASE WHEN $4 THEN NULL ELSE now() END,scim_enterprise=$5
          WHERE team_id=$1 AND account_id=$2",
     )
     .bind(team)
     .bind(member_id)
     .bind(&resolved_role)
     .bind(resolved_active)
-    .execute(&mut *tx)
+    .bind(&resolved_ent)
+    .execute(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
     let email: String = row.get("email");
     let domain_verified = if !resolved_active {
-        let verified = is_verified_team_domain(&mut tx, team, &email).await?;
+        let verified = is_verified_team_domain(tx, team, &email).await?;
         if verified {
             sqlx::query("UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE account_id=$1")
                 .bind(member_id)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await
-                .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+                .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
         }
         verified
     } else {
         false
     };
+    let groups = crate::scim::fetch_user_groups_tx(tx, team, member_id).await?;
     append_audit_event(
-        &mut tx,
+        tx,
         team,
         None,
         "scim",
@@ -2278,39 +2839,59 @@ pub async fn scim_patch_user(
         },
         Some(&email),
         "success",
-        extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
+        ip,
         json!({
             "active": resolved_active,
             "role": resolved_role,
             "revoked_sessions": domain_verified,
         }),
     )
-    .await?;
-    tx.commit()
-        .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    Ok(Json(scim_user_json(
+    .await
+    .map_err(|e| crate::scim::ScimError::new(e.0, None, e.1 .0.error))?;
+    Ok(crate::scim::scim_user_json(
         member_id,
         &email,
         row.get::<Option<String>, _>("scim_external_id").as_deref(),
         resolved_active,
         &resolved_role,
-    )))
+        &groups,
+        resolved_ent.as_ref(),
+    ))
 }
 
-pub async fn scim_delete_user(
+pub async fn scim_patch_user(
     State(state): State<AppState>,
     PeerIp(peer): PeerIp,
     headers: HeaderMap,
     Path(member_id): Path<Uuid>,
-) -> Result<StatusCode, ApiError> {
-    let team = scim_team(&headers, &state.db).await?;
-    check_team_ip_policy(&state.db, team, &headers, peer).await?;
+    bytes: Bytes,
+) -> Result<crate::scim::ScimJson, crate::scim::ScimError> {
+    let team = scim_team(&headers, &state.db)
+        .await
+        .map_err(crate::scim::from_api_error)?;
+    check_team_ip_policy(&state.db, team, &headers, peer)
+        .await
+        .map_err(crate::scim::from_api_error)?;
+    let body: ScimPatchBody = crate::scim::parse_scim_json_body(&headers, &bytes)?;
     let mut tx = state
         .db
         .begin()
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+        .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    let ip = extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let user_json = scim_patch_user_tx(&mut tx, team, ip.as_deref(), member_id, body).await?;
+    tx.commit()
+        .await
+        .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    Ok(crate::scim::ScimJson::ok(user_json))
+}
+
+pub(crate) async fn scim_delete_user_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team: Uuid,
+    ip: Option<&str>,
+    member_id: Uuid,
+) -> Result<(), crate::scim::ScimError> {
     let email: String = sqlx::query_scalar(
         "DELETE FROM team_members m USING accounts a
          WHERE m.account_id=a.id AND m.team_id=$1 AND m.account_id=$2 AND m.role<>'owner'
@@ -2318,42 +2899,65 @@ pub async fn scim_delete_user(
     )
     .bind(team)
     .bind(member_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
-    .ok_or_else(|| error(StatusCode::NOT_FOUND, "SCIM user not found or is owner"))?;
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?
+    .ok_or_else(|| crate::scim::ScimError::not_found("SCIM user not found or is owner"))?;
     sqlx::query(
         "DELETE FROM scim_group_members gm USING scim_groups g
          WHERE gm.group_id=g.id AND g.team_id=$1 AND gm.account_id=$2",
     )
     .bind(team)
     .bind(member_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
-    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    let domain_verified = is_verified_team_domain(&mut tx, team, &email).await?;
+    .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    let domain_verified = is_verified_team_domain(tx, team, &email).await?;
     if domain_verified {
         sqlx::query("UPDATE api_tokens SET revoked_at=COALESCE(revoked_at,now()) WHERE account_id=$1")
             .bind(member_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
-            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+            .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
     }
     append_audit_event(
-        &mut tx,
+        tx,
         team,
         None,
         "scim",
         "scim.user.deprovision",
         Some(&member_id.to_string()),
         "success",
-        extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
+        ip,
         json!({ "revoked_sessions": domain_verified }),
     )
-    .await?;
+    .await
+    .map_err(|e| crate::scim::ScimError::new(e.0, None, e.1 .0.error))?;
+    Ok(())
+}
+
+pub async fn scim_delete_user(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    Path(member_id): Path<Uuid>,
+) -> Result<StatusCode, crate::scim::ScimError> {
+    let team = scim_team(&headers, &state.db)
+        .await
+        .map_err(crate::scim::from_api_error)?;
+    check_team_ip_policy(&state.db, team, &headers, peer)
+        .await
+        .map_err(crate::scim::from_api_error)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
+    let ip = extract_client_ip(&headers, peer).map(|i| i.to_string());
+    scim_delete_user_tx(&mut tx, team, ip.as_deref(), member_id).await?;
     tx.commit()
         .await
-        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+        .map_err(|_| crate::scim::ScimError::internal(DB_ERROR))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -2703,5 +3307,67 @@ mod tests {
         );
         assert!(resolve_client_secret_update(true, Some("bad\nsecret")).is_err());
         assert!(resolve_client_secret_update(true, Some(&"s".repeat(513))).is_err());
+    }
+
+    #[test]
+    fn parse_form_urlencoded_decodes_saml_post_payload() {
+        let raw = b"SAMLResponse=PD94bWwg%2B%2F%3D&RelayState=app%20state&device_name=Corrin+MacBook";
+        let pairs = parse_form_urlencoded(raw).unwrap();
+        assert_eq!(
+            pairs,
+            vec![
+                ("SAMLResponse".into(), "PD94bWwg+/=".into()),
+                ("RelayState".into(), "app state".into()),
+                ("device_name".into(), "Corrin MacBook".into()),
+            ]
+        );
+        assert!(parse_form_urlencoded(b"SAMLResponse=%ZZ").is_err());
+    }
+
+    #[test]
+    fn scim_enterprise_user_normalization_and_patch_ops_work() {
+        let normalized = normalize_scim_enterprise_user(Some(&json!({
+            "employeeNumber": " E-42 ",
+            "costCenter": "CC-9",
+            "organization": "Acme",
+            "division": "Platform",
+            "department": "Engineering",
+            "manager": { "value": "mgr-1", "displayName": "VP Eng" }
+        })))
+        .unwrap()
+        .unwrap();
+        assert_eq!(normalized["employeeNumber"], "E-42");
+        assert_eq!(normalized["manager"]["value"], "mgr-1");
+        assert!(normalize_scim_enterprise_user(Some(&json!({ "unknownField": "x" }))).is_err());
+        assert!(
+            normalize_scim_enterprise_user(Some(&json!({ "manager": { "displayName": "NoId" } })))
+                .is_err()
+        );
+
+        let patch_body: ScimPatchBody = serde_json::from_value(json!({
+            "Operations": [
+                {
+                    "op": "add",
+                    "path": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
+                    "value": { "department": "Security", "costCenter": "CC-SEC" }
+                },
+                {
+                    "op": "replace",
+                    "path": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:division",
+                    "value": "Trust"
+                },
+                {
+                    "op": "remove",
+                    "path": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:costCenter"
+                }
+            ]
+        }))
+        .unwrap();
+        let parsed = parse_scim_user_patch(&patch_body).unwrap();
+        let next = apply_enterprise_patch_ops(Some(normalized), &parsed.enterprise_ops).unwrap();
+        assert_eq!(next["department"], "Security");
+        assert_eq!(next["division"], "Trust");
+        assert_eq!(next["employeeNumber"], "E-42");
+        assert!(next.get("costCenter").is_none());
     }
 }

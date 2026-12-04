@@ -3,10 +3,10 @@
 use crate::{bearer_hash, enterprise, AppState};
 use axum::{
     body::Bytes,
-    extract::{rejection::QueryRejection, Path, Query, State},
+    extract::{rejection::QueryRejection, DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Router,
 };
 use serde::{de::DeserializeOwned, Deserialize};
@@ -23,11 +23,16 @@ pub(crate) const SCHEMA_ERROR: &str = "urn:ietf:params:scim:api:messages:2.0:Err
 pub(crate) const SCHEMA_LIST_RESPONSE: &str = "urn:ietf:params:scim:api:messages:2.0:ListResponse";
 pub(crate) const SCHEMA_PATCH_OP: &str = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
 pub(crate) const SCHEMA_USER: &str = "urn:ietf:params:scim:schemas:core:2.0:User";
+pub(crate) const SCHEMA_ENTERPRISE_USER: &str =
+    "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User";
 pub(crate) const SCHEMA_GROUP: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
+pub(crate) const SCHEMA_BULK_REQUEST: &str = "urn:ietf:params:scim:api:messages:2.0:BulkRequest";
+pub(crate) const SCHEMA_BULK_RESPONSE: &str = "urn:ietf:params:scim:api:messages:2.0:BulkResponse";
 
 const MAX_FILTER_BYTES: usize = 512;
 const MAX_FILTER_CLAUSES: usize = 16;
 const MAX_PATCH_OPERATIONS: usize = 256;
+const MAX_BULK_OPERATIONS: usize = 100;
 const MAX_DISPLAY_NAME_CHARS: usize = 128;
 const MAX_EXTERNAL_ID_CHARS: usize = 256;
 pub(crate) const DEFAULT_PAGE_COUNT: i64 = 100;
@@ -107,7 +112,7 @@ pub struct ScimJson {
 }
 
 impl ScimJson {
-    fn ok(body: Value) -> Self {
+    pub(crate) fn ok(body: Value) -> Self {
         Self {
             status: StatusCode::OK,
             location: None,
@@ -115,7 +120,7 @@ impl ScimJson {
         }
     }
 
-    fn created(location: String, body: Value) -> Self {
+    pub(crate) fn created(location: String, body: Value) -> Self {
         Self {
             status: StatusCode::CREATED,
             location: Some(location),
@@ -144,11 +149,14 @@ impl IntoResponse for ScimJson {
     }
 }
 
-fn from_api_error((status, axum::Json(err)): crate::ApiError) -> ScimError {
+pub(crate) fn from_api_error((status, axum::Json(err)): crate::ApiError) -> ScimError {
     ScimError::new(status, None, err.error)
 }
 
-fn parse_scim_json_body<T: DeserializeOwned>(headers: &HeaderMap, bytes: &Bytes) -> Result<T, ScimError> {
+pub(crate) fn parse_scim_json_body<T: DeserializeOwned>(
+    headers: &HeaderMap,
+    bytes: &Bytes,
+) -> Result<T, ScimError> {
     if let Some(ct_val) = headers.get(header::CONTENT_TYPE) {
         let ct = ct_val
             .to_str()
@@ -549,13 +557,14 @@ fn apply_group_filter<'a>(qb: &mut QueryBuilder<'a, Postgres>, clauses: &'a [Sci
 // SCIM Resource JSON Formatting
 // ---------------------------------------------------------------------------
 
-fn scim_user_json(
+pub(crate) fn scim_user_json(
     id: Uuid,
     email: &str,
     external_id: Option<&str>,
     active: bool,
     role: &str,
     groups: &[(Uuid, String)],
+    enterprise_user: Option<&Value>,
 ) -> Value {
     let group_values: Vec<Value> = groups
         .iter()
@@ -566,16 +575,51 @@ fn scim_user_json(
             })
         })
         .collect();
-    json!({
-        "schemas": [SCHEMA_USER],
-        "id": id,
-        "userName": email,
-        "externalId": external_id,
-        "active": active,
-        "emails": [{ "value": email, "primary": true }],
-        "groups": group_values,
-        "xcastRole": role,
-    })
+    let ent_obj = enterprise_user.filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
+    let mut schemas = vec![SCHEMA_USER];
+    if ent_obj.is_some() {
+        schemas.push(SCHEMA_ENTERPRISE_USER);
+    }
+    let mut obj = serde_json::Map::new();
+    obj.insert("schemas".into(), json!(schemas));
+    obj.insert("id".into(), json!(id));
+    obj.insert("userName".into(), json!(email));
+    obj.insert("externalId".into(), json!(external_id));
+    obj.insert("active".into(), json!(active));
+    obj.insert(
+        "emails".into(),
+        json!([{ "value": email, "primary": true }]),
+    );
+    obj.insert("groups".into(), json!(group_values));
+    obj.insert("xcastRole".into(), json!(role));
+    if let Some(ent) = ent_obj {
+        obj.insert(SCHEMA_ENTERPRISE_USER.into(), ent.clone());
+    }
+    Value::Object(obj)
+}
+
+pub(crate) async fn fetch_user_groups_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: Uuid,
+    user_id: Uuid,
+) -> Result<Vec<(Uuid, String)>, ScimError> {
+    let rows = sqlx::query(
+        "SELECT g.id, g.display_name
+         FROM scim_group_members gm
+         JOIN scim_groups g ON g.id = gm.group_id
+         WHERE g.team_id = $1 AND gm.account_id = $2
+         ORDER BY g.display_name ASC, g.id ASC",
+    )
+    .bind(team_id)
+    .bind(user_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| ScimError::internal(DB_ERROR))?;
+
+    Ok(rows
+        .into_iter()
+        .map(|gr| (gr.get("id"), gr.get("display_name")))
+        .collect())
 }
 
 fn scim_group_json(
@@ -661,7 +705,7 @@ pub async fn list_users(
     }
 
     let mut data_qb: QueryBuilder<Postgres> = QueryBuilder::new(
-        "SELECT a.id, a.email, m.role, (m.disabled_at IS NULL) AS active, m.scim_external_id \
+        "SELECT a.id, a.email, m.role, (m.disabled_at IS NULL) AS active, m.scim_external_id, m.scim_enterprise \
          FROM team_members m JOIN accounts a ON a.id = m.account_id WHERE m.team_id = ",
     );
     data_qb.push_bind(team_id);
@@ -706,6 +750,7 @@ pub async fn list_users(
         .map(|r| {
             let id: Uuid = r.get("id");
             let groups = groups_by_account.get(&id).map(Vec::as_slice).unwrap_or(&[]);
+            let enterprise: Option<Value> = r.get("scim_enterprise");
             scim_user_json(
                 id,
                 &r.get::<String, _>("email"),
@@ -713,6 +758,7 @@ pub async fn list_users(
                 r.get("active"),
                 &r.get::<String, _>("role"),
                 groups,
+                enterprise.as_ref(),
             )
         })
         .collect();
@@ -735,7 +781,7 @@ pub async fn get_user(
         .map_err(|_| ScimError::not_found("SCIM user not found"))?;
 
     let row = sqlx::query(
-        "SELECT a.id, a.email, m.role, (m.disabled_at IS NULL) AS active, m.scim_external_id
+        "SELECT a.id, a.email, m.role, (m.disabled_at IS NULL) AS active, m.scim_external_id, m.scim_enterprise
          FROM team_members m
          JOIN accounts a ON a.id = m.account_id
          WHERE m.team_id = $1 AND m.account_id = $2",
@@ -764,6 +810,7 @@ pub async fn get_user(
         .into_iter()
         .map(|gr| (gr.get("id"), gr.get("display_name")))
         .collect();
+    let enterprise: Option<Value> = row.get("scim_enterprise");
 
     Ok(ScimJson::ok(scim_user_json(
         row.get("id"),
@@ -772,6 +819,7 @@ pub async fn get_user(
         row.get("active"),
         &row.get::<String, _>("role"),
         &groups,
+        enterprise.as_ref(),
     )))
 }
 
@@ -1234,6 +1282,10 @@ pub fn group_routes() -> Router<AppState> {
                 .patch(patch_group)
                 .delete(delete_group),
         )
+        .route(
+            "/v1/scim/v2/Bulk",
+            post(bulk_operations).layer(DefaultBodyLimit::max(1024 * 1024)),
+        )
 }
 
 pub async fn list_groups(
@@ -1392,15 +1444,12 @@ pub async fn get_group(
     )))
 }
 
-pub async fn create_group(
-    State(state): State<AppState>,
-    enterprise::PeerIp(peer): enterprise::PeerIp,
-    headers: HeaderMap,
-    bytes: Bytes,
-) -> Result<ScimJson, ScimError> {
-    let team_id = authenticate_scim(&state, &headers, peer).await?;
-    let body: ScimGroupWriteBody = parse_scim_json_body(&headers, &bytes)?;
-
+async fn create_group_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: Uuid,
+    ip_str: Option<&str>,
+    body: ScimGroupWriteBody,
+) -> Result<(Uuid, Value), ScimError> {
     if let Some(ref schemas) = body.schemas {
         if !schemas.iter().any(|s| s == SCHEMA_GROUP) {
             return Err(ScimError::bad_request(
@@ -1417,13 +1466,7 @@ pub async fn create_group(
     let external_id = validate_external_id(body.external_id.as_deref())?;
     let member_ids = parse_members_array(body.members.as_deref())?;
 
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ScimError::internal(DB_ERROR))?;
-
-    verify_team_members(&mut tx, team_id, &member_ids).await?;
+    verify_team_members(tx, team_id, &member_ids).await?;
 
     let inserted = sqlx::query(
         "INSERT INTO scim_groups (team_id, external_id, display_name)
@@ -1435,7 +1478,7 @@ pub async fn create_group(
     .bind(team_id)
     .bind(external_id.as_deref())
     .bind(&display_name)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|err| {
         if is_unique_violation(&err) {
@@ -1457,22 +1500,21 @@ pub async fn create_group(
         )
         .bind(group_id)
         .bind(&member_ids)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ScimError::internal(DB_ERROR))?;
     }
 
-    let members = fetch_group_members_tx(&mut tx, team_id, group_id).await?;
-    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let members = fetch_group_members_tx(tx, team_id, group_id).await?;
     enterprise::append_audit_event(
-        &mut tx,
+        tx,
         team_id,
         None,
         "scim",
         "scim.group_created",
         Some(&group_id.to_string()),
         "success",
-        ip_str.as_deref(),
+        ip_str,
         json!({
             "display_name": display_name,
             "external_id": external_id,
@@ -1482,12 +1524,8 @@ pub async fn create_group(
     .await
     .map_err(from_api_error)?;
 
-    tx.commit()
-        .await
-        .map_err(|_| ScimError::internal(DB_ERROR))?;
-
-    Ok(ScimJson::created(
-        format!("/v1/scim/v2/Groups/{group_id}"),
+    Ok((
+        group_id,
         scim_group_json(
             group_id,
             &display_name,
@@ -1499,18 +1537,38 @@ pub async fn create_group(
     ))
 }
 
-pub async fn put_group(
+pub async fn create_group(
     State(state): State<AppState>,
     enterprise::PeerIp(peer): enterprise::PeerIp,
     headers: HeaderMap,
-    Path(raw_id): Path<String>,
     bytes: Bytes,
 ) -> Result<ScimJson, ScimError> {
     let team_id = authenticate_scim(&state, &headers, peer).await?;
-    let group_id = Uuid::parse_str(raw_id.trim())
-        .map_err(|_| ScimError::not_found("SCIM group not found"))?;
     let body: ScimGroupWriteBody = parse_scim_json_body(&headers, &bytes)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ScimError::internal(DB_ERROR))?;
+    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let (group_id, group_json) =
+        create_group_tx(&mut tx, team_id, ip_str.as_deref(), body).await?;
+    tx.commit()
+        .await
+        .map_err(|_| ScimError::internal(DB_ERROR))?;
+    Ok(ScimJson::created(
+        format!("/v1/scim/v2/Groups/{group_id}"),
+        group_json,
+    ))
+}
 
+async fn put_group_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: Uuid,
+    ip_str: Option<&str>,
+    group_id: Uuid,
+    body: ScimGroupWriteBody,
+) -> Result<Value, ScimError> {
     if let Some(ref schemas) = body.schemas {
         if !schemas.iter().any(|s| s == SCHEMA_GROUP) {
             return Err(ScimError::bad_request(
@@ -1527,18 +1585,12 @@ pub async fn put_group(
     let external_id = validate_external_id(body.external_id.as_deref())?;
     let member_ids = parse_members_array(body.members.as_deref())?;
 
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ScimError::internal(DB_ERROR))?;
-
     let existing = sqlx::query(
         "SELECT id FROM scim_groups WHERE team_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(team_id)
     .bind(group_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(|_| ScimError::internal(DB_ERROR))?;
 
@@ -1546,7 +1598,7 @@ pub async fn put_group(
         return Err(ScimError::not_found("SCIM group not found"));
     }
 
-    verify_team_members(&mut tx, team_id, &member_ids).await?;
+    verify_team_members(tx, team_id, &member_ids).await?;
 
     let updated = sqlx::query(
         "UPDATE scim_groups
@@ -1559,7 +1611,7 @@ pub async fn put_group(
     .bind(group_id)
     .bind(&display_name)
     .bind(external_id.as_deref())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|err| {
         if is_unique_violation(&err) {
@@ -1574,7 +1626,7 @@ pub async fn put_group(
 
     sqlx::query("DELETE FROM scim_group_members WHERE group_id = $1")
         .bind(group_id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ScimError::internal(DB_ERROR))?;
 
@@ -1586,22 +1638,21 @@ pub async fn put_group(
         )
         .bind(group_id)
         .bind(&member_ids)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| ScimError::internal(DB_ERROR))?;
     }
 
-    let members = fetch_group_members_tx(&mut tx, team_id, group_id).await?;
-    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let members = fetch_group_members_tx(tx, team_id, group_id).await?;
     enterprise::append_audit_event(
-        &mut tx,
+        tx,
         team_id,
         None,
         "scim",
         "scim.group_updated",
         Some(&group_id.to_string()),
         "success",
-        ip_str.as_deref(),
+        ip_str,
         json!({
             "method": "PUT",
             "display_name": display_name,
@@ -1612,21 +1663,17 @@ pub async fn put_group(
     .await
     .map_err(from_api_error)?;
 
-    tx.commit()
-        .await
-        .map_err(|_| ScimError::internal(DB_ERROR))?;
-
-    Ok(ScimJson::ok(scim_group_json(
+    Ok(scim_group_json(
         group_id,
         &display_name,
         external_id.as_deref(),
         &members,
         &created_at,
         &updated_at,
-    )))
+    ))
 }
 
-pub async fn patch_group(
+pub async fn put_group(
     State(state): State<AppState>,
     enterprise::PeerIp(peer): enterprise::PeerIp,
     headers: HeaderMap,
@@ -1636,7 +1683,27 @@ pub async fn patch_group(
     let team_id = authenticate_scim(&state, &headers, peer).await?;
     let group_id = Uuid::parse_str(raw_id.trim())
         .map_err(|_| ScimError::not_found("SCIM group not found"))?;
-    let body: ScimGroupPatchBody = parse_scim_json_body(&headers, &bytes)?;
+    let body: ScimGroupWriteBody = parse_scim_json_body(&headers, &bytes)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ScimError::internal(DB_ERROR))?;
+    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let group_json = put_group_tx(&mut tx, team_id, ip_str.as_deref(), group_id, body).await?;
+    tx.commit()
+        .await
+        .map_err(|_| ScimError::internal(DB_ERROR))?;
+    Ok(ScimJson::ok(group_json))
+}
+
+async fn patch_group_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: Uuid,
+    ip_str: Option<&str>,
+    group_id: Uuid,
+    body: ScimGroupPatchBody,
+) -> Result<Value, ScimError> {
     let actions = parse_group_patch(&body)?;
 
     // Gather every member UUID referenced in add/replace actions to verify team membership upfront.
@@ -1652,12 +1719,6 @@ pub async fn patch_group(
         }
     }
 
-    let mut tx = state
-        .db
-        .begin()
-        .await
-        .map_err(|_| ScimError::internal(DB_ERROR))?;
-
     let row = sqlx::query(
         "SELECT display_name, external_id,
                 to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at
@@ -1667,12 +1728,12 @@ pub async fn patch_group(
     )
     .bind(team_id)
     .bind(group_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(|_| ScimError::internal(DB_ERROR))?
     .ok_or_else(|| ScimError::not_found("SCIM group not found"))?;
 
-    verify_team_members(&mut tx, team_id, &member_ids_to_verify).await?;
+    verify_team_members(tx, team_id, &member_ids_to_verify).await?;
 
     let mut display_name: String = row.get("display_name");
     let mut external_id: Option<String> = row.get("external_id");
@@ -1695,7 +1756,7 @@ pub async fn patch_group(
                     )
                     .bind(group_id)
                     .bind(ids)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(|_| ScimError::internal(DB_ERROR))?;
                 }
@@ -1703,7 +1764,7 @@ pub async fn patch_group(
             GroupPatchAction::ReplaceMembers(ids) => {
                 sqlx::query("DELETE FROM scim_group_members WHERE group_id = $1")
                     .bind(group_id)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(|_| ScimError::internal(DB_ERROR))?;
                 if !ids.is_empty() {
@@ -1714,7 +1775,7 @@ pub async fn patch_group(
                     )
                     .bind(group_id)
                     .bind(ids)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(|_| ScimError::internal(DB_ERROR))?;
                 }
@@ -1726,7 +1787,7 @@ pub async fn patch_group(
                     )
                     .bind(group_id)
                     .bind(ids)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(|_| ScimError::internal(DB_ERROR))?;
                 }
@@ -1734,7 +1795,7 @@ pub async fn patch_group(
             GroupPatchAction::ClearMembers => {
                 sqlx::query("DELETE FROM scim_group_members WHERE group_id = $1")
                     .bind(group_id)
-                    .execute(&mut *tx)
+                    .execute(&mut **tx)
                     .await
                     .map_err(|_| ScimError::internal(DB_ERROR))?;
             }
@@ -1751,7 +1812,7 @@ pub async fn patch_group(
     .bind(group_id)
     .bind(&display_name)
     .bind(external_id.as_deref())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(|err| {
         if is_unique_violation(&err) {
@@ -1761,17 +1822,16 @@ pub async fn patch_group(
         }
     })?;
 
-    let members = fetch_group_members_tx(&mut tx, team_id, group_id).await?;
-    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let members = fetch_group_members_tx(tx, team_id, group_id).await?;
     enterprise::append_audit_event(
-        &mut tx,
+        tx,
         team_id,
         None,
         "scim",
         "scim.group_updated",
         Some(&group_id.to_string()),
         "success",
-        ip_str.as_deref(),
+        ip_str,
         json!({
             "method": "PATCH",
             "display_name": display_name,
@@ -1783,18 +1843,70 @@ pub async fn patch_group(
     .await
     .map_err(from_api_error)?;
 
-    tx.commit()
-        .await
-        .map_err(|_| ScimError::internal(DB_ERROR))?;
-
-    Ok(ScimJson::ok(scim_group_json(
+    Ok(scim_group_json(
         group_id,
         &display_name,
         external_id.as_deref(),
         &members,
         &created_at,
         &updated_at,
-    )))
+    ))
+}
+
+pub async fn patch_group(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+    bytes: Bytes,
+) -> Result<ScimJson, ScimError> {
+    let team_id = authenticate_scim(&state, &headers, peer).await?;
+    let group_id = Uuid::parse_str(raw_id.trim())
+        .map_err(|_| ScimError::not_found("SCIM group not found"))?;
+    let body: ScimGroupPatchBody = parse_scim_json_body(&headers, &bytes)?;
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| ScimError::internal(DB_ERROR))?;
+    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let group_json = patch_group_tx(&mut tx, team_id, ip_str.as_deref(), group_id, body).await?;
+    tx.commit()
+        .await
+        .map_err(|_| ScimError::internal(DB_ERROR))?;
+    Ok(ScimJson::ok(group_json))
+}
+
+async fn delete_group_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    team_id: Uuid,
+    ip_str: Option<&str>,
+    group_id: Uuid,
+) -> Result<(), ScimError> {
+    let deleted_name: String = sqlx::query_scalar(
+        "DELETE FROM scim_groups WHERE team_id = $1 AND id = $2 RETURNING display_name",
+    )
+    .bind(team_id)
+    .bind(group_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| ScimError::internal(DB_ERROR))?
+    .ok_or_else(|| ScimError::not_found("SCIM group not found"))?;
+
+    enterprise::append_audit_event(
+        tx,
+        team_id,
+        None,
+        "scim",
+        "scim.group_deleted",
+        Some(&group_id.to_string()),
+        "success",
+        ip_str,
+        json!({ "display_name": deleted_name }),
+    )
+    .await
+    .map_err(from_api_error)?;
+    Ok(())
 }
 
 pub async fn delete_group(
@@ -1812,37 +1924,337 @@ pub async fn delete_group(
         .begin()
         .await
         .map_err(|_| ScimError::internal(DB_ERROR))?;
-
-    let deleted_name: String = sqlx::query_scalar(
-        "DELETE FROM scim_groups WHERE team_id = $1 AND id = $2 RETURNING display_name",
-    )
-    .bind(team_id)
-    .bind(group_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|_| ScimError::internal(DB_ERROR))?
-    .ok_or_else(|| ScimError::not_found("SCIM group not found"))?;
-
     let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
-    enterprise::append_audit_event(
-        &mut tx,
-        team_id,
-        None,
-        "scim",
-        "scim.group_deleted",
-        Some(&group_id.to_string()),
-        "success",
-        ip_str.as_deref(),
-        json!({ "display_name": deleted_name }),
-    )
-    .await
-    .map_err(from_api_error)?;
-
+    delete_group_tx(&mut tx, team_id, ip_str.as_deref(), group_id).await?;
     tx.commit()
         .await
         .map_err(|_| ScimError::internal(DB_ERROR))?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ---------------------------------------------------------------------------
+// SCIM 2.0 Bulk Operations Endpoint (POST /v1/scim/v2/Bulk, RFC 7644 §3.7)
+// ---------------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScimBulkRequest {
+    #[serde(default)]
+    schemas: Option<Vec<String>>,
+    #[serde(default)]
+    fail_on_errors: Option<i64>,
+    #[serde(default, rename = "Operations")]
+    operations: Vec<ScimBulkOperation>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScimBulkOperation {
+    method: String,
+    path: String,
+    #[serde(default)]
+    bulk_id: Option<String>,
+    #[serde(default)]
+    data: Option<Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BulkTarget {
+    Users,
+    User(Uuid),
+    Groups,
+    Group(Uuid),
+}
+
+fn resolve_bulk_id_token(raw: &str, bulk_ids: &HashMap<String, String>) -> Result<Uuid, ScimError> {
+    if let Some(key) = raw.strip_prefix("bulkId:") {
+        let resolved = bulk_ids.get(key).ok_or_else(|| {
+            ScimError::bad_request("invalidValue", format!("unresolved bulkId reference: {key}"))
+        })?;
+        return Uuid::parse_str(resolved)
+            .map_err(|_| ScimError::internal("invalid stored bulkId mapping"));
+    }
+    Uuid::parse_str(raw).map_err(|_| ScimError::not_found("SCIM resource not found"))
+}
+
+pub(crate) fn parse_bulk_target(
+    raw_path: &str,
+    bulk_ids: &HashMap<String, String>,
+) -> Result<BulkTarget, ScimError> {
+    let trimmed = raw_path.trim().split('?').next().unwrap_or("");
+    let stripped = trimmed
+        .strip_prefix("/v1/scim/v2")
+        .unwrap_or(trimmed)
+        .trim_start_matches('/');
+    let segments: Vec<&str> = stripped.split('/').filter(|s| !s.is_empty()).collect();
+    match segments.as_slice() {
+        ["Users"] => Ok(BulkTarget::Users),
+        ["Users", id] => Ok(BulkTarget::User(resolve_bulk_id_token(id, bulk_ids)?)),
+        ["Groups"] => Ok(BulkTarget::Groups),
+        ["Groups", id] => Ok(BulkTarget::Group(resolve_bulk_id_token(id, bulk_ids)?)),
+        _ => Err(ScimError::bad_request(
+            "invalidPath",
+            "unsupported SCIM Bulk path",
+        )),
+    }
+}
+
+fn replace_bulk_ids_in_path_filter(
+    raw: &str,
+    bulk_ids: &HashMap<String, String>,
+) -> Result<String, ScimError> {
+    if !raw.contains("bulkId:") {
+        return Ok(raw.to_owned());
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(pos) = rest.find("bulkId:") {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + "bulkId:".len()..];
+        let end = after
+            .find(['"', '\'', ']', ' ', '\t'])
+            .unwrap_or(after.len());
+        let key = &after[..end];
+        let resolved = bulk_ids.get(key).ok_or_else(|| {
+            ScimError::bad_request("invalidValue", format!("unresolved bulkId reference: {key}"))
+        })?;
+        out.push_str(resolved);
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+pub(crate) fn resolve_bulk_ids_in_value(
+    val: &mut Value,
+    bulk_ids: &HashMap<String, String>,
+) -> Result<(), ScimError> {
+    match val {
+        Value::Array(arr) => {
+            for item in arr {
+                resolve_bulk_ids_in_value(item, bulk_ids)?;
+            }
+        }
+        Value::Object(map) => {
+            if let Some(Value::String(s)) = map.get_mut("value") {
+                if let Some(key) = s.strip_prefix("bulkId:") {
+                    let resolved = bulk_ids.get(key).ok_or_else(|| {
+                        ScimError::bad_request(
+                            "invalidValue",
+                            format!("unresolved bulkId reference: {key}"),
+                        )
+                    })?;
+                    *s = resolved.clone();
+                }
+            }
+            if let Some(Value::String(p)) = map.get_mut("path") {
+                *p = replace_bulk_ids_in_path_filter(p, bulk_ids)?;
+            }
+            for (_, v) in map.iter_mut() {
+                resolve_bulk_ids_in_value(v, bulk_ids)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn execute_bulk_operation(
+    state: &AppState,
+    team_id: Uuid,
+    ip_str: Option<&str>,
+    op: ScimBulkOperation,
+    bulk_ids: &mut HashMap<String, String>,
+    seen_bulk_ids: &mut HashSet<String>,
+) -> (Option<String>, String, Result<(StatusCode, String), ScimError>) {
+    let method = op.method.trim().to_ascii_uppercase();
+    let bulk_id = op.bulk_id.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+
+    let res = async {
+        if let Some(ref bid) = bulk_id {
+            if bid.len() > 128
+                || bid.chars().any(|c| c.is_control() || c.is_whitespace())
+                || bid.contains(':')
+            {
+                return Err(ScimError::bad_request("invalidValue", "invalid bulkId"));
+            }
+            if method == "POST" && !seen_bulk_ids.insert(bid.clone()) {
+                return Err(ScimError::bad_request("invalidValue", "duplicate bulkId"));
+            }
+        }
+
+        let target = parse_bulk_target(&op.path, bulk_ids)?;
+        let mut data = op.data.unwrap_or(Value::Null);
+        resolve_bulk_ids_in_value(&mut data, bulk_ids)?;
+
+        let mut tx = state
+            .db
+            .begin()
+            .await
+            .map_err(|_| ScimError::internal(DB_ERROR))?;
+
+        let (status, location, created_id) = match (method.as_str(), target) {
+            ("POST", BulkTarget::Users) => {
+                let body: enterprise::ScimCreateUser = serde_json::from_value(data).map_err(|_| {
+                    ScimError::bad_request("invalidSyntax", "invalid SCIM User create payload")
+                })?;
+                let (id, _) =
+                    enterprise::scim_create_user_tx(&mut tx, team_id, ip_str, body).await?;
+                (
+                    StatusCode::CREATED,
+                    format!("/v1/scim/v2/Users/{id}"),
+                    Some(id),
+                )
+            }
+            ("PATCH" | "PUT", BulkTarget::User(id)) => {
+                let body: enterprise::ScimPatchBody = serde_json::from_value(data).map_err(|_| {
+                    ScimError::bad_request("invalidSyntax", "invalid SCIM User update payload")
+                })?;
+                enterprise::scim_patch_user_tx(&mut tx, team_id, ip_str, id, body).await?;
+                (StatusCode::OK, format!("/v1/scim/v2/Users/{id}"), None)
+            }
+            ("DELETE", BulkTarget::User(id)) => {
+                enterprise::scim_delete_user_tx(&mut tx, team_id, ip_str, id).await?;
+                (
+                    StatusCode::NO_CONTENT,
+                    format!("/v1/scim/v2/Users/{id}"),
+                    None,
+                )
+            }
+            ("POST", BulkTarget::Groups) => {
+                let body: ScimGroupWriteBody = serde_json::from_value(data).map_err(|_| {
+                    ScimError::bad_request("invalidSyntax", "invalid SCIM Group create payload")
+                })?;
+                let (id, _) = create_group_tx(&mut tx, team_id, ip_str, body).await?;
+                (
+                    StatusCode::CREATED,
+                    format!("/v1/scim/v2/Groups/{id}"),
+                    Some(id),
+                )
+            }
+            ("PUT", BulkTarget::Group(id)) => {
+                let body: ScimGroupWriteBody = serde_json::from_value(data).map_err(|_| {
+                    ScimError::bad_request("invalidSyntax", "invalid SCIM Group put payload")
+                })?;
+                put_group_tx(&mut tx, team_id, ip_str, id, body).await?;
+                (StatusCode::OK, format!("/v1/scim/v2/Groups/{id}"), None)
+            }
+            ("PATCH", BulkTarget::Group(id)) => {
+                let body: ScimGroupPatchBody = serde_json::from_value(data).map_err(|_| {
+                    ScimError::bad_request("invalidSyntax", "invalid SCIM Group patch payload")
+                })?;
+                patch_group_tx(&mut tx, team_id, ip_str, id, body).await?;
+                (StatusCode::OK, format!("/v1/scim/v2/Groups/{id}"), None)
+            }
+            ("DELETE", BulkTarget::Group(id)) => {
+                delete_group_tx(&mut tx, team_id, ip_str, id).await?;
+                (
+                    StatusCode::NO_CONTENT,
+                    format!("/v1/scim/v2/Groups/{id}"),
+                    None,
+                )
+            }
+            _ => {
+                return Err(ScimError::bad_request(
+                    "invalidSyntax",
+                    "unsupported SCIM Bulk method or path",
+                ));
+            }
+        };
+
+        tx.commit()
+            .await
+            .map_err(|_| ScimError::internal(DB_ERROR))?;
+        if let (Some(ref bid), Some(id)) = (&bulk_id, created_id) {
+            bulk_ids.insert(bid.clone(), id.to_string());
+        }
+        Ok((status, location))
+    }
+    .await;
+
+    (bulk_id, method, res)
+}
+
+pub async fn bulk_operations(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Result<ScimJson, ScimError> {
+    let team_id = authenticate_scim(&state, &headers, peer).await?;
+    let req: ScimBulkRequest = parse_scim_json_body(&headers, &bytes)?;
+    if let Some(ref schemas) = req.schemas {
+        if !schemas.iter().any(|s| s == SCHEMA_BULK_REQUEST) {
+            return Err(ScimError::bad_request(
+                "invalidSyntax",
+                "Bulk schemas must include urn:ietf:params:scim:api:messages:2.0:BulkRequest",
+            ));
+        }
+    }
+    if matches!(req.fail_on_errors, Some(n) if n < 0) {
+        return Err(ScimError::bad_request(
+            "invalidValue",
+            "failOnErrors must be non-negative",
+        ));
+    }
+    if req.operations.is_empty() {
+        return Err(ScimError::bad_request(
+            "invalidSyntax",
+            "SCIM Bulk requires at least one operation",
+        ));
+    }
+    if req.operations.len() > MAX_BULK_OPERATIONS {
+        return Err(ScimError::bad_request(
+            "tooMany",
+            "SCIM Bulk exceeds maximum allowed operations (100)",
+        ));
+    }
+
+    let ip_str = enterprise::extract_client_ip(&headers, peer).map(|i| i.to_string());
+    let mut bulk_ids: HashMap<String, String> = HashMap::new();
+    let mut seen_bulk_ids: HashSet<String> = HashSet::new();
+    let mut results = Vec::with_capacity(req.operations.len());
+    let mut errors = 0i64;
+
+    for op in req.operations {
+        let (bulk_id, method, res) = execute_bulk_operation(
+            &state,
+            team_id,
+            ip_str.as_deref(),
+            op,
+            &mut bulk_ids,
+            &mut seen_bulk_ids,
+        )
+        .await;
+
+        let mut item = serde_json::Map::new();
+        item.insert("method".into(), json!(method));
+        if let Some(bid) = bulk_id {
+            item.insert("bulkId".into(), json!(bid));
+        }
+        match res {
+            Ok((status, location)) => {
+                item.insert("location".into(), json!(location));
+                item.insert("status".into(), json!(status.as_u16().to_string()));
+                results.push(Value::Object(item));
+            }
+            Err(err) => {
+                errors += 1;
+                item.insert("status".into(), json!(err.status.as_u16().to_string()));
+                item.insert("response".into(), err.to_json_value());
+                results.push(Value::Object(item));
+                if matches!(req.fail_on_errors, Some(limit) if limit > 0 && errors >= limit) {
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok(ScimJson::ok(json!({
+        "schemas": [SCHEMA_BULK_RESPONSE],
+        "Operations": results,
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -2100,6 +2512,7 @@ mod tests {
             true,
             "member",
             &[(gid, "Engineering".into())],
+            None,
         );
         assert_eq!(user_json["schemas"], json!([SCHEMA_USER]));
         assert_eq!(
@@ -2308,5 +2721,58 @@ mod tests {
                 "detail": "duplicate displayName",
             })
         );
+    }
+
+    #[test]
+    fn scim_user_json_emits_enterprise_extension_when_present() {
+        let uid = Uuid::new_v4();
+        let plain = scim_user_json(uid, "a@acme.com", None, true, "member", &[], None);
+        assert_eq!(plain["schemas"], json!([SCHEMA_USER]));
+        assert!(plain.get(SCHEMA_ENTERPRISE_USER).is_none());
+
+        let ent = json!({ "department": "Platform", "employeeNumber": "101" });
+        let with_ent = scim_user_json(uid, "a@acme.com", Some("ext-1"), true, "admin", &[], Some(&ent));
+        assert_eq!(
+            with_ent["schemas"],
+            json!([SCHEMA_USER, SCHEMA_ENTERPRISE_USER])
+        );
+        assert_eq!(with_ent[SCHEMA_ENTERPRISE_USER], ent);
+    }
+
+    #[test]
+    fn scim_bulk_path_and_bulkid_resolution_works() {
+        let u1 = Uuid::new_v4();
+        let g1 = Uuid::new_v4();
+        let mut ids = HashMap::new();
+        ids.insert("u1".to_owned(), u1.to_string());
+        ids.insert("g1".to_owned(), g1.to_string());
+
+        assert_eq!(parse_bulk_target("/Users", &ids).unwrap(), BulkTarget::Users);
+        assert_eq!(
+            parse_bulk_target("/v1/scim/v2/Users/bulkId:u1", &ids).unwrap(),
+            BulkTarget::User(u1)
+        );
+        assert_eq!(
+            parse_bulk_target("/Groups/bulkId:g1", &ids).unwrap(),
+            BulkTarget::Group(g1)
+        );
+        assert!(parse_bulk_target("/Users/bulkId:missing", &ids).is_err());
+
+        let mut payload = json!({
+            "displayName": "Security",
+            "members": [{ "value": "bulkId:u1" }],
+            "Operations": [
+                { "op": "remove", "path": "members[value eq \"bulkId:u1\"]" }
+            ]
+        });
+        resolve_bulk_ids_in_value(&mut payload, &ids).unwrap();
+        assert_eq!(payload["members"][0]["value"], json!(u1.to_string()));
+        assert_eq!(
+            payload["Operations"][0]["path"],
+            json!(format!("members[value eq \"{u1}\"]"))
+        );
+
+        let mut bad_payload = json!({ "members": [{ "value": "bulkId:unknown" }] });
+        assert!(resolve_bulk_ids_in_value(&mut bad_payload, &ids).is_err());
     }
 }

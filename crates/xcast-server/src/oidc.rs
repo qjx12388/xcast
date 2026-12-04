@@ -455,7 +455,7 @@ fn mod_pow_be(base_be: &[u8], exp_be: &[u8], mod_be: &[u8]) -> Result<Vec<u8>, &
     Ok(limbs_to_be_bytes(&res, k_bytes))
 }
 
-fn verify_rs256(
+pub(crate) fn verify_rs256(
     n_bytes: &[u8],
     e_bytes: &[u8],
     signing_input: &[u8],
@@ -504,7 +504,7 @@ fn verify_rs256(
     Ok(())
 }
 
-fn verify_eddsa(x_bytes: &[u8], signing_input: &[u8], sig_bytes: &[u8]) -> Result<(), &'static str> {
+pub(crate) fn verify_eddsa(x_bytes: &[u8], signing_input: &[u8], sig_bytes: &[u8]) -> Result<(), &'static str> {
     let key_bytes: &[u8; 32] = x_bytes
         .try_into()
         .map_err(|_| "Ed25519 JWK public key must be 32 bytes")?;

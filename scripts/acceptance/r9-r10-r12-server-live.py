@@ -187,9 +187,9 @@ def assert_post_rotation_sessions(sessions: list[dict]) -> None:
 
 def check_sql_migrations() -> int:
     files = sorted(MIGRATIONS_DIR.glob("*.sql"))
-    expected_prefixes = [f"{i:03d}_" for i in range(1, 14)]
+    expected_prefixes = [f"{i:03d}_" for i in range(1, 15)]
     names = [f.name for f in files]
-    assert len(files) >= 13, f"expected >= 13 migrations, found {names}"
+    assert len(files) >= 14, f"expected >= 14 migrations, found {names}"
     for prefix in expected_prefixes:
         assert any(n.startswith(prefix) for n in names), f"missing migration {prefix}*"
 
@@ -241,6 +241,15 @@ def check_sql_migrations() -> int:
     m13 = (MIGRATIONS_DIR / "013_enterprise_scim_groups.sql").read_text("utf-8")
     for required_token in ("scim_groups", "scim_group_members"):
         assert required_token in m13, f"missing SCIM Groups schema token {required_token!r} in 013 migration"
+
+    m14 = (MIGRATIONS_DIR / "014_enterprise_saml_scim_ext.sql").read_text("utf-8")
+    for required_token in (
+        "saml_certificate_pem",
+        "saml_sp_entity_id",
+        "saml_acs_url",
+        "scim_enterprise",
+    ):
+        assert required_token in m14, f"missing SAML/SCIM ext token {required_token!r} in 014 migration"
     return len(files)
 
 
@@ -588,6 +597,80 @@ class MockOidcIdp:
         self.server.server_close()
 
 
+def sign_saml_xml_rsa256(
+    openssl_bin: str,
+    key_pem: Path,
+    cert_pem_str: str,
+    *,
+    issuer: str,
+    email: str,
+    assertion_id: str,
+    sp_entity: str,
+    acs_url: str,
+    not_before_unix: int,
+    not_on_or_after_unix: int,
+) -> tuple[str, str]:
+    """Build and RSA-SHA256 sign a SAML 2.0 XML Response matching exc-c14n."""
+    nb = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(not_before_unix))
+    na = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(not_on_or_after_unix))
+    ns_samlp = "urn:oasis:names:tc:SAML:2.0:protocol"
+    ns_saml = "urn:oasis:names:tc:SAML:2.0:assertion"
+    ns_dsig = "http://www.w3.org/2000/09/xmldsig#"
+    ns_c14n = "http://www.w3.org/2001/10/xml-exc-c14n#"
+    cert_b64 = "".join(
+        line.strip() for line in cert_pem_str.splitlines() if not line.startswith("-----")
+    )
+    subject_cond = (
+        f'<saml:Subject><saml:NameID>{html.escape(email)}</saml:NameID>'
+        f'<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">'
+        f'<saml:SubjectConfirmationData NotOnOrAfter="{na}" Recipient="{html.escape(acs_url)}"></saml:SubjectConfirmationData>'
+        f"</saml:SubjectConfirmation></saml:Subject>"
+        f'<saml:Conditions NotBefore="{nb}" NotOnOrAfter="{na}">'
+        f"<saml:AudienceRestriction><saml:Audience>{html.escape(sp_entity)}</saml:Audience></saml:AudienceRestriction>"
+        f"</saml:Conditions>"
+    )
+    open_tag = (
+        f'<saml:Assertion xmlns:saml="{ns_saml}" ID="{html.escape(assertion_id)}" '
+        f'IssueInstant="{nb}" Version="2.0">'
+    )
+    issuer_el = f"<saml:Issuer>{html.escape(issuer)}</saml:Issuer>"
+    c14n_assertion = f"{open_tag}{issuer_el}{subject_cond}</saml:Assertion>".encode("utf-8")
+    digest_b64 = base64.b64encode(hashlib.sha256(c14n_assertion).digest()).decode("ascii")
+
+    signed_info = (
+        f'<ds:SignedInfo xmlns:ds="{ns_dsig}">'
+        f'<ds:CanonicalizationMethod Algorithm="{ns_c14n}"></ds:CanonicalizationMethod>'
+        f'<ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"></ds:SignatureMethod>'
+        f'<ds:Reference URI="#{html.escape(assertion_id)}">'
+        f"<ds:Transforms>"
+        f'<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"></ds:Transform>'
+        f'<ds:Transform Algorithm="{ns_c14n}"></ds:Transform>'
+        f"</ds:Transforms>"
+        f'<ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod>'
+        f"<ds:DigestValue>{digest_b64}</ds:DigestValue>"
+        f"</ds:Reference></ds:SignedInfo>"
+    )
+    sig_raw = subprocess.check_output(
+        [openssl_bin, "dgst", "-sha256", "-sign", str(key_pem)],
+        input=signed_info.encode("utf-8"),
+    )
+    sig_b64 = base64.b64encode(sig_raw).decode("ascii")
+    sig_el = (
+        f'<ds:Signature xmlns:ds="{ns_dsig}">{signed_info}'
+        f"<ds:SignatureValue>{sig_b64}</ds:SignatureValue>"
+        f"<ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert_b64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>"
+        f"</ds:Signature>"
+    )
+    raw_xml = (
+        f'<samlp:Response xmlns:samlp="{ns_samlp}" Destination="{html.escape(acs_url)}" '
+        f'ID="_resp_{html.escape(assertion_id)}" IssueInstant="{nb}" Version="2.0">'
+        f'<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>'
+        f"{open_tag}{issuer_el}{sig_el}{subject_cond}</saml:Assertion>"
+        f"</samlp:Response>"
+    )
+    return base64.b64encode(raw_xml.encode("utf-8")).decode("ascii"), raw_xml
+
+
 def self_test() -> None:
     # 1. Official RFC 6238 SHA-1 vector at t=59: 8-digit = 94287082, 6-digit = 287082
     secret = b"12345678901234567890"
@@ -752,7 +835,11 @@ def http_req_full(
     extra_headers: dict[str, str] | None = None,
     expected: int | tuple[int, ...] | None = None,
 ):
-    data = None if body is None else json.dumps(body).encode("utf-8")
+    data = (
+        None
+        if body is None
+        else (bytes(body) if isinstance(body, (bytes, bytearray)) else json.dumps(body).encode("utf-8"))
+    )
     headers: dict[str, str] = {}
     if data is not None and "Content-Type" not in (extra_headers or {}):
         headers["Content-Type"] = "application/json"
@@ -1053,12 +1140,133 @@ def run_live(database_url_arg: str | None) -> None:
         sso_user_tok = sso_resp["token"]
         http_req(base_url, "POST", f"/v1/sso/{team_id}/acs", assertion, expected=401)
 
+        # SAML 2.0 XML-DSig (RSA-SHA256 X.509 cert pinning, exc-c14n, form-urlencoded binding, replay & tamper checks)
+        saml_key_pem = artifacts / "saml_idp_key.pem"
+        saml_cert_pem_path = artifacts / "saml_idp_cert.pem"
+        subprocess.run(
+            [
+                find_openssl_ed25519(),
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                str(saml_key_pem),
+                "-out",
+                str(saml_cert_pem_path),
+                "-days",
+                "2",
+                "-subj",
+                "/CN=idp.corp.example",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        saml_cert_pem = saml_cert_pem_path.read_text("utf-8")
+        cert_der = subprocess.check_output(
+            [find_openssl_ed25519(), "x509", "-in", str(saml_cert_pem_path), "-outform", "DER"]
+        )
+        expected_cert_sha = hashlib.sha256(cert_der).hexdigest()
+        saml_sp_entity = "https://sp.xcast.corp.example"
+        saml_acs_url = f"{base_url}/v1/sso/{team_id}/acs"
+        http_req(
+            base_url,
+            "PUT",
+            f"/v1/teams/{team_id}/sso",
+            {
+                "protocol": "saml",
+                "entity_id": "https://idp.corp.example/saml",
+                "sso_url": "https://idp.corp.example/saml/sso",
+                "saml_certificate_pem": saml_cert_pem,
+                "saml_sp_entity_id": saml_sp_entity,
+                "saml_acs_url": saml_acs_url,
+                "enforced": True,
+                "default_role": "member",
+            },
+            owner_tok,
+            expected=204,
+        )
+        _, saml_cfg = http_req(base_url, "GET", f"/v1/teams/{team_id}/sso", token=owner_tok, expected=200)
+        assert saml_cfg["saml_xml_configured"] is True and saml_cfg["certificate_sha256"] == expected_cert_sha, saml_cfg
+        assert saml_cfg["saml_sp_entity_id"] == saml_sp_entity and saml_cfg["saml_acs_url"] == saml_acs_url, saml_cfg
+
+        saml_b64, saml_raw_xml = sign_saml_xml_rsa256(
+            find_openssl_ed25519(),
+            saml_key_pem,
+            saml_cert_pem,
+            issuer="https://idp.corp.example/saml",
+            email="Saml-Xml-User@corp.example",
+            assertion_id="_saml_live_1",
+            sp_entity=saml_sp_entity,
+            acs_url=saml_acs_url,
+            not_before_unix=now - 30,
+            not_on_or_after_unix=now + 180,
+        )
+        saml_form = urllib.parse.urlencode({"SAMLResponse": saml_b64, "device_name": "SAML XML Live"}).encode("utf-8")
+        _, saml_acs_resp = http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/acs",
+            saml_form,
+            extra_headers={"Content-Type": "application/x-www-form-urlencoded"},
+            expected=200,
+        )
+        _, saml_acct = http_req(base_url, "GET", "/v1/account", token=saml_acs_resp["token"], expected=200)
+        assert saml_acct["email"] == "saml-xml-user@corp.example"
+        # Replayed assertion & tampered XML must fail 401
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/acs",
+            saml_form,
+            extra_headers={"Content-Type": "application/x-www-form-urlencoded"},
+            expected=401,
+        )
+        tampered_saml_b64 = base64.b64encode(
+            saml_raw_xml.replace("_saml_live_1", "_saml_live_2").replace("Saml-Xml-User@corp.example", "evil@corp.example").encode("utf-8")
+        ).decode("ascii")
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/acs",
+            {"saml_response": tampered_saml_b64},
+            expected=401,
+        )
+
         _, scim_tok_obj = http_req(base_url, "POST", f"/v1/teams/{team_id}/scim-tokens", {"label": "okta-prod"}, owner_tok, expected=201)
         scim_tok = scim_tok_obj["token"]
-        # SCIM verified-domain enforcement & RFC 7644 patch validation
+        # SCIM verified-domain enforcement & Enterprise User Extension & RFC 7644 patch validation
+        ent_schema = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
         http_req(base_url, "POST", "/v1/scim/v2/Users", {"userName": "outsider@unverified.example", "active": True, "xcastRole": "member"}, scim_tok, expected=403)
-        _, scim_created = http_req(base_url, "POST", "/v1/scim/v2/Users", {"userName": "scim-user@corp.example", "externalId": "scim-ext-1", "active": True, "xcastRole": "member"}, scim_tok, expected=201)
+        _, scim_created, scim_created_hdrs = http_req_full(
+            base_url,
+            "POST",
+            "/v1/scim/v2/Users",
+            {
+                "schemas": ["urn:ietf:params:scim:schemas:core:2.0:User", ent_schema],
+                "userName": "scim-user@corp.example",
+                "externalId": "scim-ext-1",
+                "active": True,
+                "xcastRole": "member",
+                ent_schema: {
+                    "employeeNumber": "E-1001",
+                    "department": "Engineering",
+                    "organization": "XCast Corp",
+                    "manager": {"value": "mgr-001", "displayName": "VP Eng"},
+                },
+            },
+            scim_tok,
+            extra_headers={"Content-Type": "application/scim+json"},
+            expected=201,
+        )
+        assert_scim_headers(scim_created_hdrs, "POST /v1/scim/v2/Users Enterprise")
         assert scim_created["userName"] == "scim-user@corp.example" and scim_created["active"] is True
+        assert ent_schema in scim_created["schemas"]
+        assert scim_created[ent_schema]["employeeNumber"] == "E-1001"
+        assert scim_created[ent_schema]["department"] == "Engineering"
+
         http_req(base_url, "PATCH", f"/v1/scim/v2/Users/{sso_user_id}", {"Operations": [{"op": "merge", "path": "active", "value": False}]}, scim_tok, expected=400)
         http_req(base_url, "PATCH", f"/v1/scim/v2/Users/{sso_user_id}", {"Operations": [{"op": "replace", "path": "emails", "value": []}]}, scim_tok, expected=400)
         http_req(base_url, "PATCH", f"/v1/scim/v2/Users/{sso_user_id}", {"Operations": []}, scim_tok, expected=400)
@@ -1072,11 +1280,28 @@ def run_live(database_url_arg: str | None) -> None:
         )
         http_req(base_url, "GET", "/v1/teams", token=sso_user_tok, expected=401)
 
-        # SCIM 2.0 Users GET/filter & Groups CRUD/PATCH + user-delete group cleanup
+        # SCIM 2.0 Users GET/filter & Enterprise User PATCH & Groups CRUD/PATCH + Bulk
         scim_user_id = str(scim_created["id"])
+        _, scim_ent_patched, _ = http_req_full(
+            base_url,
+            "PATCH",
+            f"/v1/scim/v2/Users/{scim_user_id}",
+            {
+                "Operations": [
+                    {"op": "replace", "path": f"{ent_schema}:department", "value": "Security"},
+                    {"op": "remove", "path": f"{ent_schema}:organization"},
+                ]
+            },
+            scim_tok,
+            extra_headers={"Content-Type": "application/scim+json"},
+            expected=200,
+        )
+        assert scim_ent_patched[ent_schema]["department"] == "Security"
+        assert "organization" not in scim_ent_patched[ent_schema]
         _, scim_get, scim_get_hdrs = http_req_full(base_url, "GET", f"/v1/scim/v2/Users/{scim_user_id}", token=scim_tok, expected=200)
         assert_scim_headers(scim_get_hdrs, "GET /v1/scim/v2/Users/{id}")
         assert scim_get["id"] == scim_user_id and scim_get["userName"] == "scim-user@corp.example"
+        assert scim_get[ent_schema]["department"] == "Security" and "organization" not in scim_get[ent_schema]
 
         _, scim_filt, scim_filt_hdrs = http_req_full(
             base_url,
@@ -1201,6 +1426,85 @@ def run_live(database_url_arg: str | None) -> None:
 
         http_req(base_url, "DELETE", f"/v1/scim/v2/Groups/{group_id}", token=scim_tok, expected=204)
         http_req(base_url, "GET", f"/v1/scim/v2/Groups/{group_id}", token=scim_tok, expected=404)
+
+        # SCIM 2.0 /Bulk endpoint (RFC 7644 §3.7) with bulkId references & failOnErrors early termination
+        _, bulk_resp, bulk_hdrs = http_req_full(
+            base_url,
+            "POST",
+            "/v1/scim/v2/Bulk",
+            {
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],
+                "failOnErrors": 1,
+                "Operations": [
+                    {
+                        "method": "POST",
+                        "path": "/Users",
+                        "bulkId": "u1",
+                        "data": {
+                            "userName": "bulk-user@corp.example",
+                            "active": True,
+                            "xcastRole": "member",
+                            ent_schema: {"department": "Infra", "costCenter": "CC-9"},
+                        },
+                    },
+                    {
+                        "method": "POST",
+                        "path": "/Groups",
+                        "bulkId": "g1",
+                        "data": {
+                            "displayName": "Bulk Security",
+                            "members": [{"value": "bulkId:u1"}],
+                        },
+                    },
+                    {
+                        "method": "PATCH",
+                        "path": "/Users/bulkId:u1",
+                        "data": {
+                            "Operations": [
+                                {"op": "replace", "path": f"{ent_schema}:division", "value": "Cloud"}
+                            ]
+                        },
+                    },
+                    {"method": "DELETE", "path": "/Groups/bulkId:g1"},
+                    {"method": "DELETE", "path": "/Users/bulkId:u1"},
+                ],
+            },
+            scim_tok,
+            extra_headers={"Content-Type": "application/scim+json"},
+            expected=200,
+        )
+        assert_scim_headers(bulk_hdrs, "POST /v1/scim/v2/Bulk")
+        assert bulk_resp["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:BulkResponse"], bulk_resp
+        assert [op["status"] for op in bulk_resp["Operations"]] == ["201", "201", "200", "204", "204"], bulk_resp
+        assert bulk_resp["Operations"][0]["bulkId"] == "u1" and "/v1/scim/v2/Users/" in bulk_resp["Operations"][0]["location"]
+
+        _, bulk_fail, _ = http_req_full(
+            base_url,
+            "POST",
+            "/v1/scim/v2/Bulk",
+            {
+                "schemas": ["urn:ietf:params:scim:api:messages:2.0:BulkRequest"],
+                "failOnErrors": 1,
+                "Operations": [
+                    {
+                        "method": "POST",
+                        "path": "/Users",
+                        "bulkId": "bad",
+                        "data": {"userName": "outsider@unverified.example", "active": True, "xcastRole": "member"},
+                    },
+                    {
+                        "method": "POST",
+                        "path": "/Users",
+                        "bulkId": "never",
+                        "data": {"userName": "never-created@corp.example", "active": True, "xcastRole": "member"},
+                    },
+                ],
+            },
+            scim_tok,
+            extra_headers={"Content-Type": "application/scim+json"},
+            expected=200,
+        )
+        assert len(bulk_fail["Operations"]) == 1 and bulk_fail["Operations"][0]["status"] == "403", bulk_fail
 
         # R12: OIDC PKCE + RS256/EdDSA JWKS SSO verification (after SAML ACS check above)
         oidc_client_id = "xcast-oidc-live-client"

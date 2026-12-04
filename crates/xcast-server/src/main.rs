@@ -26,6 +26,7 @@ mod store;
 mod store_operations;
 mod oci;
 mod oidc;
+mod saml;
 
 #[derive(Clone)]
 struct AppState {
