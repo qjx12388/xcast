@@ -4,9 +4,37 @@ use crate::{
 };
 use anyhow::{bail, Context, Result};
 use reqwest::{blocking::Client, Method, StatusCode, Url};
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::time::Duration;
 use uuid::Uuid;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TeamSummary {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TeamInvitation {
+    pub id: String,
+    pub team_id: String,
+    pub email: String,
+    pub role: String,
+    pub expires_at: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SharedAssetItem {
+    pub id: String,
+    pub team_id: String,
+    pub kind: String,
+    pub title: String,
+    pub payload: Value,
+    pub created_at: String,
+}
 
 fn v2_error(error: anyhow::Error) -> anyhow::Error {
     if error
@@ -150,6 +178,128 @@ pub fn remove(base: &Url, token: &str, team: &str, id: &str) -> Result<Value> {
         &["v2", "teams", &team_id, "shared", &share_id],
         None,
     )
+}
+
+pub fn list_teams(base: &Url, token: &str) -> Result<Vec<TeamSummary>> {
+    let val = request(base, token, Method::GET, &["v1", "teams"], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn list_invitations(base: &Url, token: &str, team: &str) -> Result<Vec<TeamInvitation>> {
+    let team_id = parse_uuid_str(team, "team ID")?;
+    let val = request(
+        base,
+        token,
+        Method::GET,
+        &["v1", "teams", &team_id, "invitations"],
+        None,
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn create_invitation(
+    base: &Url,
+    token: &str,
+    team: &str,
+    email: &str,
+    role: &str,
+) -> Result<Value> {
+    let team_id = parse_uuid_str(team, "team ID")?;
+    let clean_email = email.trim();
+    anyhow::ensure!(!clean_email.is_empty(), "invitation email required");
+    let clean_role = match role.trim() {
+        "" => "member",
+        other => other,
+    };
+    anyhow::ensure!(
+        matches!(clean_role, "admin" | "member"),
+        "invitation role must be member or admin"
+    );
+    request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "invitations"],
+        Some(json!({ "email": clean_email, "role": clean_role })),
+    )
+}
+
+pub fn revoke_invitation(base: &Url, token: &str, team: &str, invitation_id: &str) -> Result<()> {
+    let team_id = parse_uuid_str(team, "team ID")?;
+    let inv_id = parse_uuid_str(invitation_id, "invitation ID")?;
+    request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "teams", &team_id, "invitations", &inv_id],
+        None,
+    )?;
+    Ok(())
+}
+
+pub fn accept_invitation(base: &Url, token: &str, invite_token: &str) -> Result<Value> {
+    let clean = invite_token.trim();
+    anyhow::ensure!(
+        clean.len() == 64 && clean.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invitation token must be 64 hex characters"
+    );
+    request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "invitations", "accept"],
+        Some(json!({ "token": clean })),
+    )
+}
+
+pub fn list_shared_assets(base: &Url, token: &str, team: &str) -> Result<Vec<SharedAssetItem>> {
+    let team_id = parse_uuid_str(team, "team ID")?;
+    let val = request(
+        base,
+        token,
+        Method::GET,
+        &["v1", "teams", &team_id, "assets"],
+        None,
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn publish_shared_asset(
+    base: &Url,
+    token: &str,
+    team: &str,
+    kind: &str,
+    payload: Value,
+) -> Result<SharedAssetItem> {
+    let team_id = parse_uuid_str(team, "team ID")?;
+    anyhow::ensure!(
+        matches!(
+            kind.trim(),
+            "ai_command" | "ai_agent" | "dictation_style" | "private_extension"
+        ),
+        "invalid shared asset kind"
+    );
+    let val = request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "assets"],
+        Some(json!({ "kind": kind.trim(), "payload": payload })),
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn remove_shared_asset(base: &Url, token: &str, team: &str, asset_id: &str) -> Result<()> {
+    let team_id = parse_uuid_str(team, "team ID")?;
+    let aid = parse_uuid_str(asset_id, "shared asset ID")?;
+    request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "teams", &team_id, "assets", &aid],
+        None,
+    )?;
+    Ok(())
 }
 
 pub fn fetch_tracked(
@@ -312,7 +462,11 @@ mod tests {
                     req_line.starts_with(expected_prefix),
                     "expected prefix {expected_prefix}, got {req_line}"
                 );
-                let raw = body.to_string();
+                let raw = if expected_status.starts_with("204") {
+                    String::new()
+                } else {
+                    body.to_string()
+                };
                 write!(
                     stream,
                     "HTTP/1.1 {expected_status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{raw}",
@@ -362,5 +516,56 @@ mod tests {
         let mut bad = row;
         bad["document"]["extra"] = json!(true);
         assert!(catalog_ids(json!([bad]), true).is_err());
+    }
+
+    #[test]
+    fn cloud_teams_invitations_and_shared_assets_work() {
+        let team_id = "22222222-2222-2222-2222-222222222222";
+        let inv_id = "44444444-4444-4444-4444-444444444444";
+        let asset_id = "55555555-5555-5555-5555-555555555555";
+        let inv_tok = "a".repeat(64);
+        let asset_row = json!({
+            "id": asset_id,
+            "team_id": team_id,
+            "kind": "ai_command",
+            "title": "Team Review",
+            "payload": {"title": "Team Review", "prompt": "Review diff"},
+            "created_at": "2026-12-03T18:00:00Z"
+        });
+        let (base, thread) = spawn_server(vec![
+            ("200 OK", "GET /v1/teams ", json!([{"id": team_id, "name": "Acme", "role": "owner"}])),
+            ("201 Created", "POST /v1/teams/", json!({"id": inv_id, "team_id": team_id, "email": "new@acme.test", "role": "member", "token": inv_tok})),
+            ("200 OK", "GET /v1/teams/", json!([{"id": inv_id, "team_id": team_id, "email": "new@acme.test", "role": "member", "expires_at": "2026-12-10T18:00:00Z", "created_at": "2026-12-03T18:00:00Z"}])),
+            ("200 OK", "POST /v1/invitations/accept ", json!({"team_id": team_id, "role": "member"})),
+            ("204 No Content", "DELETE /v1/teams/", Value::Null),
+            ("201 Created", "POST /v1/teams/", asset_row.clone()),
+            ("200 OK", "GET /v1/teams/", json!([asset_row])),
+            ("204 No Content", "DELETE /v1/teams/", Value::Null),
+        ]);
+
+        let teams = list_teams(&base, "tok").unwrap();
+        assert_eq!(teams.len(), 1);
+        assert_eq!(teams[0].name, "Acme");
+
+        let created_inv = create_invitation(&base, "tok", team_id, "new@acme.test", "member").unwrap();
+        assert_eq!(created_inv["token"], inv_tok);
+        let invites = list_invitations(&base, "tok", team_id).unwrap();
+        assert_eq!(invites.len(), 1);
+        accept_invitation(&base, "tok", &inv_tok).unwrap();
+        revoke_invitation(&base, "tok", team_id, inv_id).unwrap();
+
+        let published_asset = publish_shared_asset(
+            &base,
+            "tok",
+            team_id,
+            "ai_command",
+            json!({"title": "Team Review", "prompt": "Review diff"}),
+        )
+        .unwrap();
+        assert_eq!(published_asset.id, asset_id);
+        let assets = list_shared_assets(&base, "tok", team_id).unwrap();
+        assert_eq!(assets.len(), 1);
+        remove_shared_asset(&base, "tok", team_id, asset_id).unwrap();
+        thread.join().unwrap();
     }
 }

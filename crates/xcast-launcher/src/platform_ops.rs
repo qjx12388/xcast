@@ -182,7 +182,7 @@ pub fn system_commands() -> Vec<SystemCommandSpec> {
             capability_note: if cfg!(target_os = "linux") {
                 "Uses wpctl or pactl default sink mute toggle"
             } else if cfg!(target_os = "windows") {
-                "Audio mixer toggle is currently unsupported on Windows fallback"
+                "Uses Windows Core Audio IAudioEndpointVolume"
             } else {
                 "Uses CoreAudio via osascript"
             },
@@ -195,7 +195,7 @@ pub fn system_commands() -> Vec<SystemCommandSpec> {
             capability_note: if cfg!(target_os = "linux") {
                 "Uses wpctl or pactl (+10%)"
             } else if cfg!(target_os = "windows") {
-                "Audio mixer control is currently unsupported on Windows fallback"
+                "Uses Windows Core Audio IAudioEndpointVolume"
             } else {
                 "Uses CoreAudio via osascript"
             },
@@ -208,7 +208,7 @@ pub fn system_commands() -> Vec<SystemCommandSpec> {
             capability_note: if cfg!(target_os = "linux") {
                 "Uses wpctl or pactl (-10%)"
             } else if cfg!(target_os = "windows") {
-                "Audio mixer control is currently unsupported on Windows fallback"
+                "Uses Windows Core Audio IAudioEndpointVolume"
             } else {
                 "Uses CoreAudio via osascript"
             },
@@ -316,9 +316,9 @@ pub fn run_system_command(id: &str) -> Result<String> {
             "log-out" => run_checked("shutdown.exe", &["/l"])?,
             "restart" => run_checked("shutdown.exe", &["/r", "/t", "0"])?,
             "shut-down" => run_checked("shutdown.exe", &["/s", "/t", "0"])?,
-            "toggle-mute" | "volume-up" | "volume-down" => {
-                bail!("OS audio volume commands require native endpoint volume control not yet wired on Windows; use system media keys.")
-            }
+            "toggle-mute" => win32_audio_control(Win32AudioOp::ToggleMute)?,
+            "volume-up" => win32_audio_control(Win32AudioOp::StepVolume(0.10))?,
+            "volume-down" => win32_audio_control(Win32AudioOp::StepVolume(-0.10))?,
             "empty-trash" => {
                 bail!("Empty Recycle Bin from launcher is disabled on Windows fallback without confirmation API; use Explorer Recycle Bin.")
             }
@@ -328,6 +328,212 @@ pub fn run_system_command(id: &str) -> Result<String> {
     }
     #[allow(unreachable_code)]
     Err(anyhow::anyhow!("Unsupported operating system for {}", spec.title))
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+enum Win32AudioOp {
+    ToggleMute,
+    StepVolume(f32),
+}
+
+#[allow(dead_code)]
+fn step_volume_scalar(current: f32, delta: f32) -> f32 {
+    let base = if current.is_finite() { current } else { 0.5 };
+    let shift = if delta.is_finite() { delta } else { 0.0 };
+    (base + shift).clamp(0.0, 1.0)
+}
+
+#[cfg(target_os = "windows")]
+// shortcut: Windows Core Audio COM path is not runtime-tested on macOS; verify on a Windows host.
+fn win32_audio_control(op: Win32AudioOp) -> Result<()> {
+    use core::ffi::c_void;
+    use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl};
+    use windows_sys::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    };
+
+    const S_OK: HRESULT = 0;
+    const S_FALSE: HRESULT = 1;
+    const RPC_E_CHANGED_MODE: HRESULT = 0x80010106u32 as i32;
+    const E_RENDER: u32 = 0;
+    const E_CONSOLE: u32 = 0;
+    const CLSID_MM_DEVICE_ENUMERATOR: GUID =
+        GUID::from_u128(0xbcde0395_e52f_467c_8e3d_c4579291692e);
+    const IID_IMM_DEVICE_ENUMERATOR: GUID =
+        GUID::from_u128(0xa95664d2_9614_4f35_a746_de8db63617e6);
+    const IID_IAUDIO_ENDPOINT_VOLUME: GUID =
+        GUID::from_u128(0x5cdf2c82_841e_4546_9722_0cf74078229a);
+
+    #[repr(C)]
+    struct IMMDeviceEnumeratorVtbl {
+        base: IUnknown_Vtbl,
+        enum_audio_endpoints: *const c_void,
+        get_default_audio_endpoint: unsafe extern "system" fn(
+            this: *mut c_void,
+            data_flow: u32,
+            role: u32,
+            endpoint: *mut *mut c_void,
+        ) -> HRESULT,
+    }
+
+    #[repr(C)]
+    struct IMMDeviceVtbl {
+        base: IUnknown_Vtbl,
+        activate: unsafe extern "system" fn(
+            this: *mut c_void,
+            iid: *const GUID,
+            cls_ctx: u32,
+            activation_params: *mut c_void,
+            interface: *mut *mut c_void,
+        ) -> HRESULT,
+    }
+
+    #[repr(C)]
+    struct IAudioEndpointVolumeVtbl {
+        base: IUnknown_Vtbl,
+        register_control_change_notify: *const c_void,
+        unregister_control_change_notify: *const c_void,
+        get_channel_count: *const c_void,
+        set_master_volume_level: *const c_void,
+        set_master_volume_level_scalar: unsafe extern "system" fn(
+            this: *mut c_void,
+            level: f32,
+            event_context: *const GUID,
+        ) -> HRESULT,
+        get_master_volume_level: *const c_void,
+        get_master_volume_level_scalar: unsafe extern "system" fn(
+            this: *mut c_void,
+            level: *mut f32,
+        ) -> HRESULT,
+        set_channel_volume_level: *const c_void,
+        set_channel_volume_level_scalar: *const c_void,
+        get_channel_volume_level: *const c_void,
+        get_channel_volume_level_scalar: *const c_void,
+        set_mute: unsafe extern "system" fn(
+            this: *mut c_void,
+            mute: i32,
+            event_context: *const GUID,
+        ) -> HRESULT,
+        get_mute: unsafe extern "system" fn(this: *mut c_void, mute: *mut i32) -> HRESULT,
+    }
+
+    struct ComInitGuard(bool);
+    impl Drop for ComInitGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+
+    struct ComPtr(*mut c_void);
+    impl ComPtr {
+        unsafe fn vtable<T>(&self) -> &T {
+            unsafe { &**(self.0 as *const *const T) }
+        }
+    }
+    impl Drop for ComPtr {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    let vtbl = self.vtable::<IUnknown_Vtbl>();
+                    (vtbl.Release)(self.0);
+                }
+            }
+        }
+    }
+
+    let hr_init = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
+    let should_uninit = if hr_init == S_OK || hr_init == S_FALSE {
+        true
+    } else if hr_init == RPC_E_CHANGED_MODE {
+        false
+    } else {
+        bail!("CoInitializeEx failed (0x{:08x})", hr_init as u32);
+    };
+    let _com_guard = ComInitGuard(should_uninit);
+
+    let mut raw_enum: *mut c_void = std::ptr::null_mut();
+    let hr = unsafe {
+        CoCreateInstance(
+            &CLSID_MM_DEVICE_ENUMERATOR,
+            std::ptr::null_mut(),
+            CLSCTX_ALL,
+            &IID_IMM_DEVICE_ENUMERATOR,
+            &mut raw_enum,
+        )
+    };
+    ensure!(
+        hr >= 0 && !raw_enum.is_null(),
+        "CoCreateInstance(MMDeviceEnumerator) failed (0x{:08x})",
+        hr as u32
+    );
+    let enumerator = ComPtr(raw_enum);
+
+    let mut raw_device: *mut c_void = std::ptr::null_mut();
+    let hr = unsafe {
+        (enumerator.vtable::<IMMDeviceEnumeratorVtbl>().get_default_audio_endpoint)(
+            enumerator.0,
+            E_RENDER,
+            E_CONSOLE,
+            &mut raw_device,
+        )
+    };
+    ensure!(
+        hr >= 0 && !raw_device.is_null(),
+        "No default Windows audio output endpoint (0x{:08x})",
+        hr as u32
+    );
+    let device = ComPtr(raw_device);
+
+    let mut raw_volume: *mut c_void = std::ptr::null_mut();
+    let hr = unsafe {
+        (device.vtable::<IMMDeviceVtbl>().activate)(
+            device.0,
+            &IID_IAUDIO_ENDPOINT_VOLUME,
+            CLSCTX_ALL,
+            std::ptr::null_mut(),
+            &mut raw_volume,
+        )
+    };
+    ensure!(
+        hr >= 0 && !raw_volume.is_null(),
+        "Activate(IAudioEndpointVolume) failed (0x{:08x})",
+        hr as u32
+    );
+    let volume = ComPtr(raw_volume);
+    let vtbl = unsafe { volume.vtable::<IAudioEndpointVolumeVtbl>() };
+
+    match op {
+        Win32AudioOp::ToggleMute => {
+            let mut muted: i32 = 0;
+            let hr = unsafe { (vtbl.get_mute)(volume.0, &mut muted) };
+            ensure!(hr >= 0, "GetMute failed (0x{:08x})", hr as u32);
+            let next_mute = if muted == 0 { 1 } else { 0 };
+            let hr = unsafe { (vtbl.set_mute)(volume.0, next_mute, std::ptr::null()) };
+            ensure!(hr >= 0, "SetMute failed (0x{:08x})", hr as u32);
+        }
+        Win32AudioOp::StepVolume(delta) => {
+            let mut current: f32 = 0.0;
+            let hr = unsafe { (vtbl.get_master_volume_level_scalar)(volume.0, &mut current) };
+            ensure!(
+                hr >= 0,
+                "GetMasterVolumeLevelScalar failed (0x{:08x})",
+                hr as u32
+            );
+            let next = step_volume_scalar(current, delta);
+            let hr = unsafe {
+                (vtbl.set_master_volume_level_scalar)(volume.0, next, std::ptr::null())
+            };
+            ensure!(
+                hr >= 0,
+                "SetMasterVolumeLevelScalar failed (0x{:08x})",
+                hr as u32
+            );
+        }
+    }
+    Ok(())
 }
 
 fn run_checked(program: &str, args: &[&str]) -> Result<()> {
@@ -1597,5 +1803,15 @@ bad line
         assert!(!guard.is_active());
         assert!(guard.disable().is_ok());
         assert!(!guard.is_active());
+    }
+
+    #[test]
+    fn step_volume_scalar_clamps_bounds_and_handles_nan() {
+        assert!((step_volume_scalar(0.0, -0.1) - 0.0).abs() < f32::EPSILON);
+        assert!((step_volume_scalar(1.0, 0.1) - 1.0).abs() < f32::EPSILON);
+        assert!((step_volume_scalar(0.5, 0.1) - 0.6).abs() < 1e-6);
+        assert!((step_volume_scalar(0.5, -0.1) - 0.4).abs() < 1e-6);
+        assert!((step_volume_scalar(f32::NAN, 0.1) - 0.6).abs() < 1e-6);
+        assert!((step_volume_scalar(0.5, f32::NAN) - 0.5).abs() < f32::EPSILON);
     }
 }

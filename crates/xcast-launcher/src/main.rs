@@ -150,6 +150,26 @@ enum Action {
     CloudExportKey,
     CloudRotateKey,
     CloudConfirmWipe,
+    CloudTotpManage,
+    CloudTotpSetup,
+    CloudTotpConfirm,
+    CloudTotpDisable,
+    CloudTotpClear,
+    CloudSessionsRefresh,
+    CloudSessionRename,
+    CloudSessionRevoke,
+    CloudSessionRevokeOthers,
+    CloudTeamRefresh,
+    CloudTeamCycle,
+    CloudTeamImportItem,
+    CloudTeamSyncTracked,
+    CloudTeamRemoveItem,
+    CloudTeamCreateInvite,
+    CloudTeamRevokeInvite,
+    CloudTeamAcceptInvite,
+    CloudTeamRemoveAsset,
+    CloudAuditRefresh,
+    CloudAuditCycleTeam,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,6 +180,7 @@ enum CloudDialogMode {
     OidcSso,
     ImportKey,
     ConfirmWipe,
+    TotpManage,
 }
 
 enum CloudOpOutcome {
@@ -174,6 +195,28 @@ enum CloudOpOutcome {
         message: String,
         recovery_key: String,
         key_id: Option<String>,
+    },
+    TotpSetup {
+        message: String,
+        info: xcast_core::cloud_sync::TotpSetupInfo,
+    },
+    SessionsLoaded {
+        message: String,
+        sessions: Vec<xcast_core::cloud_sync::CloudSessionInfo>,
+    },
+    TeamLoaded {
+        message: String,
+        teams: Vec<xcast_core::cloud_sharing::TeamSummary>,
+        selected_team: Option<String>,
+        shared_items: Vec<(String, String, String)>,
+        assets: Vec<xcast_core::cloud_sharing::SharedAssetItem>,
+        invitations: Vec<xcast_core::cloud_sharing::TeamInvitation>,
+    },
+    AuditLoaded {
+        message: String,
+        teams: Vec<xcast_core::cloud_sharing::TeamSummary>,
+        selected_team: Option<String>,
+        entries: Vec<xcast_core::cloud_sync::AuditLogEntry>,
     },
     Wiped,
 }
@@ -191,6 +234,7 @@ struct CloudAccountDialog {
     background_sync: bool,
     key_id: Option<String>,
     key_verified: Option<bool>,
+    totp_setup: Option<xcast_core::cloud_sync::TotpSetupInfo>,
     status_note: String,
     pending: bool,
 }
@@ -257,6 +301,9 @@ enum SubView {
     Scripts,
     SyncCategories,
     EnterprisePolicy,
+    CloudSessions,
+    CloudTeam,
+    CloudAuditLogs,
 }
 struct ScriptDialog {
     script: xcast_core::script_commands::PortableScript,
@@ -393,6 +440,13 @@ struct Launcher {
     sync_last_run: Instant,
     cloud_dialog: Option<CloudAccountDialog>,
     cloud_op_rx: Option<std::sync::mpsc::Receiver<Result<CloudOpOutcome>>>,
+    cloud_sessions: Vec<xcast_core::cloud_sync::CloudSessionInfo>,
+    cloud_teams: Vec<xcast_core::cloud_sharing::TeamSummary>,
+    cloud_active_team: Option<String>,
+    cloud_shared_items: Vec<(String, String, String)>,
+    cloud_shared_assets: Vec<xcast_core::cloud_sharing::SharedAssetItem>,
+    cloud_invitations: Vec<xcast_core::cloud_sharing::TeamInvitation>,
+    cloud_audit_logs: Vec<xcast_core::cloud_sync::AuditLogEntry>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -426,6 +480,115 @@ struct Launcher {
     quit_requested: Arc<AtomicBool>,
     _action_input_observer: Subscription,
     _input_observer: Subscription,
+}
+
+fn resolve_cloud_credentials() -> Result<(PathBuf, url::Url, String)> {
+    let dir = data_dir()?;
+    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+    let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+    Ok((dir, base, token))
+}
+
+fn parse_invite_query(raw: &str) -> (&str, &str) {
+    let mut parts = raw.split_whitespace();
+    let email = parts.next().unwrap_or("");
+    let role = parts.next().unwrap_or("member");
+    (email, role)
+}
+
+fn select_team_id(
+    teams: &[xcast_core::cloud_sharing::TeamSummary],
+    desired: Option<&str>,
+    cycle: bool,
+) -> Option<String> {
+    if teams.is_empty() {
+        return None;
+    }
+    let idx = desired.and_then(|id| teams.iter().position(|t| t.id == id));
+    let next = match (idx, cycle) {
+        (Some(i), true) => (i + 1) % teams.len(),
+        (Some(i), false) => i,
+        (None, _) => 0,
+    };
+    Some(teams[next].id.clone())
+}
+
+fn load_team_snapshot(
+    base: &url::Url,
+    token: &str,
+    desired_team: Option<&str>,
+    cycle: bool,
+    message: String,
+) -> Result<CloudOpOutcome> {
+    let teams = xcast_core::cloud_sharing::list_teams(base, token)?;
+    let selected_team = select_team_id(&teams, desired_team, cycle);
+    let mut shared_items = Vec::new();
+    let mut assets = Vec::new();
+    let mut invitations = Vec::new();
+    if let Some(ref tid) = selected_team {
+        if let Ok(val) = xcast_core::cloud_sharing::list(base, token, tid) {
+            if let Some(arr) = val.as_array() {
+                for row in arr {
+                    let id = row["id"].as_str().unwrap_or_default().to_owned();
+                    let (title, kind_label) = row
+                        .get("document")
+                        .cloned()
+                        .and_then(|d| xcast_core::decode_content_document(d).ok())
+                        .map(|doc| {
+                            let kind = format!("{:?}", doc.entry.kind);
+                            (doc.entry.title, format!("{kind} · {id}"))
+                        })
+                        .unwrap_or_else(|| (id.clone(), id.clone()));
+                    if !id.is_empty() {
+                        shared_items.push((id, title, kind_label));
+                    }
+                }
+            }
+        }
+        assets = xcast_core::cloud_sharing::list_shared_assets(base, token, tid).unwrap_or_default();
+        let can_manage_invites = teams
+            .iter()
+            .find(|t| &t.id == tid)
+            .is_some_and(|t| matches!(t.role.as_str(), "owner" | "admin"));
+        if can_manage_invites {
+            invitations =
+                xcast_core::cloud_sharing::list_invitations(base, token, tid).unwrap_or_default();
+        }
+    }
+    Ok(CloudOpOutcome::TeamLoaded {
+        message,
+        teams,
+        selected_team,
+        shared_items,
+        assets,
+        invitations,
+    })
+}
+
+fn load_audit_snapshot(
+    base: &url::Url,
+    token: &str,
+    desired_team: Option<&str>,
+    cycle: bool,
+) -> Result<CloudOpOutcome> {
+    let teams = xcast_core::cloud_sharing::list_teams(base, token)?;
+    let selected_team = select_team_id(&teams, desired_team, cycle);
+    let entries = if let Some(ref tid) = selected_team {
+        xcast_core::cloud_sync::list_audit_logs(base, token, tid, 100)?
+    } else {
+        Vec::new()
+    };
+    let message = format!(
+        "{} ({})",
+        i18n::text("Loaded enterprise audit logs"),
+        entries.len()
+    );
+    Ok(CloudOpOutcome::AuditLoaded {
+        message,
+        teams,
+        selected_team,
+        entries,
+    })
 }
 
 impl Launcher {
@@ -621,6 +784,13 @@ impl Launcher {
             sync_last_run: Instant::now() - Duration::from_secs(60),
             cloud_dialog: None,
             cloud_op_rx: None,
+            cloud_sessions: Vec::new(),
+            cloud_teams: Vec::new(),
+            cloud_active_team: None,
+            cloud_shared_items: Vec::new(),
+            cloud_shared_assets: Vec::new(),
+            cloud_invitations: Vec::new(),
+            cloud_audit_logs: Vec::new(),
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -757,6 +927,15 @@ impl Launcher {
                 actions::sync_categories_actions(entry.is_some_and(|e| e.id.starts_with("sync-cat:")))
             }
             Some(SubView::EnterprisePolicy) => Vec::new(),
+            Some(SubView::CloudSessions) => actions::cloud_sessions_actions(
+                entry.is_some_and(|e| e.id.starts_with("session:")),
+            ),
+            Some(SubView::CloudTeam) => actions::cloud_team_actions(
+                entry.is_some_and(|e| e.id.starts_with("team-item:")),
+                entry.is_some_and(|e| e.id.starts_with("team-invite:")),
+                entry.is_some_and(|e| e.id.starts_with("team-asset:")),
+            ),
+            Some(SubView::CloudAuditLogs) => actions::cloud_audit_actions(),
             Some(SubView::SystemCommands) => {
                 let favorite = entry
                     .is_some_and(|e| self.usage.get(&e.id).is_some_and(|u| u.favorite));
@@ -908,6 +1087,42 @@ impl Launcher {
                 self.action(Action::SyncToggleBackground, window, cx)
             }
             PanelAction::SyncCloudAccount => self.action(Action::SyncCloudAccount, window, cx),
+            PanelAction::CloudTotpManage => self.action(Action::CloudTotpManage, window, cx),
+            PanelAction::CloudSessionsRefresh => {
+                self.action(Action::CloudSessionsRefresh, window, cx)
+            }
+            PanelAction::CloudSessionRename => self.action(Action::CloudSessionRename, window, cx),
+            PanelAction::CloudSessionRevoke => self.action(Action::CloudSessionRevoke, window, cx),
+            PanelAction::CloudSessionRevokeOthers => {
+                self.action(Action::CloudSessionRevokeOthers, window, cx)
+            }
+            PanelAction::CloudTeamRefresh => self.action(Action::CloudTeamRefresh, window, cx),
+            PanelAction::CloudTeamCycle => self.action(Action::CloudTeamCycle, window, cx),
+            PanelAction::CloudTeamImportItem => {
+                self.action(Action::CloudTeamImportItem, window, cx)
+            }
+            PanelAction::CloudTeamSyncTracked => {
+                self.action(Action::CloudTeamSyncTracked, window, cx)
+            }
+            PanelAction::CloudTeamRemoveItem => {
+                self.action(Action::CloudTeamRemoveItem, window, cx)
+            }
+            PanelAction::CloudTeamCreateInvite => {
+                self.action(Action::CloudTeamCreateInvite, window, cx)
+            }
+            PanelAction::CloudTeamRevokeInvite => {
+                self.action(Action::CloudTeamRevokeInvite, window, cx)
+            }
+            PanelAction::CloudTeamAcceptInvite => {
+                self.action(Action::CloudTeamAcceptInvite, window, cx)
+            }
+            PanelAction::CloudTeamRemoveAsset => {
+                self.action(Action::CloudTeamRemoveAsset, window, cx)
+            }
+            PanelAction::CloudAuditRefresh => self.action(Action::CloudAuditRefresh, window, cx),
+            PanelAction::CloudAuditCycleTeam => {
+                self.action(Action::CloudAuditCycleTeam, window, cx)
+            }
         }
     }
 
@@ -921,6 +1136,7 @@ impl Launcher {
             CloudDialogMode::PasswordLogin => window.focus(&dlg.email_input.focus_handle(cx)),
             CloudDialogMode::OidcSso => window.focus(&dlg.team_input.focus_handle(cx)),
             CloudDialogMode::ImportKey => window.focus(&dlg.recovery_input.focus_handle(cx)),
+            CloudDialogMode::TotpManage => window.focus(&dlg.totp_input.focus_handle(cx)),
         }
     }
 
@@ -1009,6 +1225,7 @@ impl Launcher {
             background_sync,
             key_id: key_id.clone(),
             key_verified: None,
+            totp_setup: None,
             status_note: if signed_in {
                 i18n::text("Signed in; checking encryption state…")
             } else {
@@ -1829,6 +2046,202 @@ impl Launcher {
                     }
                     self.results = list;
                 }
+                SubView::CloudSessions => {
+                    let dir = data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let base_res = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    let signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, base_res.as_ref().ok());
+                    let mut list = Vec::new();
+                    if !signed_in {
+                        list.push(Entry {
+                            id: "cloud:signin".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Cloud Sign-In Required (Local Mode Active)"),
+                            subtitle: i18n::text(
+                                "Press Enter to open Cloud Account & Sync and sign in",
+                            ),
+                            target: String::new(),
+                        });
+                    } else if self.cloud_sessions.is_empty() {
+                        list.push(Entry {
+                            id: "cloud:sessions-empty".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("No active device sessions loaded"),
+                            subtitle: i18n::text("Press Enter or Ctrl+K to refresh device sessions"),
+                            target: String::new(),
+                        });
+                    } else {
+                        for sess in &self.cloud_sessions {
+                            let badge = if sess.current {
+                                i18n::text("Current Device")
+                            } else if sess.revoked_at.is_some() {
+                                i18n::text("Revoked")
+                            } else {
+                                i18n::text("Active")
+                            };
+                            let title = format!("{} · {badge}", sess.device_name);
+                            let subtitle = format!(
+                                "{}: {} · {}: {}",
+                                i18n::text("Last used"),
+                                sess.last_used_at.as_deref().unwrap_or(&sess.created_at),
+                                i18n::text("Expires"),
+                                sess.expires_at
+                            );
+                            if ql.is_empty()
+                                || title.to_lowercase().contains(&ql)
+                                || subtitle.to_lowercase().contains(&ql)
+                            {
+                                list.push(Entry {
+                                    id: format!("session:{}", sess.id),
+                                    kind: EntryKind::Command,
+                                    title,
+                                    subtitle,
+                                    target: sess.id.clone(),
+                                });
+                            }
+                        }
+                    }
+                    self.results = list;
+                }
+                SubView::CloudTeam => {
+                    let dir = data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let base_res = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    let signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, base_res.as_ref().ok());
+                    let mut list = Vec::new();
+                    if !signed_in {
+                        list.push(Entry {
+                            id: "cloud:signin".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Cloud Sign-In Required (Local Mode Active)"),
+                            subtitle: i18n::text(
+                                "Press Enter to open Cloud Account & Sync and sign in",
+                            ),
+                            target: String::new(),
+                        });
+                    } else if let Some(team_id) = &self.cloud_active_team {
+                        let team_label = self
+                            .cloud_teams
+                            .iter()
+                            .find(|t| &t.id == team_id)
+                            .map(|t| format!("{} ({})", t.name, t.role))
+                            .unwrap_or_else(|| team_id.clone());
+                        list.push(Entry {
+                            id: "cloud:team-header".into(),
+                            kind: EntryKind::Command,
+                            title: format!("{}: {team_label}", i18n::text("Active Team")),
+                            subtitle: i18n::text(
+                                "Use Ctrl+K to refresh, switch team, invite, or sync tracked imports",
+                            ),
+                            target: team_id.clone(),
+                        });
+                        for (id, title, kind_desc) in &self.cloud_shared_items {
+                            let row_title = format!("{}: {title}", i18n::text("Shared Item"));
+                            if ql.is_empty()
+                                || row_title.to_lowercase().contains(&ql)
+                                || kind_desc.to_lowercase().contains(&ql)
+                            {
+                                list.push(Entry {
+                                    id: format!("team-item:{id}"),
+                                    kind: EntryKind::Command,
+                                    title: row_title,
+                                    subtitle: kind_desc.clone(),
+                                    target: id.clone(),
+                                });
+                            }
+                        }
+                        for asset in &self.cloud_shared_assets {
+                            let row_title = format!("{}: {}", i18n::text("Shared Asset"), asset.title);
+                            let sub = format!("{} · {}", asset.kind, asset.created_at);
+                            if ql.is_empty()
+                                || row_title.to_lowercase().contains(&ql)
+                                || sub.to_lowercase().contains(&ql)
+                            {
+                                list.push(Entry {
+                                    id: format!("team-asset:{}", asset.id),
+                                    kind: EntryKind::Command,
+                                    title: row_title,
+                                    subtitle: sub,
+                                    target: asset.id.clone(),
+                                });
+                            }
+                        }
+                        for inv in &self.cloud_invitations {
+                            let row_title = format!("{}: {}", i18n::text("Pending Invitation"), inv.email);
+                            let sub = format!("{} · {}: {}", inv.role, i18n::text("Expires"), inv.expires_at);
+                            if ql.is_empty()
+                                || row_title.to_lowercase().contains(&ql)
+                                || sub.to_lowercase().contains(&ql)
+                            {
+                                list.push(Entry {
+                                    id: format!("team-invite:{}", inv.id),
+                                    kind: EntryKind::Command,
+                                    title: row_title,
+                                    subtitle: sub,
+                                    target: inv.id.clone(),
+                                });
+                            }
+                        }
+                    } else {
+                        list.push(Entry {
+                            id: "cloud:team-empty".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("No teams available or loaded"),
+                            subtitle: i18n::text("Press Enter or Ctrl+K to refresh team sharing data"),
+                            target: String::new(),
+                        });
+                    }
+                    self.results = list;
+                }
+                SubView::CloudAuditLogs => {
+                    let dir = data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let base_res = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    let signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, base_res.as_ref().ok());
+                    let mut list = Vec::new();
+                    if !signed_in {
+                        list.push(Entry {
+                            id: "cloud:signin".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Cloud Sign-In Required (Local Mode Active)"),
+                            subtitle: i18n::text(
+                                "Press Enter to open Cloud Account & Sync and sign in",
+                            ),
+                            target: String::new(),
+                        });
+                    } else if self.cloud_audit_logs.is_empty() {
+                        list.push(Entry {
+                            id: "cloud:audit-empty".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("No audit log events loaded"),
+                            subtitle: i18n::text("Press Enter or Ctrl+K to refresh enterprise audit logs"),
+                            target: String::new(),
+                        });
+                    } else {
+                        for entry in &self.cloud_audit_logs {
+                            let title = format!("#{} · {} ({})", entry.seq, entry.action, entry.outcome);
+                            let sub = format!(
+                                "{} · {} · {}",
+                                entry.actor_kind,
+                                entry.target.as_deref().unwrap_or("-"),
+                                entry.created_at
+                            );
+                            if ql.is_empty()
+                                || title.to_lowercase().contains(&ql)
+                                || sub.to_lowercase().contains(&ql)
+                            {
+                                list.push(Entry {
+                                    id: format!("audit:{}", entry.seq),
+                                    kind: EntryKind::Command,
+                                    title,
+                                    subtitle: sub,
+                                    target: entry.id.clone(),
+                                });
+                            }
+                        }
+                    }
+                    self.results = list;
+                }
             }
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             cx.notify();
@@ -1908,6 +2321,9 @@ impl Launcher {
                 ("xcast:scripts", "Script Commands", "Register folders and run @raycast/@xcast script commands"),
                 ("xcast:sync-categories", "Sync Categories", "Choose which categories participate in opt-in cloud sync"),
                 ("xcast:cloud-sync", "Cloud Account & Sync", "Configure cloud URL, sign in (Password/OIDC SSO), and manage E2EE recovery keys"),
+                ("xcast:sessions", "Device Sessions", "View, rename, and revoke signed-in cloud device sessions"),
+                ("xcast:team-sharing", "Team Sharing & Invitations", "Browse team shared items, AI/extension assets, and invitations"),
+                ("xcast:audit-logs", "Enterprise Audit Logs", "Inspect organization hash-chained security audit events"),
                 ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
                 ("xcast:popout-notes", "Open Notes Window", "Pop out standalone Markdown & Checklist Notes window"),
                 ("xcast:popout-ai-chat", "Open AI Chat Window", "Pop out standalone AI Chat workspace window"),
@@ -2562,6 +2978,36 @@ impl Launcher {
             self.action(Action::SyncCloudAccount, window, cx);
             return;
         }
+        if entry.id == "xcast:sessions" {
+            self.enter_subview(
+                SubView::CloudSessions,
+                "Filter sessions or type a new device name for rename",
+                window,
+                cx,
+            );
+            self.action(Action::CloudSessionsRefresh, window, cx);
+            return;
+        }
+        if entry.id == "xcast:team-sharing" {
+            self.enter_subview(
+                SubView::CloudTeam,
+                "Filter shared items or type invite email / 64-hex token",
+                window,
+                cx,
+            );
+            self.action(Action::CloudTeamRefresh, window, cx);
+            return;
+        }
+        if entry.id == "xcast:audit-logs" {
+            self.enter_subview(
+                SubView::CloudAuditLogs,
+                "Filter enterprise audit log events",
+                window,
+                cx,
+            );
+            self.action(Action::CloudAuditRefresh, window, cx);
+            return;
+        }
         if entry.id == "xcast:enterprise-policy" {
             self.enter_subview(
                 SubView::EnterprisePolicy,
@@ -2805,6 +3251,32 @@ impl Launcher {
                 SubView::EnterprisePolicy
                 | SubView::CalculatorHistory
                 | SubView::TagBrowser { selected_tag: Some(_) } => {}
+                SubView::CloudSessions => {
+                    if entry.id == "cloud:signin" {
+                        self.action(Action::SyncCloudAccount, window, cx);
+                    } else if entry.id == "cloud:sessions-empty" {
+                        self.action(Action::CloudSessionsRefresh, window, cx);
+                    }
+                    return;
+                }
+                SubView::CloudTeam => {
+                    if entry.id == "cloud:signin" {
+                        self.action(Action::SyncCloudAccount, window, cx);
+                    } else if entry.id == "cloud:team-empty" || entry.id == "cloud:team-header" {
+                        self.action(Action::CloudTeamRefresh, window, cx);
+                    } else if entry.id.starts_with("team-item:") {
+                        self.action(Action::CloudTeamImportItem, window, cx);
+                    }
+                    return;
+                }
+                SubView::CloudAuditLogs => {
+                    if entry.id == "cloud:signin" {
+                        self.action(Action::SyncCloudAccount, window, cx);
+                    } else if entry.id == "cloud:audit-empty" {
+                        self.action(Action::CloudAuditRefresh, window, cx);
+                    }
+                    return;
+                }
             }
         }
         if entry.id == "xcast:ai-commands" {
@@ -4228,6 +4700,7 @@ impl Launcher {
                         dlg.password_input.update(cx, |i, cx| i.set_text("", cx));
                         dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
                         dlg.recovery_input.update(cx, |i, cx| i.set_text("", cx));
+                        dlg.totp_setup = None;
                     }
                     self.focus_cloud_mode(window, cx);
                 }
@@ -4449,6 +4922,380 @@ impl Launcher {
                         let store = Store::open(&db_path)?;
                         xcast_core::cloud_sync::wipe_cloud_sync(&dir, &store, &base, &token)?;
                         Ok(CloudOpOutcome::Wiped)
+                    })?;
+                }
+                Action::CloudTotpManage => {
+                    if self.cloud_dialog.is_none() {
+                        self.open_cloud_dialog(cx)?;
+                    }
+                    self.action(Action::CloudSetMode(CloudDialogMode::TotpManage), window, cx);
+                }
+                Action::CloudTotpSetup => {
+                    let current = self
+                        .cloud_dialog
+                        .as_ref()
+                        .map(|d| d.totp_input.read(cx).text().trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                    if let Some(dlg) = &self.cloud_dialog {
+                        dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                    }
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let info = xcast_core::cloud_sync::totp_setup(
+                            &base,
+                            &token,
+                            current.as_deref(),
+                        )?;
+                        Ok(CloudOpOutcome::TotpSetup {
+                            message: i18n::text(
+                                "2FA setup generated; enter authenticator code to confirm",
+                            ),
+                            info,
+                        })
+                    })?;
+                }
+                Action::CloudTotpConfirm => {
+                    let Some(dlg) = &self.cloud_dialog else {
+                        return Ok(());
+                    };
+                    let code = dlg.totp_input.read(cx).text().trim().to_owned();
+                    dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                    let (dir, base, token) = resolve_cloud_credentials()?;
+                    let db_path = default_db_path();
+                    let url_display = base.as_str().trim_end_matches('/').to_owned();
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::totp_confirm(&base, &token, &code)?;
+                        let st = xcast_core::cloud_sync::encryption_status(
+                            &dir,
+                            &Store::open(&db_path)?,
+                            &base,
+                            &token,
+                        )?;
+                        Ok(CloudOpOutcome::Status {
+                            message: i18n::text("Two-factor authentication enabled"),
+                            url: url_display,
+                            signed_in: true,
+                            key_id: st.key_id,
+                            key_verified: Some(st.key_verified),
+                        })
+                    })?;
+                }
+                Action::CloudTotpDisable => {
+                    let Some(dlg) = &self.cloud_dialog else {
+                        return Ok(());
+                    };
+                    let code = dlg.totp_input.read(cx).text().trim().to_owned();
+                    dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                    let (dir, base, token) = resolve_cloud_credentials()?;
+                    let db_path = default_db_path();
+                    let url_display = base.as_str().trim_end_matches('/').to_owned();
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::totp_disable(&base, &token, &code)?;
+                        let st = xcast_core::cloud_sync::encryption_status(
+                            &dir,
+                            &Store::open(&db_path)?,
+                            &base,
+                            &token,
+                        )?;
+                        Ok(CloudOpOutcome::Status {
+                            message: i18n::text("Two-factor authentication disabled"),
+                            url: url_display,
+                            signed_in: true,
+                            key_id: st.key_id,
+                            key_verified: Some(st.key_verified),
+                        })
+                    })?;
+                }
+                Action::CloudTotpClear => {
+                    if let Some(dlg) = &mut self.cloud_dialog {
+                        dlg.totp_setup = None;
+                        dlg.status_note = i18n::text("Cleared temporary 2FA secret display");
+                    }
+                }
+                Action::CloudSessionsRefresh => {
+                    let dir = data_dir()?;
+                    let Ok(base) = xcast_core::cloud_sync::resolve_sync_url(&dir) else {
+                        self.cloud_sessions.clear();
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let Ok(token) = xcast_core::cloud_sync::load_session_token(&dir, &base) else {
+                        self.cloud_sessions.clear();
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    self.spawn_cloud_op(cx, move || {
+                        let sessions = xcast_core::cloud_sync::list_sessions(&base, &token)?;
+                        Ok(CloudOpOutcome::SessionsLoaded {
+                            message: format!("{} ({})", i18n::text("Loaded device sessions"), sessions.len()),
+                            sessions,
+                        })
+                    })?;
+                }
+                Action::CloudSessionRename => {
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    let query = self.input.read(cx).text().trim().to_owned();
+                    let new_name = if query.is_empty() {
+                        format!("XCast {}", std::env::consts::OS)
+                    } else {
+                        query
+                    };
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::rename_current_session(&base, &token, &new_name)?;
+                        let sessions = xcast_core::cloud_sync::list_sessions(&base, &token)?;
+                        Ok(CloudOpOutcome::SessionsLoaded {
+                            message: format!("{}: {new_name}", i18n::text("Renamed this device")),
+                            sessions,
+                        })
+                    })?;
+                }
+                Action::CloudSessionRevoke => {
+                    let Some(sess_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("session:"))
+                        .map(str::to_owned)
+                    else {
+                        anyhow::bail!("Select a device session first");
+                    };
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::revoke_session(&base, &token, &sess_id)?;
+                        let sessions = xcast_core::cloud_sync::list_sessions(&base, &token)?;
+                        Ok(CloudOpOutcome::SessionsLoaded {
+                            message: i18n::text("Session revoked"),
+                            sessions,
+                        })
+                    })?;
+                }
+                Action::CloudSessionRevokeOthers => {
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::revoke_other_sessions(&base, &token)?;
+                        let sessions = xcast_core::cloud_sync::list_sessions(&base, &token)?;
+                        Ok(CloudOpOutcome::SessionsLoaded {
+                            message: i18n::text("Revoked all other device sessions"),
+                            sessions,
+                        })
+                    })?;
+                }
+                Action::CloudTeamRefresh | Action::CloudTeamCycle => {
+                    let dir = data_dir()?;
+                    let Ok(base) = xcast_core::cloud_sync::resolve_sync_url(&dir) else {
+                        self.cloud_teams.clear();
+                        self.cloud_active_team = None;
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let Ok(token) = xcast_core::cloud_sync::load_session_token(&dir, &base) else {
+                        self.cloud_teams.clear();
+                        self.cloud_active_team = None;
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let cycle = matches!(action, Action::CloudTeamCycle);
+                    let desired = self.cloud_active_team.clone();
+                    self.spawn_cloud_op(cx, move || {
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            desired.as_deref(),
+                            cycle,
+                            i18n::text("Loaded team sharing catalog"),
+                        )
+                    })?;
+                }
+                Action::CloudTeamImportItem => {
+                    let Some(team_id) = self.cloud_active_team.clone() else {
+                        anyhow::bail!("No active team selected");
+                    };
+                    let Some(share_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("team-item:"))
+                        .map(str::to_owned)
+                    else {
+                        anyhow::bail!("Select a shared item first");
+                    };
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    let db_path = default_db_path();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        let (document, src) =
+                            xcast_core::cloud_sharing::fetch_tracked(&base, &token, &team_id, &share_id)?;
+                        let imported =
+                            store.import_shared_content_document(&src, &team_id, document)?;
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            format!("{}: {}", i18n::text("Imported shared item"), imported.entry.title),
+                        )
+                    })?;
+                }
+                Action::CloudTeamSyncTracked => {
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    let db_path = default_db_path();
+                    let desired = self.cloud_active_team.clone();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        let res = xcast_core::cloud_sharing::sync_tracked_imports(&store, &base, &token)?;
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            desired.as_deref(),
+                            false,
+                            format!(
+                                "{} (removed={}, preserved={})",
+                                i18n::text("Synchronized tracked imports"),
+                                res.removed,
+                                res.preserved
+                            ),
+                        )
+                    })?;
+                }
+                Action::CloudTeamRemoveItem => {
+                    let Some(team_id) = self.cloud_active_team.clone() else {
+                        anyhow::bail!("No active team selected");
+                    };
+                    let Some(share_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("team-item:"))
+                        .map(str::to_owned)
+                    else {
+                        anyhow::bail!("Select a shared item first");
+                    };
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sharing::remove(&base, &token, &team_id, &share_id)?;
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("Removed shared item"),
+                        )
+                    })?;
+                }
+                Action::CloudTeamCreateInvite => {
+                    let Some(team_id) = self.cloud_active_team.clone() else {
+                        anyhow::bail!("No active team selected");
+                    };
+                    let query = self.input.read(cx).text().trim().to_owned();
+                    let (email, role) = parse_invite_query(&query);
+                    anyhow::ensure!(
+                        !email.is_empty(),
+                        "Type invitee email (and optional role) in the search box first"
+                    );
+                    let (email, role) = (email.to_owned(), role.to_owned());
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let created = xcast_core::cloud_sharing::create_invitation(
+                            &base, &token, &team_id, &email, &role,
+                        )?;
+                        let tok = created["token"].as_str().unwrap_or_default();
+                        let msg = if tok.is_empty() {
+                            format!("{}: {email}", i18n::text("Invitation sent"))
+                        } else {
+                            format!("{}: {email} (token={tok})", i18n::text("Invitation created"))
+                        };
+                        load_team_snapshot(&base, &token, Some(&team_id), false, msg)
+                    })?;
+                }
+                Action::CloudTeamRevokeInvite => {
+                    let Some(team_id) = self.cloud_active_team.clone() else {
+                        anyhow::bail!("No active team selected");
+                    };
+                    let Some(inv_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("team-invite:"))
+                        .map(str::to_owned)
+                    else {
+                        anyhow::bail!("Select a pending invitation first");
+                    };
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sharing::revoke_invitation(
+                            &base, &token, &team_id, &inv_id,
+                        )?;
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("Invitation revoked"),
+                        )
+                    })?;
+                }
+                Action::CloudTeamAcceptInvite => {
+                    let invite_tok = self.input.read(cx).text().trim().to_owned();
+                    anyhow::ensure!(
+                        !invite_tok.is_empty(),
+                        "Paste the 64-hex invitation token into the search box first"
+                    );
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    let desired = self.cloud_active_team.clone();
+                    self.spawn_cloud_op(cx, move || {
+                        let accepted =
+                            xcast_core::cloud_sharing::accept_invitation(&base, &token, &invite_tok)?;
+                        let joined_team = accepted["team_id"]
+                            .as_str()
+                            .map(str::to_owned)
+                            .or(desired);
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            joined_team.as_deref(),
+                            false,
+                            i18n::text("Joined team via invitation"),
+                        )
+                    })?;
+                }
+                Action::CloudTeamRemoveAsset => {
+                    let Some(team_id) = self.cloud_active_team.clone() else {
+                        anyhow::bail!("No active team selected");
+                    };
+                    let Some(asset_id) = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("team-asset:"))
+                        .map(str::to_owned)
+                    else {
+                        anyhow::bail!("Select a shared asset first");
+                    };
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sharing::remove_shared_asset(
+                            &base, &token, &team_id, &asset_id,
+                        )?;
+                        load_team_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("Removed shared asset"),
+                        )
+                    })?;
+                }
+                Action::CloudAuditRefresh | Action::CloudAuditCycleTeam => {
+                    let dir = data_dir()?;
+                    let Ok(base) = xcast_core::cloud_sync::resolve_sync_url(&dir) else {
+                        self.cloud_audit_logs.clear();
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let Ok(token) = xcast_core::cloud_sync::load_session_token(&dir, &base) else {
+                        self.cloud_audit_logs.clear();
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let cycle = matches!(action, Action::CloudAuditCycleTeam);
+                    let desired = self.cloud_active_team.clone();
+                    self.spawn_cloud_op(cx, move || {
+                        load_audit_snapshot(&base, &token, desired.as_deref(), cycle)
                     })?;
                 }
                 Action::ConfirmDelete => {
@@ -4798,7 +5645,9 @@ impl Launcher {
                     CloudDialogMode::PasswordLogin => Some(Action::CloudSubmitPasswordLogin),
                     CloudDialogMode::OidcSso => Some(Action::CloudSubmitOidcLogin),
                     CloudDialogMode::ImportKey => Some(Action::CloudImportKey),
-                    CloudDialogMode::Overview | CloudDialogMode::ConfirmWipe => None,
+                    CloudDialogMode::Overview
+                    | CloudDialogMode::ConfirmWipe
+                    | CloudDialogMode::TotpManage => None,
                 };
                 if let Some(act) = submit {
                     self.action(act, window, cx);
@@ -5169,6 +6018,7 @@ impl Render for Launcher {
                                     Action::SyncToggleBackground,
                                     cx,
                                 ))
+                                .child(self.button("2FA (TOTP)", Action::CloudSetMode(CloudDialogMode::TotpManage), cx))
                                 .child(self.button("Log Out", Action::CloudLogout, cx))
                         });
                     let key_row = div()
@@ -5249,6 +6099,46 @@ impl Render for Launcher {
                                 .flex()
                                 .gap_2()
                                 .child(self.button("Confirm Wipe Cloud Data", Action::CloudConfirmWipe, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+                CloudDialogMode::TotpManage => {
+                    panel = panel
+                        .child(i18n::text(
+                            "Manage Two-Factor Authentication (enter current/new authenticator or recovery code below):",
+                        ))
+                        .child(dlg.totp_input.clone())
+                        .when_some(dlg.totp_setup.as_ref(), |p, info| {
+                            p.child(
+                                div()
+                                    .p_3()
+                                    .rounded_md()
+                                    .bg(colors.card)
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .text_sm()
+                                    .child(format!("{}: {}", i18n::text("TOTP Secret"), info.secret))
+                                    .child(format!("{}: {}", i18n::text("OTPAuth URL"), info.otpauth_url))
+                                    .child(format!(
+                                        "{}: {}",
+                                        i18n::text("Recovery Codes"),
+                                        info.recovery_codes.join(", ")
+                                    )),
+                            )
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap_2()
+                                .child(self.button("Start / Rotate 2FA Setup", Action::CloudTotpSetup, cx))
+                                .child(self.button("Confirm 2FA", Action::CloudTotpConfirm, cx))
+                                .child(self.button("Disable 2FA", Action::CloudTotpDisable, cx))
+                                .when(dlg.totp_setup.is_some(), |row| {
+                                    row.child(self.button("Clear Secret Display", Action::CloudTotpClear, cx))
+                                })
                                 .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
                                 .child(self.button("Close", Action::Cancel, cx)),
                         );
@@ -6066,7 +6956,10 @@ impl Render for Launcher {
                     | SubView::CliProviders
                     | SubView::ImageGeneration
                     | SubView::SyncCategories
-                    | SubView::EnterprisePolicy,
+                    | SubView::EnterprisePolicy
+                    | SubView::CloudSessions
+                    | SubView::CloudTeam
+                    | SubView::CloudAuditLogs,
                 ) => {
                     content = content.child(
                         div()
@@ -6938,7 +7831,61 @@ fn main() -> Result<()> {
         xcast_core::cloud_sharing::run_cli(&store, &base, &token, &args[1..])?;
         return Ok(());
     }
-    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | sharing | lifecycle]");
+    if args.first().is_some_and(|arg| arg == "sessions") {
+        let (_, base, token) = resolve_cloud_credentials()?;
+        match args.get(1).map(String::as_str) {
+            Some("list") if args.len() == 2 => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&xcast_core::cloud_sync::list_sessions(
+                        &base, &token
+                    )?)?
+                );
+            }
+            Some("rename") if args.len() == 3 => {
+                xcast_core::cloud_sync::rename_current_session(&base, &token, &args[2])?;
+                println!("Device renamed");
+            }
+            Some("revoke") if args.len() == 3 => {
+                xcast_core::cloud_sync::revoke_session(&base, &token, &args[2])?;
+                println!("Session revoked");
+            }
+            Some("revoke-others") if args.len() == 2 => {
+                xcast_core::cloud_sync::revoke_other_sessions(&base, &token)?;
+                println!("Other sessions revoked");
+            }
+            _ => anyhow::bail!(
+                "Usage: xcast-launcher sessions [list | rename NAME | revoke SESSION_UUID | revoke-others]"
+            ),
+        }
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "2fa") {
+        let (_, base, token) = resolve_cloud_credentials()?;
+        match args.get(1).map(String::as_str) {
+            Some("setup") if args.len() == 2 || args.len() == 3 => {
+                let info = xcast_core::cloud_sync::totp_setup(
+                    &base,
+                    &token,
+                    args.get(2).map(String::as_str),
+                )?;
+                println!("{}", serde_json::to_string_pretty(&info)?);
+            }
+            Some("confirm") if args.len() == 3 => {
+                xcast_core::cloud_sync::totp_confirm(&base, &token, &args[2])?;
+                println!("Two-factor authentication enabled");
+            }
+            Some("disable") if args.len() == 3 => {
+                xcast_core::cloud_sync::totp_disable(&base, &token, &args[2])?;
+                println!("Two-factor authentication disabled");
+            }
+            _ => anyhow::bail!(
+                "Usage: xcast-launcher 2fa [setup [CURRENT_CODE] | confirm CODE | disable CODE]"
+            ),
+        }
+        return Ok(());
+    }
+    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | sharing | sessions | 2fa | lifecycle]");
     let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
         Ok(Claim::Primary(primary)) => primary,
@@ -7404,6 +8351,54 @@ fn main() -> Result<()> {
                                             this.status = i18n::text(
                                                 "Cloud sync data wiped; local data on this device was preserved.",
                                             );
+                                        }
+                                        CloudOpOutcome::TotpSetup { message, info } => {
+                                            if let Some(dlg) = &mut this.cloud_dialog {
+                                                dlg.pending = false;
+                                                dlg.mode = CloudDialogMode::TotpManage;
+                                                dlg.totp_setup = Some(info);
+                                                dlg.status_note = message.clone();
+                                            }
+                                            this.status = message;
+                                        }
+                                        CloudOpOutcome::SessionsLoaded { message, sessions } => {
+                                            this.cloud_sessions = sessions;
+                                            this.status = message;
+                                            if matches!(this.subview, Some(SubView::CloudSessions)) {
+                                                this.refresh(cx);
+                                            }
+                                        }
+                                        CloudOpOutcome::TeamLoaded {
+                                            message,
+                                            teams,
+                                            selected_team,
+                                            shared_items,
+                                            assets,
+                                            invitations,
+                                        } => {
+                                            this.cloud_teams = teams;
+                                            this.cloud_active_team = selected_team;
+                                            this.cloud_shared_items = shared_items;
+                                            this.cloud_shared_assets = assets;
+                                            this.cloud_invitations = invitations;
+                                            this.status = message;
+                                            if matches!(this.subview, Some(SubView::CloudTeam)) {
+                                                this.refresh(cx);
+                                            }
+                                        }
+                                        CloudOpOutcome::AuditLoaded {
+                                            message,
+                                            teams,
+                                            selected_team,
+                                            entries,
+                                        } => {
+                                            this.cloud_teams = teams;
+                                            this.cloud_active_team = selected_team;
+                                            this.cloud_audit_logs = entries;
+                                            this.status = message;
+                                            if matches!(this.subview, Some(SubView::CloudAuditLogs)) {
+                                                this.refresh(cx);
+                                            }
                                         }
                                     }
                                     if matches!(this.subview, Some(SubView::SyncCategories)) {
@@ -8256,10 +9251,31 @@ mod ai_cli_tests {
             CloudDialogMode::OidcSso,
             CloudDialogMode::ImportKey,
             CloudDialogMode::ConfirmWipe,
+            CloudDialogMode::TotpManage,
         ];
-        assert_eq!(modes.len(), 6);
+        assert_eq!(modes.len(), 7);
         assert!(actions::sync_categories_actions(false)
             .iter()
             .any(|item| item.action == PanelAction::SyncCloudAccount));
+        assert!(actions::sync_categories_actions(false)
+            .iter()
+            .any(|item| item.action == PanelAction::CloudTotpManage));
+        assert_eq!(parse_invite_query("user@acme.test"), ("user@acme.test", "member"));
+        assert_eq!(parse_invite_query("lead@acme.test admin"), ("lead@acme.test", "admin"));
+        let teams = vec![
+            xcast_core::cloud_sharing::TeamSummary {
+                id: "t1".into(),
+                name: "One".into(),
+                role: "owner".into(),
+            },
+            xcast_core::cloud_sharing::TeamSummary {
+                id: "t2".into(),
+                name: "Two".into(),
+                role: "member".into(),
+            },
+        ];
+        assert_eq!(select_team_id(&teams, Some("t1"), false).as_deref(), Some("t1"));
+        assert_eq!(select_team_id(&teams, Some("t1"), true).as_deref(), Some("t2"));
+        assert_eq!(select_team_id(&teams, Some("t2"), true).as_deref(), Some("t1"));
     }
 }

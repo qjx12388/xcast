@@ -57,6 +57,36 @@ pub struct EncryptionStatus {
     pub key_verified: bool,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CloudSessionInfo {
+    pub id: String,
+    pub device_name: String,
+    pub created_at: String,
+    pub last_used_at: Option<String>,
+    pub expires_at: String,
+    pub revoked_at: Option<String>,
+    pub current: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TotpSetupInfo {
+    pub secret: String,
+    pub otpauth_url: String,
+    pub recovery_codes: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuditLogEntry {
+    pub seq: i64,
+    pub id: String,
+    pub actor_kind: String,
+    pub action: String,
+    pub target: Option<String>,
+    pub outcome: String,
+    pub source_ip: Option<String>,
+    pub created_at: String,
+}
+
 #[derive(Deserialize)]
 struct EncryptionConfig {
     key_id: Option<String>,
@@ -1256,6 +1286,181 @@ pub fn wipe_cloud_sync(data_dir: &Path, store: &Store, base: &Url, token: &str) 
     Ok(())
 }
 
+fn send_json_request(
+    base: &Url,
+    token: &str,
+    method: Method,
+    segments: &[&str],
+    query: &[(&str, String)],
+    body: Option<&Value>,
+) -> Result<Value> {
+    let mut url = endpoint(base, segments)?;
+    if !query.is_empty() {
+        let mut pairs = url.query_pairs_mut();
+        for (k, v) in query {
+            pairs.append_pair(k, v);
+        }
+    }
+    let mut req = http_client(30)?.request(method, url).bearer_auth(token);
+    if let Some(body) = body {
+        req = req.json(body);
+    }
+    let resp = req.send()?;
+    let status = resp.status();
+    if status == StatusCode::NO_CONTENT {
+        return Ok(Value::Null);
+    }
+    let bytes = resp.bytes()?;
+    if !status.is_success() {
+        let detail = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+        bail!("{detail}");
+    }
+    if bytes.is_empty() {
+        return Ok(Value::Null);
+    }
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn validate_device_name_input(device_name: &str) -> Result<&str> {
+    let trimmed = device_name.trim();
+    ensure!(
+        !trimmed.is_empty() && trimmed.len() <= 100 && !trimmed.chars().any(char::is_control),
+        "device name must be 1..=100 non-control characters"
+    );
+    Ok(trimmed)
+}
+
+pub fn list_sessions(base: &Url, token: &str) -> Result<Vec<CloudSessionInfo>> {
+    let val = send_json_request(base, token, Method::GET, &["v1", "sessions"], &[], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn rename_current_session(base: &Url, token: &str, device_name: &str) -> Result<()> {
+    let clean = validate_device_name_input(device_name)?;
+    send_json_request(
+        base,
+        token,
+        Method::PATCH,
+        &["v1", "sessions", "current"],
+        &[],
+        Some(&json!({ "device_name": clean })),
+    )?;
+    Ok(())
+}
+
+pub fn rename_session(base: &Url, token: &str, id: &str, device_name: &str) -> Result<()> {
+    let uuid = Uuid::parse_str(id.trim()).context("invalid session UUID")?;
+    let clean = validate_device_name_input(device_name)?;
+    send_json_request(
+        base,
+        token,
+        Method::PATCH,
+        &["v1", "sessions", &uuid.to_string()],
+        &[],
+        Some(&json!({ "device_name": clean })),
+    )?;
+    Ok(())
+}
+
+pub fn revoke_session(base: &Url, token: &str, id: &str) -> Result<()> {
+    let uuid = Uuid::parse_str(id.trim()).context("invalid session UUID")?;
+    send_json_request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "sessions", &uuid.to_string()],
+        &[],
+        None,
+    )?;
+    Ok(())
+}
+
+pub fn revoke_other_sessions(base: &Url, token: &str) -> Result<()> {
+    send_json_request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "sessions", "others"],
+        &[],
+        None,
+    )?;
+    Ok(())
+}
+
+pub fn totp_setup(
+    base: &Url,
+    token: &str,
+    current_code: Option<&str>,
+) -> Result<TotpSetupInfo> {
+    let body = current_code
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|code| json!({ "current_code": code }));
+    let val = send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "account", "2fa", "setup"],
+        &[],
+        body.as_ref(),
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn totp_confirm(base: &Url, token: &str, code: &str) -> Result<()> {
+    let clean = code.trim();
+    ensure!(!clean.is_empty(), "2FA confirmation code required");
+    send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "account", "2fa", "confirm"],
+        &[],
+        Some(&json!({ "code": clean })),
+    )?;
+    Ok(())
+}
+
+pub fn totp_disable(base: &Url, token: &str, code: &str) -> Result<()> {
+    let clean = code.trim();
+    ensure!(!clean.is_empty(), "2FA or recovery code required to disable 2FA");
+    send_json_request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "account", "2fa"],
+        &[],
+        Some(&json!({ "code": clean })),
+    )?;
+    Ok(())
+}
+
+pub fn list_audit_logs(
+    base: &Url,
+    token: &str,
+    team: &str,
+    limit: usize,
+) -> Result<Vec<AuditLogEntry>> {
+    let team_id = Uuid::parse_str(team.trim()).context("invalid team UUID")?;
+    let clamped = limit.clamp(1, 500);
+    let val = send_json_request(
+        base,
+        token,
+        Method::GET,
+        &["v1", "teams", &team_id.to_string(), "audit-logs"],
+        &[("limit", clamped.to_string())],
+        None,
+    )?;
+    let entries = val
+        .get("entries")
+        .cloned()
+        .context("audit log response missing entries")?;
+    Ok(serde_json::from_value(entries)?)
+}
+
 type DecodedChanges = Vec<(String, Option<Value>, i64)>;
 
 fn fetch_page(
@@ -2172,5 +2377,136 @@ mod tests {
             .get(format!("{base}__shutdown"))
             .send();
         server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn cloud_sessions_totp_and_audit_logs_work_over_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let sess_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let team_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let handle = std::thread::spawn(move || {
+            for idx in 0..9 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                let parts: Vec<&str> = first.split_whitespace().collect();
+                let (method, path_query) = (parts[0], parts[1]);
+                let send_json = |s: &mut std::net::TcpStream, status: &str, body: Value| {
+                    let raw = body.to_string();
+                    write!(
+                        s,
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{raw}",
+                        raw.len()
+                    )
+                    .unwrap();
+                };
+                match (idx, method, path_query) {
+                    (0, "GET", "/v1/sessions") => send_json(
+                        &mut stream,
+                        "200 OK",
+                        json!([{
+                            "id": sess_id,
+                            "device_name": "Linux Desk",
+                            "created_at": "2026-12-03T18:00:00Z",
+                            "last_used_at": null,
+                            "expires_at": "2026-12-10T18:00:00Z",
+                            "revoked_at": null,
+                            "current": true
+                        }]),
+                    ),
+                    (1, "PATCH", "/v1/sessions/current") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["device_name"], "Workstation");
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    (2, "PATCH", p) if p == format!("/v1/sessions/{sess_id}") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["device_name"], "Laptop");
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    (3, "DELETE", p) if p == format!("/v1/sessions/{sess_id}") => {
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    (4, "DELETE", "/v1/sessions/others") => {
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    (5, "POST", "/v1/account/2fa/setup") => send_json(
+                        &mut stream,
+                        "200 OK",
+                        json!({
+                            "secret": "JBSWY3DPEHPK3PXP",
+                            "otpauth_url": "otpauth://totp/XCast:u@e?secret=JBSWY3DPEHPK3PXP&issuer=XCast",
+                            "recovery_codes": ["a1b2c3d4e5f6"]
+                        }),
+                    ),
+                    (6, "POST", "/v1/account/2fa/confirm") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["code"], "123456");
+                        send_json(&mut stream, "200 OK", json!({ "enabled": true }));
+                    }
+                    (7, "DELETE", "/v1/account/2fa") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["code"], "123456");
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    (8, "GET", p) if p == format!("/v1/teams/{team_id}/audit-logs?limit=50") => send_json(
+                        &mut stream,
+                        "200 OK",
+                        json!({
+                            "team_id": team_id,
+                            "checkpoint": null,
+                            "entries": [{
+                                "seq": 7,
+                                "id": sess_id,
+                                "actor_kind": "user",
+                                "action": "sso.login",
+                                "target": "u@e",
+                                "outcome": "success",
+                                "source_ip": "127.0.0.1",
+                                "created_at": "2026-12-03T18:01:00Z"
+                            }]
+                        }),
+                    ),
+                    other => panic!("unexpected mock request: {other:?}"),
+                }
+            }
+        });
+
+        let sessions = list_sessions(&base, "tok").unwrap();
+        assert_eq!(sessions.len(), 1);
+        assert!(sessions[0].current);
+        rename_current_session(&base, "tok", "Workstation").unwrap();
+        rename_session(&base, "tok", sess_id, "Laptop").unwrap();
+        revoke_session(&base, "tok", sess_id).unwrap();
+        revoke_other_sessions(&base, "tok").unwrap();
+
+        let setup = totp_setup(&base, "tok", None).unwrap();
+        assert_eq!(setup.secret, "JBSWY3DPEHPK3PXP");
+        assert!(setup.otpauth_url.starts_with("otpauth://totp/"));
+        assert_eq!(setup.recovery_codes, vec!["a1b2c3d4e5f6"]);
+        totp_confirm(&base, "tok", "123456").unwrap();
+        totp_disable(&base, "tok", "123456").unwrap();
+
+        let logs = list_audit_logs(&base, "tok", team_id, 50).unwrap();
+        assert_eq!(logs.len(), 1);
+        assert_eq!(logs[0].action, "sso.login");
+        handle.join().unwrap();
     }
 }

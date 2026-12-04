@@ -81,6 +81,22 @@ pub(crate) enum PanelAction {
     SyncNow,
     SyncToggleBackground,
     SyncCloudAccount,
+    CloudTotpManage,
+    CloudSessionsRefresh,
+    CloudSessionRename,
+    CloudSessionRevoke,
+    CloudSessionRevokeOthers,
+    CloudTeamRefresh,
+    CloudTeamCycle,
+    CloudTeamImportItem,
+    CloudTeamSyncTracked,
+    CloudTeamRemoveItem,
+    CloudTeamCreateInvite,
+    CloudTeamRevokeInvite,
+    CloudTeamAcceptInvite,
+    CloudTeamRemoveAsset,
+    CloudAuditRefresh,
+    CloudAuditCycleTeam,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -501,7 +517,123 @@ pub(crate) fn sync_categories_actions(can_toggle: bool) -> Vec<ActionItem> {
         "Cloud Sync",
         "",
     ));
+    items.push(item(
+        PanelAction::CloudTotpManage,
+        "Two-Factor Authentication (2FA)…",
+        "Cloud Sync",
+        "",
+    ));
     items
+}
+
+pub(crate) fn cloud_sessions_actions(can_revoke: bool) -> Vec<ActionItem> {
+    let section = "Device Sessions";
+    let mut items = vec![
+        item(PanelAction::CloudSessionsRefresh, "Refresh Sessions", section, ""),
+        item(PanelAction::CloudSessionRename, "Rename This Device", section, ""),
+    ];
+    if can_revoke {
+        items.push(destructive_item(
+            PanelAction::CloudSessionRevoke,
+            "Revoke Selected Session",
+            section,
+            "",
+        ));
+    }
+    items.push(destructive_item(
+        PanelAction::CloudSessionRevokeOthers,
+        "Revoke All Other Sessions",
+        section,
+        "",
+    ));
+    items.push(item(
+        PanelAction::SyncCloudAccount,
+        "Cloud Account & Sync…",
+        "Cloud Sync",
+        "",
+    ));
+    items
+}
+
+pub(crate) fn cloud_team_actions(
+    has_item: bool,
+    has_invite: bool,
+    has_asset: bool,
+) -> Vec<ActionItem> {
+    let section = "Team Sharing";
+    let mut items = vec![
+        item(PanelAction::CloudTeamRefresh, "Refresh Team Data", section, ""),
+        item(PanelAction::CloudTeamCycle, "Switch Active Team", section, ""),
+        item(
+            PanelAction::CloudTeamSyncTracked,
+            "Sync Tracked Imports",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudTeamCreateInvite,
+            "Send Team Invitation (from query email)",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudTeamAcceptInvite,
+            "Accept Team Invitation (from query token)",
+            section,
+            "",
+        ),
+    ];
+    if has_item {
+        items.push(item(
+            PanelAction::CloudTeamImportItem,
+            "Import Selected Shared Item",
+            section,
+            "Enter",
+        ));
+        items.push(destructive_item(
+            PanelAction::CloudTeamRemoveItem,
+            "Remove Selected Shared Item",
+            section,
+            "",
+        ));
+    }
+    if has_invite {
+        items.push(destructive_item(
+            PanelAction::CloudTeamRevokeInvite,
+            "Revoke Selected Invitation",
+            section,
+            "",
+        ));
+    }
+    if has_asset {
+        items.push(destructive_item(
+            PanelAction::CloudTeamRemoveAsset,
+            "Remove Selected Shared Asset",
+            section,
+            "",
+        ));
+    }
+    items.push(item(
+        PanelAction::SyncCloudAccount,
+        "Cloud Account & Sync…",
+        "Cloud Sync",
+        "",
+    ));
+    items
+}
+
+pub(crate) fn cloud_audit_actions() -> Vec<ActionItem> {
+    let section = "Enterprise Audit Logs";
+    vec![
+        item(PanelAction::CloudAuditRefresh, "Refresh Audit Logs", section, ""),
+        item(PanelAction::CloudAuditCycleTeam, "Switch Active Team", section, ""),
+        item(
+            PanelAction::SyncCloudAccount,
+            "Cloud Account & Sync…",
+            "Cloud Sync",
+            "",
+        ),
+    ]
 }
 
 pub(crate) fn dictation_actions() -> Vec<ActionItem> {
@@ -944,5 +1076,24 @@ mod tests {
         assert!(syn.iter().any(|i| i.action == PanelAction::SyncNow));
         assert!(syn.iter().any(|i| i.action == PanelAction::SyncToggleBackground));
         assert!(syn.iter().any(|i| i.action == PanelAction::SyncCloudAccount));
+        assert!(syn.iter().any(|i| i.action == PanelAction::CloudTotpManage));
+
+        let sess = cloud_sessions_actions(true);
+        assert!(sess.iter().any(|i| i.action == PanelAction::CloudSessionsRefresh));
+        assert!(sess.iter().any(|i| i.action == PanelAction::CloudSessionRename));
+        assert!(sess.iter().any(|i| i.action == PanelAction::CloudSessionRevoke && i.destructive));
+        assert!(sess.iter().any(|i| i.action == PanelAction::CloudSessionRevokeOthers && i.destructive));
+        assert!(!cloud_sessions_actions(false)
+            .iter()
+            .any(|i| i.action == PanelAction::CloudSessionRevoke));
+
+        let team = cloud_team_actions(true, true, true);
+        assert!(team.iter().any(|i| i.action == PanelAction::CloudTeamImportItem));
+        assert!(team.iter().any(|i| i.action == PanelAction::CloudTeamRevokeInvite && i.destructive));
+        assert!(team.iter().any(|i| i.action == PanelAction::CloudTeamRemoveAsset && i.destructive));
+
+        let audit = cloud_audit_actions();
+        assert!(audit.iter().any(|i| i.action == PanelAction::CloudAuditRefresh));
+        assert!(audit.iter().any(|i| i.action == PanelAction::CloudAuditCycleTeam));
     }
 }
