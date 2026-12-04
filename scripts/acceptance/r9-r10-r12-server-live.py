@@ -1752,6 +1752,8 @@ def run_live(database_url_arg: str | None) -> None:
         _, auditor_audit = http_req(base_url, "GET", f"/v1/teams/{team_id}/audit-logs?limit=500", token=auditor_tok, expected=200)
         auditor_asc = parse_and_verify_audit_response(auditor_audit, team_id)
         assert len(auditor_asc) == len(asc)
+        _, web_js = http_req(base_url, "GET", "/store/app.js", expected=200)
+        assert isinstance(web_js, str) and "enterprisePanel" in web_js and "/saml/metadata" in web_js and "/audit-logs/prune" in web_js, "store web console missing Enterprise Admin module"
         print(f"R9_R10_R12_LIVE_OK audit_events={len(asc)}")
     finally:
         if server_proc is not None:

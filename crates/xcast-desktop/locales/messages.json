@@ -849,6 +849,16 @@
     "允許此擴充功能在本次工作階段登入並存取其 OAuth 權杖嗎？權杖會交給此擴充功能執行環境。結束擴充功能即清除本次授權。",
     "このセッションで拡張機能によるログインと OAuth トークンへのアクセスを許可しますか？トークンは拡張機能の実行環境に渡されます。拡張機能を終了すると、この承認は破棄されます。"
   ],
+  "Allowed AI Models (comma-separated)": [
+    "允许的 AI 模型（逗号分隔）",
+    "允許的 AI 模型（逗號分隔）",
+    "許可された AI モデル（カンマ区切り）"
+  ],
+  "Allowed Extensions (comma-separated)": [
+    "允许的扩展（逗号分隔）",
+    "允許的擴充（逗號分隔）",
+    "許可された拡張機能（カンマ区切り）"
+  ],
   "Allowed MCP Servers (comma-separated)": [
     "允许的 MCP 服务器（逗号分隔）",
     "允許的 MCP 伺服器（逗號分隔）",
@@ -1149,6 +1159,11 @@
     "稽核日誌",
     "監査ログ"
   ],
+  "Audit Retention Days": [
+    "审计日志保留天数",
+    "稽核日誌保留天數",
+    "監査ログ保持日数"
+  ],
   "Authenticator 6-digit code": [
     "验证器 6 位动态码",
     "驗證器 6 位數動態碼",
@@ -1254,15 +1269,35 @@
     "返回帳號",
     "アカウントに戻る"
   ],
+  "Back to Login": [
+    "返回登录",
+    "返回登入",
+    "ログインに戻る"
+  ],
   "Back to MCP Servers": [
     "返回 MCP 服务器列表",
     "返回 MCP 伺服器列表",
     "MCP サーバー一覧に戻る"
   ],
+  "Back to Policy": [
+    "返回策略",
+    "返回政策",
+    "ポリシーに戻る"
+  ],
   "Back to Private Sync": [
     "返回私有同步",
     "返回私有同步",
     "プライベート同期に戻る"
+  ],
+  "Back to SCIM Tokens": [
+    "返回 SCIM 令牌",
+    "返回 SCIM 權杖",
+    "SCIM トークンに戻る"
+  ],
+  "Back to SSO": [
+    "返回 SSO",
+    "返回 SSO",
+    "SSO に戻る"
   ],
   "Back to Teams": [
     "返回团队",
@@ -1463,6 +1498,16 @@
     "浏览器",
     "瀏覽器",
     "ブラウザ"
+  ],
+  "Browser PKCE SSO": [
+    "浏览器 PKCE SSO",
+    "瀏覽器 PKCE SSO",
+    "ブラウザ PKCE SSO"
+  ],
+  "Browser SAML 2.0 SSO": [
+    "浏览器 SAML 2.0 SSO",
+    "瀏覽器 SAML 2.0 SSO",
+    "ブラウザ SAML 2.0 SSO"
   ],
   "Browser bridge connected": [
     "浏览器扩展已连接",
@@ -1838,6 +1883,16 @@
     "选择参与按需云同步的数据类别",
     "選擇參與按需雲同步的資料類別",
     "オプトインのクラウド同期に含めるカテゴリを選択"
+  ],
+  "Claim Domain": [
+    "声明域名",
+    "宣告網域",
+    "ドメインを追加"
+  ],
+  "Claiming domain…": [
+    "正在声明域名…",
+    "正在宣告網域…",
+    "ドメインを追加中…"
   ],
   "Claude Code CLI (Local Subscription)": [
     "Claude Code CLI（本地订阅）",
@@ -2249,6 +2304,11 @@
     "配置命令",
     "コマンドを設定"
   ],
+  "Configure SSO": [
+    "配置 SSO",
+    "設定 SSO",
+    "SSO を設定"
+  ],
   "Configure URL": [
     "配置 URL",
     "設定 URL",
@@ -2424,6 +2484,11 @@
     "繼續對話…",
     "会話を続ける…"
   ],
+  "Continue in Browser": [
+    "在浏览器中继续",
+    "在瀏覽器中繼續",
+    "ブラウザで続行"
+  ],
   "Continue in Browser (SSO)": [
     "在浏览器中继续 (SSO)",
     "在瀏覽器中繼續 (SSO)",
@@ -2518,6 +2583,11 @@
     "已复制",
     "已複製",
     "コピーしました"
+  ],
+  "Copied SAML SP metadata to clipboard": [
+    "已将 SAML SP 元数据复制到剪贴板",
+    "已將 SAML SP 中繼資料複製到剪貼簿",
+    "SAML SP メタデータをクリップボードにコピーしました"
   ],
   "Copied bundle ID": [
     "已复制 Bundle ID",
@@ -2749,6 +2819,11 @@
     "建立快捷鏈接",
     "クイックリンクを作成"
   ],
+  "Create SCIM Token": [
+    "创建 SCIM 令牌",
+    "建立 SCIM 權杖",
+    "SCIM トークンを作成"
+  ],
   "Create Snippet": [
     "创建文本片段",
     "建立文本片段",
@@ -2773,6 +2848,11 @@
     "创建：{} · 上次使用：{}",
     "建立：{} · 上次使用：{}",
     "作成：{} · 最終使用：{}"
+  ],
+  "Creating SCIM token…": [
+    "正在创建 SCIM 令牌…",
+    "正在建立 SCIM 權杖…",
+    "SCIM トークンを作成中…"
   ],
   "Creating calendar event…": [
     "正在创建日历事件…",
@@ -2998,6 +3078,11 @@
     "默认推理强度",
     "預設推論強度",
     "デフォルト推論強度"
+  ],
+  "Default Role": [
+    "默认角色",
+    "預設角色",
+    "既定ロール"
   ],
   "Default Skin Tone": [
     "默认肤色",
@@ -3424,6 +3509,31 @@
     "文件",
     "ドキュメント"
   ],
+  "Domain": [
+    "域名",
+    "網域",
+    "ドメイン"
+  ],
+  "Domain Capture Mode": [
+    "域名捕获模式",
+    "網域擷取模式",
+    "ドメインキャプチャモード"
+  ],
+  "Domain claimed": [
+    "已声明域名",
+    "已宣告網域",
+    "ドメインを追加しました"
+  ],
+  "Domain removed": [
+    "已移除域名",
+    "已移除網域",
+    "ドメインを削除しました"
+  ],
+  "Domain verified": [
+    "已验证域名",
+    "已驗證網域",
+    "ドメインを検証しました"
+  ],
   "Drive or folder unavailable": [
     "磁盘或目录不可用",
     "磁碟或資料夾無法使用",
@@ -3529,6 +3639,11 @@
     "編輯自訂關鍵字",
     "カスタムキーワードを編集"
   ],
+  "Edit Enterprise Policy": [
+    "编辑企业策略",
+    "編輯企業政策",
+    "エンタープライズポリシーを編集"
+  ],
   "Edit Note": [
     "编辑笔记",
     "編輯筆記",
@@ -3538,6 +3653,11 @@
     "编辑个性化指令…",
     "編輯個人化指令…",
     "パーソナライズを編集…"
+  ],
+  "Edit Policy": [
+    "编辑策略",
+    "編輯政策",
+    "ポリシーを編集"
   ],
   "Edit Saved AI Command": [
     "编辑已保存的 AI 命令",
@@ -3779,6 +3899,11 @@
     "端點 URL",
     "エンドポイント URL"
   ],
+  "Enforce SSO": [
+    "强制 SSO",
+    "強制 SSO",
+    "SSO を強制"
+  ],
   "Enforcement Scope": [
     "限制范围说明",
     "限制範圍說明",
@@ -3849,6 +3974,11 @@
     "輸入 ~/路徑、https:// URL 或指令…",
     "~/パス、https:// URL またはコマンドを入力…"
   ],
+  "Enterprise Admin": [
+    "企业管理",
+    "企業管理",
+    "エンタープライズ管理"
+  ],
   "Enterprise Audit Logs": [
     "企业审计日志",
     "企業稽核日誌",
@@ -3868,6 +3998,11 @@
     "企业策略状态",
     "企業政策狀態",
     "エンタープライズポリシーの状態"
+  ],
+  "Enterprise policy updated": [
+    "企业策略已更新",
+    "企業政策已更新",
+    "エンタープライズポリシーを更新しました"
   ],
   "Environment (optional, KEY=VAL, ...)": [
     "环境变量（可选，KEY=VAL, ...）",
@@ -3968,6 +4103,11 @@
     "展开设置仅保存在本地 · 2–64 个字符 · 后跟空格、Tab 或回车触发",
     "展開設定僅儲存在本機 · 2–64 個字元 · 後接空白鍵、Tab 或換行觸發",
     "展開設定はローカルに保存 · 2〜64文字 · Space・Tab・Return で展開"
+  ],
+  "Expired audit logs pruned": [
+    "已清理过期审计日志",
+    "已清理過期稽核日誌",
+    "期限切れの監査ログを削除しました"
   ],
   "Expires": [
     "到期时间",
@@ -4714,6 +4854,21 @@
     "Hyper 鍵",
     "Hyper キー"
   ],
+  "IP Allowlist CIDRs (comma-separated)": [
+    "IP 白名单 CIDR（逗号分隔）",
+    "IP 允許清單 CIDR（逗號分隔）",
+    "IP 許可リスト CIDR（カンマ区切り）"
+  ],
+  "IdP Entity ID": [
+    "IdP 实体 ID",
+    "IdP 實體 ID",
+    "IdP エンティティ ID"
+  ],
+  "IdP SSO URL": [
+    "IdP SSO 地址",
+    "IdP SSO 位址",
+    "IdP SSO URL"
+  ],
   "Idle Timeout (Minutes)": [
     "空闲超时（分钟）",
     "閒置逾時（分鐘）",
@@ -5339,6 +5494,11 @@
     "已載入企業稽核日誌",
     "エンタープライズ監査ログを読み込みました"
   ],
+  "Loaded enterprise configuration": [
+    "已加载企业配置",
+    "已載入企業設定",
+    "エンタープライズ設定を読み込みました"
+  ],
   "Loaded team sharing catalog": [
     "已加载团队共享目录",
     "已載入團隊共享目錄",
@@ -5358,6 +5518,11 @@
     "正在加载 AI 建议…",
     "正在載入 AI 建議…",
     "AI 候補を読み込み中…"
+  ],
+  "Loading SAML SP metadata…": [
+    "正在加载 SAML SP 元数据…",
+    "正在載入 SAML SP 中繼資料…",
+    "SAML SP メタデータを読み込み中…"
   ],
   "Loading SaaS AI…": [
     "正在加载云服务 AI…",
@@ -5669,6 +5834,11 @@
     "管理已安裝的 MCP 伺服器配置",
     "インストール済みの MCP サーバー設定を管理"
   ],
+  "Manage org SSO, SAML metadata, verified domains, SCIM tokens, policy & audit prune": [
+    "管理组织 SSO、SAML 元数据、已验证域名、SCIM 令牌、策略及审计日志清理",
+    "管理組織 SSO、SAML 中繼資料、已驗證網域、SCIM 權杖、政策及稽核日誌清理",
+    "組織の SSO、SAML メタデータ、検証済みドメイン、SCIM トークン、ポリシー、監査削除を管理"
+  ],
   "Managed Policy Load Error": [
     "受管策略加载失败",
     "受管政策載入失敗",
@@ -5688,6 +5858,11 @@
     "Markdown 对话记录已复制到剪贴板",
     "Markdown 對話紀錄已複製到剪貼簿",
     "Markdown トランスクリプトをクリップボードにコピーしました"
+  ],
+  "Max Policy Stale Hours": [
+    "策略最大过期小时数",
+    "政策最大過期時數",
+    "ポリシー最大有効時間 (時間)"
   ],
   "Maximize": [
     "最大化",
@@ -6109,6 +6284,11 @@
     "沒有結果",
     "結果がありません"
   ],
+  "No SCIM tokens created": [
+    "尚未创建 SCIM 令牌",
+    "尚未建立 SCIM 權杖",
+    "SCIM トークンはまだ作成されていません"
+  ],
   "No Steam, Epic, Heroic or Lutris games found": [
     "未找到 Steam、Epic、Heroic 或 Lutris 游戏",
     "找不到 Steam、Epic、Heroic 或 Lutris 遊戲",
@@ -6188,6 +6368,11 @@
     "暂无诊断记录",
     "暫無診斷記錄",
     "診断記録がありません"
+  ],
+  "No domains claimed": [
+    "尚未声明域名",
+    "尚未宣告網域",
+    "追加されたドメインはありません"
   ],
   "No email or phone": [
     "无邮箱或电话",
@@ -6559,6 +6744,41 @@
     "OCR 正在辨識中…",
     "OCR を実行中です…"
   ],
+  "OIDC Authorization Endpoint": [
+    "OIDC 授权端点",
+    "OIDC 授權端點",
+    "OIDC 認可エンドポイント"
+  ],
+  "OIDC Client ID": [
+    "OIDC 客户端 ID",
+    "OIDC 用戶端 ID",
+    "OIDC クライアント ID"
+  ],
+  "OIDC Client Secret (optional)": [
+    "OIDC 客户端密钥（可选）",
+    "OIDC 用戶端密鑰（選填）",
+    "OIDC クライアントシークレット（任意）"
+  ],
+  "OIDC Issuer": [
+    "OIDC 签发者 (Issuer)",
+    "OIDC 簽發者 (Issuer)",
+    "OIDC 発行者 (Issuer)"
+  ],
+  "OIDC JWKS URI": [
+    "OIDC JWKS URI",
+    "OIDC JWKS URI",
+    "OIDC JWKS URI"
+  ],
+  "OIDC Redirect URI": [
+    "OIDC 回调地址 (Redirect URI)",
+    "OIDC 回呼位址 (Redirect URI)",
+    "OIDC リダイレクト URI"
+  ],
+  "OIDC Token Endpoint": [
+    "OIDC 令牌端点",
+    "OIDC 權杖端點",
+    "OIDC トークンエンドポイント"
+  ],
   "OTPAuth URL": [
     "OTPAuth URL",
     "OTPAuth URL",
@@ -6879,6 +7099,16 @@
     "正在打開目標…",
     "ターゲットを開いています…"
   ],
+  "Opens your organization's OIDC identity provider in the browser using PKCE (S256) and completes sign-in automatically on callback.": [
+    "在浏览器中通过 PKCE (S256) 打开组织的 OIDC 身份提供商，并在回调后自动完成登录。",
+    "在瀏覽器中透過 PKCE (S256) 開啟組織的 OIDC 身分識別提供者，並在回呼後自動完成登入。",
+    "ブラウザで PKCE (S256) を使用して組織の OIDC プロバイダーを開き、コールバック後に自動でサインインを完了します。"
+  ],
+  "Opens your organization's SAML 2.0 identity provider in the browser with a signed-response SP AuthnRequest and completes sign-in automatically.": [
+    "在浏览器中携带 SP AuthnRequest 打开组织的 SAML 2.0 身份提供商，并在签名响应回传后自动完成登录。",
+    "在瀏覽器中攜帶 SP AuthnRequest 開啟組織的 SAML 2.0 身分識別提供者，並在簽章回應回傳後自動完成登入。",
+    "署名付きレスポンスを要求する SP AuthnRequest で組織の SAML 2.0 プロバイダーをブラウザで開き、自動でサインインを完了します。"
+  ],
   "Optional Flight Status HTTPS Endpoint": [
     "可选航班状态 HTTPS 端点",
     "選填航班狀態 HTTPS 端點",
@@ -6913,6 +7143,16 @@
     "组织/公司",
     "組織/公司",
     "組織・会社"
+  ],
+  "Organization Domain": [
+    "组织域名",
+    "組織網域",
+    "組織ドメイン"
+  ],
+  "Organization SSO": [
+    "组织 SSO",
+    "組織 SSO",
+    "組織 SSO"
   ],
   "Organization Server Cache": [
     "组织服务端缓存",
@@ -7129,10 +7369,20 @@
     "需要付款",
     "支払いが必要"
   ],
+  "Pending": [
+    "待验证",
+    "待驗證",
+    "未検証"
+  ],
   "Pending Invitation": [
     "待处理邀请",
     "待處理邀請",
     "保留中の招待"
+  ],
+  "Pending Verification": [
+    "待验证",
+    "待驗證",
+    "検証待ち"
   ],
   "Permanent deletion requires confirmation. Esc cancels.": [
     "永久删除需要确认。Esc 取消。",
@@ -7269,6 +7519,21 @@
     "方案、用量和權益",
     "プラン、使用量、利用権限"
   ],
+  "Policy: Require 2FA": [
+    "策略：强制 2FA",
+    "政策：強制 2FA",
+    "ポリシー：2FA 必須"
+  ],
+  "Policy: Require E2EE": [
+    "策略：强制端到端加密",
+    "政策：強制端對端加密",
+    "ポリシー：E2EE 必須"
+  ],
+  "Policy: Require SSO": [
+    "策略：强制 SSO",
+    "政策：強制 SSO",
+    "ポリシー：SSO 必須"
+  ],
   "Pop Out": [
     "弹出独立窗口",
     "彈出獨立視窗",
@@ -7399,6 +7664,11 @@
     "按 Enter 或 Ctrl+K 重新整理企業稽核日誌",
     "Enter または Ctrl+K を押して監査ログを更新"
   ],
+  "Press Enter or Ctrl+K to refresh enterprise state": [
+    "按 Enter 或 Ctrl+K 刷新企业配置状态",
+    "按 Enter 或 Ctrl+K 重新整理企業設定狀態",
+    "Enter または Ctrl+K でエンタープライズ状態を更新"
+  ],
   "Press Enter or Ctrl+K to refresh team sharing data": [
     "按 Enter 或 Ctrl+K 刷新团队共享数据",
     "按 Enter 或 Ctrl+K 重新整理團隊共享資料",
@@ -7413,6 +7683,16 @@
     "按 Enter 打开云端账号与同步并登录",
     "按 Enter 開啟雲端帳號與同步並登入",
     "Enter を押してクラウドアカウントと同期を開きサインイン"
+  ],
+  "Press Enter to refresh, or Ctrl+K for team switch, domain claim, SCIM token, policy toggles & prune": [
+    "按 Enter 刷新，或按 Ctrl+K 切换团队、声明域名、管理 SCIM 令牌、切换策略与清理日志",
+    "按 Enter 重新整理，或按 Ctrl+K 切換團隊、宣告網域、管理 SCIM 權杖、切換政策與清理日誌",
+    "Enter で更新、または Ctrl+K でチーム切替・ドメイン追加・SCIM・ポリシー切替・監査削除を実行"
+  ],
+  "Press Enter to toggle and save organization policy": [
+    "按 Enter 切换并保存组织策略",
+    "按 Enter 切換並儲存組織政策",
+    "Enter で組織ポリシーを切り替えて保存"
   ],
   "Press Return to delete, Escape to cancel": [
     "回车删除，Esc 取消",
@@ -7553,6 +7833,16 @@
     "协议",
     "通訊協定",
     "プロトコル"
+  ],
+  "Prune Expired Audit Logs": [
+    "清理过期审计日志",
+    "清理過期稽核日誌",
+    "期限切れ監査ログを削除"
+  ],
+  "Pruning expired audit logs…": [
+    "正在清理过期审计日志…",
+    "正在清理過期稽核日誌…",
+    "期限切れ監査ログを削除中…"
   ],
   "Publish Team AI / Extension": [
     "发布团队 AI / 扩展",
@@ -7854,6 +8144,11 @@
     "刷新 Docker 擴展",
     "Docker 拡張機能を更新"
   ],
+  "Refresh Domains": [
+    "刷新域名",
+    "重新整理網域",
+    "ドメインを更新"
+  ],
   "Refresh Game Library": [
     "刷新游戏库",
     "重新整理遊戲庫",
@@ -7868,6 +8163,11 @@
     "刷新策略",
     "重新整理政策",
     "ポリシーを更新"
+  ],
+  "Refresh SCIM Tokens": [
+    "刷新 SCIM 令牌",
+    "重新整理 SCIM 權杖",
+    "SCIM トークンを更新"
   ],
   "Refresh Screenshots": [
     "刷新截图",
@@ -7964,6 +8264,11 @@
     "移除連線",
     "接続を削除"
   ],
+  "Remove Domain": [
+    "移除域名",
+    "移除網域",
+    "ドメインを削除"
+  ],
   "Remove Extension?": [
     "移除扩展？",
     "移除擴充功能？",
@@ -8038,6 +8343,11 @@
     "移除分享会阻止之后的导入。同步跟踪导入项将移除未修改的跟踪副本，已编辑及之前的独立副本会保留。",
     "移除分享會阻止之後的導入。同步跟蹤導入項將移除未修改的跟蹤副本，已編輯及之前的獨立副本會保留。",
     "共有を削除すると新たな読み込みができなくなります。追跡項目の同期では未変更のコピーを削除します。編集済みのコピーや以前の独立したコピーは維持されます。"
+  ],
+  "Removing domain…": [
+    "正在移除域名…",
+    "正在移除網域…",
+    "ドメインを削除中…"
   ],
   "Rename This Device": [
     "重命名此设备",
@@ -8384,6 +8694,11 @@
     "撤銷其他所有會話",
     "ほかのすべてのセッションを取り消す"
   ],
+  "Revoke SCIM Token": [
+    "吊销 SCIM 令牌",
+    "撤銷 SCIM 權杖",
+    "SCIM トークンを失効"
+  ],
   "Revoke Selected Invitation": [
     "撤销所选邀请",
     "撤銷所選邀請",
@@ -8428,6 +8743,11 @@
     "已吊销所有其他设备会话",
     "已撤銷所有其他裝置工作階段",
     "他のすべてのデバイスセッションを失効させました"
+  ],
+  "Revoking SCIM token…": [
+    "正在吊销 SCIM 令牌…",
+    "正在撤銷 SCIM 權杖…",
+    "SCIM トークンを失効中…"
   ],
   "Revoking invitation…": [
     "正在撤销邀请…",
@@ -8569,6 +8889,11 @@
     "確認後運行已安裝的 Raycast AI 工具",
     "確認後にインストール済みの Raycast AI ツールを実行"
   ],
+  "Run retention pruning on enterprise audit events": [
+    "按保留策略清理过期企业审计事件",
+    "依保留政策清理過期企業稽核事件",
+    "保持期間に基づいて期限切れの企業監査イベントを削除"
+  ],
   "Run this command with /bin/sh -c?\n\n{command}\n\nIt runs with your user permissions and can read or modify local files.": [
     "确定要通过 /bin/sh -c 运行以下命令吗？\n\n{command}\n\n该命令将以您的用户权限运行，并可读写本地文件。",
     "確定要透過 /bin/sh -c 執行以下指令嗎？\n\n{command}\n\n該指令將以您的使用者權限執行，並可讀寫本機檔案。",
@@ -8628,6 +8953,81 @@
     "运行时令牌",
     "運行時令牌",
     "ランタイムトークン"
+  ],
+  "SAML ACS URL": [
+    "SAML ACS 地址",
+    "SAML ACS 位址",
+    "SAML ACS URL"
+  ],
+  "SAML SP Entity ID": [
+    "SAML SP 实体 ID",
+    "SAML SP 實體 ID",
+    "SAML SP エンティティ ID"
+  ],
+  "SAML SP Metadata XML": [
+    "SAML SP 元数据 XML",
+    "SAML SP 中繼資料 XML",
+    "SAML SP メタデータ XML"
+  ],
+  "SAML Signing Certificate PEM": [
+    "SAML 签名证书 PEM",
+    "SAML 簽章憑證 PEM",
+    "SAML 署名証明書 PEM"
+  ],
+  "SCIM Token": [
+    "SCIM 令牌",
+    "SCIM 權杖",
+    "SCIM トークン"
+  ],
+  "SCIM Token Created": [
+    "SCIM 令牌已创建",
+    "SCIM 權杖已建立",
+    "SCIM トークンを作成しました"
+  ],
+  "SCIM Token Label": [
+    "SCIM 令牌标签",
+    "SCIM 權杖標籤",
+    "SCIM トークンラベル"
+  ],
+  "SCIM Tokens": [
+    "SCIM 令牌",
+    "SCIM 權杖",
+    "SCIM トークン"
+  ],
+  "SCIM token created and copied to clipboard": [
+    "SCIM 令牌已创建并复制到剪贴板",
+    "SCIM 權杖已建立並複製到剪貼簿",
+    "SCIM トークンを作成しクリップボードにコピーしました"
+  ],
+  "SCIM token revoked": [
+    "SCIM 令牌已吊销",
+    "SCIM 權杖已撤銷",
+    "SCIM トークンを失効しました"
+  ],
+  "SSO Configuration": [
+    "SSO 配置",
+    "SSO 設定",
+    "SSO 設定"
+  ],
+  "SSO Protocol": [
+    "SSO 协议",
+    "SSO 協定",
+    "SSO プロトコル"
+  ],
+  "SSO Settings": [
+    "SSO 设置",
+    "SSO 設定",
+    "SSO 設定"
+  ],
+  "SSO configuration saved": [
+    "SSO 配置已保存",
+    "SSO 設定已儲存",
+    "SSO 設定を保存しました"
+  ],
+  "SSO not configured for this organization": [
+    "该组织尚未配置 SSO",
+    "此組織尚未設定 SSO",
+    "この組織では SSO が未設定です"
   ],
   "SaaS AI": [
     "云服务 AI",
@@ -8804,10 +9204,20 @@
     "儲存個人化設定",
     "パーソナライズを保存"
   ],
+  "Save Policy": [
+    "保存策略",
+    "儲存政策",
+    "ポリシーを保存"
+  ],
   "Save Preferences": [
     "保存偏好",
     "保存偏好",
     "設定を保存"
+  ],
+  "Save SSO Configuration": [
+    "保存 SSO 配置",
+    "儲存 SSO 設定",
+    "SSO 設定を保存"
   ],
   "Save Shortcut": [
     "保存快捷键",
@@ -8944,10 +9354,20 @@
     "依各使用中顯示器儲存視窗的相對大小與位置，以便多應用程式一鍵還原。",
     "各ディスプレイ上の相対位置とサイズを保存し、複数アプリの配置を復元します。"
   ],
+  "Saving SSO configuration…": [
+    "正在保存 SSO 配置…",
+    "正在儲存 SSO 設定…",
+    "SSO 設定を保存中…"
+  ],
   "Saving contact…": [
     "正在保存联系人…",
     "正在儲存聯絡人…",
     "連絡先を保存中…"
+  ],
+  "Saving enterprise policy…": [
+    "正在保存企业策略…",
+    "正在儲存企業政策…",
+    "エンタープライズポリシーを保存中…"
   ],
   "Saving spending limit…": [
     "正在保存消费上限…",
@@ -9709,6 +10129,16 @@
     "登入（密碼）",
     "サインイン（パスワード）"
   ],
+  "Sign in with SSO (OIDC)": [
+    "使用 SSO 登录 (OIDC)",
+    "使用 SSO 登入 (OIDC)",
+    "SSO でサインイン (OIDC)"
+  ],
+  "Sign in with SSO (SAML)": [
+    "使用 SSO 登录 (SAML)",
+    "使用 SSO 登入 (SAML)",
+    "SSO でサインイン (SAML)"
+  ],
   "Sign out of the current desktop session": [
     "注销当前桌面会话",
     "登出目前桌面工作階段",
@@ -10358,6 +10788,11 @@
     "团队 AI",
     "團隊 AI",
     "チーム AI"
+  ],
+  "Team ID (UUID)": [
+    "团队 ID (UUID)",
+    "團隊 ID (UUID)",
+    "チーム ID (UUID)"
   ],
   "Team Invitations": [
     "团队邀请",
@@ -11034,10 +11469,30 @@
     "驗證令牌",
     "確認トークン"
   ],
+  "Verified": [
+    "已验证",
+    "已驗證",
+    "検証済み"
+  ],
+  "Verified Domains": [
+    "已验证域名",
+    "已驗證網域",
+    "検証済みドメイン"
+  ],
+  "Verify Domain": [
+    "验证域名",
+    "驗證網域",
+    "ドメインを検証"
+  ],
   "Verify email": [
     "验证邮箱",
     "驗證郵箱",
     "メールを確認"
+  ],
+  "Verifying domain…": [
+    "正在验证域名…",
+    "正在驗證網域…",
+    "ドメインを検証中…"
   ],
   "Version": [
     "版本",
@@ -11058,6 +11513,11 @@
     "查看运行历史",
     "檢視執行紀錄",
     "実行履歴を表示"
+  ],
+  "View SAML SP Metadata": [
+    "查看 SAML SP 元数据",
+    "檢視 SAML SP 中繼資料",
+    "SAML SP メタデータを表示"
   ],
   "View, rename, and revoke signed-in cloud device sessions": [
     "查看、重命名并吊销已登录的云端设备会话",
@@ -11088,6 +11548,11 @@
     "音量：{percent}%",
     "音量：{percent}%",
     "音量：{percent}%"
+  ],
+  "Waiting for browser SSO sign-in…": [
+    "正在等待浏览器 SSO 登录完成…",
+    "正在等待瀏覽器 SSO 登入完成…",
+    "ブラウザでの SSO サインインを待機中…"
   ],
   "Web": [
     "网页",

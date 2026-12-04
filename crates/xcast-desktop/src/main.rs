@@ -15484,11 +15484,470 @@ impl Launcher {
                         );
                         return Ok(());
                     }
+                    if let Some(team) = action.strip_prefix("enterprise-policy-form:") {
+                        self.open_saas_resource(
+                            "Edit Enterprise Policy",
+                            vec!["v1".into(), "teams".into(), team.into(), "policy".into()],
+                            "enterprise-policy-form",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("enterprise-sso:") {
+                        self.open_saas_resource(
+                            "Organization SSO",
+                            vec!["v1".into(), "teams".into(), team.into(), "sso".into()],
+                            "enterprise-sso",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("enterprise-sso-form:") {
+                        self.open_saas_resource(
+                            "Configure SSO",
+                            vec!["v1".into(), "teams".into(), team.into(), "sso".into()],
+                            "enterprise-sso-form",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("enterprise-saml-metadata:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        self.run_saas_bg(
+                            "Loading SAML SP metadata…",
+                            move || {
+                                let xml = crate::saas::get_public_text(&[
+                                    "v1", "sso", &req_team, "saml", "metadata",
+                                ])?;
+                                Ok(serde_json::json!({ "xml": xml }))
+                            },
+                            move |l, val, cx| {
+                                let xml = val["xml"].as_str().unwrap_or("");
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("SAML SP Metadata XML"),
+                                        view: crate::saas_ui::enterprise_saml_metadata(
+                                            &view_team, xml,
+                                        ),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.copy_text_to_clipboard(
+                                    xml.to_owned(),
+                                    "Copied SAML SP metadata to clipboard",
+                                    cx,
+                                );
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("enterprise-domains:") {
+                        self.open_saas_resource(
+                            "Verified Domains",
+                            vec!["v1".into(), "teams".into(), team.into(), "domains".into()],
+                            "enterprise-domains",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("domain-add-form:") {
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Claim Domain"),
+                                view: crate::saas_ui::enterprise_domain_add_form(team),
+                            },
+                            "",
+                            "Organization Domain",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("domain-add:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        let field = |id: &str| {
+                            view["fields"]
+                                .as_array()
+                                .and_then(|a| a.iter().find(|f| f["id"] == id))
+                                .and_then(|f| f["value"].as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_owned()
+                        };
+                        let domain = field("domain");
+                        let mode = field("capture_mode");
+                        self.run_saas_bg(
+                            "Claiming domain…",
+                            move || {
+                                crate::saas::post_json_body(
+                                    &["v1", "teams", &req_team, "domains"],
+                                    serde_json::json!({ "domain": domain, "capture_mode": mode }),
+                                )
+                                .and_then(|_| {
+                                    crate::saas::get_json(&["v1", "teams", &req_team, "domains"])
+                                })
+                            },
+                            move |l, list, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Verified Domains"),
+                                        view: crate::saas_ui::enterprise_domains(&view_team, &list),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.status = Some(crate::i18n::text("Domain claimed"));
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(rest) = action.strip_prefix("verify-domain:") {
+                        let mut parts = rest.splitn(3, ':');
+                        let team = parts.next().unwrap_or_default().to_owned();
+                        let dom_id = parts.next().unwrap_or_default().to_owned();
+                        let proof = parts.next().unwrap_or_default().to_owned();
+                        let view_team = team.clone();
+                        self.run_saas_bg(
+                            "Verifying domain…",
+                            move || {
+                                crate::saas::post_json_body(
+                                    &["v1", "teams", &team, "domains", &dom_id, "verify"],
+                                    serde_json::json!({ "proof_token": proof }),
+                                )
+                                .and_then(|_| {
+                                    crate::saas::get_json(&["v1", "teams", &team, "domains"])
+                                })
+                            },
+                            move |l, list, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Verified Domains"),
+                                        view: crate::saas_ui::enterprise_domains(&view_team, &list),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.status = Some(crate::i18n::text("Domain verified"));
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(rest) = action.strip_prefix("remove-domain:") {
+                        if let Some((team, dom_id)) = rest.split_once(':') {
+                            let req_team = team.to_owned();
+                            let view_team = req_team.clone();
+                            let dom_id = dom_id.to_owned();
+                            self.run_saas_bg(
+                                "Removing domain…",
+                                move || {
+                                    crate::saas::mutate_json(
+                                        reqwest::Method::DELETE,
+                                        &["v1", "teams", &req_team, "domains", &dom_id],
+                                        None,
+                                    )
+                                    .and_then(|_| {
+                                        crate::saas::get_json(&[
+                                            "v1", "teams", &req_team, "domains",
+                                        ])
+                                    })
+                                },
+                                move |l, list, cx| {
+                                    l.set_mode(
+                                        Mode::ExtensionView {
+                                            title: crate::i18n::text("Verified Domains"),
+                                            view: crate::saas_ui::enterprise_domains(
+                                                &view_team, &list,
+                                            ),
+                                        },
+                                        "",
+                                        "Escape to return",
+                                        cx,
+                                    );
+                                    l.status = Some(crate::i18n::text("Domain removed"));
+                                },
+                                cx,
+                            );
+                        }
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("enterprise-scim:") {
+                        self.open_saas_resource(
+                            "SCIM Tokens",
+                            vec!["v1".into(), "teams".into(), team.into(), "scim-tokens".into()],
+                            "enterprise-scim",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("scim-create-form:") {
+                        self.set_mode(
+                            Mode::ExtensionView {
+                                title: crate::i18n::text("Create SCIM Token"),
+                                view: crate::saas_ui::enterprise_scim_create_form(team),
+                            },
+                            "",
+                            "SCIM Token Label",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("scim-create:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        let label = view["fields"][0]["value"].as_str().unwrap_or("").trim().to_owned();
+                        self.run_saas_bg(
+                            "Creating SCIM token…",
+                            move || {
+                                crate::saas::post_json_body_raw(
+                                    &["v1", "teams", &req_team, "scim-tokens"],
+                                    serde_json::json!({ "label": label }),
+                                )
+                            },
+                            move |l, created, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("SCIM Token Created"),
+                                        view: crate::saas_ui::enterprise_scim_created(
+                                            &view_team, &created,
+                                        ),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                if let Some(tok) = created["token"].as_str() {
+                                    l.copy_text_to_clipboard(
+                                        tok.to_owned(),
+                                        "SCIM token created and copied to clipboard",
+                                        cx,
+                                    );
+                                }
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(rest) = action.strip_prefix("revoke-scim:") {
+                        if let Some((team, tok_id)) = rest.split_once(':') {
+                            let req_team = team.to_owned();
+                            let view_team = req_team.clone();
+                            let tok_id = tok_id.to_owned();
+                            self.run_saas_bg(
+                                "Revoking SCIM token…",
+                                move || {
+                                    crate::saas::mutate_json(
+                                        reqwest::Method::DELETE,
+                                        &["v1", "teams", &req_team, "scim-tokens", &tok_id],
+                                        None,
+                                    )
+                                    .and_then(|_| {
+                                        crate::saas::get_json(&[
+                                            "v1",
+                                            "teams",
+                                            &req_team,
+                                            "scim-tokens",
+                                        ])
+                                    })
+                                },
+                                move |l, list, cx| {
+                                    l.set_mode(
+                                        Mode::ExtensionView {
+                                            title: crate::i18n::text("SCIM Tokens"),
+                                            view: crate::saas_ui::enterprise_scim_tokens(
+                                                &view_team, &list,
+                                            ),
+                                        },
+                                        "",
+                                        "Escape to return",
+                                        cx,
+                                    );
+                                    l.status = Some(crate::i18n::text("SCIM token revoked"));
+                                },
+                                cx,
+                            );
+                        }
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("save-policy:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        let field = |id: &str| {
+                            view["fields"]
+                                .as_array()
+                                .and_then(|a| a.iter().find(|f| f["id"] == id))
+                                .and_then(|f| f["value"].as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_owned()
+                        };
+                        let split_csv = |raw: &str| -> Vec<String> {
+                            raw.split([',', '\n'])
+                                .map(str::trim)
+                                .filter(|s| !s.is_empty())
+                                .map(str::to_owned)
+                                .collect()
+                        };
+                        let retention: u32 = field("audit_retention_days")
+                            .parse()
+                            .context("Audit retention days must be a positive integer")?;
+                        let stale_hours: u32 = field("policy_max_stale_hours")
+                            .parse()
+                            .context("Max policy stale hours must be a positive integer")?;
+                        let policy_patch = serde_json::json!({
+                            "schema_version": 1,
+                            "org_id": req_team,
+                            "require_sso": field("require_sso") == "true",
+                            "require_2fa": field("require_2fa") == "true",
+                            "sync_allowed": field("sync_allowed") != "false",
+                            "sync_require_e2ee": field("sync_require_e2ee") == "true",
+                            "ai_allowed": field("ai_allowed") != "false",
+                            "block_unlisted_extensions": field("block_unlisted_extensions") == "true",
+                            "audit_retention_days": retention,
+                            "policy_max_stale_hours": stale_hours,
+                            "ip_allowlist": split_csv(&field("ip_allowlist")),
+                            "allowed_extensions": split_csv(&field("allowed_extensions")),
+                            "allowed_ai_models": split_csv(&field("allowed_ai_models")),
+                        });
+                        self.run_saas_bg(
+                            "Saving enterprise policy…",
+                            move || {
+                                crate::saas::mutate_json(
+                                    reqwest::Method::PUT,
+                                    &["v1", "teams", &req_team, "policy"],
+                                    Some(policy_patch),
+                                )
+                            },
+                            move |l, saved, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Enterprise Policy"),
+                                        view: crate::saas_ui::enterprise_policy(&view_team, &saved),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.status = Some(crate::i18n::text("Enterprise policy updated"));
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("save-sso:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        let field = |id: &str| {
+                            view["fields"]
+                                .as_array()
+                                .and_then(|a| a.iter().find(|f| f["id"] == id))
+                                .and_then(|f| f["value"].as_str())
+                                .unwrap_or("")
+                                .trim()
+                                .to_owned()
+                        };
+                        let mut obj = serde_json::Map::new();
+                        obj.insert("protocol".into(), serde_json::Value::String(field("protocol")));
+                        obj.insert(
+                            "enforced".into(),
+                            serde_json::Value::Bool(field("enforced") == "true"),
+                        );
+                        obj.insert(
+                            "default_role".into(),
+                            serde_json::Value::String(field("default_role")),
+                        );
+                        for key in [
+                            "entity_id",
+                            "sso_url",
+                            "oidc_issuer",
+                            "oidc_client_id",
+                            "oidc_client_secret",
+                            "oidc_authorization_endpoint",
+                            "oidc_token_endpoint",
+                            "oidc_jwks_uri",
+                            "oidc_redirect_uri",
+                            "saml_sp_entity_id",
+                            "saml_acs_url",
+                            "saml_certificate_pem",
+                        ] {
+                            let val = field(key);
+                            if !val.is_empty() {
+                                obj.insert(key.into(), serde_json::Value::String(val));
+                            }
+                        }
+                        self.run_saas_bg(
+                            "Saving SSO configuration…",
+                            move || {
+                                crate::saas::mutate_json(
+                                    reqwest::Method::PUT,
+                                    &["v1", "teams", &req_team, "sso"],
+                                    Some(serde_json::Value::Object(obj)),
+                                )
+                                .and_then(|_| {
+                                    crate::saas::get_json(&["v1", "teams", &req_team, "sso"])
+                                })
+                            },
+                            move |l, cfg, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Organization SSO"),
+                                        view: crate::saas_ui::enterprise_sso(&view_team, &cfg),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.status = Some(crate::i18n::text("SSO configuration saved"));
+                            },
+                            cx,
+                        );
+                        return Ok(());
+                    }
                     if let Some(team) = action.strip_prefix("audit-logs:") {
                         self.open_saas_resource(
                             "Audit Log",
                             vec!["v1".into(), "teams".into(), team.into(), "audit-logs".into()],
                             "audit-logs",
+                            cx,
+                        );
+                        return Ok(());
+                    }
+                    if let Some(team) = action.strip_prefix("audit-prune:") {
+                        let req_team = team.to_owned();
+                        let view_team = req_team.clone();
+                        self.run_saas_bg(
+                            "Pruning expired audit logs…",
+                            move || {
+                                crate::saas::post_json(&[
+                                    "v1",
+                                    "teams",
+                                    &req_team,
+                                    "audit-logs",
+                                    "prune",
+                                ])
+                                .and_then(|_| {
+                                    crate::saas::get_json(&["v1", "teams", &req_team, "audit-logs"])
+                                })
+                            },
+                            move |l, logs, cx| {
+                                l.set_mode(
+                                    Mode::ExtensionView {
+                                        title: crate::i18n::text("Audit Log"),
+                                        view: crate::saas_ui::audit_logs(&view_team, &logs),
+                                    },
+                                    "",
+                                    "Escape to return",
+                                    cx,
+                                );
+                                l.status = Some(crate::i18n::text("Expired audit logs pruned"));
+                            },
                             cx,
                         );
                         return Ok(());
@@ -17577,6 +18036,45 @@ impl Launcher {
         Ok(())
     }
 
+    fn run_saas_bg<F, M>(&mut self, status_msg: &str, work: F, on_ok: M, cx: &mut Context<Self>)
+    where
+        F: FnOnce() -> Result<serde_json::Value> + Send + 'static,
+        M: FnOnce(&mut Self, serde_json::Value, &mut Context<Self>) + 'static,
+    {
+        self.status = Some(crate::i18n::text(status_msg));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        let mut on_ok = Some(on_ok);
+        cx.spawn(async move |this, cx| loop {
+            match rx.try_recv() {
+                Ok(Ok(value)) => {
+                    let cb = on_ok.take();
+                    let _ = this.update(cx, |launcher, cx| {
+                        if let Some(f) = cb {
+                            f(launcher, value, cx);
+                        }
+                        cx.notify();
+                    });
+                    break;
+                }
+                Ok(Err(error)) => {
+                    let _ = this.update(cx, |launcher, cx| {
+                        launcher.status = Some(error.to_string());
+                        cx.notify();
+                    });
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    Timer::after(Duration::from_millis(40)).await;
+                }
+                Err(_) => break,
+            }
+        })
+        .detach();
+    }
+
     fn open_saas_resource(
         &mut self,
         title: &str,
@@ -17612,6 +18110,13 @@ impl Launcher {
                         "team-assets" => crate::saas_ui::team_assets(&team, &value),
                         "invitations" => crate::saas_ui::invitations(&team, &value),
                         "enterprise-policy" => crate::saas_ui::enterprise_policy(&team, &value),
+                        "enterprise-policy-form" => {
+                            crate::saas_ui::enterprise_policy_form(&team, &value)
+                        }
+                        "enterprise-sso" => crate::saas_ui::enterprise_sso(&team, &value),
+                        "enterprise-sso-form" => crate::saas_ui::enterprise_sso_form(&team, &value),
+                        "enterprise-domains" => crate::saas_ui::enterprise_domains(&team, &value),
+                        "enterprise-scim" => crate::saas_ui::enterprise_scim_tokens(&team, &value),
                         "audit-logs" => crate::saas_ui::audit_logs(&team, &value),
                         _ => crate::saas_ui::billing("", &value),
                     };
@@ -21435,6 +21940,7 @@ fn main() -> Result<()> {
             "login" if args.len() == 2 => return saas::login(&args[1]),
             "sso-login" if args.len() == 2 => return saas::sso_login(&args[1]),
             "saml-login" if args.len() == 2 => return saas::saml_login(&args[1]),
+            "enterprise" => return saas::enterprise(&args[1..]),
             "register" if args.len() == 2 => return saas::register(&args[1]),
             "verify-email" if args.len() == 1 => return saas::verify_email_stdin(),
             "forgot-password" if args.len() == 2 => return saas::forgot_password(&args[1]),

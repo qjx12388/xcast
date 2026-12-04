@@ -574,6 +574,14 @@ fn public_post(path: &[&str], body: Value) -> Result<()> {
     Ok(())
 }
 
+pub fn get_public_text(segments: &[&str]) -> Result<String> {
+    let response = client()?
+        .get(endpoint(&base_url()?, segments)?)
+        .send()?
+        .error_for_status()?;
+    Ok(response.text()?)
+}
+
 pub fn register(email: &str) -> Result<()> {
     public_post(
         &["v1", "auth", "register"],
@@ -769,6 +777,100 @@ pub fn sessions(args: &[String]) -> Result<()> {
         _ => bail!("usage: xcast-desktop sessions list|rename NAME|revoke UUID|revoke-others"),
     }
     Ok(())
+}
+
+fn read_json_stdin(label: &str) -> Result<Value> {
+    let mut raw = String::new();
+    std::io::stdin().read_to_string(&mut raw)?;
+    if raw.trim().is_empty() {
+        bail!("{label} JSON must be supplied on stdin");
+    }
+    Ok(serde_json::from_str(&raw)?)
+}
+
+pub fn enterprise(args: &[String]) -> Result<()> {
+    let Some((team_raw, rest)) = args.split_first() else {
+        bail!("usage: xcast-desktop enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ...");
+    };
+    let team = uuid::Uuid::parse_str(team_raw.trim())
+        .context("Team ID must be a valid UUID")?
+        .to_string();
+    let print_val = |v: Value| -> Result<()> {
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        Ok(())
+    };
+    match rest {
+        [op] if op == "sso" => get(&["v1", "teams", &team, "sso"]),
+        [op] if op == "sso-set" => {
+            let body = read_json_stdin("SSO configuration")?;
+            print_val(mutate_json(
+                reqwest::Method::PUT,
+                &["v1", "teams", &team, "sso"],
+                Some(body),
+            )?)
+        }
+        [op] if op == "saml-metadata" => {
+            println!("{}", get_public_text(&["v1", "sso", &team, "saml", "metadata"])?);
+            Ok(())
+        }
+        [op] if op == "domains" => get(&["v1", "teams", &team, "domains"]),
+        [op, domain, mode] if op == "domain-add" => print_val(post_json_body(
+            &["v1", "teams", &team, "domains"],
+            json!({ "domain": domain.trim(), "capture_mode": mode.trim() }),
+        )?),
+        [op, domain_id] if op == "domain-verify" => {
+            let did = uuid::Uuid::parse_str(domain_id.trim())?.to_string();
+            print_val(post_json_body(
+                &["v1", "teams", &team, "domains", &did, "verify"],
+                json!({}),
+            )?)
+        }
+        [op, domain_id, proof] if op == "domain-verify" => {
+            let did = uuid::Uuid::parse_str(domain_id.trim())?.to_string();
+            print_val(post_json_body(
+                &["v1", "teams", &team, "domains", &did, "verify"],
+                json!({ "proof_token": proof.trim() }),
+            )?)
+        }
+        [op, domain_id] if op == "domain-remove" => {
+            let did = uuid::Uuid::parse_str(domain_id.trim())?.to_string();
+            mutate_json(
+                reqwest::Method::DELETE,
+                &["v1", "teams", &team, "domains", &did],
+                None,
+            )?;
+            Ok(())
+        }
+        [op] if op == "scim-list" => get(&["v1", "teams", &team, "scim-tokens"]),
+        [op, label] if op == "scim-create" => {
+            print_val(post_json_body_raw(
+                &["v1", "teams", &team, "scim-tokens"],
+                json!({ "label": label.trim() }),
+            )?)
+        }
+        [op, token_id] if op == "scim-revoke" => {
+            let tid = uuid::Uuid::parse_str(token_id.trim())?.to_string();
+            mutate_json(
+                reqwest::Method::DELETE,
+                &["v1", "teams", &team, "scim-tokens", &tid],
+                None,
+            )?;
+            Ok(())
+        }
+        [op] if op == "policy" => get(&["v1", "teams", &team, "policy"]),
+        [op] if op == "policy-set" => {
+            let body = read_json_stdin("Enterprise policy")?;
+            print_val(mutate_json(
+                reqwest::Method::PUT,
+                &["v1", "teams", &team, "policy"],
+                Some(body),
+            )?)
+        }
+        [op] if op == "audit-prune" => {
+            print_val(post_json(&["v1", "teams", &team, "audit-logs", "prune"])?)
+        }
+        _ => bail!("usage: xcast-desktop enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune"),
+    }
 }
 
 #[cfg(test)]

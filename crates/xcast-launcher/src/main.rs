@@ -171,6 +171,18 @@ enum Action {
     CloudTeamRemoveAsset,
     CloudAuditRefresh,
     CloudAuditCycleTeam,
+    CloudEnterpriseRefresh,
+    CloudEnterpriseCycleTeam,
+    CloudEnterpriseCopySamlMetadata,
+    CloudEnterpriseDomainAdd,
+    CloudEnterpriseDomainVerify,
+    CloudEnterpriseDomainRemove,
+    CloudEnterpriseScimCreate,
+    CloudEnterpriseScimRevoke,
+    CloudEnterpriseToggleRequireSso,
+    CloudEnterpriseToggleRequire2fa,
+    CloudEnterpriseToggleRequireE2ee,
+    CloudEnterpriseAuditPrune,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -219,6 +231,16 @@ enum CloudOpOutcome {
         teams: Vec<xcast_core::cloud_sharing::TeamSummary>,
         selected_team: Option<String>,
         entries: Vec<xcast_core::cloud_sync::AuditLogEntry>,
+    },
+    EnterpriseLoaded {
+        message: String,
+        teams: Vec<xcast_core::cloud_sharing::TeamSummary>,
+        selected_team: Option<String>,
+        sso: Option<Box<xcast_core::cloud_sync::TeamSsoConfig>>,
+        domains: Vec<xcast_core::cloud_sync::TeamDomainInfo>,
+        scim_tokens: Vec<xcast_core::cloud_sync::ScimTokenInfo>,
+        policy: Option<Box<xcast_core::cloud_sync::TeamPolicyEnvelope>>,
+        clipboard_secret: Option<String>,
     },
     Wiped,
 }
@@ -306,6 +328,7 @@ enum SubView {
     CloudSessions,
     CloudTeam,
     CloudAuditLogs,
+    CloudEnterpriseAdmin,
 }
 struct ScriptDialog {
     script: xcast_core::script_commands::PortableScript,
@@ -449,6 +472,10 @@ struct Launcher {
     cloud_shared_assets: Vec<xcast_core::cloud_sharing::SharedAssetItem>,
     cloud_invitations: Vec<xcast_core::cloud_sharing::TeamInvitation>,
     cloud_audit_logs: Vec<xcast_core::cloud_sync::AuditLogEntry>,
+    cloud_enterprise_sso: Option<xcast_core::cloud_sync::TeamSsoConfig>,
+    cloud_enterprise_domains: Vec<xcast_core::cloud_sync::TeamDomainInfo>,
+    cloud_enterprise_scim: Vec<xcast_core::cloud_sync::ScimTokenInfo>,
+    cloud_enterprise_policy: Option<xcast_core::cloud_sync::TeamPolicyEnvelope>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -590,6 +617,38 @@ fn load_audit_snapshot(
         teams,
         selected_team,
         entries,
+    })
+}
+
+fn load_enterprise_snapshot(
+    base: &url::Url,
+    token: &str,
+    desired_team: Option<&str>,
+    cycle: bool,
+    message: String,
+    clipboard_secret: Option<String>,
+) -> Result<CloudOpOutcome> {
+    let teams = xcast_core::cloud_sharing::list_teams(base, token)?;
+    let selected_team = select_team_id(&teams, desired_team, cycle);
+    let (sso, domains, scim_tokens, policy) = if let Some(ref tid) = selected_team {
+        (
+            xcast_core::cloud_sync::get_team_sso(base, token, tid).ok(),
+            xcast_core::cloud_sync::list_domains(base, token, tid).unwrap_or_default(),
+            xcast_core::cloud_sync::list_scim_tokens(base, token, tid).unwrap_or_default(),
+            Some(xcast_core::cloud_sync::get_team_policy(base, token, tid)?),
+        )
+    } else {
+        (None, Vec::new(), Vec::new(), None)
+    };
+    Ok(CloudOpOutcome::EnterpriseLoaded {
+        message,
+        teams,
+        selected_team,
+        sso: sso.map(Box::new),
+        domains,
+        scim_tokens,
+        policy: policy.map(Box::new),
+        clipboard_secret,
     })
 }
 
@@ -793,6 +852,10 @@ impl Launcher {
             cloud_shared_assets: Vec::new(),
             cloud_invitations: Vec::new(),
             cloud_audit_logs: Vec::new(),
+            cloud_enterprise_sso: None,
+            cloud_enterprise_domains: Vec::new(),
+            cloud_enterprise_scim: Vec::new(),
+            cloud_enterprise_policy: None,
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -938,6 +1001,9 @@ impl Launcher {
                 entry.is_some_and(|e| e.id.starts_with("team-asset:")),
             ),
             Some(SubView::CloudAuditLogs) => actions::cloud_audit_actions(),
+            Some(SubView::CloudEnterpriseAdmin) => {
+                actions::cloud_enterprise_actions(entry.map(|e| e.id.as_str()))
+            }
             Some(SubView::SystemCommands) => {
                 let favorite = entry
                     .is_some_and(|e| self.usage.get(&e.id).is_some_and(|u| u.favorite));
@@ -1124,6 +1190,42 @@ impl Launcher {
             PanelAction::CloudAuditRefresh => self.action(Action::CloudAuditRefresh, window, cx),
             PanelAction::CloudAuditCycleTeam => {
                 self.action(Action::CloudAuditCycleTeam, window, cx)
+            }
+            PanelAction::CloudEnterpriseRefresh => {
+                self.action(Action::CloudEnterpriseRefresh, window, cx)
+            }
+            PanelAction::CloudEnterpriseCycleTeam => {
+                self.action(Action::CloudEnterpriseCycleTeam, window, cx)
+            }
+            PanelAction::CloudEnterpriseCopySamlMetadata => {
+                self.action(Action::CloudEnterpriseCopySamlMetadata, window, cx)
+            }
+            PanelAction::CloudEnterpriseDomainAdd => {
+                self.action(Action::CloudEnterpriseDomainAdd, window, cx)
+            }
+            PanelAction::CloudEnterpriseDomainVerify => {
+                self.action(Action::CloudEnterpriseDomainVerify, window, cx)
+            }
+            PanelAction::CloudEnterpriseDomainRemove => {
+                self.action(Action::CloudEnterpriseDomainRemove, window, cx)
+            }
+            PanelAction::CloudEnterpriseScimCreate => {
+                self.action(Action::CloudEnterpriseScimCreate, window, cx)
+            }
+            PanelAction::CloudEnterpriseScimRevoke => {
+                self.action(Action::CloudEnterpriseScimRevoke, window, cx)
+            }
+            PanelAction::CloudEnterpriseToggleRequireSso => {
+                self.action(Action::CloudEnterpriseToggleRequireSso, window, cx)
+            }
+            PanelAction::CloudEnterpriseToggleRequire2fa => {
+                self.action(Action::CloudEnterpriseToggleRequire2fa, window, cx)
+            }
+            PanelAction::CloudEnterpriseToggleRequireE2ee => {
+                self.action(Action::CloudEnterpriseToggleRequireE2ee, window, cx)
+            }
+            PanelAction::CloudEnterpriseAuditPrune => {
+                self.action(Action::CloudEnterpriseAuditPrune, window, cx)
             }
         }
     }
@@ -2293,6 +2395,133 @@ impl Launcher {
                     }
                     self.results = list;
                 }
+                SubView::CloudEnterpriseAdmin => {
+                    let dir = data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let base_res = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    let signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, base_res.as_ref().ok());
+                    let mut list = Vec::new();
+                    if !signed_in {
+                        list.push(Entry {
+                            id: "cloud:signin".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Cloud Sign-In Required (Local Mode Active)"),
+                            subtitle: i18n::text(
+                                "Press Enter to open Cloud Account & Sync and sign in",
+                            ),
+                            target: String::new(),
+                        });
+                    } else if let Some(team_id) = &self.cloud_active_team {
+                        let team_label = self
+                            .cloud_teams
+                            .iter()
+                            .find(|t| &t.id == team_id)
+                            .map(|t| format!("{} ({})", t.name, t.role))
+                            .unwrap_or_else(|| team_id.clone());
+                        let version = self
+                            .cloud_enterprise_policy
+                            .as_ref()
+                            .map(|p| p.version)
+                            .unwrap_or(0);
+                        list.push(Entry {
+                            id: "ent:team".into(),
+                            kind: EntryKind::Command,
+                            title: format!("{}: {team_label} (Policy v{version})", i18n::text("Enterprise Admin")),
+                            subtitle: i18n::text("Press Enter to refresh, or Ctrl+K for team switch, domain claim, SCIM token, policy toggles & prune"),
+                            target: team_id.clone(),
+                        });
+                        if let Some(sso) = &self.cloud_enterprise_sso {
+                            let proto = sso.protocol.as_deref().unwrap_or("none");
+                            let sub = if sso.configured {
+                                format!(
+                                    "{} · enforced={} · saml_xml={}",
+                                    sso.sso_url.as_deref().unwrap_or("-"),
+                                    sso.enforced.unwrap_or(false),
+                                    sso.saml_xml_configured.unwrap_or(false)
+                                )
+                            } else {
+                                i18n::text("SSO not configured for this organization")
+                            };
+                            list.push(Entry {
+                                id: "ent:sso".into(),
+                                kind: EntryKind::Command,
+                                title: format!("{}: {proto}", i18n::text("SSO Configuration")),
+                                subtitle: sub,
+                                target: team_id.clone(),
+                            });
+                        }
+                        if let Some(pol_env) = &self.cloud_enterprise_policy {
+                            let p = &pol_env.policy;
+                            for (pid, label, on) in [
+                                ("require_sso", "Policy: Require SSO", p.require_sso),
+                                ("require_2fa", "Policy: Require 2FA", p.require_2fa),
+                                ("sync_require_e2ee", "Policy: Require E2EE", p.sync_require_e2ee),
+                            ] {
+                                list.push(Entry {
+                                    id: format!("ent:pol:{pid}"),
+                                    kind: EntryKind::Command,
+                                    title: format!(
+                                        "{}: {}",
+                                        i18n::text(label),
+                                        if on { i18n::text("Enabled") } else { i18n::text("Disabled") }
+                                    ),
+                                    subtitle: i18n::text("Press Enter to toggle and save organization policy"),
+                                    target: team_id.clone(),
+                                });
+                            }
+                        }
+                        for dom in &self.cloud_enterprise_domains {
+                            list.push(Entry {
+                                id: format!("ent:domain:{}", dom.id),
+                                kind: EntryKind::Command,
+                                title: format!(
+                                    "{}: {} ({})",
+                                    i18n::text("Domain"),
+                                    dom.domain,
+                                    if dom.verified { i18n::text("Verified") } else { i18n::text("Pending") }
+                                ),
+                                subtitle: format!("capture={} · token={}", dom.capture_mode, dom.verification_token),
+                                target: dom.verification_token.clone(),
+                            });
+                        }
+                        for tok in &self.cloud_enterprise_scim {
+                            list.push(Entry {
+                                id: format!("ent:scim:{}", tok.id),
+                                kind: EntryKind::Command,
+                                title: format!(
+                                    "{}: {} ({})",
+                                    i18n::text("SCIM Token"),
+                                    tok.label,
+                                    if tok.revoked { i18n::text("Revoked") } else { i18n::text("Active") }
+                                ),
+                                subtitle: format!("{} · {}", tok.id, tok.created_at),
+                                target: tok.id.clone(),
+                            });
+                        }
+                        list.push(Entry {
+                            id: "ent:audit-prune".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Prune Expired Audit Logs"),
+                            subtitle: i18n::text("Run retention pruning on enterprise audit events"),
+                            target: team_id.clone(),
+                        });
+                        if !ql.is_empty() {
+                            list.retain(|e| {
+                                e.title.to_lowercase().contains(&ql)
+                                    || e.subtitle.to_lowercase().contains(&ql)
+                            });
+                        }
+                    } else {
+                        list.push(Entry {
+                            id: "cloud:enterprise-empty".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("No teams available or loaded"),
+                            subtitle: i18n::text("Press Enter or Ctrl+K to refresh enterprise state"),
+                            target: String::new(),
+                        });
+                    }
+                    self.results = list;
+                }
             }
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             cx.notify();
@@ -2375,6 +2604,7 @@ impl Launcher {
                 ("xcast:sessions", "Device Sessions", "View, rename, and revoke signed-in cloud device sessions"),
                 ("xcast:team-sharing", "Team Sharing & Invitations", "Browse team shared items, AI/extension assets, and invitations"),
                 ("xcast:audit-logs", "Enterprise Audit Logs", "Inspect organization hash-chained security audit events"),
+                ("xcast:enterprise-admin", "Enterprise Admin", "Manage org SSO, SAML metadata, verified domains, SCIM tokens, policy & audit prune"),
                 ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
                 ("xcast:popout-notes", "Open Notes Window", "Pop out standalone Markdown & Checklist Notes window"),
                 ("xcast:popout-ai-chat", "Open AI Chat Window", "Pop out standalone AI Chat workspace window"),
@@ -3059,6 +3289,16 @@ impl Launcher {
             self.action(Action::CloudAuditRefresh, window, cx);
             return;
         }
+        if entry.id == "xcast:enterprise-admin" {
+            self.enter_subview(
+                SubView::CloudEnterpriseAdmin,
+                "Filter enterprise state or type domain / SCIM token label",
+                window,
+                cx,
+            );
+            self.action(Action::CloudEnterpriseRefresh, window, cx);
+            return;
+        }
         if entry.id == "xcast:enterprise-policy" {
             self.enter_subview(
                 SubView::EnterprisePolicy,
@@ -3325,6 +3565,26 @@ impl Launcher {
                         self.action(Action::SyncCloudAccount, window, cx);
                     } else if entry.id == "cloud:audit-empty" {
                         self.action(Action::CloudAuditRefresh, window, cx);
+                    }
+                    return;
+                }
+                SubView::CloudEnterpriseAdmin => {
+                    if entry.id == "cloud:signin" {
+                        self.action(Action::SyncCloudAccount, window, cx);
+                    } else if entry.id == "cloud:enterprise-empty" || entry.id == "ent:team" {
+                        self.action(Action::CloudEnterpriseRefresh, window, cx);
+                    } else if entry.id == "ent:sso" {
+                        self.action(Action::CloudEnterpriseCopySamlMetadata, window, cx);
+                    } else if entry.id == "ent:pol:require_sso" {
+                        self.action(Action::CloudEnterpriseToggleRequireSso, window, cx);
+                    } else if entry.id == "ent:pol:require_2fa" {
+                        self.action(Action::CloudEnterpriseToggleRequire2fa, window, cx);
+                    } else if entry.id == "ent:pol:sync_require_e2ee" {
+                        self.action(Action::CloudEnterpriseToggleRequireE2ee, window, cx);
+                    } else if entry.id.starts_with("ent:domain:") {
+                        self.action(Action::CloudEnterpriseDomainVerify, window, cx);
+                    } else if entry.id == "ent:audit-prune" {
+                        self.action(Action::CloudEnterpriseAuditPrune, window, cx);
                     }
                     return;
                 }
@@ -5314,6 +5574,205 @@ impl Launcher {
                         load_audit_snapshot(&base, &token, desired.as_deref(), cycle)
                     })?;
                 }
+                Action::CloudEnterpriseRefresh | Action::CloudEnterpriseCycleTeam => {
+                    let dir = data_dir()?;
+                    let Ok(base) = xcast_core::cloud_sync::resolve_sync_url(&dir) else {
+                        self.cloud_enterprise_sso = None;
+                        self.cloud_enterprise_domains.clear();
+                        self.cloud_enterprise_scim.clear();
+                        self.cloud_enterprise_policy = None;
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let Ok(token) = xcast_core::cloud_sync::load_session_token(&dir, &base) else {
+                        self.cloud_enterprise_sso = None;
+                        self.cloud_enterprise_domains.clear();
+                        self.cloud_enterprise_scim.clear();
+                        self.cloud_enterprise_policy = None;
+                        self.status = i18n::text("Local account-free mode active");
+                        return Ok(());
+                    };
+                    let cycle = matches!(action, Action::CloudEnterpriseCycleTeam);
+                    let desired = self.cloud_active_team.clone();
+                    let msg = i18n::text("Loaded enterprise configuration");
+                    self.spawn_cloud_op(cx, move || {
+                        load_enterprise_snapshot(&base, &token, desired.as_deref(), cycle, msg, None)
+                    })?;
+                }
+                Action::CloudEnterpriseCopySamlMetadata => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let xml = xcast_core::cloud_sync::get_saml_metadata(&base, &team_id)?;
+                        load_enterprise_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("Copied SAML SP metadata to clipboard"),
+                            Some(xml),
+                        )
+                    })?;
+                }
+                Action::CloudEnterpriseDomainAdd => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let domain = self.input.read(cx).text().trim().to_owned();
+                    anyhow::ensure!(
+                        !domain.is_empty(),
+                        "Type a domain (e.g. corp.example) into the search box first"
+                    );
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::add_domain(
+                            &base,
+                            &token,
+                            &team_id,
+                            &domain,
+                            "enforce_sso",
+                        )?;
+                        load_enterprise_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("Domain claimed"),
+                            None,
+                        )
+                    })?;
+                }
+                Action::CloudEnterpriseDomainVerify | Action::CloudEnterpriseDomainRemove => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let selected = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("ent:domain:").map(|id| (id.to_owned(), e.target.clone())))
+                        .context("Select a domain first")?;
+                    let remove = matches!(action, Action::CloudEnterpriseDomainRemove);
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let msg = if remove {
+                            xcast_core::cloud_sync::remove_domain(&base, &token, &team_id, &selected.0)?;
+                            i18n::text("Domain removed")
+                        } else {
+                            xcast_core::cloud_sync::verify_domain(
+                                &base,
+                                &token,
+                                &team_id,
+                                &selected.0,
+                                Some(&selected.1),
+                            )?;
+                            i18n::text("Domain verified")
+                        };
+                        load_enterprise_snapshot(&base, &token, Some(&team_id), false, msg, None)
+                    })?;
+                }
+                Action::CloudEnterpriseScimCreate => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let label = self.input.read(cx).text().trim().to_owned();
+                    anyhow::ensure!(
+                        !label.is_empty(),
+                        "Type a SCIM token label into the search box first"
+                    );
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let created =
+                            xcast_core::cloud_sync::create_scim_token(&base, &token, &team_id, &label)?;
+                        load_enterprise_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("SCIM token created and copied to clipboard"),
+                            Some(created.token),
+                        )
+                    })?;
+                }
+                Action::CloudEnterpriseScimRevoke => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let tok_id = self
+                        .results
+                        .get(self.selected)
+                        .and_then(|e| e.id.strip_prefix("ent:scim:").map(str::to_owned))
+                        .context("Select a SCIM token first")?;
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::revoke_scim_token(&base, &token, &team_id, &tok_id)?;
+                        load_enterprise_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("SCIM token revoked"),
+                            None,
+                        )
+                    })?;
+                }
+                Action::CloudEnterpriseToggleRequireSso
+                | Action::CloudEnterpriseToggleRequire2fa
+                | Action::CloudEnterpriseToggleRequireE2ee => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let mut pol =
+                            xcast_core::cloud_sync::get_team_policy(&base, &token, &team_id)?
+                                .policy;
+                        match action {
+                            Action::CloudEnterpriseToggleRequireSso => {
+                                pol.require_sso = !pol.require_sso;
+                            }
+                            Action::CloudEnterpriseToggleRequire2fa => {
+                                pol.require_2fa = !pol.require_2fa;
+                            }
+                            _ => {
+                                pol.sync_require_e2ee = !pol.sync_require_e2ee;
+                            }
+                        }
+                        xcast_core::cloud_sync::put_team_policy(&base, &token, &team_id, &pol)?;
+                        load_enterprise_snapshot(
+                            &base,
+                            &token,
+                            Some(&team_id),
+                            false,
+                            i18n::text("Enterprise policy updated"),
+                            None,
+                        )
+                    })?;
+                }
+                Action::CloudEnterpriseAuditPrune => {
+                    let team_id = self
+                        .cloud_active_team
+                        .clone()
+                        .context("No active team selected")?;
+                    let (_, base, token) = resolve_cloud_credentials()?;
+                    self.spawn_cloud_op(cx, move || {
+                        let res = xcast_core::cloud_sync::prune_audit_logs(&base, &token, &team_id)?;
+                        let msg = format!(
+                            "{}: {} ({}d)",
+                            i18n::text("Expired audit logs pruned"),
+                            res.pruned,
+                            res.retention_days
+                        );
+                        load_enterprise_snapshot(&base, &token, Some(&team_id), false, msg, None)
+                    })?;
+                }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
                         if let Some(registry) = &mut self.hotkeys {
@@ -6989,7 +7448,8 @@ impl Render for Launcher {
                     | SubView::EnterprisePolicy
                     | SubView::CloudSessions
                     | SubView::CloudTeam
-                    | SubView::CloudAuditLogs,
+                    | SubView::CloudAuditLogs
+                    | SubView::CloudEnterpriseAdmin,
                 ) => {
                     content = content.child(
                         div()
@@ -7939,6 +8399,111 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
+    if args.first().is_some_and(|arg| arg == "enterprise") {
+        let Some(sub) = args.get(1..) else {
+            anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID <subcommand>");
+        };
+        let Some((team_raw, rest)) = sub.split_first() else {
+            anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ...");
+        };
+        let dir = data_dir()?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+        let read_stdin_json = |label: &str| -> Result<serde_json::Value> {
+            use std::io::Read;
+            let mut raw = String::new();
+            std::io::stdin().take(262_144).read_to_string(&mut raw)?;
+            anyhow::ensure!(!raw.trim().is_empty(), "{label} JSON required on stdin");
+            Ok(serde_json::from_str(&raw)?)
+        };
+        if matches!(rest, [op] if op == "saml-metadata") {
+            println!("{}", xcast_core::cloud_sync::get_saml_metadata(&base, team_raw)?);
+            return Ok(());
+        }
+        let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+        match rest {
+            [op] if op == "sso" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::get_team_sso(
+                    &base, &token, team_raw
+                )?)?
+            ),
+            [op] if op == "sso-set" => {
+                let body = read_stdin_json("SSO configuration")?;
+                xcast_core::cloud_sync::configure_team_sso(&base, &token, team_raw, &body)?;
+                println!("SSO configuration updated");
+            }
+            [op] if op == "domains" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::list_domains(
+                    &base, &token, team_raw
+                )?)?
+            ),
+            [op, domain, mode] if op == "domain-add" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::add_domain(
+                    &base, &token, team_raw, domain, mode
+                )?)?
+            ),
+            [op, domain_id] if op == "domain-verify" => {
+                xcast_core::cloud_sync::verify_domain(&base, &token, team_raw, domain_id, None)?;
+                println!("Domain verified");
+            }
+            [op, domain_id, proof] if op == "domain-verify" => {
+                xcast_core::cloud_sync::verify_domain(
+                    &base,
+                    &token,
+                    team_raw,
+                    domain_id,
+                    Some(proof),
+                )?;
+                println!("Domain verified");
+            }
+            [op, domain_id] if op == "domain-remove" => {
+                xcast_core::cloud_sync::remove_domain(&base, &token, team_raw, domain_id)?;
+                println!("Domain removed");
+            }
+            [op] if op == "scim-list" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::list_scim_tokens(
+                    &base, &token, team_raw
+                )?)?
+            ),
+            [op, label] if op == "scim-create" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::create_scim_token(
+                    &base, &token, team_raw, label
+                )?)?
+            ),
+            [op, token_id] if op == "scim-revoke" => {
+                xcast_core::cloud_sync::revoke_scim_token(&base, &token, team_raw, token_id)?;
+                println!("SCIM token revoked");
+            }
+            [op] if op == "policy" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::get_team_policy(
+                    &base, &token, team_raw
+                )?)?
+            ),
+            [op] if op == "policy-set" => {
+                let pol: xcast_core::enterprise_policy::EnterprisePolicy =
+                    serde_json::from_value(read_stdin_json("Enterprise policy")?)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&xcast_core::cloud_sync::put_team_policy(
+                        &base, &token, team_raw, &pol
+                    )?)?
+                );
+            }
+            [op] if op == "audit-prune" => println!(
+                "{}",
+                serde_json::to_string_pretty(&xcast_core::cloud_sync::prune_audit_logs(
+                    &base, &token, team_raw
+                )?)?
+            ),
+            _ => anyhow::bail!("Usage: xcast-launcher enterprise TEAM_UUID sso|sso-set|saml-metadata|domains|domain-add|domain-verify|domain-remove|scim-list|scim-create|scim-revoke|policy|policy-set|audit-prune ..."),
+        }
+        return Ok(());
+    }
     anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | sharing | sessions | 2fa | lifecycle]");
     let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
@@ -8451,6 +9016,35 @@ fn main() -> Result<()> {
                                             this.cloud_audit_logs = entries;
                                             this.status = message;
                                             if matches!(this.subview, Some(SubView::CloudAuditLogs)) {
+                                                this.refresh(cx);
+                                            }
+                                        }
+                                        CloudOpOutcome::EnterpriseLoaded {
+                                            message,
+                                            teams,
+                                            selected_team,
+                                            sso,
+                                            domains,
+                                            scim_tokens,
+                                            policy,
+                                            clipboard_secret,
+                                        } => {
+                                            if let Some(secret) = clipboard_secret {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    secret,
+                                                ));
+                                            }
+                                            this.cloud_teams = teams;
+                                            this.cloud_active_team = selected_team;
+                                            this.cloud_enterprise_sso = sso.map(|b| *b);
+                                            this.cloud_enterprise_domains = domains;
+                                            this.cloud_enterprise_scim = scim_tokens;
+                                            this.cloud_enterprise_policy = policy.map(|b| *b);
+                                            this.status = message;
+                                            if matches!(
+                                                this.subview,
+                                                Some(SubView::CloudEnterpriseAdmin)
+                                            ) {
                                                 this.refresh(cx);
                                             }
                                         }

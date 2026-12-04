@@ -33,6 +33,12 @@ for (const lang of Object.keys(translations)) {
  translations[lang]['safety-disabled']=translations[lang].versionDisabled;
  translations[lang]['package-suspended']=translations[lang].packageSuspended;
 }
+for (const [lang, words] of Object.entries({
+ en:['Enterprise Admin','Team','No teams found.','Organization SSO','Protocol','Entity ID','SSO URL','Enforced','Default Role','SAML SP Entity ID','SAML ACS URL','SAML Signing Cert PEM','Save SSO','Load SAML SP Metadata','Copy XML','Verified Domains','Domain','Capture Mode','Claim Domain','Verify','Verified','Pending','SCIM 2.0 Tokens','Token Label','Create SCIM Token','Copy token once (hidden after leaving):','Revoke','Revoked','Active','Enterprise Policy','Require SSO','Require 2FA','Require E2EE','Cloud Sync','AI Allowed','Block Unlisted Extensions','Audit Retention Days','Max Stale Hours','IP Allowlist CIDRs','Allowed Extensions','Allowed AI Models','Save Policy','Security Audit Log','Prune Expired Audit Logs','Pruned'],
+ 'zh-CN':['企业管理','团队','暂无团队。','组织单点登录 (SSO)','协议','实体 ID (Entity ID)','SSO 地址','强制 SSO','默认角色','SAML SP Entity ID','SAML ACS 地址','SAML 签名证书 PEM','保存 SSO 配置','加载 SAML SP 元数据','复制 XML','已验证域名','域名','捕获模式','声明域名','验证','已验证','待验证','SCIM 2.0 令牌','令牌标签','创建 SCIM 令牌','请立即复制此一次性令牌（离开后不再显示）：','吊销','已吊销','有效','企业策略','强制 SSO','强制 2FA','强制端到端加密','云同步','允许 AI','拦截未列出的扩展','审计保留天数','策略最大过期小时数','IP 白名单 CIDR','允许的扩展列表','允许的 AI 模型','保存策略','安全审计日志','清理过期审计日志','已清理'],
+ 'zh-TW':['企業管理','團隊','暫無團隊。','組織單一登入 (SSO)','協定','實體 ID (Entity ID)','SSO 位址','強制 SSO','預設角色','SAML SP Entity ID','SAML ACS 位址','SAML 簽章憑證 PEM','儲存 SSO 設定','載入 SAML SP 中繼資料','複製 XML','已驗證網域','網域','擷取模式','宣告網域','驗證','已驗證','待驗證','SCIM 2.0 權杖','權杖標籤','建立 SCIM 權杖','請立即複製此一次性權杖（離開後不再顯示）：','撤銷','已撤銷','啟用中','企業政策','強制 SSO','強制 2FA','強制端到端加密','雲端同步','允許 AI','封鎖未列出擴充','稽核保留天數','政策最大過期時數','IP 允許清單 CIDR','允許的擴充清單','允許的 AI 模型','儲存政策','安全稽核日誌','清理過期稽核日誌','已清理'],
+ ja:['エンタープライズ管理','チーム','チームが見つかりません。','組織 SSO','プロトコル','エンティティ ID','SSO URL','SSO を強制','既定ロール','SAML SP Entity ID','SAML ACS URL','SAML 署名証明書 PEM','SSO を保存','SAML SP メタデータ読込','XML をコピー','検証済みドメイン','ドメイン','キャプチャモード','ドメインを追加','検証','検証済み','未検証','SCIM 2.0 トークン','トークンラベル','SCIM トークン作成','一度限りのトークンを今すぐコピーしてください：','失効','失効済み','有効','エンタープライズポリシー','SSO 必須','2FA 必須','E2EE 必須','クラウド同期','AI を許可','未許可拡張をブロック','監査保持日数','最大キャッシュ期限 (時間)','IP 許可リスト (CIDR)','許可拡張機能','許可 AI モデル','ポリシーを保存','セキュリティ監査ログ','期限切れ監査ログを削除','削除済み']
+})) ['enterprise','team','noTeams','entSso','protocol','entityId','ssoUrl','enforced','defaultRole','samlSpEntity','samlAcs','samlCertPem','saveSso','loadSamlMeta','copyXml','domains','domain','captureMode','claimDomain','verifyDomain','verified','pendingVerify','scimTokens','tokenLabel','createToken','tokenOnceNote','revoke','revoked','active','entPolicy','requireSso','require2fa','requireE2ee','cloudSync','aiAllowed','blockUnlisted','retentionDays','maxStaleHours','ipAllowlist','allowedExts','allowedModels','savePolicy','entAudit','pruneAudit','prunedCount'].forEach((key,i)=>translations[lang][key]=words[i]);
 let choice = 'system';
 try { choice = localStorage.getItem('xcast-store-language') || 'system'; } catch {}
 function locale() {
@@ -54,7 +60,7 @@ function el(tag, attrs = {}, ...children) {
 const button = (text, fn, cls = '') => el('button', {type:'button',class:cls,onclick:fn}, text);
 const label = (key, input) => el('label', {}, el('span', {}, t(key)), input);
 function notice(message = '', bad = false) { $('notice').textContent = message; $('notice').className = bad ? 'error' : ''; }
-async function api(path, {method = 'GET', data, raw = false, headers = {}} = {}) {
+async function api(path, {method = 'GET', data, raw = false, text = false, headers = {}} = {}) {
  let response;
  try {
   response = await fetch(path, {method, cache:'no-store', credentials:'omit', redirect:'error', headers:{...(token ? {Authorization:`Bearer ${token}`} : {}), ...(data && !(data instanceof File) ? {'Content-Type':'application/json'} : {}), ...headers}, body:data instanceof File ? data : data === undefined ? undefined : JSON.stringify(data)});
@@ -67,7 +73,7 @@ async function api(path, {method = 'GET', data, raw = false, headers = {}} = {})
   error.status = response.status;
   throw error;
  }
- return raw ? response.blob() : response.status === 204 ? null : response.json();
+ return raw ? response.blob() : text ? response.text() : response.status === 204 ? null : response.json();
 }
 function translateShell() {
  document.documentElement.lang = locale();
@@ -78,7 +84,7 @@ function translateShell() {
  $('session').textContent = t(token ? 'signOut' : 'signIn');
  $('refresh').textContent = t('refresh');
  $('nav').setAttribute('aria-label', t('workspace'));
- $('nav').replaceChildren(...['catalog','releases','publish','reports','profile',...(me?.is_operator ? ['audit'] : [])].map(key => el('button',{type:'button','aria-current':view===key ? 'page' : false,onclick:()=>navigate(key)},t(key))));
+ $('nav').replaceChildren(...['catalog','releases','publish','reports','profile',...(me ? ['enterprise'] : []),...(me?.is_operator ? ['audit'] : [])].map(key => el('button',{type:'button','aria-current':view===key ? 'page' : false,onclick:()=>navigate(key)},t(key))));
  $('context').textContent = t(me?.is_operator ? 'operator' : 'developer');
  $('title').textContent = t(view);
 }
@@ -227,6 +233,181 @@ async function auditList(root) {
   el('p',{class:'muted'},`${t('actor')}: ${a.actor_account_id || t('localCLI')}`),el('p',{class:'row-note'},a.reason),time(a.created_at)));
  pagination(root,data.next_cursor);
 }
+let enterpriseTeam = '', lastScimToken = null, samlMetaXml = '';
+function parseCsvList(raw) {
+ return String(raw || '').split(/[\n,]/).map(s => s.trim()).filter(Boolean);
+}
+async function enterprisePanel(root) {
+ const teams = await api('/v1/teams');
+ if (!Array.isArray(teams) || !teams.length) {
+  root.append(el('div', {class:'empty'}, t('noTeams')));
+  return;
+ }
+ if (!teams.some(tm => String(tm.id) === enterpriseTeam)) {
+  enterpriseTeam = String(teams[0].id);
+  lastScimToken = null;
+  samlMetaXml = '';
+ }
+ const teamSel = el('select', {onchange: e => { enterpriseTeam = e.target.value; lastScimToken = null; samlMetaXml = ''; load(); }},
+  ...teams.map(tm => el('option', {value:String(tm.id), selected:String(tm.id)===enterpriseTeam}, `${tm.name} (${tm.role})`))
+ );
+ root.append(el('article', {class:'card'}, label('team', teamSel)));
+ const tid = encodeURIComponent(enterpriseTeam);
+ const [sso, domains, scim, policyRes, auditRes] = await Promise.all([
+  api(`/v1/teams/${tid}/sso`).catch(e => ({_err:e.message})),
+  api(`/v1/teams/${tid}/domains`).catch(() => []),
+  api(`/v1/teams/${tid}/scim-tokens`).catch(() => []),
+  api(`/v1/teams/${tid}/policy`),
+  api(`/v1/teams/${tid}/audit-logs?limit=25`).catch(() => ({entries:[]})),
+ ]);
+ const p = policyRes?.policy || {};
+
+ const ssoForm = el('form', {class:'card'},
+  el('h2', {}, t('entSso')),
+  sso._err ? el('p', {class:'muted'}, sso._err) : fields([
+   ['protocol', el('select', {name:'protocol'},
+    el('option', {value:'oidc', selected:(sso.protocol||'oidc')==='oidc'}, 'OIDC'),
+    el('option', {value:'saml', selected:sso.protocol==='saml'}, 'SAML 2.0'))],
+   ['defaultRole', el('select', {name:'default_role'},
+    ...['member','admin','security_admin','auditor'].map(r => el('option', {value:r, selected:(sso.default_role||'member')===r}, r)))],
+   ['enforced', el('input', {name:'enforced', type:'checkbox', checked:!!sso.enforced})],
+   ['entityId', el('input', {name:'entity_id', value:sso.entity_id||''})],
+   ['ssoUrl', el('input', {name:'sso_url', value:sso.sso_url||''})],
+   ['samlSpEntity', el('input', {name:'saml_sp_entity_id', value:sso.saml_sp_entity_id||''})],
+   ['samlAcs', el('input', {name:'saml_acs_url', value:sso.saml_acs_url||''})],
+   ['samlCertPem', el('textarea', {name:'saml_certificate_pem', rows:3, placeholder:'-----BEGIN CERTIFICATE-----'})],
+  ]),
+  el('div', {class:'actions'},
+   sso._err ? null : el('button', {type:'submit', class:'primary'}, t('saveSso')),
+   button(t('loadSamlMeta'), async () => {
+    samlMetaXml = await api(`/v1/sso/${tid}/saml/metadata`, {text:true});
+    load();
+   }),
+   samlMetaXml ? button(t('copyXml'), async () => {
+    await navigator.clipboard?.writeText(samlMetaXml);
+    notice(t('saved'));
+   }) : null
+  ),
+  samlMetaXml ? el('pre', {class:'mono'}, samlMetaXml) : null
+ );
+ formSubmit(ssoForm, async data => {
+  const payload = {
+   protocol: data.get('protocol') || 'oidc',
+   default_role: data.get('default_role') || 'member',
+   enforced: !!ssoForm.querySelector('[name=enforced]')?.checked,
+  };
+  for (const key of ['entity_id','sso_url','saml_sp_entity_id','saml_acs_url','saml_certificate_pem']) {
+   const v = String(data.get(key) || '').trim();
+   if (v) payload[key] = v;
+  }
+  await api(`/v1/teams/${tid}/sso`, {method:'PUT', data:payload});
+  await load(); notice(t('saved'));
+ });
+ root.append(ssoForm);
+
+ const domCard = el('article', {class:'card'}, el('h2', {}, t('domains')));
+ for (const d of (Array.isArray(domains) ? domains : [])) {
+  domCard.append(el('div', {class:'card-top'},
+   el('span', {}, `${d.domain} · ${t(d.verified ? 'verified' : 'pendingVerify')} (${d.capture_mode})`),
+   el('div', {class:'actions'},
+    !d.verified ? button(t('verifyDomain'), async () => {
+     await api(`/v1/teams/${tid}/domains/${encodeURIComponent(d.id)}/verify`, {method:'POST', data:{proof_token:d.verification_token}});
+     await load(); notice(t('saved'));
+    }) : null,
+    button(t('revoke'), async () => {
+     await api(`/v1/teams/${tid}/domains/${encodeURIComponent(d.id)}`, {method:'DELETE'});
+     await load(); notice(t('saved'));
+    })
+   )
+  ), el('p', {class:'mono'}, d.verification_token));
+ }
+ const domForm = el('form', {}, fields([
+  ['domain', el('input', {name:'domain', required:true, placeholder:'corp.example'})],
+  ['captureMode', el('select', {name:'capture_mode'},
+   ...['enforce_sso','invite','none'].map(m => el('option', {value:m}, m)))]
+ ]), el('div', {class:'actions'}, el('button', {type:'submit', class:'primary'}, t('claimDomain'))));
+ formSubmit(domForm, async data => {
+  await api(`/v1/teams/${tid}/domains`, {method:'POST', data:{domain:String(data.get('domain')||'').trim(), capture_mode:data.get('capture_mode')}});
+  await load(); notice(t('saved'));
+ });
+ domCard.append(domForm);
+ root.append(domCard);
+
+ const scimCard = el('article', {class:'card'}, el('h2', {}, t('scimTokens')));
+ if (lastScimToken) {
+  scimCard.append(el('p', {class:'muted'}, t('tokenOnceNote')), el('p', {class:'mono'}, lastScimToken.token));
+ }
+ for (const tok of (Array.isArray(scim) ? scim : [])) {
+  scimCard.append(el('div', {class:'card-top'},
+   el('span', {}, `${tok.label} · ${t(tok.revoked ? 'revoked' : 'active')}`),
+   tok.revoked ? null : el('div', {class:'actions'}, button(t('revoke'), async () => {
+    await api(`/v1/teams/${tid}/scim-tokens/${encodeURIComponent(tok.id)}`, {method:'DELETE'});
+    await load(); notice(t('saved'));
+   }))
+  ));
+ }
+ const scimForm = el('form', {}, fields([
+  ['tokenLabel', el('input', {name:'label', required:true, placeholder:'okta-prod'})]
+ ]), el('div', {class:'actions'}, el('button', {type:'submit', class:'primary'}, t('createToken'))));
+ formSubmit(scimForm, async data => {
+  lastScimToken = await api(`/v1/teams/${tid}/scim-tokens`, {method:'POST', data:{label:String(data.get('label')||'').trim()}});
+  await load(); notice(t('saved'));
+ });
+ scimCard.append(scimForm);
+ root.append(scimCard);
+
+ const polForm = el('form', {class:'card'},
+  el('h2', {}, `${t('entPolicy')} (v${policyRes?.version ?? 0})`),
+  fields([
+   ['requireSso', el('input', {name:'require_sso', type:'checkbox', checked:!!p.require_sso})],
+   ['require2fa', el('input', {name:'require_2fa', type:'checkbox', checked:!!p.require_2fa})],
+   ['cloudSync', el('input', {name:'sync_allowed', type:'checkbox', checked:p.sync_allowed !== false})],
+   ['requireE2ee', el('input', {name:'sync_require_e2ee', type:'checkbox', checked:!!p.sync_require_e2ee})],
+   ['aiAllowed', el('input', {name:'ai_allowed', type:'checkbox', checked:p.ai_allowed !== false})],
+   ['blockUnlisted', el('input', {name:'block_unlisted_extensions', type:'checkbox', checked:!!p.block_unlisted_extensions})],
+   ['retentionDays', el('input', {name:'audit_retention_days', type:'number', min:1, max:3650, value:String(p.audit_retention_days ?? 365)})],
+   ['maxStaleHours', el('input', {name:'policy_max_stale_hours', type:'number', min:1, max:720, value:String(p.policy_max_stale_hours ?? 168)})],
+   ['ipAllowlist', el('textarea', {name:'ip_allowlist', rows:2}, (p.ip_allowlist||[]).join(', '))],
+   ['allowedExts', el('textarea', {name:'allowed_extensions', rows:2}, (p.allowed_extensions||[]).join(', '))],
+   ['allowedModels', el('textarea', {name:'allowed_ai_models', rows:2}, (p.allowed_ai_models||[]).join(', '))],
+  ]),
+  el('div', {class:'actions'}, el('button', {type:'submit', class:'primary'}, t('savePolicy')))
+ );
+ formSubmit(polForm, async data => {
+  const chk = name => !!polForm.querySelector(`[name=${name}]`)?.checked;
+  const body = {
+   schema_version: 1,
+   org_id: enterpriseTeam,
+   require_sso: chk('require_sso'),
+   require_2fa: chk('require_2fa'),
+   sync_allowed: chk('sync_allowed'),
+   sync_require_e2ee: chk('sync_require_e2ee'),
+   ai_allowed: chk('ai_allowed'),
+   block_unlisted_extensions: chk('block_unlisted_extensions'),
+   audit_retention_days: Number(data.get('audit_retention_days') || 365),
+   policy_max_stale_hours: Number(data.get('policy_max_stale_hours') || 168),
+   ip_allowlist: parseCsvList(data.get('ip_allowlist')),
+   allowed_extensions: parseCsvList(data.get('allowed_extensions')),
+   allowed_ai_models: parseCsvList(data.get('allowed_ai_models')),
+  };
+  await api(`/v1/teams/${tid}/policy`, {method:'PUT', data:body});
+  await load(); notice(t('saved'));
+ });
+ root.append(polForm);
+
+ const auditCard = el('article', {class:'card'},
+  el('div', {class:'card-top'}, el('h2', {}, t('entAudit')),
+   el('div', {class:'actions'}, button(t('pruneAudit'), async () => {
+    const res = await api(`/v1/teams/${tid}/audit-logs/prune`, {method:'POST'});
+    await load(); notice(`${t('prunedCount')}: ${res?.pruned ?? 0}`);
+   }))
+  )
+ );
+ for (const ev of (auditRes?.entries || [])) {
+  auditCard.append(el('p', {class:'mono'}, `#${ev.seq} ${ev.action} · ${ev.outcome} · ${ev.actor_kind} -> ${ev.target || '-'} (${ev.created_at})`));
+ }
+ root.append(auditCard);
+}
 async function load() {
  const version=++generation, root=el('div');translateShell();$('content').setAttribute('aria-busy','true');
  $('content').replaceChildren(el('p',{class:'muted'},t('loading')));
@@ -241,6 +422,7 @@ async function load() {
   else if (view==='publish') publishForm(root);
   else if (view==='reports') await reportList(root);
   else if (view==='profile') profileForm(root);
+  else if (view==='enterprise' && me) await enterprisePanel(root);
   else if (view==='audit' && me.is_operator) await auditList(root);
   if (version===generation) $('content').replaceChildren(root);
  } catch (e) {
@@ -255,7 +437,7 @@ $('language').addEventListener('change',()=>{choice=$('language').value;try{loca
 $('refresh').onclick=()=>{notice();load();};
 $('session').onclick=async()=>{
  if (!token) { $('login-error').textContent='';$('login').showModal();return; }
- try {if(minted) await api('/v1/tokens/current',{method:'DELETE'});token='';me=null;minted=false;reportTarget=null;before=null;filter='';view='catalog';$('decision').close();load();}catch(e){notice(e.message,true);}
+ try {if(minted) await api('/v1/tokens/current',{method:'DELETE'});token='';me=null;minted=false;reportTarget=null;before=null;filter='';enterpriseTeam='';lastScimToken=null;samlMetaXml='';view='catalog';$('decision').close();load();}catch(e){notice(e.message,true);}
 };
 $('cancel-login').onclick=()=>$('login').close();
 $('login').addEventListener('close',()=>$('login-form').reset());

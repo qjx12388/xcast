@@ -628,7 +628,7 @@ pub fn enterprise_policy(team: &str, value: &Value) -> Value {
         serde_json::from_value(value["policy"].clone()).unwrap_or_default();
     let version = value["version"].as_i64().unwrap_or(0);
     let markdown = format!(
-        "## {}\n\nPolicy v{version} · Retention: {}d · Max Stale: {}h\nIP Allowlist CIDRs: {} · Allowed Extensions: {} · Allowed AI Models: {}\n\nConfigure SSO, Verified Domains, SCIM 2.0 Tokens, and JSON Policy via the server API (`/v1/teams/{team}/sso`, `/domains`, `/scim-tokens`, `/policy`).",
+        "## {}\n\nPolicy v{version} · Retention: {}d · Max Stale: {}h\nIP Allowlist CIDRs: {} · Allowed Extensions: {} · Allowed AI Models: {}\n\nUse the actions below to edit Policy rules, configure OIDC/SAML SSO, verify domains, issue SCIM 2.0 tokens, or prune audit logs.",
         crate::i18n::text("Enterprise Policy & Audit"),
         p.audit_retention_days,
         p.policy_max_stale_hours,
@@ -644,8 +644,256 @@ pub fn enterprise_policy(team: &str, value: &Value) -> Value {
         "metadata": policy_metadata(&p),
         "actions": [
             {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Refresh Policy")},
+            {"id": format!("enterprise-policy-form:{team}"), "title": crate::i18n::text("Edit Policy")},
+            {"id": format!("enterprise-sso:{team}"), "title": crate::i18n::text("SSO Settings")},
+            {"id": format!("enterprise-domains:{team}"), "title": crate::i18n::text("Verified Domains")},
+            {"id": format!("enterprise-scim:{team}"), "title": crate::i18n::text("SCIM Tokens")},
             {"id": format!("audit-logs:{team}"), "title": crate::i18n::text("Audit Log")},
+            {"id": format!("audit-prune:{team}"), "title": crate::i18n::text("Prune Expired Audit Logs")},
             {"id": "back-teams", "title": crate::i18n::text("Back to Teams")}
+        ]
+    })
+}
+
+pub fn enterprise_policy_form(team: &str, value: &Value) -> Value {
+    let p: xcast_core::enterprise_policy::EnterprisePolicy =
+        serde_json::from_value(value["policy"].clone()).unwrap_or_default();
+    let bool_field = |id: &str, title: &str, on: bool| {
+        json!({
+            "id": id,
+            "kind": "dropdown",
+            "title": crate::i18n::text(title),
+            "value": if on { "true" } else { "false" },
+            "options": [
+                {"value": "true", "title": crate::i18n::text("Enabled")},
+                {"value": "false", "title": crate::i18n::text("Disabled")}
+            ]
+        })
+    };
+    json!({
+        "kind": "form",
+        "xcastSaas": "enterprise-policy-form",
+        "xcastTeam": team,
+        "fields": [
+            bool_field("require_sso", "Require SSO", p.require_sso),
+            bool_field("require_2fa", "Require 2FA", p.require_2fa),
+            bool_field("sync_allowed", "Cloud Sync", p.sync_allowed),
+            bool_field("sync_require_e2ee", "Require E2EE", p.sync_require_e2ee),
+            bool_field("ai_allowed", "AI Allowed", p.ai_allowed),
+            bool_field("block_unlisted_extensions", "Block Unlisted Extensions", p.block_unlisted_extensions),
+            {"id": "audit_retention_days", "kind": "textfield", "title": crate::i18n::text("Audit Retention Days"), "value": p.audit_retention_days.to_string()},
+            {"id": "policy_max_stale_hours", "kind": "textfield", "title": crate::i18n::text("Max Policy Stale Hours"), "value": p.policy_max_stale_hours.to_string()},
+            {"id": "ip_allowlist", "kind": "textfield", "title": crate::i18n::text("IP Allowlist CIDRs (comma-separated)"), "value": p.ip_allowlist.join(", ")},
+            {"id": "allowed_extensions", "kind": "textfield", "title": crate::i18n::text("Allowed Extensions (comma-separated)"), "value": p.allowed_extensions.join(", ")},
+            {"id": "allowed_ai_models", "kind": "textfield", "title": crate::i18n::text("Allowed AI Models (comma-separated)"), "value": p.allowed_ai_models.join(", ")}
+        ],
+        "actions": [
+            {"id": format!("save-policy:{team}"), "title": crate::i18n::text("Save Policy")},
+            {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Back to Policy")}
+        ]
+    })
+}
+
+pub fn enterprise_sso(team: &str, value: &Value) -> Value {
+    let configured = value["configured"].as_bool().unwrap_or(false);
+    let protocol = value["protocol"].as_str().unwrap_or("none");
+    let entity_id = value["entity_id"].as_str().unwrap_or("—");
+    let sso_url = value["sso_url"].as_str().unwrap_or("—");
+    let sp_entity = value["saml_sp_entity_id"].as_str().unwrap_or("Auto (server origin)");
+    let acs_url = value["saml_acs_url"].as_str().unwrap_or("Auto (/v1/sso/{team}/acs)");
+    let markdown = if !configured {
+        format!("## {}\n\nSSO is not configured for this team.", crate::i18n::text("Organization SSO"))
+    } else {
+        format!(
+            "## {}\n\nProtocol: `{}` · Enforced: {}\nEntity ID / Issuer: `{}`\nSSO URL: `{}`\nSAML XML: {} · SP Entity ID: `{}` · ACS URL: `{}`",
+            crate::i18n::text("Organization SSO"),
+            protocol,
+            policy_flag(value["enforced"].as_bool().unwrap_or(false)),
+            entity_id,
+            sso_url,
+            policy_flag(value["saml_xml_configured"].as_bool().unwrap_or(false)),
+            sp_entity,
+            acs_url,
+        )
+    };
+    json!({
+        "kind": "detail",
+        "xcastSaas": "enterprise-sso",
+        "xcastTeam": team,
+        "markdown": markdown,
+        "actions": [
+            {"id": format!("enterprise-sso-form:{team}"), "title": crate::i18n::text("Configure SSO")},
+            {"id": format!("enterprise-saml-metadata:{team}"), "title": crate::i18n::text("View SAML SP Metadata")},
+            {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Back to Policy")}
+        ]
+    })
+}
+
+pub fn enterprise_sso_form(team: &str, value: &Value) -> Value {
+    let s = |k: &str| value[k].as_str().unwrap_or("").to_owned();
+    let enforced = if value["enforced"].as_bool().unwrap_or(false) { "true" } else { "false" };
+    let proto = value["protocol"].as_str().unwrap_or("oidc");
+    let role = value["default_role"].as_str().unwrap_or("member");
+    json!({
+        "kind": "form",
+        "xcastSaas": "enterprise-sso-form",
+        "xcastTeam": team,
+        "fields": [
+            {"id": "protocol", "kind": "dropdown", "title": crate::i18n::text("SSO Protocol"), "value": proto, "options": [{"value":"oidc","title":"OIDC"},{"value":"saml","title":"SAML 2.0"}]},
+            {"id": "entity_id", "kind": "textfield", "title": crate::i18n::text("IdP Entity ID"), "value": s("entity_id")},
+            {"id": "sso_url", "kind": "textfield", "title": crate::i18n::text("IdP SSO URL"), "value": s("sso_url")},
+            {"id": "default_role", "kind": "dropdown", "title": crate::i18n::text("Default Role"), "value": role, "options": [{"value":"member","title":"member"},{"value":"admin","title":"admin"},{"value":"security_admin","title":"security_admin"},{"value":"auditor","title":"auditor"}]},
+            {"id": "enforced", "kind": "dropdown", "title": crate::i18n::text("Enforce SSO"), "value": enforced, "options": [{"value":"false","title":crate::i18n::text("Disabled")},{"value":"true","title":crate::i18n::text("Enabled")}]},
+            {"id": "oidc_issuer", "kind": "textfield", "title": crate::i18n::text("OIDC Issuer"), "value": s("oidc_issuer")},
+            {"id": "oidc_client_id", "kind": "textfield", "title": crate::i18n::text("OIDC Client ID"), "value": s("oidc_client_id")},
+            {"id": "oidc_client_secret", "kind": "password", "title": crate::i18n::text("OIDC Client Secret (optional)"), "value": ""},
+            {"id": "oidc_authorization_endpoint", "kind": "textfield", "title": crate::i18n::text("OIDC Authorization Endpoint"), "value": s("oidc_authorization_endpoint")},
+            {"id": "oidc_token_endpoint", "kind": "textfield", "title": crate::i18n::text("OIDC Token Endpoint"), "value": s("oidc_token_endpoint")},
+            {"id": "oidc_jwks_uri", "kind": "textfield", "title": crate::i18n::text("OIDC JWKS URI"), "value": s("oidc_jwks_uri")},
+            {"id": "oidc_redirect_uri", "kind": "textfield", "title": crate::i18n::text("OIDC Redirect URI"), "value": s("oidc_redirect_uri")},
+            {"id": "saml_sp_entity_id", "kind": "textfield", "title": crate::i18n::text("SAML SP Entity ID"), "value": s("saml_sp_entity_id")},
+            {"id": "saml_acs_url", "kind": "textfield", "title": crate::i18n::text("SAML ACS URL"), "value": s("saml_acs_url")},
+            {"id": "saml_certificate_pem", "kind": "textarea", "title": crate::i18n::text("SAML Signing Certificate PEM"), "value": ""}
+        ],
+        "actions": [
+            {"id": format!("save-sso:{team}"), "title": crate::i18n::text("Save SSO Configuration")},
+            {"id": format!("enterprise-sso:{team}"), "title": crate::i18n::text("Cancel")}
+        ]
+    })
+}
+
+pub fn enterprise_saml_metadata(team: &str, xml: &str) -> Value {
+    json!({
+        "kind": "detail",
+        "xcastSaas": "enterprise-saml-metadata",
+        "xcastTeam": team,
+        "markdown": format!("## {}\n\n```xml\n{xml}\n```", crate::i18n::text("SAML SP Metadata XML")),
+        "actions": [
+            {"id": format!("enterprise-sso:{team}"), "title": crate::i18n::text("Back to SSO")}
+        ]
+    })
+}
+
+pub fn enterprise_domains(team: &str, value: &Value) -> Value {
+    let items = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|d| {
+            let id = d["id"].as_str().unwrap_or("");
+            let domain = d["domain"].as_str().unwrap_or("");
+            let vtok = d["verification_token"].as_str().unwrap_or("");
+            let verified = d["verified"].as_bool().unwrap_or(false);
+            let mode = d["capture_mode"].as_str().unwrap_or("none");
+            let mut actions = Vec::new();
+            if !verified {
+                actions.push(json!({"id": format!("verify-domain:{team}:{id}:{vtok}"), "title": crate::i18n::text("Verify Domain")}));
+            }
+            actions.push(json!({"id": format!("remove-domain:{team}:{id}"), "title": crate::i18n::text("Remove Domain")}));
+            actions.push(json!({"id": format!("domain-add-form:{team}"), "title": crate::i18n::text("Claim Domain")}));
+            json!({
+                "title": format!("{domain} · {}", if verified { crate::i18n::text("Verified") } else { crate::i18n::text("Pending Verification") }),
+                "subtitle": format!("capture={mode}"),
+                "detail": vtok,
+                "actions": actions
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "kind": "list",
+        "xcastSaas": "enterprise-domains",
+        "xcastTeam": team,
+        "items": items,
+        "empty": crate::i18n::text("No domains claimed"),
+        "actions": [
+            {"id": format!("domain-add-form:{team}"), "title": crate::i18n::text("Claim Domain")},
+            {"id": format!("enterprise-domains:{team}"), "title": crate::i18n::text("Refresh Domains")},
+            {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Back to Policy")}
+        ]
+    })
+}
+
+pub fn enterprise_domain_add_form(team: &str) -> Value {
+    json!({
+        "kind": "form",
+        "xcastSaas": "enterprise-domain-add",
+        "xcastTeam": team,
+        "fields": [
+            {"id": "domain", "kind": "textfield", "title": crate::i18n::text("Organization Domain"), "value": "", "placeholder": "corp.example"},
+            {"id": "capture_mode", "kind": "dropdown", "title": crate::i18n::text("Domain Capture Mode"), "value": "enforce_sso", "options": [{"value":"none","title":"none"},{"value":"invite","title":"invite"},{"value":"enforce_sso","title":"enforce_sso"}]}
+        ],
+        "actions": [
+            {"id": format!("domain-add:{team}"), "title": crate::i18n::text("Claim Domain")},
+            {"id": format!("enterprise-domains:{team}"), "title": crate::i18n::text("Cancel")}
+        ]
+    })
+}
+
+pub fn enterprise_scim_tokens(team: &str, value: &Value) -> Value {
+    let items = value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|tok| {
+            let id = tok["id"].as_str().unwrap_or("");
+            let label = tok["label"].as_str().unwrap_or("");
+            let revoked = tok["revoked"].as_bool().unwrap_or(false);
+            let created = tok["created_at"].as_str().unwrap_or("");
+            let mut actions = Vec::new();
+            if !revoked {
+                actions.push(json!({"id": format!("revoke-scim:{team}:{id}"), "title": crate::i18n::text("Revoke SCIM Token")}));
+            }
+            actions.push(json!({"id": format!("scim-create-form:{team}"), "title": crate::i18n::text("Create SCIM Token")}));
+            json!({
+                "title": format!("{label} · {}", if revoked { crate::i18n::text("Revoked") } else { crate::i18n::text("Active") }),
+                "subtitle": id,
+                "detail": created,
+                "actions": actions
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "kind": "list",
+        "xcastSaas": "enterprise-scim",
+        "xcastTeam": team,
+        "items": items,
+        "empty": crate::i18n::text("No SCIM tokens created"),
+        "actions": [
+            {"id": format!("scim-create-form:{team}"), "title": crate::i18n::text("Create SCIM Token")},
+            {"id": format!("enterprise-scim:{team}"), "title": crate::i18n::text("Refresh SCIM Tokens")},
+            {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Back to Policy")}
+        ]
+    })
+}
+
+pub fn enterprise_scim_create_form(team: &str) -> Value {
+    json!({
+        "kind": "form",
+        "xcastSaas": "enterprise-scim-create",
+        "xcastTeam": team,
+        "fields": [
+            {"id": "label", "kind": "textfield", "title": crate::i18n::text("SCIM Token Label"), "value": "", "placeholder": "okta-prod"}
+        ],
+        "actions": [
+            {"id": format!("scim-create:{team}"), "title": crate::i18n::text("Create SCIM Token")},
+            {"id": format!("enterprise-scim:{team}"), "title": crate::i18n::text("Cancel")}
+        ]
+    })
+}
+
+pub fn enterprise_scim_created(team: &str, value: &Value) -> Value {
+    let label = value["label"].as_str().unwrap_or("");
+    let tok = value["token"].as_str().unwrap_or("");
+    json!({
+        "kind": "detail",
+        "xcastSaas": "enterprise-scim-created",
+        "xcastTeam": team,
+        "markdown": format!(
+            "## {}\n\nLabel: `{label}`\n\nCopy this one-time SCIM bearer token now; it will not be displayed again:\n\n`{tok}`",
+            crate::i18n::text("SCIM Token Created")
+        ),
+        "actions": [
+            {"id": format!("enterprise-scim:{team}"), "title": crate::i18n::text("Back to SCIM Tokens")}
         ]
     })
 }
@@ -669,6 +917,7 @@ pub fn audit_logs(team: &str, value: &Value) -> Value {
                 "detail": format!("{created} · sha256:{short_hash}"),
                 "actions": [
                     {"id": format!("audit-logs:{team}"), "title": crate::i18n::text("Refresh Audit Log")},
+                    {"id": format!("audit-prune:{team}"), "title": crate::i18n::text("Prune Expired Audit Logs")},
                     {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Enterprise Policy & Audit")},
                     {"id": "back-teams", "title": crate::i18n::text("Back to Teams")}
                 ]
@@ -683,6 +932,7 @@ pub fn audit_logs(team: &str, value: &Value) -> Value {
         "empty": crate::i18n::text("No audit events recorded"),
         "actions": [
             {"id": format!("audit-logs:{team}"), "title": crate::i18n::text("Refresh Audit Log")},
+            {"id": format!("audit-prune:{team}"), "title": crate::i18n::text("Prune Expired Audit Logs")},
             {"id": format!("enterprise-policy:{team}"), "title": crate::i18n::text("Enterprise Policy & Audit")},
             {"id": "back-teams", "title": crate::i18n::text("Back to Teams")}
         ]
@@ -1012,5 +1262,23 @@ mod tests {
         let managed = local_managed_policy(Some(&env));
         assert_eq!(managed["metadata"][0]["text"], "MDM Profile");
         assert_eq!(managed["metadata"][4]["text"], "Enabled");
+
+        let pform = enterprise_policy_form("t1", &json!({"policy":{"require_sso":true,"ip_allowlist":["10.0.0.0/8"]}}));
+        assert_eq!(pform["xcastSaas"], "enterprise-policy-form");
+        assert_eq!(pform["actions"][0]["id"], "save-policy:t1");
+
+        let sso_view = enterprise_sso("t1", &json!({"configured":true,"protocol":"saml","entity_id":"idp","sso_url":"https://idp/sso","enforced":true,"saml_xml_configured":true}));
+        assert_eq!(sso_view["actions"][1]["id"], "enterprise-saml-metadata:t1");
+        let sso_form = enterprise_sso_form("t1", &json!({"protocol":"oidc","entity_id":"e"}));
+        assert_eq!(sso_form["actions"][0]["id"], "save-sso:t1");
+        let meta = enterprise_saml_metadata("t1", "<md:EntityDescriptor/>");
+        assert!(meta["markdown"].as_str().unwrap().contains("EntityDescriptor"));
+
+        let doms = enterprise_domains("t1", &json!([{"id":"d1","domain":"corp.example","verification_token":"tok1","verified":false,"capture_mode":"enforce_sso"}]));
+        assert_eq!(doms["items"][0]["actions"][0]["id"], "verify-domain:t1:d1:tok1");
+        let scim = enterprise_scim_tokens("t1", &json!([{"id":"s1","label":"okta","revoked":false,"created_at":"now"}]));
+        assert_eq!(scim["items"][0]["actions"][0]["id"], "revoke-scim:t1:s1");
+        let created_scim = enterprise_scim_created("t1", &json!({"label":"okta","token":"raw-once"}));
+        assert!(created_scim["markdown"].as_str().unwrap().contains("raw-once"));
     }
 }

@@ -87,6 +87,68 @@ pub struct AuditLogEntry {
     pub created_at: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct TeamSsoConfig {
+    #[serde(default)]
+    pub configured: bool,
+    pub protocol: Option<String>,
+    pub entity_id: Option<String>,
+    pub sso_url: Option<String>,
+    pub certificate_sha256: Option<String>,
+    pub enforced: Option<bool>,
+    pub default_role: Option<String>,
+    pub oidc_issuer: Option<String>,
+    pub oidc_client_id: Option<String>,
+    pub oidc_has_client_secret: Option<bool>,
+    pub oidc_authorization_endpoint: Option<String>,
+    pub oidc_token_endpoint: Option<String>,
+    pub oidc_jwks_uri: Option<String>,
+    pub oidc_redirect_uri: Option<String>,
+    pub saml_xml_configured: Option<bool>,
+    pub saml_sp_entity_id: Option<String>,
+    pub saml_acs_url: Option<String>,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TeamDomainInfo {
+    pub id: String,
+    pub domain: String,
+    pub verification_token: String,
+    pub verified: bool,
+    pub capture_mode: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ScimTokenInfo {
+    pub id: String,
+    pub label: String,
+    pub revoked: bool,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CreatedScimToken {
+    pub id: String,
+    pub label: String,
+    pub token: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TeamPolicyEnvelope {
+    pub team_id: String,
+    pub version: i64,
+    pub updated_at: Option<String>,
+    pub policy: crate::enterprise_policy::EnterprisePolicy,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuditPruneResult {
+    pub team_id: String,
+    pub retention_days: i64,
+    pub pruned: u64,
+}
+
 #[derive(Deserialize)]
 struct EncryptionConfig {
     key_id: Option<String>,
@@ -1539,19 +1601,25 @@ pub fn totp_disable(base: &Url, token: &str, code: &str) -> Result<()> {
     Ok(())
 }
 
+fn parse_team_uuid(team: &str) -> Result<String> {
+    Ok(Uuid::parse_str(team.trim())
+        .context("invalid team UUID")?
+        .to_string())
+}
+
 pub fn list_audit_logs(
     base: &Url,
     token: &str,
     team: &str,
     limit: usize,
 ) -> Result<Vec<AuditLogEntry>> {
-    let team_id = Uuid::parse_str(team.trim()).context("invalid team UUID")?;
+    let team_id = parse_team_uuid(team)?;
     let clamped = limit.clamp(1, 500);
     let val = send_json_request(
         base,
         token,
         Method::GET,
-        &["v1", "teams", &team_id.to_string(), "audit-logs"],
+        &["v1", "teams", &team_id, "audit-logs"],
         &[("limit", clamped.to_string())],
         None,
     )?;
@@ -1560,6 +1628,199 @@ pub fn list_audit_logs(
         .cloned()
         .context("audit log response missing entries")?;
     Ok(serde_json::from_value(entries)?)
+}
+
+pub fn get_team_sso(base: &Url, token: &str, team: &str) -> Result<TeamSsoConfig> {
+    let team_id = parse_team_uuid(team)?;
+    let val = send_json_request(base, token, Method::GET, &["v1", "teams", &team_id, "sso"], &[], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn configure_team_sso(base: &Url, token: &str, team: &str, config: &Value) -> Result<()> {
+    let team_id = parse_team_uuid(team)?;
+    send_json_request(
+        base,
+        token,
+        Method::PUT,
+        &["v1", "teams", &team_id, "sso"],
+        &[],
+        Some(config),
+    )?;
+    Ok(())
+}
+
+pub fn get_saml_metadata(base: &Url, team: &str) -> Result<String> {
+    let team_id = parse_team_uuid(team)?;
+    let resp = http_client(30)?
+        .get(endpoint(base, &["v1", "sso", &team_id, "saml", "metadata"])?)
+        .send()?;
+    let status = resp.status();
+    let bytes = resp.bytes()?;
+    if !status.is_success() {
+        let detail = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned))
+            .unwrap_or_else(|| format!("HTTP {}", status.as_u16()));
+        bail!("{detail}");
+    }
+    String::from_utf8(bytes.to_vec()).context("SAML metadata is not valid UTF-8")
+}
+
+pub fn list_domains(base: &Url, token: &str, team: &str) -> Result<Vec<TeamDomainInfo>> {
+    let team_id = parse_team_uuid(team)?;
+    let val = send_json_request(base, token, Method::GET, &["v1", "teams", &team_id, "domains"], &[], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn add_domain(
+    base: &Url,
+    token: &str,
+    team: &str,
+    domain: &str,
+    capture_mode: &str,
+) -> Result<TeamDomainInfo> {
+    let team_id = parse_team_uuid(team)?;
+    let clean = domain.trim().to_ascii_lowercase();
+    ensure!(
+        !clean.is_empty() && clean.contains('.') && !clean.chars().any(char::is_whitespace),
+        "invalid domain name"
+    );
+    ensure!(
+        matches!(capture_mode, "none" | "invite" | "enforce_sso"),
+        "capture_mode must be none, invite, or enforce_sso"
+    );
+    let val = send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "domains"],
+        &[],
+        Some(&json!({ "domain": clean, "capture_mode": capture_mode })),
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn verify_domain(
+    base: &Url,
+    token: &str,
+    team: &str,
+    domain_id: &str,
+    proof_token: Option<&str>,
+) -> Result<()> {
+    let team_id = parse_team_uuid(team)?;
+    let dom_id = parse_team_uuid(domain_id)?;
+    let body = proof_token
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|tok| json!({ "proof_token": tok }));
+    send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "domains", &dom_id, "verify"],
+        &[],
+        body.as_ref(),
+    )?;
+    Ok(())
+}
+
+pub fn remove_domain(base: &Url, token: &str, team: &str, domain_id: &str) -> Result<()> {
+    let team_id = parse_team_uuid(team)?;
+    let dom_id = parse_team_uuid(domain_id)?;
+    send_json_request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "teams", &team_id, "domains", &dom_id],
+        &[],
+        None,
+    )?;
+    Ok(())
+}
+
+pub fn list_scim_tokens(base: &Url, token: &str, team: &str) -> Result<Vec<ScimTokenInfo>> {
+    let team_id = parse_team_uuid(team)?;
+    let val = send_json_request(
+        base,
+        token,
+        Method::GET,
+        &["v1", "teams", &team_id, "scim-tokens"],
+        &[],
+        None,
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn create_scim_token(
+    base: &Url,
+    token: &str,
+    team: &str,
+    label: &str,
+) -> Result<CreatedScimToken> {
+    let team_id = parse_team_uuid(team)?;
+    let clean = validate_device_name_input(label)?;
+    let val = send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "scim-tokens"],
+        &[],
+        Some(&json!({ "label": clean })),
+    )?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn revoke_scim_token(base: &Url, token: &str, team: &str, token_id: &str) -> Result<()> {
+    let team_id = parse_team_uuid(team)?;
+    let tok_id = parse_team_uuid(token_id)?;
+    send_json_request(
+        base,
+        token,
+        Method::DELETE,
+        &["v1", "teams", &team_id, "scim-tokens", &tok_id],
+        &[],
+        None,
+    )?;
+    Ok(())
+}
+
+pub fn get_team_policy(base: &Url, token: &str, team: &str) -> Result<TeamPolicyEnvelope> {
+    let team_id = parse_team_uuid(team)?;
+    let val = send_json_request(base, token, Method::GET, &["v1", "teams", &team_id, "policy"], &[], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn put_team_policy(
+    base: &Url,
+    token: &str,
+    team: &str,
+    policy: &crate::enterprise_policy::EnterprisePolicy,
+) -> Result<TeamPolicyEnvelope> {
+    let team_id = parse_team_uuid(team)?;
+    policy.validate()?;
+    let val = serde_json::to_value(policy)?;
+    let resp = send_json_request(
+        base,
+        token,
+        Method::PUT,
+        &["v1", "teams", &team_id, "policy"],
+        &[],
+        Some(&val),
+    )?;
+    Ok(serde_json::from_value(resp)?)
+}
+
+pub fn prune_audit_logs(base: &Url, token: &str, team: &str) -> Result<AuditPruneResult> {
+    let team_id = parse_team_uuid(team)?;
+    let resp = send_json_request(
+        base,
+        token,
+        Method::POST,
+        &["v1", "teams", &team_id, "audit-logs", "prune"],
+        &[],
+        None,
+    )?;
+    Ok(serde_json::from_value(resp)?)
 }
 
 type DecodedChanges = Vec<(String, Option<Value>, i64)>;
@@ -2736,5 +2997,201 @@ mod tests {
             .get(format!("{base}__shutdown"))
             .send();
         server.join().unwrap();
+    }
+
+    #[test]
+    fn enterprise_admin_endpoints_roundtrip_over_http() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let team_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        let dom_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+        let tok_id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+        let handle = std::thread::spawn(move || {
+            for idx in 0..13 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                let parts: Vec<&str> = first.split_whitespace().collect();
+                let (method, path) = (parts[0], parts[1]);
+                let send = |s: &mut std::net::TcpStream, status: &str, ct: &str, body: &str| {
+                    write!(
+                        s,
+                        "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                };
+                match (idx, method, path) {
+                    (0, "GET", p) if p == format!("/v1/teams/{team_id}/sso") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({
+                            "configured": true,
+                            "protocol": "saml",
+                            "entity_id": "https://idp.example/saml",
+                            "sso_url": "https://idp.example/sso",
+                            "certificate_sha256": "deadbeef",
+                            "enforced": true,
+                            "default_role": "member",
+                            "saml_xml_configured": true,
+                            "saml_sp_entity_id": "https://sp.example",
+                            "saml_acs_url": "https://sp.example/acs"
+                        })
+                        .to_string(),
+                    ),
+                    (1, "PUT", p) if p == format!("/v1/teams/{team_id}/sso") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["protocol"], "saml");
+                        send(&mut stream, "204 No Content", "text/plain", "");
+                    }
+                    (2, "GET", p) if p == format!("/v1/sso/{team_id}/saml/metadata") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/samlmetadata+xml",
+                        "<md:EntityDescriptor entityID=\"https://sp.example\"/>",
+                    ),
+                    (3, "GET", p) if p == format!("/v1/teams/{team_id}/domains") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!([{
+                            "id": dom_id,
+                            "domain": "corp.example",
+                            "verification_token": "xcast-domain-verify=abc",
+                            "verified": false,
+                            "capture_mode": "enforce_sso"
+                        }])
+                        .to_string(),
+                    ),
+                    (4, "POST", p) if p == format!("/v1/teams/{team_id}/domains") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["domain"], "acme.example");
+                        assert_eq!(b["capture_mode"], "enforce_sso");
+                        send(
+                            &mut stream,
+                            "201 Created",
+                            "application/json",
+                            &json!({
+                                "id": dom_id,
+                                "domain": "acme.example",
+                                "verification_token": "xcast-domain-verify=xyz",
+                                "verified": false,
+                                "capture_mode": "enforce_sso"
+                            })
+                            .to_string(),
+                        );
+                    }
+                    (5, "POST", p) if p == format!("/v1/teams/{team_id}/domains/{dom_id}/verify") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["proof_token"], "xcast-domain-verify=xyz");
+                        send(&mut stream, "204 No Content", "text/plain", "");
+                    }
+                    (6, "DELETE", p) if p == format!("/v1/teams/{team_id}/domains/{dom_id}") => {
+                        send(&mut stream, "204 No Content", "text/plain", "");
+                    }
+                    (7, "GET", p) if p == format!("/v1/teams/{team_id}/scim-tokens") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!([{
+                            "id": tok_id,
+                            "label": "okta",
+                            "revoked": false,
+                            "created_at": "2026-12-03T18:00:00Z"
+                        }])
+                        .to_string(),
+                    ),
+                    (8, "POST", p) if p == format!("/v1/teams/{team_id}/scim-tokens") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["label"], "entra");
+                        send(
+                            &mut stream,
+                            "201 Created",
+                            "application/json",
+                            &json!({ "id": tok_id, "label": "entra", "token": "scim-secret-once" }).to_string(),
+                        );
+                    }
+                    (9, "DELETE", p) if p == format!("/v1/teams/{team_id}/scim-tokens/{tok_id}") => {
+                        send(&mut stream, "204 No Content", "text/plain", "");
+                    }
+                    (10, "GET", p) if p == format!("/v1/teams/{team_id}/policy") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({
+                            "team_id": team_id,
+                            "version": 2,
+                            "updated_at": null,
+                            "policy": { "schema_version": 1, "org_id": team_id, "require_sso": true }
+                        })
+                        .to_string(),
+                    ),
+                    (11, "PUT", p) if p == format!("/v1/teams/{team_id}/policy") => {
+                        let b: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(b["require_2fa"], true);
+                        send(
+                            &mut stream,
+                            "200 OK",
+                            "application/json",
+                            &json!({
+                                "team_id": team_id,
+                                "version": 3,
+                                "updated_at": null,
+                                "policy": b
+                            })
+                            .to_string(),
+                        );
+                    }
+                    (12, "POST", p) if p == format!("/v1/teams/{team_id}/audit-logs/prune") => send(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &json!({ "team_id": team_id, "retention_days": 365, "pruned": 4 }).to_string(),
+                    ),
+                    other => panic!("unexpected enterprise admin mock request: {other:?}"),
+                }
+            }
+        });
+
+        let sso = get_team_sso(&base, "tok", team_id).unwrap();
+        assert!(sso.configured && sso.saml_xml_configured == Some(true));
+        configure_team_sso(&base, "tok", team_id, &json!({"protocol": "saml"})).unwrap();
+        assert!(get_saml_metadata(&base, team_id).unwrap().contains("EntityDescriptor"));
+        let domains = list_domains(&base, "tok", team_id).unwrap();
+        assert_eq!(domains[0].domain, "corp.example");
+        let added = add_domain(&base, "tok", team_id, "Acme.Example", "enforce_sso").unwrap();
+        assert_eq!(added.domain, "acme.example");
+        verify_domain(&base, "tok", team_id, dom_id, Some(&added.verification_token)).unwrap();
+        remove_domain(&base, "tok", team_id, dom_id).unwrap();
+        let scim = list_scim_tokens(&base, "tok", team_id).unwrap();
+        assert_eq!(scim[0].label, "okta");
+        let created = create_scim_token(&base, "tok", team_id, "entra").unwrap();
+        assert_eq!(created.token, "scim-secret-once");
+        revoke_scim_token(&base, "tok", team_id, tok_id).unwrap();
+        let mut env = get_team_policy(&base, "tok", team_id).unwrap();
+        assert!(env.policy.require_sso && env.version == 2);
+        env.policy.require_2fa = true;
+        let updated = put_team_policy(&base, "tok", team_id, &env.policy).unwrap();
+        assert_eq!(updated.version, 3);
+        let pruned = prune_audit_logs(&base, "tok", team_id).unwrap();
+        assert_eq!(pruned.pruned, 4);
+        handle.join().unwrap();
     }
 }

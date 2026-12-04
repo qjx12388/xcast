@@ -97,6 +97,18 @@ pub(crate) enum PanelAction {
     CloudTeamRemoveAsset,
     CloudAuditRefresh,
     CloudAuditCycleTeam,
+    CloudEnterpriseRefresh,
+    CloudEnterpriseCycleTeam,
+    CloudEnterpriseCopySamlMetadata,
+    CloudEnterpriseDomainAdd,
+    CloudEnterpriseDomainVerify,
+    CloudEnterpriseDomainRemove,
+    CloudEnterpriseScimCreate,
+    CloudEnterpriseScimRevoke,
+    CloudEnterpriseToggleRequireSso,
+    CloudEnterpriseToggleRequire2fa,
+    CloudEnterpriseToggleRequireE2ee,
+    CloudEnterpriseAuditPrune,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -636,6 +648,85 @@ pub(crate) fn cloud_audit_actions() -> Vec<ActionItem> {
     ]
 }
 
+pub(crate) fn cloud_enterprise_actions(selected_id: Option<&str>) -> Vec<ActionItem> {
+    let section = "Enterprise Admin";
+    let mut items = vec![
+        item(PanelAction::CloudEnterpriseRefresh, "Refresh Enterprise State", section, ""),
+        item(PanelAction::CloudEnterpriseCycleTeam, "Switch Active Team", section, ""),
+        item(
+            PanelAction::CloudEnterpriseCopySamlMetadata,
+            "Copy SAML SP Metadata XML",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudEnterpriseDomainAdd,
+            "Claim Domain from Query Box",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudEnterpriseScimCreate,
+            "Create SCIM Token from Query Box",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudEnterpriseToggleRequireSso,
+            "Toggle Require SSO",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudEnterpriseToggleRequire2fa,
+            "Toggle Require 2FA",
+            section,
+            "",
+        ),
+        item(
+            PanelAction::CloudEnterpriseToggleRequireE2ee,
+            "Toggle Require E2EE",
+            section,
+            "",
+        ),
+        destructive_item(
+            PanelAction::CloudEnterpriseAuditPrune,
+            "Prune Expired Audit Logs",
+            section,
+            "",
+        ),
+    ];
+    if selected_id.is_some_and(|id| id.starts_with("ent:domain:")) {
+        items.push(item(
+            PanelAction::CloudEnterpriseDomainVerify,
+            "Verify Selected Domain",
+            section,
+            "",
+        ));
+        items.push(destructive_item(
+            PanelAction::CloudEnterpriseDomainRemove,
+            "Remove Selected Domain",
+            section,
+            "",
+        ));
+    }
+    if selected_id.is_some_and(|id| id.starts_with("ent:scim:")) {
+        items.push(destructive_item(
+            PanelAction::CloudEnterpriseScimRevoke,
+            "Revoke Selected SCIM Token",
+            section,
+            "",
+        ));
+    }
+    items.push(item(
+        PanelAction::SyncCloudAccount,
+        "Cloud Account & Sync…",
+        "Cloud Sync",
+        "",
+    ));
+    items
+}
+
 pub(crate) fn dictation_actions() -> Vec<ActionItem> {
     let section = "Dictation";
     vec![
@@ -1095,5 +1186,10 @@ mod tests {
         let audit = cloud_audit_actions();
         assert!(audit.iter().any(|i| i.action == PanelAction::CloudAuditRefresh));
         assert!(audit.iter().any(|i| i.action == PanelAction::CloudAuditCycleTeam));
+
+        let ent = cloud_enterprise_actions(Some("ent:domain:d1"));
+        assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseDomainVerify));
+        assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseDomainRemove && i.destructive));
+        assert!(ent.iter().any(|i| i.action == PanelAction::CloudEnterpriseAuditPrune && i.destructive));
     }
 }
