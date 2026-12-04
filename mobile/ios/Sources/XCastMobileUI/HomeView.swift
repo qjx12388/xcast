@@ -9,6 +9,8 @@ public final class XCastMobileHomeViewModel: ObservableObject {
     @Published public var homeConfig: MobileHomeConfig = MobileHomeConfig()
     @Published public var remoteMCPs: [MobileRemoteMcpConfig] = []
     @Published public var aiChats: [MobileAIChatSummary] = []
+    @Published public var aiConversations: [MobileAIConversation] = []
+    @Published public var selectedAIConversationID: String?
     @Published public var aiAgents: [MobileAIAgentSummary] = []
     @Published public var aiProjects: [MobileAIProjectSummary] = []
     @Published public var aiCommands: [MobileAICommandSummary] = []
@@ -19,14 +21,25 @@ public final class XCastMobileHomeViewModel: ObservableObject {
 
     public let capabilities = MobileCapabilityReport()
     public let syncClient: XCastSyncClient
-    private let aiClient = XCastMobileAIClient()
-    private let mcpClient = XCastRemoteMCPClient()
+    private let aiClient: XCastMobileAIClient
+    private let mcpClient: XCastRemoteMCPClient
     private let store: XCastMobileStore
     private var activeHandoffStatus: String?
     private var preserveHandoffOnEmptyQuery = false
 
-    public init(store: XCastMobileStore) {
+    public var selectedAIConversation: MobileAIConversation? {
+        guard let id = selectedAIConversationID else { return nil }
+        return aiConversations.first(where: { $0.id == id })
+    }
+
+    public init(
+        store: XCastMobileStore,
+        aiClient: XCastMobileAIClient = XCastMobileAIClient(),
+        mcpClient: XCastRemoteMCPClient = XCastRemoteMCPClient()
+    ) {
         self.store = store
+        self.aiClient = aiClient
+        self.mcpClient = mcpClient
         self.syncClient = XCastSyncClient(store: store, baseDirectory: store.baseDirectory)
         reload()
     }
@@ -40,6 +53,13 @@ public final class XCastMobileHomeViewModel: ObservableObject {
             homeConfig = state.homeConfig
             remoteMCPs = state.remoteMCPs
             aiChats = state.aiChats
+            aiConversations = try store.loadAIConversations()
+            if let current = selectedAIConversationID,
+               !aiConversations.contains(where: { $0.id == current }) {
+                selectedAIConversationID = aiConversations.first?.id
+            } else if selectedAIConversationID == nil {
+                selectedAIConversationID = aiConversations.first?.id
+            }
             aiAgents = state.aiAgents
             aiProjects = state.aiProjects
             aiCommands = state.aiCommands
@@ -50,6 +70,55 @@ public final class XCastMobileHomeViewModel: ObservableObject {
         }
     }
 
+    @discardableResult
+    public func createAIConversation(title: String = "New Chat", model: String = "gpt-4o-mini") -> MobileAIConversation? {
+        do {
+            let created = try store.createAIConversation(title: title, model: model)
+            selectedAIConversationID = created.id
+            aiToolsStatus = "Started local conversation '\(created.title)' (account-free)."
+            reload()
+            return created
+        } catch {
+            aiToolsStatus = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func selectAIConversation(id: String?) {
+        selectedAIConversationID = id
+        if let conv = selectedAIConversation {
+            aiToolsStatus = "Selected '\(conv.title)' (\(conv.messages.count) message(s))."
+        }
+    }
+
+    public func clearSelectedAIConversation() {
+        guard let id = selectedAIConversationID else { return }
+        clearAIConversation(id: id)
+    }
+
+    public func clearAIConversation(id: String) {
+        do {
+            _ = try store.clearAIConversation(id: id)
+            aiToolsStatus = "Cleared conversation messages."
+            reload()
+        } catch {
+            aiToolsStatus = error.localizedDescription
+        }
+    }
+
+    public func deleteAIConversation(id: String) {
+        do {
+            try store.deleteAIConversation(id: id)
+            if selectedAIConversationID == id {
+                selectedAIConversationID = nil
+            }
+            aiToolsStatus = "Deleted local conversation."
+            reload()
+        } catch {
+            aiToolsStatus = error.localizedDescription
+        }
+    }
+
     public func sendBYOKChat(
         endpointURL: String,
         apiKey: String?,
@@ -57,19 +126,42 @@ public final class XCastMobileHomeViewModel: ObservableObject {
         prompt: String
     ) async {
         do {
+            let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleanPrompt.isEmpty else {
+                aiToolsStatus = "Prompt is required."
+                return
+            }
+            let activeConversation: MobileAIConversation
+            if let existing = selectedAIConversation {
+                activeConversation = existing
+            } else {
+                activeConversation = try store.createAIConversation(title: "New Chat", model: model)
+                selectedAIConversationID = activeConversation.id
+            }
+            let priorHistory = activeConversation.messages
             let reply = try await aiClient.sendBYOKChat(
                 endpointURL: endpointURL,
                 apiKey: apiKey,
                 model: model,
-                prompt: prompt
+                prompt: cleanPrompt,
+                history: priorHistory
             )
-            let summary = MobileAIChatSummary(
-                id: "chat:\(UUID().uuidString.lowercased())",
-                title: String(prompt.prefix(64)),
-                preview: String(reply.prefix(160)),
-                updatedAtUnix: Int64(Date().timeIntervalSince1970)
+            let secretsToRedact = apiKey.map { [$0] } ?? []
+            _ = try store.appendAIMessage(
+                conversationID: activeConversation.id,
+                role: .user,
+                content: cleanPrompt,
+                model: model,
+                redactSecrets: secretsToRedact
             )
-            try store.appendAIChatSummary(summary)
+            let updated = try store.appendAIMessage(
+                conversationID: activeConversation.id,
+                role: .assistant,
+                content: reply,
+                model: model,
+                redactSecrets: secretsToRedact
+            )
+            selectedAIConversationID = updated.id
             aiToolsStatus = reply
             reload()
         } catch {
@@ -215,6 +307,7 @@ public struct XCastMobileHomeView: View {
                         }
                         .accessibilityLabel("\(entry.title), \(entry.kind.rawValue)")
                         .accessibilityHint("Double tap to inspect or copy")
+                        .accessibilityIdentifier("xcast.entry.\(entry.id)")
                     }
                 }
             }
@@ -299,12 +392,16 @@ public struct XCastMobileHomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text(entry.title).font(.title2).bold()
+                            Text(entry.title)
+                                .font(.title2)
+                                .bold()
+                                .accessibilityIdentifier("xcast.detailTitle")
                             Spacer()
                             Button(viewModel.homeConfig.pinnedIDs.contains(id) ? "Unpin" : "Pin") {
                                 viewModel.togglePin(entryID: id)
                             }
                             .keyboardShortcut("p", modifiers: [.command, .shift])
+                            .accessibilityIdentifier("xcast.pinButton")
                         }
                         Text(entry.target).textSelection(.enabled)
                     }
@@ -321,7 +418,7 @@ public struct XCastMobileHomeView: View {
     }
 }
 
-private struct MobileAIToolsView: View {
+public struct MobileAIToolsView: View {
     @ObservedObject var viewModel: XCastMobileHomeViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var endpointURL = "https://api.openai.com"
@@ -333,13 +430,98 @@ private struct MobileAIToolsView: View {
     @State private var mcpToken = ""
     @State private var busy = false
 
-    var body: some View {
+    public init(viewModel: XCastMobileHomeViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
         NavigationStack {
             Form {
                 Section("Status") {
                     Text(viewModel.aiToolsStatus)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("xcast.aiToolsStatus")
+                    Text("Local chat history is stored on-device (0600, max 50 chats × 100 messages). API keys and auth headers are never persisted.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("xcast.aiCredentialFreeNotice")
+                }
+
+                Section("Local AI Conversations (Account-Free)") {
+                    Button("New Conversation") {
+                        _ = viewModel.createAIConversation(title: "New Chat", model: model)
+                    }
+                    .disabled(busy)
+                    .accessibilityIdentifier("xcast.aiNewConversationButton")
+
+                    if viewModel.aiConversations.isEmpty {
+                        Text("No saved local conversations yet.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("xcast.aiConversationsEmpty")
+                    } else {
+                        ForEach(viewModel.aiConversations) { conv in
+                            Button {
+                                viewModel.selectAIConversation(id: conv.id)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(conv.title)
+                                            .font(.subheadline)
+                                            .lineLimit(1)
+                                        Text("\(conv.model) · \(conv.messages.count) message(s)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if viewModel.selectedAIConversationID == conv.id {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(.tint)
+                                    }
+                                }
+                            }
+                            .accessibilityIdentifier("xcast.aiConversationRow.\(conv.id)")
+                        }
+                    }
+
+                    if let active = viewModel.selectedAIConversation {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Active Chat: \(active.title)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if active.messages.isEmpty {
+                                Text("Send a prompt below to begin this multi-turn session.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(active.messages) { msg in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(msg.role.rawValue.capitalized)
+                                            .font(.caption2)
+                                            .bold()
+                                            .foregroundStyle(msg.role == .user ? .primary : .secondary)
+                                        Text(msg.content)
+                                            .font(.caption)
+                                            .textSelection(.enabled)
+                                    }
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("xcast.aiTranscript")
+
+                        Button("Clear Messages") {
+                            viewModel.clearAIConversation(id: active.id)
+                        }
+                        .disabled(busy)
+                        .accessibilityIdentifier("xcast.aiClearConversationButton")
+
+                        Button("Delete Conversation", role: .destructive) {
+                            viewModel.deleteAIConversation(id: active.id)
+                        }
+                        .disabled(busy)
+                        .accessibilityIdentifier("xcast.aiDeleteConversationButton")
+                    }
                 }
 
                 Section("BYOK AI Chat (Account-Free)") {
@@ -349,34 +531,47 @@ private struct MobileAIToolsView: View {
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
                         #endif
-                    SecureField("API Key (optional for local gateway)", text: $apiKey)
+                        .accessibilityIdentifier("xcast.aiEndpointField")
+                    SecureField("API Key (memory only, never saved)", text: $apiKey)
+                        .accessibilityIdentifier("xcast.aiApiKeyField")
                     TextField("Model", text: $model)
                         .autocorrectionDisabled()
+                        .accessibilityIdentifier("xcast.aiModelField")
                     TextField("Prompt", text: $prompt, axis: .vertical)
+                        .accessibilityIdentifier("xcast.aiPromptField")
                     Button("Send AI Prompt") {
                         busy = true
+                        let pendingPrompt = prompt
+                        let previousCount = viewModel.selectedAIConversation?.messages.count ?? 0
                         Task {
                             await viewModel.sendBYOKChat(
                                 endpointURL: endpointURL,
                                 apiKey: apiKey.isEmpty ? nil : apiKey,
                                 model: model,
-                                prompt: prompt
+                                prompt: pendingPrompt
                             )
+                            if (viewModel.selectedAIConversation?.messages.count ?? 0) > previousCount {
+                                prompt = ""
+                            }
                             busy = false
                         }
                     }
                     .disabled(busy)
+                    .accessibilityIdentifier("xcast.aiSendPromptButton")
                 }
 
                 Section("Remote HTTPS MCP Server") {
                     TextField("Server Name", text: $mcpName)
+                        .accessibilityIdentifier("xcast.mcpNameField")
                     TextField("https://mcp.example/sse", text: $mcpURL)
                         .autocorrectionDisabled()
                         #if os(iOS)
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
                         #endif
+                        .accessibilityIdentifier("xcast.mcpURLField")
                     SecureField("Bearer Token (optional)", text: $mcpToken)
+                        .accessibilityIdentifier("xcast.mcpTokenField")
                     Button("Save & List Tools") {
                         busy = true
                         Task {
@@ -389,6 +584,7 @@ private struct MobileAIToolsView: View {
                         }
                     }
                     .disabled(busy)
+                    .accessibilityIdentifier("xcast.mcpSaveAndListButton")
 
                     ForEach(viewModel.discoveredMCPTools) { tool in
                         VStack(alignment: .leading) {
@@ -404,6 +600,7 @@ private struct MobileAIToolsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .accessibilityIdentifier("xcast.aiToolsDoneButton")
                 }
             }
         }

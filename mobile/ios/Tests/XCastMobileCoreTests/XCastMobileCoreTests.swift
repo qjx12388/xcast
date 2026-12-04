@@ -709,6 +709,115 @@ final class XCastMobileCoreTests: XCTestCase {
         }
     }
 
+    func testPersistentLocalAIConversationHistoryBoundsAndCredentialStripping() async throws {
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        // 1. Account-free creation, multi-turn append, and persistence across store instances
+        let conv = try store.createAIConversation(title: "New Chat", model: "gpt-4o-mini")
+        let explicitKey = "custom-provider-key-987654321"
+        _ = try store.appendAIMessage(
+            conversationID: conv.id,
+            role: .user,
+            content: "Debug header Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig and key sk-proj-1234567890abcdefghij and \(explicitKey)",
+            redactSecrets: [explicitKey]
+        )
+        _ = try store.appendAIMessage(
+            conversationID: conv.id,
+            role: .assistant,
+            content: "Never expose x-api-key: secretvalue123456 or AIzaSyDummyGoogleApiKey1234567890",
+            redactSecrets: [explicitKey]
+        )
+
+        // Verify POSIX 0o600 permissions on ai_conversations.json
+        let fileURL = store.aiConversationsFileURL
+        XCTAssertEqual(fileURL.lastPathComponent, "ai_conversations.json")
+        let attrs = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let perms = (attrs[.posixPermissions] as? Int) ?? 0
+        XCTAssertEqual(perms & 0o777, 0o600)
+
+        // Verify zero credentials persisted in raw JSON on disk
+        let rawDisk = try String(contentsOf: fileURL, encoding: .utf8)
+        XCTAssertFalse(rawDisk.contains(explicitKey))
+        XCTAssertFalse(rawDisk.contains("sk-proj-1234567890abcdefghij"))
+        XCTAssertFalse(rawDisk.contains("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"))
+        XCTAssertFalse(rawDisk.contains("secretvalue123456"))
+        XCTAssertFalse(rawDisk.contains("AIzaSyDummyGoogleApiKey1234567890"))
+        XCTAssertTrue(rawDisk.contains("[REDACTED]"))
+
+        // Reload with a fresh XCastMobileStore instance to verify disk persistence without an account
+        let reloadedStore = XCastMobileStore(baseDirectory: dir)
+        let loaded = try reloadedStore.loadAIConversations()
+        XCTAssertEqual(loaded.count, 1)
+        XCTAssertEqual(loaded[0].messages.count, 2)
+        XCTAssertEqual(loaded[0].messages[0].role, .user)
+        XCTAssertEqual(loaded[0].messages[1].role, .assistant)
+        XCTAssertFalse(loaded[0].title.contains(explicitKey))
+
+        // 2. Multi-turn XCastMobileAIClient forwards conversation history in messages array
+        actor CaptureAITransport: XCastHTTPTransport {
+            var lastMessages: [[String: String]] = []
+            func getLastMessages() -> [[String: String]] { lastMessages }
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let obj = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]) ?? [:]
+                lastMessages = (obj["messages"] as? [[String: String]]) ?? []
+                let body = try JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": "Turn 2 reply"]]]])
+                return (body, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+        }
+        let aiTransport = CaptureAITransport()
+        let aiClient = XCastMobileAIClient(transport: aiTransport)
+        let turn2 = try await aiClient.sendBYOKChat(
+            endpointURL: "https://ai.acme.example",
+            apiKey: explicitKey,
+            model: "gpt-4o-mini",
+            prompt: "Follow-up question",
+            history: loaded[0].messages
+        )
+        XCTAssertEqual(turn2, "Turn 2 reply")
+        let capturedMessages = await aiTransport.getLastMessages()
+        XCTAssertEqual(capturedMessages.count, 3)
+        XCTAssertEqual(capturedMessages[0]["role"], "user")
+        XCTAssertEqual(capturedMessages[1]["role"], "assistant")
+        XCTAssertEqual(capturedMessages[2]["role"], "user")
+        XCTAssertEqual(capturedMessages[2]["content"], "Follow-up question")
+
+        // 3. Enforce max 100 messages per conversation (preserving leading system message)
+        let boundedConv = try reloadedStore.createAIConversation(title: "Bounded Chat", model: "gpt-4o-mini")
+        _ = try reloadedStore.appendAIMessage(conversationID: boundedConv.id, role: .system, content: "System anchor")
+        for idx in 1...115 {
+            _ = try reloadedStore.appendAIMessage(
+                conversationID: boundedConv.id,
+                role: idx % 2 == 0 ? .assistant : .user,
+                content: "Message #\(idx)"
+            )
+        }
+        let afterMsgCap = try reloadedStore.loadAIConversations().first(where: { $0.id == boundedConv.id })
+        XCTAssertEqual(afterMsgCap?.messages.count, XCastMobileConstants.maxMessagesPerAIConversation)
+        XCTAssertEqual(afterMsgCap?.messages.first?.role, .system)
+        XCTAssertEqual(afterMsgCap?.messages.first?.content, "System anchor")
+        XCTAssertEqual(afterMsgCap?.messages.last?.content, "Message #115")
+
+        // 4. Enforce max 50 conversations
+        for idx in 1...60 {
+            _ = try reloadedStore.createAIConversation(title: "Session \(idx)", model: "gpt-4o-mini")
+        }
+        let cappedConvs = try reloadedStore.loadAIConversations()
+        XCTAssertEqual(cappedConvs.count, XCastMobileConstants.maxAIConversations)
+        XCTAssertEqual(cappedConvs.first?.title, "Session 60")
+
+        // 5. Clear & Delete conversation support
+        let clearedTargetID = cappedConvs[0].id
+        _ = try reloadedStore.appendAIMessage(conversationID: clearedTargetID, role: .user, content: "Hello")
+        let cleared = try reloadedStore.clearAIConversation(id: clearedTargetID)
+        XCTAssertEqual(cleared?.messages.count, 0)
+        try reloadedStore.deleteAIConversation(id: clearedTargetID)
+        let afterDelete = try reloadedStore.loadAIConversations()
+        XCTAssertFalse(afterDelete.contains(where: { $0.id == clearedTargetID }))
+        try reloadedStore.clearAllAIConversations()
+        XCTAssertTrue(try reloadedStore.loadAIConversations().isEmpty)
+    }
+
     private func XCTAssertThrowsErrorAsync<T>(
         _ expression: @autoclosure () async throws -> T
     ) async {

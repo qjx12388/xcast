@@ -202,7 +202,8 @@ public actor XCastMobileAIClient {
         apiKey: String?,
         model: String,
         prompt: String,
-        systemPrompt: String? = nil
+        systemPrompt: String? = nil,
+        history: [MobileAIMessage] = []
     ) async throws -> String {
         let baseURL = try validateRemoteServiceURL(endpointURL, label: "AI Endpoint")
         let trimmedPath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -226,6 +227,11 @@ public actor XCastMobileAIClient {
         var messages: [[String: String]] = []
         if let sys = systemPrompt?.trimmingCharacters(in: .whitespacesAndNewlines), !sys.isEmpty {
             messages.append(["role": "system", "content": sys])
+        }
+        for prior in history.suffix(XCastMobileConstants.maxMessagesPerAIConversation) {
+            let trimmed = prior.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            messages.append(["role": prior.role.rawValue, "content": trimmed])
         }
         messages.append(["role": "user", "content": cleanPrompt])
 
@@ -255,7 +261,8 @@ public actor XCastMobileAIClient {
         sessionToken: String,
         teamID: String,
         model: String? = nil,
-        prompt: String
+        prompt: String,
+        history: [MobileAIMessage] = []
     ) async throws -> String {
         let origin = try XCastSyncClient.validateOriginURL(serverOrigin)
         guard let teamUUID = UUID(uuidString: teamID.trimmingCharacters(in: .whitespacesAndNewlines)) else {
@@ -271,8 +278,15 @@ public actor XCastMobileAIClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue("Bearer \(sessionToken)", forHTTPHeaderField: "Authorization")
         req.setValue(UUID().uuidString.lowercased(), forHTTPHeaderField: "Idempotency-Key")
+        var messages: [[String: String]] = []
+        for prior in history.suffix(XCastMobileConstants.maxMessagesPerAIConversation) {
+            let trimmed = prior.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            messages.append(["role": prior.role.rawValue, "content": trimmed])
+        }
+        messages.append(["role": "user", "content": cleanPrompt])
         var payload: [String: Any] = [
-            "messages": [["role": "user", "content": cleanPrompt]],
+            "messages": messages,
             "stream": true,
         ]
         if let m = model?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty {

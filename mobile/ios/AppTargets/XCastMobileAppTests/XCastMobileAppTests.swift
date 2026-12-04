@@ -87,4 +87,68 @@ final class XCastMobileAppTests: XCTestCase {
         XCTAssertEqual(viewModel.query, "Polish note")
         XCTAssertEqual(viewModel.statusMessage, "Offline ready · Local account-free mode")
     }
+
+    func testHomeViewModelPersistentMultiTurnLocalAIConversations() async throws {
+        actor MultiTurnAIMockTransport: XCastHTTPTransport {
+            var requestMessageCounts: [Int] = []
+            func getRequestMessageCounts() -> [Int] { requestMessageCounts }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let obj = (try? JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: Any]) ?? [:]
+                let msgs = (obj["messages"] as? [[String: String]]) ?? []
+                requestMessageCounts.append(msgs.count)
+                let replyText = "Reply #\(requestMessageCounts.count)"
+                let data = try JSONSerialization.data(withJSONObject: [
+                    "choices": [["message": ["content": replyText]]],
+                ])
+                return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!)
+            }
+        }
+
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = MultiTurnAIMockTransport()
+        let aiClient = XCastMobileAIClient(transport: transport)
+        let vm = XCastMobileHomeViewModel(store: store, aiClient: aiClient)
+
+        let created = try XCTUnwrap(vm.createAIConversation(title: "New Chat", model: "gpt-4o-mini"))
+        XCTAssertEqual(vm.selectedAIConversationID, created.id)
+
+        let secretKey = "sk-test-secret-key-9999888877776666"
+        await vm.sendBYOKChat(
+            endpointURL: "https://ai.acme.example",
+            apiKey: secretKey,
+            model: "gpt-4o-mini",
+            prompt: "First turn with \(secretKey)"
+        )
+        await vm.sendBYOKChat(
+            endpointURL: "https://ai.acme.example",
+            apiKey: secretKey,
+            model: "gpt-4o-mini",
+            prompt: "Second follow-up turn"
+        )
+
+        let counts = await transport.getRequestMessageCounts()
+        XCTAssertEqual(counts, [1, 3])
+        XCTAssertEqual(vm.selectedAIConversation?.messages.count, 4)
+
+        // Verify credential-free disk storage and 0600 permissions
+        let raw = try String(contentsOf: store.aiConversationsFileURL, encoding: .utf8)
+        XCTAssertFalse(raw.contains(secretKey))
+        let attrs = try FileManager.default.attributesOfItem(atPath: store.aiConversationsFileURL.path)
+        XCTAssertEqual(((attrs[.posixPermissions] as? Int) ?? 0) & 0o777, 0o600)
+
+        // Reload in a brand-new ViewModel without any cloud account
+        let reloadedVM = XCastMobileHomeViewModel(store: store, aiClient: aiClient)
+        XCTAssertEqual(reloadedVM.aiConversations.count, 1)
+        XCTAssertEqual(reloadedVM.selectedAIConversation?.messages.count, 4)
+
+        let aiToolsHost = UIHostingController(rootView: MobileAIToolsView(viewModel: reloadedVM))
+        XCTAssertNotNil(aiToolsHost.view)
+
+        reloadedVM.clearSelectedAIConversation()
+        XCTAssertEqual(reloadedVM.selectedAIConversation?.messages.count, 0)
+        reloadedVM.deleteAIConversation(id: created.id)
+        XCTAssertTrue(reloadedVM.aiConversations.isEmpty)
+    }
 }
