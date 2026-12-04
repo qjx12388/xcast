@@ -189,6 +189,9 @@ enum Action {
     CloudHostedAiCycleModel,
     CloudHostedAiSendPrompt,
     CloudHostedAiCopyReply,
+    StoreRefresh,
+    StoreCopyDigest,
+    StoreCopyPublisher,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,6 +266,13 @@ enum CloudOpOutcome {
         content: String,
         billing: Option<Box<xcast_core::cloud_sync::TeamBillingSummary>>,
         ledger: Option<Box<xcast_core::cloud_sync::TeamAiLedger>>,
+    },
+    StoreLoaded {
+        message: String,
+        index: Box<xcast_core::cloud_sync::StoreIndexResponse>,
+        safety: Option<Box<xcast_core::cloud_sync::StoreSafetyResponse>>,
+        safety_error: Option<String>,
+        publishers: HashMap<uuid::Uuid, xcast_core::cloud_sync::StorePublisherProfile>,
     },
     Wiped,
 }
@@ -352,6 +362,7 @@ enum SubView {
     CloudAuditLogs,
     CloudEnterpriseAdmin,
     CloudHostedAi,
+    ExtensionStore,
 }
 struct ScriptDialog {
     script: xcast_core::script_commands::PortableScript,
@@ -505,6 +516,10 @@ struct Launcher {
     cloud_hosted_ai_ledger: Option<xcast_core::cloud_sync::TeamAiLedger>,
     cloud_hosted_ai_prompt: Entity<TextInput>,
     cloud_hosted_ai_reply: Option<(String, String)>,
+    store_index: Option<xcast_core::cloud_sync::StoreIndexResponse>,
+    store_safety: Option<xcast_core::cloud_sync::StoreSafetyResponse>,
+    store_safety_error: Option<String>,
+    store_publishers: HashMap<uuid::Uuid, xcast_core::cloud_sync::StorePublisherProfile>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -732,6 +747,64 @@ fn load_hosted_ai_snapshot(
     })
 }
 
+fn load_store_snapshot(
+    base: &url::Url,
+    store_public_key: Option<&str>,
+) -> Result<CloudOpOutcome> {
+    let index_resp = xcast_core::cloud_sync::fetch_store_index(base, store_public_key)?;
+    let (safety_resp, safety_error) =
+        match xcast_core::cloud_sync::fetch_store_safety(base, store_public_key) {
+            Ok(resp) => (Some(resp), None),
+            Err(err) => (None, Some(err.to_string())),
+        };
+    let mut publisher_ids = Vec::new();
+    let mut seen = HashSet::new();
+    for pkg in &index_resp.index.packages {
+        if seen.insert(pkg.publisher_account_id) {
+            publisher_ids.push(pkg.publisher_account_id);
+        }
+    }
+    for ctr in &index_resp.index.containers {
+        if seen.insert(ctr.publisher_account_id) {
+            publisher_ids.push(ctr.publisher_account_id);
+        }
+    }
+    if let Some(ref safety) = safety_resp {
+        for r in &safety.safety.restrictions {
+            if seen.insert(r.publisher_account_id) {
+                publisher_ids.push(r.publisher_account_id);
+            }
+        }
+    }
+    let mut publishers = HashMap::new();
+    for id in publisher_ids.into_iter().take(32) {
+        if let Ok(profile) = xcast_core::cloud_sync::fetch_store_publisher(base, &id.to_string()) {
+            publishers.insert(id, profile);
+        }
+    }
+    let pkg_count = index_resp.index.packages.len() + index_resp.index.containers.len();
+    let restriction_count = safety_resp
+        .as_ref()
+        .map(|s| s.safety.restrictions.len())
+        .unwrap_or(0);
+    let sig_label = if index_resp.signature_verified {
+        "signature verified"
+    } else {
+        "unverified read-only"
+    };
+    let message = format!(
+        "{} ({pkg_count} packages, {restriction_count} safety advisories, {sig_label})",
+        i18n::text("Loaded Extension Store catalog")
+    );
+    Ok(CloudOpOutcome::StoreLoaded {
+        message,
+        index: Box::new(index_resp),
+        safety: safety_resp.map(Box::new),
+        safety_error,
+        publishers,
+    })
+}
+
 fn build_hosted_ai_entries(
     teams: &[xcast_core::cloud_sharing::TeamSummary],
     active_team: Option<&str>,
@@ -862,6 +935,203 @@ fn build_hosted_ai_entries(
         });
     }
     list
+}
+
+fn format_store_publisher(
+    publisher_id: uuid::Uuid,
+    publishers: &HashMap<uuid::Uuid, xcast_core::cloud_sync::StorePublisherProfile>,
+) -> String {
+    match publishers.get(&publisher_id) {
+        Some(profile) if !profile.display_name.trim().is_empty() => {
+            format!("{} ({})", profile.display_name, &publisher_id.to_string()[..8])
+        }
+        _ => publisher_id.to_string(),
+    }
+}
+
+fn build_store_catalog_entries(
+    index: Option<&xcast_core::StoreIndex>,
+    safety: Option<&xcast_core::StoreSafety>,
+    publishers: &HashMap<uuid::Uuid, xcast_core::cloud_sync::StorePublisherProfile>,
+    query: &str,
+) -> Vec<Entry> {
+    let ql = query.trim().to_lowercase();
+    let mut list = Vec::new();
+    let mut matched_restrictions: HashSet<(String, String, uuid::Uuid, Option<String>)> =
+        HashSet::new();
+
+    if let Some(index) = index {
+        for pkg in &index.packages {
+            let status = xcast_core::cloud_sync::evaluate_store_safety(
+                safety,
+                "extensions",
+                &pkg.name,
+                pkg.publisher_account_id,
+                &pkg.version,
+            );
+            let (badge, reason_suffix) = match &status {
+                xcast_core::cloud_sync::StoreSafetyStatus::Allowed => ("Safe", String::new()),
+                xcast_core::cloud_sync::StoreSafetyStatus::VersionDisabled { reason } => {
+                    matched_restrictions.insert((
+                        "extensions".into(),
+                        pkg.name.clone(),
+                        pkg.publisher_account_id,
+                        Some(pkg.version.to_string()),
+                    ));
+                    ("[DISABLED VERSION]", format!(" · Safety: {reason}"))
+                }
+                xcast_core::cloud_sync::StoreSafetyStatus::PackageSuspended { reason } => {
+                    matched_restrictions.insert((
+                        "extensions".into(),
+                        pkg.name.clone(),
+                        pkg.publisher_account_id,
+                        None,
+                    ));
+                    ("[SUSPENDED PACKAGE]", format!(" · Safety: {reason}"))
+                }
+            };
+            let pub_label = format_store_publisher(pkg.publisher_account_id, publishers);
+            let title = format!("{} v{} [Archive] · {badge}", pkg.name, pkg.version);
+            let subtitle = format!(
+                "Publisher: {pub_label} · sha256:{} · {} B · min v{}{reason_suffix}",
+                pkg.sha256, pkg.size_bytes, pkg.min_xcast_version
+            );
+            list.push(Entry {
+                id: format!("store:archive:{}:{}", pkg.name, pkg.version),
+                kind: EntryKind::Command,
+                title,
+                subtitle,
+                target: pkg.sha256.clone(),
+            });
+        }
+        for ctr in &index.containers {
+            let status = xcast_core::cloud_sync::evaluate_store_safety(
+                safety,
+                "containers",
+                &ctr.name,
+                ctr.publisher_account_id,
+                &ctr.version,
+            );
+            let (badge, reason_suffix) = match &status {
+                xcast_core::cloud_sync::StoreSafetyStatus::Allowed => ("Safe", String::new()),
+                xcast_core::cloud_sync::StoreSafetyStatus::VersionDisabled { reason } => {
+                    matched_restrictions.insert((
+                        "containers".into(),
+                        ctr.name.clone(),
+                        ctr.publisher_account_id,
+                        Some(ctr.version.to_string()),
+                    ));
+                    ("[DISABLED VERSION]", format!(" · Safety: {reason}"))
+                }
+                xcast_core::cloud_sync::StoreSafetyStatus::PackageSuspended { reason } => {
+                    matched_restrictions.insert((
+                        "containers".into(),
+                        ctr.name.clone(),
+                        ctr.publisher_account_id,
+                        None,
+                    ));
+                    ("[SUSPENDED PACKAGE]", format!(" · Safety: {reason}"))
+                }
+            };
+            let pub_label = format_store_publisher(ctr.publisher_account_id, publishers);
+            let title = format!("{} v{} [Container] · {badge}", ctr.name, ctr.version);
+            let subtitle = format!(
+                "Publisher: {pub_label} · {} · min v{}{reason_suffix}",
+                ctr.image, ctr.min_xcast_version
+            );
+            list.push(Entry {
+                id: format!("store:container:{}:{}", ctr.name, ctr.version),
+                kind: EntryKind::Command,
+                title,
+                subtitle,
+                target: ctr.image.clone(),
+            });
+        }
+    }
+
+    if let Some(safety) = safety {
+        for r in &safety.restrictions {
+            let key = (
+                r.kind.clone(),
+                r.name.clone(),
+                r.publisher_account_id,
+                r.version.as_ref().map(ToString::to_string),
+            );
+            if matched_restrictions.contains(&key) {
+                continue;
+            }
+            let kind_label = if r.kind == "containers" {
+                "Container"
+            } else {
+                "Archive"
+            };
+            let (badge, ver_label, ver_key) = match &r.version {
+                Some(v) => ("[DISABLED VERSION]", format!("v{v}"), v.to_string()),
+                None => ("[SUSPENDED PACKAGE]", "all versions".to_owned(), "*".to_owned()),
+            };
+            let pub_label = format_store_publisher(r.publisher_account_id, publishers);
+            list.push(Entry {
+                id: format!("store:restriction:{}:{}:{ver_key}", r.kind, r.name),
+                kind: EntryKind::Command,
+                title: format!("{} ({ver_label}) [{kind_label}] · {badge}", r.name),
+                subtitle: format!("Safety Advisory · Publisher: {pub_label} · Reason: {}", r.reason),
+                target: r.publisher_account_id.to_string(),
+            });
+        }
+    }
+
+    if !ql.is_empty() {
+        list.retain(|e| {
+            e.title.to_lowercase().contains(&ql)
+                || e.subtitle.to_lowercase().contains(&ql)
+                || e.target.to_lowercase().contains(&ql)
+        });
+    }
+    list
+}
+
+fn store_entry_publisher_id(
+    entry_id: &str,
+    index: Option<&xcast_core::StoreIndex>,
+    safety: Option<&xcast_core::StoreSafety>,
+) -> Option<String> {
+    if let Some(rest) = entry_id.strip_prefix("store:archive:") {
+        let (name, ver) = rest.rsplit_once(':')?;
+        return index?
+            .packages
+            .iter()
+            .find(|p| p.name == name && p.version.to_string() == ver)
+            .map(|p| p.publisher_account_id.to_string());
+    }
+    if let Some(rest) = entry_id.strip_prefix("store:container:") {
+        let (name, ver) = rest.rsplit_once(':')?;
+        return index?
+            .containers
+            .iter()
+            .find(|c| c.name == name && c.version.to_string() == ver)
+            .map(|c| c.publisher_account_id.to_string());
+    }
+    if let Some(rest) = entry_id.strip_prefix("store:restriction:") {
+        let mut parts = rest.splitn(3, ':');
+        let kind = parts.next()?;
+        let name = parts.next()?;
+        let ver = parts.next()?;
+        return safety?
+            .restrictions
+            .iter()
+            .find(|r| {
+                r.kind == kind
+                    && r.name == name
+                    && r.version
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .as_deref()
+                        .unwrap_or("*")
+                        == ver
+            })
+            .map(|r| r.publisher_account_id.to_string());
+    }
+    None
 }
 
 impl Launcher {
@@ -1078,6 +1348,10 @@ impl Launcher {
             cloud_hosted_ai_ledger: None,
             cloud_hosted_ai_prompt,
             cloud_hosted_ai_reply: None,
+            store_index: None,
+            store_safety: None,
+            store_safety_error: None,
+            store_publishers: HashMap::new(),
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -1228,6 +1502,20 @@ impl Launcher {
             }
             Some(SubView::CloudHostedAi) => {
                 actions::cloud_hosted_ai_actions(self.cloud_hosted_ai_reply.is_some())
+            }
+            Some(SubView::ExtensionStore) => {
+                let has_pkg = entry.is_some_and(|e| {
+                    e.id.starts_with("store:archive:") || e.id.starts_with("store:container:")
+                });
+                let has_pub = entry.is_some_and(|e| {
+                    store_entry_publisher_id(
+                        &e.id,
+                        self.store_index.as_ref().map(|r| &r.index),
+                        self.store_safety.as_ref().map(|r| &r.safety),
+                    )
+                    .is_some()
+                });
+                actions::extension_store_actions(has_pkg, has_pub)
             }
             Some(SubView::SystemCommands) => {
                 let favorite = entry
@@ -1470,6 +1758,9 @@ impl Launcher {
             PanelAction::CloudHostedAiCopyReply => {
                 self.action(Action::CloudHostedAiCopyReply, window, cx)
             }
+            PanelAction::StoreRefresh => self.action(Action::StoreRefresh, window, cx),
+            PanelAction::StoreCopyDigest => self.action(Action::StoreCopyDigest, window, cx),
+            PanelAction::StoreCopyPublisher => self.action(Action::StoreCopyPublisher, window, cx),
         }
     }
 
@@ -2800,6 +3091,42 @@ impl Launcher {
                         );
                     }
                 }
+                SubView::ExtensionStore => {
+                    let dir =
+                        data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let store_url_ok = xcast_core::cloud_sync::resolve_store_url(&dir).is_ok();
+                    if !store_url_ok && self.store_index.is_none() {
+                        self.results = vec![Entry {
+                            id: "store:configure".into(),
+                            kind: EntryKind::Command,
+                            title: i18n::text("Configure Server URL for Extension Store"),
+                            subtitle: i18n::text(
+                                "Press Enter to open Cloud Account & Sync and set your server URL (no sign-in required for public store browsing)",
+                            ),
+                            target: String::new(),
+                        }];
+                    } else {
+                        let entries = build_store_catalog_entries(
+                            self.store_index.as_ref().map(|r| &r.index),
+                            self.store_safety.as_ref().map(|r| &r.safety),
+                            &self.store_publishers,
+                            &ql,
+                        );
+                        if entries.is_empty() && ql.is_empty() {
+                            self.results = vec![Entry {
+                                id: "store:empty".into(),
+                                kind: EntryKind::Command,
+                                title: i18n::text("No extension packages loaded"),
+                                subtitle: i18n::text(
+                                    "Press Enter or Ctrl+K to refresh public Extension Store catalog & safety advisories",
+                                ),
+                                target: String::new(),
+                            }];
+                        } else {
+                            self.results = entries;
+                        }
+                    }
+                }
             }
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             cx.notify();
@@ -2882,6 +3209,7 @@ impl Launcher {
                 ("xcast:sessions", "Device Sessions", "View, rename, and revoke signed-in cloud device sessions"),
                 ("xcast:team-sharing", "Team Sharing & Invitations", "Browse team shared items, AI/extension assets, and invitations"),
                 ("xcast:hosted-ai", "Hosted Team AI & Billing", "Send hosted team AI prompts, inspect models, billing, credits & usage ledger"),
+                ("xcast:extension-store", "Extension Store Catalog", "Browse extension & container packages and safety advisories (read-only)"),
                 ("xcast:audit-logs", "Enterprise Audit Logs", "Inspect organization hash-chained security audit events"),
                 ("xcast:enterprise-admin", "Enterprise Admin", "Manage org SSO, SAML metadata, verified domains, SCIM tokens, policy & audit prune"),
                 ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
@@ -3588,6 +3916,16 @@ impl Launcher {
             self.action(Action::CloudHostedAiRefresh, window, cx);
             return;
         }
+        if entry.id == "xcast:extension-store" {
+            self.enter_subview(
+                SubView::ExtensionStore,
+                "Filter store packages by name, kind, publisher, digest or safety",
+                window,
+                cx,
+            );
+            self.action(Action::StoreRefresh, window, cx);
+            return;
+        }
         if entry.id == "xcast:enterprise-policy" {
             self.enter_subview(
                 SubView::EnterprisePolicy,
@@ -3904,6 +4242,20 @@ impl Launcher {
                         self.cloud_hosted_ai_selected_model = Some(model.to_owned());
                         self.status = format!("Selected hosted AI model: {model}");
                         self.refresh(cx);
+                    }
+                    return;
+                }
+                SubView::ExtensionStore => {
+                    if entry.id == "store:configure" {
+                        self.action(Action::SyncCloudAccount, window, cx);
+                    } else if entry.id == "store:empty" {
+                        self.action(Action::StoreRefresh, window, cx);
+                    } else if entry.id.starts_with("store:archive:")
+                        || entry.id.starts_with("store:container:")
+                    {
+                        self.action(Action::StoreCopyDigest, window, cx);
+                    } else if entry.id.starts_with("store:restriction:") {
+                        self.action(Action::StoreCopyPublisher, window, cx);
                     }
                     return;
                 }
@@ -6290,6 +6642,47 @@ impl Launcher {
                     cx.write_to_clipboard(ClipboardItem::new_string(content.clone()));
                     self.status = i18n::text("Copied hosted AI reply to clipboard");
                 }
+                Action::StoreRefresh => {
+                    let dir = data_dir()?;
+                    let Ok(base) = xcast_core::cloud_sync::resolve_store_url(&dir) else {
+                        self.store_index = None;
+                        self.store_safety = None;
+                        self.store_safety_error = None;
+                        self.store_publishers.clear();
+                        self.status = i18n::text(
+                            "Configure a cloud/store server URL to browse the public Extension Store",
+                        );
+                        return Ok(());
+                    };
+                    let pub_key = xcast_core::cloud_sync::resolve_store_public_key(&dir);
+                    self.spawn_cloud_op(cx, move || load_store_snapshot(&base, pub_key.as_deref()))?;
+                }
+                Action::StoreCopyDigest => {
+                    let entry = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| {
+                            e.id.starts_with("store:archive:")
+                                || e.id.starts_with("store:container:")
+                        })
+                        .context("Select a store package first")?;
+                    cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
+                    self.status = format!("Copied package digest: {}", entry.target);
+                }
+                Action::StoreCopyPublisher => {
+                    let entry = self
+                        .results
+                        .get(self.selected)
+                        .context("Select a store item first")?;
+                    let pub_id = store_entry_publisher_id(
+                        &entry.id,
+                        self.store_index.as_ref().map(|r| &r.index),
+                        self.store_safety.as_ref().map(|r| &r.safety),
+                    )
+                    .context("No publisher ID on selected item")?;
+                    cx.write_to_clipboard(ClipboardItem::new_string(pub_id.clone()));
+                    self.status = format!("Copied publisher ID: {pub_id}");
+                }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
                         if let Some(registry) = &mut self.hotkeys {
@@ -8053,6 +8446,82 @@ impl Render for Launcher {
                         );
                     content = content.child(panel);
                 }
+                Some(SubView::ExtensionStore) => {
+                    let sig_text = match &self.store_index {
+                        Some(idx) if idx.signature_verified => "Catalog signature verified",
+                        Some(_) => "Catalog signature unverified (configure store_public_key to pin)",
+                        None => "Catalog not yet loaded",
+                    };
+                    let safety_text = match (&self.store_safety, &self.store_safety_error) {
+                        (Some(s), _) => format!(
+                            "Safety rev {} ({} restriction(s))",
+                            s.safety.revision,
+                            s.safety.restrictions.len()
+                        ),
+                        (None, Some(err)) => format!("Safety unavailable: {err}"),
+                        (None, None) => "Safety not yet loaded".to_owned(),
+                    };
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(
+                                div()
+                                    .p_2()
+                                    .rounded_md()
+                                    .bg(colors.card)
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .child(
+                                        "Untrusted Extension Boundary (Read-Only): Extensions are untrusted processes and are NOT OS-sandboxed; catalog signatures verify metadata only, not code safety. Windows/Linux local extension runtime execution (Node/Docker) is not yet enabled on xcast-launcher.",
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .child(format!("{sig_text} · {safety_text}")),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(self.button("Refresh Store", Action::StoreRefresh, cx))
+                                    .child(self.button("Copy Digest", Action::StoreCopyDigest, cx))
+                                    .child(self.button(
+                                        "Server URL",
+                                        Action::SyncCloudAccount,
+                                        cx,
+                                    ))
+                                    .child(
+                                        div()
+                                            .ml_auto()
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .child(self.button(
+                                                "Actions",
+                                                Action::ToggleActionPanel,
+                                                cx,
+                                            ))
+                                            .child(
+                                                div()
+                                                    .py_2()
+                                                    .text_color(colors.muted)
+                                                    .child("Ctrl+K"),
+                                            ),
+                                    ),
+                            ),
+                    );
+                }
                 Some(
                     SubView::Focus
                     | SubView::SystemCommands
@@ -8853,6 +9322,99 @@ fn run_hosted_ai_cli(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum StoreCli {
+    List,
+    Safety,
+}
+
+fn parse_store_cli(args: &[String]) -> Result<StoreCli> {
+    match args {
+        [cmd] if cmd == "list" => Ok(StoreCli::List),
+        [cmd] if cmd == "safety" => Ok(StoreCli::Safety),
+        _ => anyhow::bail!("Usage: xcast-launcher store list | safety"),
+    }
+}
+
+fn run_store_cli(args: &[String]) -> Result<()> {
+    let cmd = parse_store_cli(args)?;
+    let dir = data_dir()?;
+    let base = xcast_core::cloud_sync::resolve_store_url(&dir)?;
+    let pub_key = xcast_core::cloud_sync::resolve_store_public_key(&dir);
+    match cmd {
+        StoreCli::List => {
+            let idx = xcast_core::cloud_sync::fetch_store_index(&base, pub_key.as_deref())?;
+            let safety_resp =
+                xcast_core::cloud_sync::fetch_store_safety(&base, pub_key.as_deref()).ok();
+            let safety_ref = safety_resp.as_ref().map(|s| &s.safety);
+            let packages: Vec<serde_json::Value> = idx
+                .index
+                .packages
+                .iter()
+                .map(|pkg| {
+                    let safety_status = xcast_core::cloud_sync::evaluate_store_safety(
+                        safety_ref,
+                        "extensions",
+                        &pkg.name,
+                        pkg.publisher_account_id,
+                        &pkg.version,
+                    );
+                    serde_json::json!({
+                        "kind": "extensions",
+                        "name": pkg.name,
+                        "version": pkg.version,
+                        "publisher_account_id": pkg.publisher_account_id,
+                        "sha256": pkg.sha256,
+                        "size_bytes": pkg.size_bytes,
+                        "min_xcast_version": pkg.min_xcast_version,
+                        "safety": safety_status,
+                    })
+                })
+                .collect();
+            let containers: Vec<serde_json::Value> = idx
+                .index
+                .containers
+                .iter()
+                .map(|ctr| {
+                    let safety_status = xcast_core::cloud_sync::evaluate_store_safety(
+                        safety_ref,
+                        "containers",
+                        &ctr.name,
+                        ctr.publisher_account_id,
+                        &ctr.version,
+                    );
+                    serde_json::json!({
+                        "kind": "containers",
+                        "name": ctr.name,
+                        "version": ctr.version,
+                        "publisher_account_id": ctr.publisher_account_id,
+                        "image": ctr.image,
+                        "min_xcast_version": ctr.min_xcast_version,
+                        "safety": safety_status,
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&serde_json::json!({
+                    "generated_at": idx.index.generated_at,
+                    "signature_verified": idx.signature_verified,
+                    "packages": packages,
+                    "containers": containers,
+                    "safety_revision": safety_ref.map(|s| s.revision),
+                    "safety_restrictions": safety_ref.map(|s| &s.restrictions),
+                    "execution_boundary": "Read-only catalog inspection. Extensions are untrusted processes (not OS-sandboxed); local extension runtime execution is not yet enabled on xcast-launcher.",
+                }))?
+            );
+        }
+        StoreCli::Safety => {
+            let safety = xcast_core::cloud_sync::fetch_store_safety(&base, pub_key.as_deref())?;
+            println!("{}", serde_json::to_string_pretty(&safety)?);
+        }
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -9235,7 +9797,10 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|arg| arg == "hosted-ai") {
         return run_hosted_ai_cli(&args[1..]);
     }
-    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | saml-login | logout | sync | encryption | sharing | sessions | 2fa | enterprise | hosted-ai | lifecycle]");
+    if args.first().is_some_and(|arg| arg == "store") {
+        return run_store_cli(&args[1..]);
+    }
+    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | saml-login | logout | sync | encryption | sharing | sessions | 2fa | enterprise | hosted-ai | store | lifecycle]");
     let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
         Ok(Claim::Primary(primary)) => primary,
@@ -9817,6 +10382,23 @@ fn main() -> Result<()> {
                                                 .update(cx, |input, cx| input.set_text("", cx));
                                             this.status = message;
                                             if matches!(this.subview, Some(SubView::CloudHostedAi)) {
+                                                this.refresh(cx);
+                                            }
+                                        }
+                                        CloudOpOutcome::StoreLoaded {
+                                            message,
+                                            index,
+                                            safety,
+                                            safety_error,
+                                            publishers,
+                                        } => {
+                                            this.store_index = Some(*index);
+                                            this.store_safety = safety.map(|s| *s);
+                                            this.store_safety_error = safety_error;
+                                            this.store_publishers = publishers;
+                                            this.status = message;
+                                            if matches!(this.subview, Some(SubView::ExtensionStore))
+                                            {
                                                 this.refresh(cx);
                                             }
                                         }
@@ -10743,10 +11325,19 @@ mod ai_cli_tests {
             "   ".into()
         ])
         .is_err());
+
+        assert_eq!(parse_store_cli(&["list".into()]).unwrap(), StoreCli::List);
+        assert_eq!(
+            parse_store_cli(&["safety".into()]).unwrap(),
+            StoreCli::Safety
+        );
+        assert!(parse_store_cli(&[]).is_err());
+        assert!(parse_store_cli(&["install".into()]).is_err());
+        assert!(parse_store_cli(&["list".into(), "extra".into()]).is_err());
     }
 
     #[test]
-    fn hosted_ai_entries_and_filtering_work() {
+    fn hosted_ai_entries_and_store_catalog_safety_flagging_and_filtering_work() {
         let models = vec!["gpt-4o-mini".into(), "claude-sonnet".into()];
         assert_eq!(
             select_hosted_ai_model(&models, Some("gpt-4o-mini"), true).as_deref(),
@@ -10822,5 +11413,109 @@ mod ai_cli_tests {
         );
         assert_eq!(filtered_hosted.len(), 1);
         assert_eq!(filtered_hosted[0].id, "hosted-ai:model:claude-sonnet");
+
+        // Extension Store catalog, safety flagging (disabled version + suspended package + hidden restriction), and filtering
+        let pub_id = uuid::Uuid::parse_str("d26da655-e370-4a6b-bae1-f31b90a7b6cc").unwrap();
+        let pkg_sha = "ab".repeat(32);
+        let ctr_digest = "cd".repeat(32);
+        let index: xcast_core::StoreIndex = serde_json::from_value(serde_json::json!({
+            "generated_at": 100,
+            "packages": [{
+                "name": "quick-git",
+                "publisher_account_id": pub_id,
+                "version": "1.0.0",
+                "sha256": pkg_sha,
+                "size_bytes": 2048,
+                "min_xcast_version": "0.1.0",
+                "tarball_path": "/v1/store/extensions/quick-git/versions/1.0.0/tarball"
+            }],
+            "containers": [{
+                "name": "ci-runner",
+                "publisher_account_id": pub_id,
+                "version": "2.1.0",
+                "min_xcast_version": "0.1.0",
+                "image": format!("registry.example/ci-runner@sha256:{ctr_digest}")
+            }]
+        }))
+        .unwrap();
+        let safety: xcast_core::StoreSafety = serde_json::from_value(serde_json::json!({
+            "generated_at": 100,
+            "revision": 4,
+            "restrictions": [
+                {
+                    "kind": "extensions",
+                    "name": "quick-git",
+                    "publisher_account_id": pub_id,
+                    "version": "1.0.0",
+                    "reason": "Token leak in 1.0.0"
+                },
+                {
+                    "kind": "containers",
+                    "name": "ci-runner",
+                    "publisher_account_id": pub_id,
+                    "version": null,
+                    "reason": "Malicious image"
+                },
+                {
+                    "kind": "extensions",
+                    "name": "pulled-pkg",
+                    "publisher_account_id": pub_id,
+                    "version": null,
+                    "reason": "Suspended by operator"
+                }
+            ]
+        }))
+        .unwrap();
+        let mut publishers = HashMap::new();
+        publishers.insert(
+            pub_id,
+            xcast_core::cloud_sync::StorePublisherProfile {
+                account_id: pub_id,
+                display_name: "Acme Labs".into(),
+                website: "https://acme.example".into(),
+                support_url: String::new(),
+            },
+        );
+
+        let store_rows = build_store_catalog_entries(Some(&index), Some(&safety), &publishers, "");
+        assert_eq!(store_rows.len(), 3);
+        let archive_row = store_rows
+            .iter()
+            .find(|e| e.id == "store:archive:quick-git:1.0.0")
+            .unwrap();
+        assert!(archive_row.title.contains("[Archive]"));
+        assert!(archive_row.title.contains("[DISABLED VERSION]"));
+        assert!(archive_row.subtitle.contains("Acme Labs"));
+        assert!(archive_row.subtitle.contains(&pkg_sha));
+        assert!(archive_row.subtitle.contains("Token leak in 1.0.0"));
+
+        let container_row = store_rows
+            .iter()
+            .find(|e| e.id == "store:container:ci-runner:2.1.0")
+            .unwrap();
+        assert!(container_row.title.contains("[Container]"));
+        assert!(container_row.title.contains("[SUSPENDED PACKAGE]"));
+        assert!(container_row.subtitle.contains(&ctr_digest));
+        assert!(container_row.subtitle.contains("Malicious image"));
+
+        let hidden_row = store_rows
+            .iter()
+            .find(|e| e.id == "store:restriction:extensions:pulled-pkg:*")
+            .unwrap();
+        assert!(hidden_row.title.contains("[SUSPENDED PACKAGE]"));
+        assert!(hidden_row.subtitle.contains("Suspended by operator"));
+
+        assert_eq!(
+            store_entry_publisher_id(&archive_row.id, Some(&index), Some(&safety)).as_deref(),
+            Some("d26da655-e370-4a6b-bae1-f31b90a7b6cc")
+        );
+        assert_eq!(
+            build_store_catalog_entries(Some(&index), Some(&safety), &publishers, "container").len(),
+            1
+        );
+        assert_eq!(
+            build_store_catalog_entries(Some(&index), Some(&safety), &publishers, "suspended").len(),
+            2
+        );
     }
 }

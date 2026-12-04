@@ -14,7 +14,8 @@ use crate::{
         validate_sync_envelope_version, SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS,
     },
     window_layouts::{self, WindowLayout},
-    ContentDocument, EntryKind, LauncherSettings, Store,
+    ContentDocument, EntryKind, LauncherSettings, Store, StoreIndex, StoreSafety,
+    MAX_STORE_ARCHIVE_BYTES,
 };
 use anyhow::{bail, ensure, Context, Result};
 use reqwest::{blocking::Client, Method, StatusCode, Url};
@@ -22,12 +23,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{BufRead, BufReader, Read, Write},
     net::TcpListener,
     path::{Path, PathBuf},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use uuid::Uuid;
 
@@ -42,6 +43,8 @@ const MAX_HOSTED_AI_MESSAGES: usize = 100;
 const MAX_HOSTED_AI_MESSAGE_BYTES: usize = 50_000;
 const MAX_JSON_API_RESPONSE_BYTES: u64 = 1024 * 1024;
 const MAX_ERROR_BODY_BYTES: u64 = 64 * 1024;
+pub const MAX_STORE_RESPONSE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_STORE_INDEX_AGE_SECS: u64 = 24 * 60 * 60;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -249,6 +252,38 @@ pub struct TeamAiLedger {
     pub entries: Vec<TeamAiLedgerEntry>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoreIndexResponse {
+    pub index: StoreIndex,
+    pub signature_hex: Option<String>,
+    pub signature_verified: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoreSafetyResponse {
+    pub safety: StoreSafety,
+    pub signature_hex: Option<String>,
+    pub signature_verified: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StorePublisherProfile {
+    pub account_id: Uuid,
+    pub display_name: String,
+    #[serde(default)]
+    pub website: String,
+    #[serde(default)]
+    pub support_url: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum StoreSafetyStatus {
+    Allowed,
+    VersionDisabled { reason: String },
+    PackageSuspended { reason: String },
+}
+
 #[derive(Deserialize)]
 struct EncryptionConfig {
     key_id: Option<String>,
@@ -421,6 +456,32 @@ pub fn resolve_sync_url(data_dir: &Path) -> Result<Url> {
         "XCAST_SYNC_URL is not configured; set cloud URL first"
     );
     validate_sync_url(&settings.url)
+}
+
+pub fn resolve_store_url(data_dir: &Path) -> Result<Url> {
+    if let Ok(value) = std::env::var("XCAST_STORE_URL") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return validate_sync_url(trimmed);
+        }
+    }
+    resolve_sync_url(data_dir)
+}
+
+pub fn resolve_store_public_key(data_dir: &Path) -> Option<String> {
+    if let Ok(value) = std::env::var("XCAST_STORE_PUBLIC_KEY") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_owned());
+        }
+    }
+    let settings = load_cloud_settings(data_dir);
+    let trimmed = settings.store_public_key.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_owned())
+    }
 }
 
 fn is_loopback_url(url: &Url) -> bool {
@@ -2113,6 +2174,18 @@ pub fn enforce_hosted_ai_policy(data_dir: &Path, base: &Url, model: &str) -> Res
     Ok(())
 }
 
+fn decode_hex_bytes(value: &str) -> Result<Vec<u8>> {
+    let trimmed = value.trim();
+    ensure!(
+        trimmed.len().is_multiple_of(2) && trimmed.is_ascii(),
+        "invalid hexadecimal value"
+    );
+    (0..trimmed.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&trimmed[i..i + 2], 16).context("invalid hexadecimal value"))
+        .collect()
+}
+
 fn read_bounded_body(
     mut response: reqwest::blocking::Response,
     max_bytes: u64,
@@ -2457,6 +2530,186 @@ pub fn send_hosted_team_ai_chat(
         model: response_model.or(requested_model),
         idempotency_key,
     })
+}
+
+fn verify_optional_store_signature(
+    bytes: &[u8],
+    signature_hex: Option<&str>,
+    store_public_key: Option<&str>,
+    label: &str,
+) -> Result<bool> {
+    let Some(raw_key) = store_public_key.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(false);
+    };
+    let key_bytes = decode_hex_bytes(raw_key)?;
+    ensure!(key_bytes.len() == 32, "store public key must be 32 bytes");
+    let sig_hex = signature_hex.with_context(|| format!("missing {label} signature header"))?;
+    let sig_bytes = decode_hex_bytes(sig_hex)?;
+    ensure!(
+        crate::verify_store_index(bytes, &sig_bytes, &key_bytes),
+        "invalid {label} signature"
+    );
+    Ok(true)
+}
+
+fn check_store_timestamp(generated_at: u64, label: &str) -> Result<()> {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    ensure!(
+        generated_at <= now.saturating_add(300)
+            && now.saturating_sub(generated_at) <= MAX_STORE_INDEX_AGE_SECS,
+        "{label} timestamp is stale or from the future"
+    );
+    Ok(())
+}
+
+pub fn fetch_store_index(
+    base: &Url,
+    store_public_key: Option<&str>,
+) -> Result<StoreIndexResponse> {
+    let validated = validate_sync_url(base.as_str())?;
+    let resp = http_client_for(&validated, 30)?
+        .get(endpoint(&validated, &["v1", "store", "index"])?)
+        .send()?;
+    let status = resp.status();
+    let signature_hex = resp
+        .headers()
+        .get("x-xcast-signature")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if !status.is_success() {
+        let mut err_bytes = Vec::new();
+        let _ = resp.take(MAX_ERROR_BODY_BYTES).read_to_end(&mut err_bytes);
+        return Err(extract_http_error(status, &err_bytes));
+    }
+    let bytes = read_bounded_body(resp, MAX_STORE_RESPONSE_BYTES, "store index")?;
+    let signature_verified = verify_optional_store_signature(
+        &bytes,
+        signature_hex.as_deref(),
+        store_public_key,
+        "store index",
+    )?;
+    let index: StoreIndex = serde_json::from_slice(&bytes).context("invalid store index JSON")?;
+    if signature_verified {
+        check_store_timestamp(index.generated_at, "store index")?;
+    }
+    let mut pkg_names = HashSet::new();
+    for package in &index.packages {
+        package.validate()?;
+        ensure!(
+            package.size_bytes <= MAX_STORE_ARCHIVE_BYTES,
+            "store package archive exceeds 64 MiB limit"
+        );
+        ensure!(
+            pkg_names.insert(package.name.as_str()),
+            "duplicate store package in index"
+        );
+    }
+    let mut container_names = HashSet::new();
+    for container in &index.containers {
+        container.validate()?;
+        ensure!(
+            container_names.insert(container.name.as_str()),
+            "duplicate container package in index"
+        );
+    }
+    Ok(StoreIndexResponse {
+        index,
+        signature_hex,
+        signature_verified,
+    })
+}
+
+pub fn fetch_store_safety(
+    base: &Url,
+    store_public_key: Option<&str>,
+) -> Result<StoreSafetyResponse> {
+    let validated = validate_sync_url(base.as_str())?;
+    let resp = http_client_for(&validated, 30)?
+        .get(endpoint(&validated, &["v1", "store", "safety"])?)
+        .send()?;
+    let status = resp.status();
+    let signature_hex = resp
+        .headers()
+        .get("x-xcast-signature")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if !status.is_success() {
+        let mut err_bytes = Vec::new();
+        let _ = resp.take(MAX_ERROR_BODY_BYTES).read_to_end(&mut err_bytes);
+        return Err(extract_http_error(status, &err_bytes));
+    }
+    let bytes = read_bounded_body(resp, MAX_STORE_RESPONSE_BYTES, "store safety")?;
+    let signature_verified = verify_optional_store_signature(
+        &bytes,
+        signature_hex.as_deref(),
+        store_public_key,
+        "store safety",
+    )?;
+    let safety: StoreSafety =
+        serde_json::from_slice(&bytes).context("invalid store safety JSON")?;
+    if signature_verified {
+        check_store_timestamp(safety.generated_at, "store safety")?;
+    }
+    Ok(StoreSafetyResponse {
+        safety,
+        signature_hex,
+        signature_verified,
+    })
+}
+
+pub fn fetch_store_publisher(base: &Url, publisher_id: &str) -> Result<StorePublisherProfile> {
+    let pub_id = parse_team_uuid(publisher_id)?;
+    let (status, bytes) = send_bounded_json_get(
+        base,
+        None,
+        &["v1", "store", "publishers", &pub_id],
+        MAX_ERROR_BODY_BYTES,
+        "store publisher profile",
+    )?;
+    if !status.is_success() {
+        return Err(extract_http_error(status, &bytes));
+    }
+    serde_json::from_slice(&bytes).context("invalid store publisher profile JSON")
+}
+
+pub fn evaluate_store_safety(
+    safety: Option<&StoreSafety>,
+    kind: &str,
+    name: &str,
+    publisher_account_id: Uuid,
+    version: &semver::Version,
+) -> StoreSafetyStatus {
+    let Some(safety) = safety else {
+        return StoreSafetyStatus::Allowed;
+    };
+    if let Some(rule) = safety.restrictions.iter().find(|r| {
+        r.kind == kind
+            && r.name == name
+            && r.publisher_account_id == publisher_account_id
+            && r.version.is_none()
+    }) {
+        return StoreSafetyStatus::PackageSuspended {
+            reason: rule.reason.clone(),
+        };
+    }
+    if let Some(rule) = safety.restrictions.iter().find(|r| {
+        r.kind == kind
+            && r.name == name
+            && r.publisher_account_id == publisher_account_id
+            && r.version.as_ref().is_some_and(|v| v == version)
+    }) {
+        return StoreSafetyStatus::VersionDisabled {
+            reason: rule.reason.clone(),
+        };
+    }
+    StoreSafetyStatus::Allowed
 }
 
 type DecodedChanges = Vec<(String, Option<Value>, i64)>;
@@ -4194,5 +4447,217 @@ mod tests {
             }]
         )
         .is_err());
+    }
+
+    #[test]
+    fn extension_store_index_safety_publisher_and_caps_work_over_http() {
+        use ed25519_dalek::{Signer, SigningKey};
+
+        let signing_key = SigningKey::from_bytes(&[9u8; 32]);
+        let pub_hex: String = signing_key
+            .verifying_key()
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let pub_id = Uuid::parse_str("d26da655-e370-4a6b-bae1-f31b90a7b6cc").unwrap();
+        let pkg_sha = "0123456789abcdef".repeat(4);
+        let ctr_digest = "fedcba9876543210".repeat(4);
+
+        let index_bytes = serde_json::to_vec(&json!({
+            "generated_at": now_secs,
+            "packages": [{
+                "name": "demo-ext",
+                "publisher_account_id": pub_id,
+                "version": "1.2.0",
+                "sha256": pkg_sha,
+                "size_bytes": 4096,
+                "min_xcast_version": "0.1.0",
+                "tarball_path": "/v1/store/extensions/demo-ext/versions/1.2.0/tarball"
+            }],
+            "containers": [{
+                "name": "demo-ctr",
+                "publisher_account_id": pub_id,
+                "version": "2.0.0",
+                "min_xcast_version": "0.1.0",
+                "image": format!("registry.example/demo@sha256:{ctr_digest}")
+            }]
+        }))
+        .unwrap();
+        let index_sig: String = signing_key
+            .sign(&index_bytes)
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let safety_bytes = serde_json::to_vec(&json!({
+            "generated_at": now_secs,
+            "revision": 7,
+            "restrictions": [
+                {
+                    "kind": "extensions",
+                    "name": "demo-ext",
+                    "publisher_account_id": pub_id,
+                    "version": "1.2.0",
+                    "reason": "Credential leak in 1.2.0"
+                },
+                {
+                    "kind": "containers",
+                    "name": "demo-ctr",
+                    "publisher_account_id": pub_id,
+                    "version": null,
+                    "reason": "Publisher suspended"
+                }
+            ]
+        }))
+        .unwrap();
+        let safety_sig: String = signing_key
+            .sign(&safety_bytes)
+            .to_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+
+        let pub_bytes = serde_json::to_vec(&json!({
+            "account_id": pub_id,
+            "display_name": "Acme Extensions",
+            "website": "https://acme.example",
+            "support_url": "https://acme.example/support"
+        }))
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+
+        let idx_b = index_bytes.clone();
+        let idx_s = index_sig.clone();
+        let saf_b = safety_bytes.clone();
+        let saf_s = safety_sig.clone();
+        let p_b = pub_bytes.clone();
+        let pub_id_str = pub_id.to_string();
+
+        let handle = std::thread::spawn(move || {
+            for step in 0..6 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                }
+                let parts: Vec<&str> = first.split_whitespace().collect();
+                let (method, path) = (parts[0], parts[1]);
+                let send_bytes =
+                    |s: &mut std::net::TcpStream, status: &str, sig: Option<&str>, body: &[u8]| {
+                        let sig_hdr = sig
+                            .map(|h| format!("x-xcast-signature: {h}\r\n"))
+                            .unwrap_or_default();
+                        write!(
+                            s,
+                            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\n{sig_hdr}Content-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .unwrap();
+                        s.write_all(body).unwrap();
+                    };
+                match (step, method, path) {
+                    (0, "GET", "/v1/store/index") => {
+                        send_bytes(&mut stream, "200 OK", Some(&idx_s), &idx_b);
+                    }
+                    (1, "GET", "/v1/store/safety") => {
+                        send_bytes(&mut stream, "200 OK", Some(&saf_s), &saf_b);
+                    }
+                    (2, "GET", p) if p == format!("/v1/store/publishers/{pub_id_str}") => {
+                        send_bytes(&mut stream, "200 OK", None, &p_b);
+                    }
+                    // Unsigned read-only index succeeds when caller passes None key
+                    (3, "GET", "/v1/store/index") => {
+                        send_bytes(&mut stream, "200 OK", None, &idx_b);
+                    }
+                    // Tampered body with pinned public key must fail closed
+                    (4, "GET", "/v1/store/index") => {
+                        let mut tampered = idx_b.clone();
+                        tampered.push(b' ');
+                        send_bytes(&mut stream, "200 OK", Some(&idx_s), &tampered);
+                    }
+                    // Oversized > 4 MiB index must be rejected
+                    (5, "GET", "/v1/store/index") => {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            MAX_STORE_RESPONSE_BYTES + 1
+                        );
+                        let _ = stream.write_all(header.as_bytes());
+                    }
+                    other => panic!("unexpected store mock request: {other:?}"),
+                }
+            }
+        });
+
+        let idx_resp = fetch_store_index(&base, Some(&pub_hex)).unwrap();
+        assert!(idx_resp.signature_verified);
+        assert_eq!(idx_resp.index.packages.len(), 1);
+        assert_eq!(idx_resp.index.containers.len(), 1);
+        assert_eq!(idx_resp.index.packages[0].name, "demo-ext");
+
+        let safety_resp = fetch_store_safety(&base, Some(&pub_hex)).unwrap();
+        assert!(safety_resp.signature_verified);
+        assert_eq!(safety_resp.safety.revision, 7);
+        assert_eq!(safety_resp.safety.restrictions.len(), 2);
+
+        let publisher = fetch_store_publisher(&base, &pub_id.to_string()).unwrap();
+        assert_eq!(publisher.display_name, "Acme Extensions");
+
+        assert_eq!(
+            evaluate_store_safety(
+                Some(&safety_resp.safety),
+                "extensions",
+                "demo-ext",
+                pub_id,
+                &idx_resp.index.packages[0].version,
+            ),
+            StoreSafetyStatus::VersionDisabled {
+                reason: "Credential leak in 1.2.0".into(),
+            }
+        );
+        assert_eq!(
+            evaluate_store_safety(
+                Some(&safety_resp.safety),
+                "extensions",
+                "demo-ext",
+                pub_id,
+                &semver::Version::new(1, 3, 0),
+            ),
+            StoreSafetyStatus::Allowed
+        );
+        assert_eq!(
+            evaluate_store_safety(
+                Some(&safety_resp.safety),
+                "containers",
+                "demo-ctr",
+                pub_id,
+                &idx_resp.index.containers[0].version,
+            ),
+            StoreSafetyStatus::PackageSuspended {
+                reason: "Publisher suspended".into(),
+            }
+        );
+
+        let unverified = fetch_store_index(&base, None).unwrap();
+        assert!(!unverified.signature_verified);
+        assert_eq!(unverified.index.packages.len(), 1);
+
+        assert!(fetch_store_index(&base, Some(&pub_hex)).is_err());
+        assert!(fetch_store_index(&base, None).is_err());
+
+        handle.join().unwrap();
     }
 }

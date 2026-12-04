@@ -115,6 +115,9 @@ pub(crate) enum PanelAction {
     CloudHostedAiCycleModel,
     CloudHostedAiSendPrompt,
     CloudHostedAiCopyReply,
+    StoreRefresh,
+    StoreCopyDigest,
+    StoreCopyPublisher,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -784,6 +787,39 @@ pub(crate) fn cloud_hosted_ai_actions(has_reply: bool) -> Vec<ActionItem> {
     items
 }
 
+pub(crate) fn extension_store_actions(has_package: bool, has_publisher: bool) -> Vec<ActionItem> {
+    let section = "Extension Store";
+    let mut items = vec![item(
+        PanelAction::StoreRefresh,
+        "Refresh Store Catalog & Safety",
+        section,
+        "",
+    )];
+    if has_package {
+        items.push(item(
+            PanelAction::StoreCopyDigest,
+            "Copy Package Digest / Image",
+            section,
+            "Enter",
+        ));
+    }
+    if has_publisher {
+        items.push(item(
+            PanelAction::StoreCopyPublisher,
+            "Copy Publisher Account ID",
+            section,
+            "",
+        ));
+    }
+    items.push(item(
+        PanelAction::SyncCloudAccount,
+        "Configure Server URL / Cloud Account…",
+        "Cloud Sync",
+        "",
+    ));
+    items
+}
+
 pub(crate) fn dictation_actions() -> Vec<ActionItem> {
     let section = "Dictation";
     vec![
@@ -1259,5 +1295,13 @@ mod tests {
         assert!(!cloud_hosted_ai_actions(false)
             .iter()
             .any(|i| i.action == PanelAction::CloudHostedAiCopyReply));
+
+        let store = extension_store_actions(true, true);
+        assert!(store.iter().any(|i| i.action == PanelAction::StoreRefresh));
+        assert!(store.iter().any(|i| i.action == PanelAction::StoreCopyDigest));
+        assert!(store.iter().any(|i| i.action == PanelAction::StoreCopyPublisher));
+        assert!(!extension_store_actions(false, false)
+            .iter()
+            .any(|i| i.action == PanelAction::StoreCopyDigest));
     }
 }
