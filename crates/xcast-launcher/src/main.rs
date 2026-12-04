@@ -3617,7 +3617,7 @@ impl Launcher {
         } else if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
             self.status.clear();
             let prepared = if entry.kind == EntryKind::Quicklink {
-                check_quicklink_application(&self.store, &entry).and_then(|_| {
+                resolve_quicklink_application(&self.store, &entry).and_then(|_| {
                     snippet::prepare_quicklink(&self.store, &entry.target)
                 })
             } else { snippet::prepare(&self.store, &entry.target) };
@@ -3675,14 +3675,22 @@ impl Launcher {
 
     fn launch_entry(&mut self, entry: Entry, from_form: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.launching { return; }
-        if let Err(error) = check_quicklink_application(&self.store, &entry) {
-            self.status = error.to_string(); cx.notify(); return;
-        }
+        let open_with = match resolve_quicklink_application(&self.store, &entry) {
+            Ok(app) => app,
+            Err(error) => {
+                self.status = error.to_string();
+                cx.notify();
+                return;
+            }
+        };
         self.launching = true;
         let task_entry = entry.clone();
         let task = cx.background_executor().spawn(async move {
-            if task_entry.kind == EntryKind::Application { xcast_launcher::launch_application(&task_entry) }
-            else { xcast_launcher::open_quicklink(&task_entry) }
+            if task_entry.kind == EntryKind::Application {
+                xcast_launcher::launch_application(&task_entry)
+            } else {
+                xcast_launcher::open_quicklink_with(&task_entry, open_with.as_deref())
+            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
@@ -6890,7 +6898,7 @@ impl Render for Launcher {
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Content: {}", item.text)).child(format!("Keyword: {}", item.keyword.as_deref().unwrap_or("")))); }
                         }
                         TransferItems::Quicklinks(items) => {
-                            view = view.child(format!("Review {} quicklinks", items.len())).child("Only HTTP(S) URLs can be opened here. Clipboard placeholders and Open With are not supported by this launcher. Icon and application metadata are retained.");
+                            view = view.child(format!("Review {} quicklinks", items.len())).child("Supports HTTP(S) URLs, local paths, placeholders, and Open With. Icon and application metadata are retained.");
                             for item in items { view = view.child(div().flex().flex_col().gap_2().child(format!("Name: {}", item.name)).child(format!("Link: {}", item.link)).child(format!("Icon: {}", item.icon_name.as_deref().unwrap_or(""))).child(format!("Open With: {}", item.open_with.as_deref().unwrap_or("")))); }
                         }
                     }
@@ -8058,13 +8066,18 @@ fn run_ai_cli(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn check_quicklink_application(store: &Store, entry: &Entry) -> Result<()> {
+fn resolve_quicklink_application(store: &Store, entry: &Entry) -> Result<Option<String>> {
     if entry.kind == EntryKind::Quicklink {
-        if let Some((_, Some(app))) = store.quicklink_metadata(&entry.id).context("Could not check Quicklink settings")? {
-            anyhow::ensure!(app.is_empty(), "Open With is not supported in this launcher: {app}");
+        if let Some((_, Some(app))) = store
+            .quicklink_metadata(&entry.id)
+            .context("Could not check Quicklink settings")?
+        {
+            if !app.trim().is_empty() {
+                return Ok(Some(xcast_launcher::validate_open_with(&app)?));
+            }
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn run_cloud_cli(args: &[String]) -> Result<()> {
@@ -9385,13 +9398,15 @@ mod ai_cli_tests {
     }
 
     #[test]
-    fn quicklink_open_with_is_never_silently_ignored() {
+    fn quicklink_open_with_is_validated_and_resolved() {
         let store = xcast_core::Store::open(std::path::Path::new(":memory:")).unwrap();
         let entry = xcast_core::Entry { id: "link:test".into(), kind: xcast_core::EntryKind::Quicklink, title: "Test".into(), subtitle: String::new(), target: "https://example.com".into() };
         store.upsert(&entry).unwrap();
-        assert!(super::check_quicklink_application(&store, &entry).is_ok());
+        assert_eq!(super::resolve_quicklink_application(&store, &entry).unwrap(), None);
         store.set_quicklink_metadata(&entry.id, Some("star"), Some("Safari")).unwrap();
-        assert!(super::check_quicklink_application(&store, &entry).unwrap_err().to_string().contains("Safari"));
+        assert_eq!(super::resolve_quicklink_application(&store, &entry).unwrap().as_deref(), Some("Safari"));
+        store.set_quicklink_metadata(&entry.id, Some("star"), Some("-unsafe-flag")).unwrap();
+        assert!(super::resolve_quicklink_application(&store, &entry).is_err());
     }
 
     use super::*;

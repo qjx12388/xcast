@@ -20,7 +20,7 @@ pub fn validate_local_entry(entry: &Entry) -> Result<()> {
     match entry.kind {
         EntryKind::Quicklink => {
             let probe = xcast_core::quicklink_template_probe(&entry.target)?;
-            validate_quicklink_url(&probe)?;
+            validate_quicklink_target(&probe)?;
         }
         EntryKind::Note | EntryKind::Snippet => {}
         _ => bail!("Unsupported local entry kind"),
@@ -28,14 +28,73 @@ pub fn validate_local_entry(entry: &Entry) -> Result<()> {
     Ok(())
 }
 
+pub fn expand_quicklink_local_path(target: &str) -> Result<Option<PathBuf>> {
+    ensure!(target.len() <= 1024 * 1024, "Content exceeds 1 MiB");
+    ensure!(
+        !target.chars().any(char::is_control),
+        "Quicklink path cannot contain control characters"
+    );
+    if target == "~" || target.starts_with("~/") || target.starts_with("~\\") {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .context("Could not resolve home directory for Quicklink path")?;
+        let rest = target.strip_prefix("~/")
+            .or_else(|| target.strip_prefix("~\\"))
+            .unwrap_or("");
+        return Ok(Some(if rest.is_empty() { home } else { home.join(rest) }));
+    }
+    let bytes = target.as_bytes();
+    let windows_drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    if target.starts_with('/') || windows_drive {
+        ensure!(
+            !target.starts_with('-'),
+            "Quicklink target cannot start with '-'"
+        );
+        return Ok(Some(PathBuf::from(target)));
+    }
+    Ok(None)
+}
+
 fn validate_quicklink_url(target: &str) -> Result<()> {
     ensure!(target.len() <= 1024 * 1024, "Content exceeds 1 MiB");
-    ensure!(target.split_once("://").is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with('/')), "URL requires an authority");
+    ensure!(
+        target
+            .split_once("://")
+            .is_some_and(|(_, rest)| !rest.is_empty() && !rest.starts_with('/')),
+        "URL requires an authority"
+    );
     let url = url::Url::parse(target).context("Invalid URL")?;
-    ensure!(matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
-        && !target.chars().any(|c| c.is_whitespace() || c.is_control()),
-        "Quicklinks require an http:// or https:// URL without whitespace");
+    ensure!(
+        matches!(url.scheme(), "http" | "https")
+            && url.host_str().is_some()
+            && !target.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "Quicklinks require an http:// or https:// URL without whitespace"
+    );
     Ok(())
+}
+
+fn validate_quicklink_target(target: &str) -> Result<()> {
+    if expand_quicklink_local_path(target)?.is_some() {
+        return Ok(());
+    }
+    validate_quicklink_url(target)
+}
+
+pub fn validate_open_with(app: &str) -> Result<String> {
+    let trimmed = app.trim();
+    ensure!(
+        !trimmed.is_empty()
+            && trimmed.len() <= 512
+            && !trimmed.starts_with('-')
+            && !trimmed.chars().any(char::is_control),
+        "invalid Quicklink Open With application: {app}"
+    );
+    Ok(trimmed.to_owned())
 }
 
 pub fn launch_application(entry: &Entry) -> Result<()> {
@@ -90,26 +149,71 @@ pub fn launch_application(entry: &Entry) -> Result<()> {
 }
 
 pub fn open_quicklink(entry: &Entry) -> Result<()> {
+    open_quicklink_with(entry, None)
+}
+
+pub fn open_quicklink_with(entry: &Entry, open_with: Option<&str>) -> Result<()> {
     ensure!(entry.kind == EntryKind::Quicklink, "Not a quicklink");
     ensure!(!entry.title.trim().is_empty(), "Title is required");
     ensure!(entry.title.len() <= 1024, "Title is too long");
-    validate_quicklink_url(&entry.target)?;
+    let app = open_with
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(validate_open_with)
+        .transpose()?;
+    let resolved = if let Some(path) = expand_quicklink_local_path(&entry.target)? {
+        ensure!(path.exists(), "Quicklink target path does not exist");
+        path.to_string_lossy().into_owned()
+    } else {
+        validate_quicklink_url(&entry.target)?;
+        entry.target.clone()
+    };
     #[cfg(target_os = "windows")]
     {
-        shell_open(&entry.target)
+        if let Some(app) = app {
+            let status = std::process::Command::new(&app)
+                .arg(&resolved)
+                .status()
+                .with_context(|| format!("Open Quicklink with {app}"))?;
+            ensure!(status.success(), "Application {app} could not open the target");
+            return Ok(());
+        }
+        shell_open(&resolved)
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        let program = if cfg!(target_os = "macos") {
-            "/usr/bin/open"
+        let mut cmd = Command::new("/usr/bin/open");
+        if let Some(ref app) = app {
+            cmd.args(["-a", app]);
+        }
+        let status = cmd.arg(&resolved).status().context("Open Quicklink")?;
+        ensure!(status.success(), "The target could not be opened");
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    {
+        let status = if let Some(ref app) = app {
+            let app_path = Path::new(app);
+            if app_path.is_absolute() && app_path.extension().is_some_and(|e| e == "desktop") {
+                Command::new("gio")
+                    .arg("launch")
+                    .arg(app_path)
+                    .arg(&resolved)
+                    .status()
+                    .with_context(|| format!("Open Quicklink with {app}"))?
+            } else {
+                Command::new(app)
+                    .arg(&resolved)
+                    .status()
+                    .with_context(|| format!("Open Quicklink with {app}"))?
+            }
         } else {
-            "xdg-open"
+            Command::new("xdg-open")
+                .arg(&resolved)
+                .status()
+                .context("Open Quicklink")?
         };
-        let status = Command::new(program)
-            .arg(&entry.target)
-            .status()
-            .context("Open URL")?;
-        ensure!(status.success(), "The default browser could not be opened");
+        ensure!(status.success(), "The target could not be opened");
         Ok(())
     }
 }
@@ -222,5 +326,31 @@ mod tests {
         assert!(validate_local_entry(&entry).is_ok());
         entry.title = " ".into();
         assert!(validate_local_entry(&entry).is_err());
+    }
+
+    #[test]
+    fn quicklink_supports_local_paths_tilde_expansion_and_open_with_validation() {
+        let tilde_entry = Entry {
+            id: "link:docs".into(),
+            kind: EntryKind::Quicklink,
+            title: "Documents".into(),
+            subtitle: String::new(),
+            target: "~/Documents".into(),
+        };
+        assert!(validate_local_entry(&tilde_entry).is_ok());
+        assert!(expand_quicklink_local_path("~/My Docs/notes.md").unwrap().is_some());
+        assert!(expand_quicklink_local_path("/tmp/xcast local").unwrap().is_some());
+        assert!(expand_quicklink_local_path("C:\\Users\\xcast").unwrap().is_some());
+        assert!(expand_quicklink_local_path("file:///tmp/bad").unwrap().is_none());
+        let templated = Entry {
+            target: r#"~/Projects/{argument name="repo"}"#.into(),
+            ..tilde_entry
+        };
+        assert!(validate_local_entry(&templated).is_ok());
+
+        assert_eq!(validate_open_with(" Safari ").unwrap(), "Safari");
+        assert!(validate_open_with("-a").is_err());
+        assert!(validate_open_with("bad\0app").is_err());
+        assert!(validate_open_with("").is_err());
     }
 }
