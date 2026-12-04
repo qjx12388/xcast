@@ -1,0 +1,1971 @@
+//! Cross-platform opt-in Cloud account, OIDC loopback SSO, and E2EE sync client
+//! compatible with `xcast-server` and `xcast-desktop`.
+use crate::{
+    ai_commands::{self, AiCommand},
+    ai_key::{delete_platform_secret, load_platform_secret, save_platform_secret, Key},
+    ai_workspace::{self, AiAgent, AiProject},
+    decode_content_document,
+    dictation::{self, DictationSettings},
+    encode_content_document, enterprise_policy,
+    focus::write_json_atomic,
+    mcp::{self, McpServerConfig},
+    sync_config::{
+        self, merge_mcp_server_preserving_local_secrets, sanitize_mcp_server_for_sync,
+        validate_sync_envelope_version, SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS,
+    },
+    window_layouts::{self, WindowLayout},
+    ContentDocument, EntryKind, LauncherSettings, Store,
+};
+use anyhow::{bail, ensure, Context, Result};
+use reqwest::{blocking::Client, Method, StatusCode, Url};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeMap,
+    fs::{self, File, OpenOptions},
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpListener,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+const MAX_SYNC_DOWNLOAD_BYTES: usize = 64 * 1024 * 1024;
+const MAX_LOOPBACK_CALLBACK_BYTES: u64 = 16 * 1024;
+const MAX_EXTENDED_STATE_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_TOKEN_BYTES: usize = 16 * 1024;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CloudSettings {
+    pub url: String,
+    pub store_public_key: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SyncReport {
+    pub downloaded: usize,
+    pub uploaded: usize,
+    pub collections: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EncryptionStatus {
+    pub enabled: bool,
+    pub key_id: Option<String>,
+    pub key_verified: bool,
+}
+
+#[derive(Deserialize)]
+struct EncryptionConfig {
+    key_id: Option<String>,
+    verifier: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct Changes {
+    items: Vec<RemoteItem>,
+    next_cursor: i64,
+}
+
+#[derive(Deserialize)]
+struct RemoteItem {
+    item_id: String,
+    payload: Option<Value>,
+    deleted: bool,
+    revision: i64,
+}
+
+#[derive(Serialize)]
+struct PutItem {
+    payload: Option<Value>,
+    deleted: bool,
+    expected_revision: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct StoredSession {
+    server: String,
+    token: String,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct CollectionSyncState {
+    #[serde(default)]
+    revisions: BTreeMap<String, i64>,
+    #[serde(default)]
+    hashes: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct ExtendedSyncState {
+    #[serde(default)]
+    collections: BTreeMap<String, CollectionSyncState>,
+}
+
+impl ExtendedSyncState {
+    fn load(data_dir: &Path) -> Result<Self> {
+        let path = data_dir.join("sync-extended-state.json");
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let mut bytes = Vec::new();
+        File::open(&path)?
+            .take(MAX_EXTENDED_STATE_BYTES)
+            .read_to_end(&mut bytes)?;
+        serde_json::from_slice(&bytes)
+            .context("corrupt sync-extended-state.json; refusing to overwrite remote state")
+    }
+
+    fn save(&self, data_dir: &Path) -> Result<()> {
+        write_json_atomic(&data_dir.join("sync-extended-state.json"), self)
+    }
+}
+
+pub fn default_data_dir() -> PathBuf {
+    crate::default_db_path()
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn cloud_settings_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("cloud.json")
+}
+
+fn session_secret_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("saas-session.sec")
+}
+
+fn policy_cache_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("enterprise-policy-cache.json")
+}
+
+fn sync_key_secret_path(data_dir: &Path, scope: &str, pending: bool) -> PathBuf {
+    let digest = &sha256_hex(scope.as_bytes())[..24];
+    if pending {
+        data_dir.join(format!("sync-key-{digest}.pending.sec"))
+    } else {
+        data_dir.join(format!("sync-key-{digest}.sec"))
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn validate_sync_url(raw: &str) -> Result<Url> {
+    let url = Url::parse(raw.trim()).context("invalid SaaS URL")?;
+    let host = url.host_str().unwrap_or_default();
+    let local = host == "localhost"
+        || host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback());
+    ensure!(
+        url.scheme() == "https" || (url.scheme() == "http" && local),
+        "SaaS URL must use HTTPS, or HTTP on localhost"
+    );
+    ensure!(
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "SaaS URL must not contain credentials, query or fragment"
+    );
+    Ok(url)
+}
+
+impl CloudSettings {
+    pub fn validate(&self) -> Result<()> {
+        if self.url.trim().is_empty() {
+            ensure!(
+                self.store_public_key.trim().is_empty(),
+                "a signing key requires a cloud URL"
+            );
+            return Ok(());
+        }
+        let url = validate_sync_url(&self.url)?;
+        ensure!(
+            url.host_str().is_some() && url.path() == "/",
+            "cloud URL must be an origin without a path"
+        );
+        ensure!(
+            self.store_public_key.is_empty()
+                || (self.store_public_key.len() == 64
+                    && self
+                        .store_public_key
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit())),
+            "catalog public key must contain 64 hex characters"
+        );
+        Ok(())
+    }
+}
+
+pub fn load_cloud_settings(data_dir: &Path) -> CloudSettings {
+    fs::read(cloud_settings_path(data_dir))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_cloud_settings(data_dir: &Path, settings: &CloudSettings) -> Result<()> {
+    settings.validate()?;
+    write_json_atomic(&cloud_settings_path(data_dir), settings)
+}
+
+pub fn resolve_sync_url(data_dir: &Path) -> Result<Url> {
+    if let Ok(value) = std::env::var("XCAST_SYNC_URL") {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            return validate_sync_url(trimmed);
+        }
+    }
+    let settings = load_cloud_settings(data_dir);
+    ensure!(
+        !settings.url.trim().is_empty(),
+        "XCAST_SYNC_URL is not configured; set cloud URL first"
+    );
+    validate_sync_url(&settings.url)
+}
+
+fn http_client(timeout_secs: u64) -> Result<Client> {
+    Ok(Client::builder()
+        .timeout(Duration::from_secs(timeout_secs))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?)
+}
+
+pub fn endpoint(base: &Url, segments: &[&str]) -> Result<Url> {
+    let mut url = base.clone();
+    url.set_query(None);
+    {
+        let mut path = url
+            .path_segments_mut()
+            .map_err(|_| anyhow::anyhow!("invalid sync URL"))?;
+        path.pop_if_empty().extend(segments);
+    }
+    Ok(url)
+}
+
+fn validate_token(token: &str) -> Result<()> {
+    ensure!(
+        !token.is_empty()
+            && token.len() <= MAX_TOKEN_BYTES
+            && !token.chars().any(char::is_control),
+        "invalid SaaS session token"
+    );
+    Ok(())
+}
+
+pub fn store_session(data_dir: &Path, base: &Url, token: &str) -> Result<()> {
+    validate_token(token)?;
+    let bytes = serde_json::to_vec(&StoredSession {
+        server: base.to_string(),
+        token: token.to_owned(),
+    })?;
+    save_platform_secret(&session_secret_path(data_dir), &bytes)
+        .context("SaaS session storage failed")
+}
+
+pub fn load_session_token(data_dir: &Path, base: &Url) -> Result<String> {
+    match load_platform_secret(&session_secret_path(data_dir))? {
+        Some(bytes) => {
+            let session: StoredSession = serde_json::from_slice(&bytes)
+                .map_err(|_| anyhow::anyhow!("SaaS session requires a fresh login"))?;
+            ensure!(
+                session.server == base.as_str(),
+                "SaaS session belongs to another server; log in to this server"
+            );
+            validate_token(&session.token)?;
+            Ok(session.token)
+        }
+        None => {
+            let env_tok = std::env::var("XCAST_SYNC_TOKEN")
+                .context("SaaS login required (run `login` or `sso-login`)")?;
+            validate_token(&env_tok)?;
+            Ok(env_tok)
+        }
+    }
+}
+
+pub fn has_saved_session(data_dir: &Path, base: Option<&Url>) -> bool {
+    match base {
+        Some(b) => load_session_token(data_dir, b).is_ok(),
+        None => load_platform_secret(&session_secret_path(data_dir))
+            .ok()
+            .flatten()
+            .is_some(),
+    }
+}
+
+pub fn clear_session(data_dir: &Path) -> Result<()> {
+    delete_platform_secret(&session_secret_path(data_dir))
+}
+
+fn load_effective_policy(data_dir: &Path) -> Result<Option<enterprise_policy::ManagedPolicyEnvelope>> {
+    enterprise_policy::load_managed_policy_from(
+        &enterprise_policy::default_mdm_policy_path(),
+        &policy_cache_path(data_dir),
+    )
+}
+
+enum EnterprisePolicySync {
+    Managed(enterprise_policy::EnterprisePolicy),
+    Unmanaged,
+    Unsupported,
+}
+
+fn fetch_enterprise_policy_for_login(base: &Url, token: &str) -> Result<EnterprisePolicySync> {
+    let response = http_client(30)?
+        .get(endpoint(base, &["v1", "enterprise", "policy"])?)
+        .bearer_auth(token)
+        .send()
+        .context("failed to fetch organization enterprise policy")?;
+    if response.status() == StatusCode::NOT_FOUND {
+        return Ok(EnterprisePolicySync::Unsupported);
+    }
+    if !response.status().is_success() {
+        bail!(
+            "organization enterprise policy check rejected login (HTTP {})",
+            response.status().as_u16()
+        );
+    }
+    let effective: Value = response
+        .json()
+        .context("invalid enterprise policy response")?;
+    let managed = effective
+        .get("managed")
+        .and_then(Value::as_bool)
+        .context("invalid enterprise policy response: missing managed flag")?;
+    if managed {
+        let raw_policy = effective
+            .get("policy")
+            .cloned()
+            .context("invalid enterprise policy response: missing policy")?;
+        let policy: enterprise_policy::EnterprisePolicy =
+            serde_json::from_value(raw_policy).context("invalid enterprise policy payload")?;
+        policy.validate()?;
+        Ok(EnterprisePolicySync::Managed(policy))
+    } else {
+        Ok(EnterprisePolicySync::Unmanaged)
+    }
+}
+
+fn revoke_token_best_effort(base: &Url, token: &str) {
+    if let (Ok(client), Ok(url)) = (http_client(15), endpoint(base, &["v1", "tokens", "current"])) {
+        let _ = client.delete(url).bearer_auth(token).send();
+    }
+}
+
+fn finalize_login_token(data_dir: &Path, base: &Url, issued: &str) -> Result<()> {
+    let policy_sync = match fetch_enterprise_policy_for_login(base, issued) {
+        Ok(sync) => sync,
+        Err(err) => {
+            revoke_token_best_effort(base, issued);
+            return Err(err);
+        }
+    };
+    let cache = policy_cache_path(data_dir);
+    match policy_sync {
+        EnterprisePolicySync::Managed(policy) => {
+            if let Err(err) = enterprise_policy::save_cached_policy_at(
+                &cache,
+                &policy,
+                enterprise_policy::unix_now(),
+            ) {
+                revoke_token_best_effort(base, issued);
+                return Err(err).context("failed to persist organization enterprise policy");
+            }
+            if let Err(err) = store_session(data_dir, base, issued) {
+                revoke_token_best_effort(base, issued);
+                return Err(err);
+            }
+        }
+        EnterprisePolicySync::Unmanaged => {
+            if let Err(err) = store_session(data_dir, base, issued) {
+                revoke_token_best_effort(base, issued);
+                return Err(err);
+            }
+            enterprise_policy::clear_cached_policy_at(&cache)
+                .context("failed to clear stale enterprise policy cache")?;
+        }
+        EnterprisePolicySync::Unsupported => {
+            if let Err(err) = store_session(data_dir, base, issued) {
+                revoke_token_best_effort(base, issued);
+                return Err(err);
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn login_with_password_and_totp(
+    data_dir: &Path,
+    base: &Url,
+    email: &str,
+    password: &str,
+    totp_code: Option<&str>,
+) -> Result<()> {
+    ensure!(
+        !email.trim().is_empty() && !password.is_empty(),
+        "email and password are required"
+    );
+    let mut payload = json!({"email": email, "password": password});
+    if let Some(code) = totp_code.map(str::trim).filter(|s| !s.is_empty()) {
+        payload["totp_code"] = Value::String(code.to_owned());
+    }
+    let value: Value = http_client(30)?
+        .post(endpoint(base, &["v1", "login"])?)
+        .json(&payload)
+        .send()?
+        .error_for_status()
+        .context("login failed")?
+        .json()?;
+    let issued = value["token"]
+        .as_str()
+        .context("login response has no token")?;
+    finalize_login_token(data_dir, base, issued)
+}
+
+fn default_sso_device_name() -> String {
+    std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty() && s.len() <= 64 && !s.chars().any(char::is_control))
+        .unwrap_or_else(|| "XCast Launcher".to_owned())
+}
+
+fn one_query_param(url: &Url, key: &str) -> Result<Option<String>> {
+    let values: Vec<_> = url
+        .query_pairs()
+        .filter(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+        .collect();
+    if values.len() > 1 {
+        bail!("duplicate OIDC {key}");
+    }
+    Ok(values.into_iter().next())
+}
+
+fn validate_loopback_redirect_url(raw: &str) -> Result<Url> {
+    let url = Url::parse(raw).context("invalid OIDC redirect_uri")?;
+    ensure!(
+        url.scheme() == "http"
+            && url.host_str() == Some("127.0.0.1")
+            && url.port().is_some_and(|p| p > 0)
+            && url.path() == "/callback"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "cross-platform OIDC login requires an http://127.0.0.1:<port>/callback redirect_uri"
+    );
+    Ok(url)
+}
+
+fn accept_loopback_oidc_code(listener: &TcpListener, expected_state: &str) -> Result<String> {
+    listener.set_nonblocking(true)?;
+    let until = Instant::now() + Duration::from_secs(120);
+    while Instant::now() < until {
+        match listener.accept() {
+            Ok((mut stream, address)) if address.ip().is_loopback() => {
+                let _ = stream.set_nonblocking(false);
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                let mut first = String::new();
+                let headers_ok = (|| -> std::io::Result<bool> {
+                    let mut reader = BufReader::new(&stream).take(MAX_LOOPBACK_CALLBACK_BYTES + 1);
+                    reader.read_line(&mut first)?;
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if reader.read_line(&mut line)? == 0 {
+                            return Ok(false);
+                        }
+                        if line == "\r\n" {
+                            return Ok(reader.limit() > 0);
+                        }
+                    }
+                })();
+                let outcome: Option<std::result::Result<String, String>> = if headers_ok
+                    .unwrap_or(false)
+                {
+                    match first.split_whitespace().collect::<Vec<_>>().as_slice() {
+                        ["GET", path, "HTTP/1.1" | "HTTP/1.0"] if path.starts_with("/callback?") => {
+                            let full = format!("http://{}{path}", listener.local_addr()?);
+                            Url::parse(&full).ok().and_then(|cb| {
+                                let st = one_query_param(&cb, "state").ok()??;
+                                if st != expected_state {
+                                    return None;
+                                }
+                                let code = one_query_param(&cb, "code").ok()?;
+                                let err = one_query_param(&cb, "error").ok()?;
+                                match (code, err) {
+                                    (Some(c), None)
+                                        if !c.is_empty() && c.len() <= 8192 =>
+                                    {
+                                        Some(Ok(c))
+                                    }
+                                    (None, Some(e)) if !e.is_empty() && e.len() <= 256 => {
+                                        Some(Err(format!("OIDC provider denied authorization: {e}")))
+                                    }
+                                    _ => None,
+                                }
+                            })
+                        }
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                let (status, body) = match &outcome {
+                    Some(Ok(_)) => ("200 OK", "Authorization received. Return to XCast."),
+                    Some(Err(_)) => ("400 Bad Request", "OIDC authorization denied."),
+                    None => ("400 Bad Request", "Authorization callback rejected."),
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nPragma: no-cache\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                if let Some(result) = outcome {
+                    return result.map_err(|msg| anyhow::anyhow!("{msg}"));
+                }
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(err) => return Err(err).context("OIDC callback accept failed"),
+        }
+    }
+    bail!("OIDC authorization timed out waiting for loopback callback")
+}
+
+pub fn write_test_auth_url_if_configured(auth_url: &str) -> Result<bool> {
+    if std::env::var("XCAST_OAUTH_TEST_NO_BROWSER").as_deref() != Ok("1") {
+        return Ok(false);
+    }
+    if let Some(path) = std::env::var_os("XCAST_SSO_AUTH_URL_FILE").filter(|v| !v.is_empty()) {
+        let dest = PathBuf::from(path);
+        if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+            fs::create_dir_all(parent)?;
+        }
+        if let Ok(meta) = fs::symlink_metadata(&dest) {
+            ensure!(
+                !meta.file_type().is_symlink(),
+                "refusing to overwrite symlinked XCAST_SSO_AUTH_URL_FILE"
+            );
+        }
+        let temp = dest.with_extension(format!("{}.tmp", Uuid::new_v4()));
+        let mut opts = OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&temp)?;
+        f.write_all(auth_url.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(temp, dest)?;
+    }
+    Ok(true)
+}
+
+pub fn login_with_oidc_loopback(
+    data_dir: &Path,
+    base: &Url,
+    team_id: &str,
+    redirect_uri: Option<&str>,
+    open_browser: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let team_uuid = Uuid::parse_str(team_id.trim())
+        .context("Team ID must be a valid UUID")?
+        .to_string();
+    let start_payload = match redirect_uri.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(uri) => json!({ "redirect_uri": uri }),
+        None => json!({}),
+    };
+    let start_resp: Value = http_client(30)?
+        .post(endpoint(base, &["v1", "sso", &team_uuid, "oidc", "start"])?)
+        .json(&start_payload)
+        .send()?
+        .error_for_status()
+        .context("failed to initiate OIDC SSO login")?
+        .json()?;
+    let auth_url_str = start_resp["authorization_url"]
+        .as_str()
+        .context("OIDC start response missing authorization_url")?;
+    let expected_state = start_resp["state"]
+        .as_str()
+        .context("OIDC start response missing state")?;
+    ensure!(
+        (16..=256).contains(&expected_state.len())
+            && expected_state
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+        "invalid OIDC state"
+    );
+
+    let auth_url = Url::parse(auth_url_str).context("invalid OIDC authorization URL")?;
+    let auth_local = auth_url
+        .host_str()
+        .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
+    ensure!(
+        (auth_url.scheme() == "https" || (auth_url.scheme() == "http" && auth_local))
+            && auth_url.username().is_empty()
+            && auth_url.password().is_none()
+            && auth_url.fragment().is_none(),
+        "invalid OIDC authorization endpoint URL"
+    );
+    ensure!(
+        one_query_param(&auth_url, "state")?.as_deref() == Some(expected_state),
+        "OIDC state mismatch"
+    );
+    ensure!(
+        one_query_param(&auth_url, "response_type")?.as_deref() == Some("code"),
+        "OIDC response_type mismatch"
+    );
+    ensure!(
+        one_query_param(&auth_url, "code_challenge_method")?.as_deref() == Some("S256"),
+        "OIDC code_challenge_method mismatch"
+    );
+    let challenge = one_query_param(&auth_url, "code_challenge")?
+        .context("OIDC code_challenge missing")?;
+    ensure!(
+        challenge.len() == 43
+            && challenge
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+        "invalid OIDC PKCE challenge"
+    );
+    let redirect_str = one_query_param(&auth_url, "redirect_uri")?
+        .context("OIDC redirect_uri missing")?;
+    let redirect_url = validate_loopback_redirect_url(&redirect_str)?;
+    let port = redirect_url.port().context("OIDC redirect_uri missing port")?;
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
+        .context("OIDC callback port unavailable; close conflicting service or retry")?;
+    ensure!(
+        redirect_url.as_str() == format!("http://{}/callback", listener.local_addr()?),
+        "OIDC callback listener redirect mismatch"
+    );
+
+    open_browser(auth_url.as_str())?;
+    let code = accept_loopback_oidc_code(&listener, expected_state)?;
+    let callback_resp: Value = http_client(30)?
+        .post(endpoint(base, &["v1", "sso", &team_uuid, "oidc", "callback"])?)
+        .json(&json!({
+            "code": code,
+            "state": expected_state,
+            "device_name": default_sso_device_name(),
+        }))
+        .send()?
+        .error_for_status()
+        .context("OIDC SSO callback rejected")?
+        .json()?;
+    let issued = callback_resp["token"]
+        .as_str()
+        .context("OIDC callback response has no token")?;
+    finalize_login_token(data_dir, base, issued)
+}
+
+pub fn logout(data_dir: &Path, store: &Store, base: Option<&Url>) -> Result<()> {
+    store.set_sync_enabled(false)?;
+    let revoke_err = match base {
+        Some(url) => match load_session_token(data_dir, url) {
+            Ok(token) => http_client(15)
+                .and_then(|c| {
+                    Ok(c.request(Method::DELETE, endpoint(url, &["v1", "tokens", "current"])?)
+                        .bearer_auth(&token)
+                        .send()?
+                        .error_for_status()?)
+                })
+                .err(),
+            Err(_) => None,
+        },
+        None => None,
+    };
+    clear_session(data_dir)?;
+    let _ = enterprise_policy::clear_cached_policy_at(&policy_cache_path(data_dir));
+    if revoke_err.is_some() {
+        bail!("Logged out locally; remote session revocation failed. Unset XCAST_SYNC_TOKEN if configured.");
+    }
+    Ok(())
+}
+
+struct SyncLock(File);
+
+#[cfg(unix)]
+impl Drop for SyncLock {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        while unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) } != 0 {
+            if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                break;
+            }
+        }
+    }
+}
+
+fn lock_sync(data_dir: &Path) -> Result<SyncLock> {
+    fs::create_dir_all(data_dir)?;
+    let lock_path = data_dir.join("xcast.sync-lock");
+    let mut opts = OpenOptions::new();
+    opts.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.share_mode(0);
+    }
+    let file = opts.open(&lock_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            bail!("private sync is already running for this data directory");
+        }
+    }
+    Ok(SyncLock(file))
+}
+
+fn fetch_account_id(client: &Client, base: &Url, token: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Account {
+        id: Uuid,
+    }
+    let account: Account = client
+        .get(endpoint(base, &["v1", "account"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    Ok(account.id.to_string())
+}
+
+fn bind_store_for_account(store: &Store, base: &Url, token: &str, account: &str) -> Result<()> {
+    let fingerprint = format!(
+        "account-v1:{}",
+        sha256_hex(format!("{base}\n{account}").as_bytes())
+    );
+    let legacy = sha256_hex(format!("{base}\n{token}").as_bytes());
+    store.bind_sync_account(&fingerprint, &legacy)
+}
+
+fn load_key_for_scope(data_dir: &Path, scope: &str) -> Result<Option<Key>> {
+    match load_platform_secret(&sync_key_secret_path(data_dir, scope, false))? {
+        Some(bytes) => {
+            let encoded = std::str::from_utf8(&bytes).context("invalid stored sync key")?;
+            Ok(Some(Key::parse(encoded)?))
+        }
+        None => Ok(None),
+    }
+}
+
+fn save_key_for_scope(data_dir: &Path, scope: &str, pending: bool, key: &Key) -> Result<()> {
+    save_platform_secret(
+        &sync_key_secret_path(data_dir, scope, pending),
+        key.export().as_bytes(),
+    )
+}
+
+fn delete_key_for_scope(data_dir: &Path, scope: &str, pending: bool) -> Result<()> {
+    delete_platform_secret(&sync_key_secret_path(data_dir, scope, pending))
+}
+
+fn load_or_recover_key(
+    data_dir: &Path,
+    scope: &str,
+    account: &str,
+    expected_id: &str,
+    verifier: &Value,
+) -> Result<(Key, bool)> {
+    if let Some(key) = load_key_for_scope(data_dir, scope)? {
+        if key.id() == expected_id {
+            key.verify(account, verifier)?;
+            return Ok((key, false));
+        }
+    }
+    if let Some(bytes) = load_platform_secret(&sync_key_secret_path(data_dir, scope, true))? {
+        if let Ok(encoded) = std::str::from_utf8(&bytes) {
+            if let Ok(pending) = Key::parse(encoded) {
+                if pending.id() == expected_id && pending.verify(account, verifier).is_ok() {
+                    save_key_for_scope(data_dir, scope, false, &pending)?;
+                    let _ = delete_key_for_scope(data_dir, scope, true);
+                    return Ok((pending, true));
+                }
+            }
+        }
+    }
+    bail!("private sync recovery key mismatch; import the correct key")
+}
+
+fn content_document(value: Value, id: &str, kind: EntryKind) -> Result<ContentDocument> {
+    let document = decode_content_document(value)?;
+    ensure!(
+        document.entry.id == id && document.entry.kind == kind,
+        "remote content identity mismatch"
+    );
+    Ok(document)
+}
+
+fn encode_item(
+    key: Option<&Key>,
+    account: &str,
+    collection: &str,
+    id: &str,
+    deleted: bool,
+    payload: Option<Value>,
+) -> Result<(String, Option<Value>)> {
+    match key {
+        None => Ok((id.to_owned(), payload)),
+        Some(key) => {
+            let remote_id = key.remote_id(account, collection, id);
+            let envelope = key.seal(
+                account,
+                collection,
+                &remote_id,
+                deleted,
+                &json!({"id": id, "payload": payload}),
+            )?;
+            Ok((remote_id, Some(envelope)))
+        }
+    }
+}
+
+fn decode_item(
+    key: Option<&Key>,
+    account: &str,
+    collection: &str,
+    item: &RemoteItem,
+) -> Result<(String, Option<Value>)> {
+    if let Some(key) = key {
+        let value = key.open(
+            account,
+            collection,
+            &item.item_id,
+            item.deleted,
+            item.payload.as_ref().context("encrypted payload missing")?,
+        )?;
+        let id = value["id"].as_str().context("encrypted identity missing")?;
+        if key.remote_id(account, collection, id) != item.item_id {
+            bail!("encrypted identity mismatch");
+        }
+        Ok((
+            id.to_owned(),
+            if item.deleted {
+                None
+            } else {
+                Some(value["payload"].clone())
+            },
+        ))
+    } else {
+        if item.item_id.starts_with("enc:") {
+            bail!("unexpected encrypted item; local data retained");
+        }
+        Ok((item.item_id.clone(), item.payload.clone()))
+    }
+}
+
+fn verify_or_recover_pin(
+    store: &Store,
+    config: &EncryptionConfig,
+    data_dir: &Path,
+    scope: &str,
+    account: &str,
+) -> Result<()> {
+    if let Some(pin) = store.encryption_key_id()? {
+        if config.key_id.as_deref() != Some(&pin) {
+            let mut recovered = false;
+            if let (Some(id), Some(verifier)) = (config.key_id.as_deref(), config.verifier.as_ref())
+            {
+                if let Ok((key, true)) = load_or_recover_key(data_dir, scope, account, id, verifier)
+                {
+                    store.rotate_encryption_key_pin(&pin, &key.id())?;
+                    let _ = fs::remove_file(data_dir.join("sync-extended-state.json"));
+                    recovered = true;
+                }
+            }
+            if !recovered {
+                bail!("server encryption configuration changed; local data retained");
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn import_recovery_key(
+    data_dir: &Path,
+    store: &Store,
+    base: &Url,
+    token: &str,
+    recovery: &str,
+) -> Result<()> {
+    let _lock = lock_sync(data_dir)?;
+    let key = Key::parse(recovery)?;
+    let client = http_client(30)?;
+    let account = fetch_account_id(&client, base, token)?;
+    bind_store_for_account(store, base, token, &account)?;
+    let scope = format!("{base}\n{account}");
+    let config: EncryptionConfig = client
+        .get(endpoint(base, &["v1", "sync-encryption"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    if config.key_id.as_deref() != Some(&key.id()) {
+        bail!("recovery key does not match this account");
+    }
+    key.verify(
+        &account,
+        config.verifier.as_ref().context("verifier missing")?,
+    )?;
+    save_key_for_scope(data_dir, &scope, false, &key)?;
+    let _ = delete_key_for_scope(data_dir, &scope, true);
+    match store.encryption_key_id()? {
+        Some(old_pin) if old_pin != key.id() => {
+            store.rotate_encryption_key_pin(&old_pin, &key.id())?;
+            let _ = fs::remove_file(data_dir.join("sync-extended-state.json"));
+        }
+        None => {
+            store.pin_encryption_key(&key.id())?;
+            let _ = fs::remove_file(data_dir.join("sync-extended-state.json"));
+        }
+        Some(_) => {
+            store.pin_encryption_key(&key.id())?;
+        }
+    }
+    Ok(())
+}
+
+pub fn export_recovery_key(data_dir: &Path, base: &Url, token: &str) -> Result<String> {
+    let _lock = lock_sync(data_dir)?;
+    let client = http_client(30)?;
+    let account = fetch_account_id(&client, base, token)?;
+    let scope = format!("{base}\n{account}");
+    let config: EncryptionConfig = client
+        .get(endpoint(base, &["v1", "sync-encryption"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let key = load_key_for_scope(data_dir, &scope)?
+        .context("private sync recovery key not found; enable or import a recovery key first")?;
+    if config.key_id.is_some() {
+        key.verify(
+            &account,
+            config.verifier.as_ref().context("verifier missing")?,
+        )?;
+    }
+    Ok(key.export())
+}
+
+pub fn encryption_status(
+    data_dir: &Path,
+    store: &Store,
+    base: &Url,
+    token: &str,
+) -> Result<EncryptionStatus> {
+    let _lock = lock_sync(data_dir)?;
+    let client = http_client(30)?;
+    let account = fetch_account_id(&client, base, token)?;
+    bind_store_for_account(store, base, token, &account)?;
+    let scope = format!("{base}\n{account}");
+    let config: EncryptionConfig = client
+        .get(endpoint(base, &["v1", "sync-encryption"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    verify_or_recover_pin(store, &config, data_dir, &scope, &account)?;
+    let key_verified = if let Some(ref expected) = config.key_id {
+        load_key_for_scope(data_dir, &scope)?.is_some_and(|key| {
+            key.id() == *expected
+                && config
+                    .verifier
+                    .as_ref()
+                    .is_some_and(|v| key.verify(&account, v).is_ok())
+        })
+    } else {
+        false
+    };
+    Ok(EncryptionStatus {
+        enabled: config.key_id.is_some(),
+        key_id: config.key_id,
+        key_verified,
+    })
+}
+
+pub fn enable_encryption(
+    data_dir: &Path,
+    store: &Store,
+    base: &Url,
+    token: &str,
+    categories: &SyncCategorySettings,
+) -> Result<String> {
+    {
+        let _lock = lock_sync(data_dir)?;
+        if let Some(managed) = load_effective_policy(data_dir)? {
+            ensure!(
+                !managed.is_stale(enterprise_policy::unix_now()),
+                "cached organization policy expired; refresh enterprise policy before syncing"
+            );
+            ensure!(
+                managed.policy.sync_allowed,
+                "Cloud Sync is disabled by organization enterprise policy"
+            );
+        }
+        let client = http_client(60)?;
+        let account = fetch_account_id(&client, base, token)?;
+        bind_store_for_account(store, base, token, &account)?;
+        let scope = format!("{base}\n{account}");
+        let url = endpoint(base, &["v1", "sync-encryption"])?;
+        let config: EncryptionConfig = client
+            .get(url.clone())
+            .bearer_auth(token)
+            .send()?
+            .error_for_status()?
+            .json()?;
+        if config.key_id.is_some() {
+            verify_or_recover_pin(store, &config, data_dir, &scope, &account)?;
+            let id = config.key_id.as_deref().unwrap_or_default();
+            let verifier = config.verifier.as_ref().context("verifier missing")?;
+            let (key, _) = load_or_recover_key(data_dir, &scope, &account, id, verifier)?;
+            store.pin_encryption_key(&key.id())?;
+            return Ok(key.export());
+        }
+        let key = match load_key_for_scope(data_dir, &scope)? {
+            Some(k) => k,
+            None => {
+                let k = Key::generate()?;
+                save_key_for_scope(data_dir, &scope, false, &k)?;
+                k
+            }
+        };
+        let mut snapshot = Vec::new();
+        let mut remaining = MAX_SYNC_DOWNLOAD_BYTES;
+        for collection in SYNC_COLLECTIONS {
+            let mut cursor = 0i64;
+            loop {
+                let changes = fetch_page(&client, base, token, collection, cursor, &mut remaining)?;
+                let count = changes.items.len();
+                for item in changes.items {
+                    if item.revision <= cursor {
+                        bail!("invalid migration revision");
+                    }
+                    if !item.deleted {
+                        let kind = match *collection {
+                            "quicklinks" => Some(EntryKind::Quicklink),
+                            "snippets" => Some(EntryKind::Snippet),
+                            "notes" => Some(EntryKind::Note),
+                            _ => None,
+                        };
+                        if let Some(kind) = kind {
+                            content_document(
+                                item.payload.clone().context("remote payload missing")?,
+                                &item.item_id,
+                                kind,
+                            )?;
+                        }
+                    }
+                    cursor = item.revision;
+                    let (encrypted_id, payload) = encode_item(
+                        Some(&key),
+                        &account,
+                        collection,
+                        &item.item_id,
+                        item.deleted,
+                        item.payload,
+                    )?;
+                    snapshot.push(json!({
+                        "collection": collection,
+                        "item_id": item.item_id,
+                        "expected_revision": item.revision,
+                        "encrypted_id": encrypted_id,
+                        "payload": payload,
+                        "deleted": item.deleted
+                    }));
+                }
+                if count < 500 {
+                    break;
+                }
+                if cursor != changes.next_cursor {
+                    bail!("invalid migration cursor");
+                }
+            }
+        }
+        let body = serde_json::to_vec(&json!({
+            "key_id": key.id(),
+            "verifier": key.verifier(&account)?,
+            "items": snapshot
+        }))?;
+        ensure!(
+            body.len() <= MAX_SYNC_DOWNLOAD_BYTES,
+            "encryption upgrade exceeds 64 MiB; server data was not changed"
+        );
+        client
+            .put(url)
+            .bearer_auth(token)
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()?
+            .error_for_status()
+            .context("encryption upgrade failed; no partial migration, retry after syncing")?;
+        store.pin_encryption_key(&key.id())?;
+        drop(_lock);
+        run_sync(data_dir, store, base, token, categories)?;
+        Ok(key.export())
+    }
+}
+
+type DecodedChanges = Vec<(String, Option<Value>, i64)>;
+
+fn fetch_page(
+    client: &Client,
+    base: &Url,
+    token: &str,
+    collection: &str,
+    cursor: i64,
+    remaining: &mut usize,
+) -> Result<Changes> {
+    let response = client
+        .get(endpoint(base, &["v1", "sync", collection])?)
+        .query(&[("after", cursor)])
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?;
+    let mut bytes = Vec::new();
+    response.take(*remaining as u64 + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= *remaining,
+        "private sync download exceeds 64 MiB; local data retained"
+    );
+    *remaining -= bytes.len();
+    let changes: Changes = serde_json::from_slice(&bytes)?;
+    ensure!(changes.items.len() <= 500, "server returned too many sync items");
+    Ok(changes)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fetch_collection_changes(
+    client: &Client,
+    base: &Url,
+    token: &str,
+    account: &str,
+    collection: &str,
+    key: Option<&Key>,
+    mut cursor: i64,
+    remaining: &mut usize,
+) -> Result<(DecodedChanges, i64)> {
+    let mut out = Vec::new();
+    loop {
+        let changes = fetch_page(client, base, token, collection, cursor, remaining)?;
+        let count = changes.items.len();
+        for item in changes.items {
+            if item.revision <= cursor {
+                bail!("server returned a non-increasing revision");
+            }
+            let (id, payload) = decode_item(key, account, collection, &item)?;
+            out.push((id, payload, item.revision));
+            cursor = item.revision;
+        }
+        if count < 500 {
+            break;
+        }
+        if changes.next_cursor != cursor {
+            bail!("server cursor mismatch");
+        }
+    }
+    Ok((out, cursor))
+}
+
+fn prepare_wire_value(cat: SyncCategory, value: &Value) -> Value {
+    match cat {
+        SyncCategory::McpConfigs => sanitize_mcp_server_for_sync(value).0,
+        _ => value.clone(),
+    }
+}
+
+fn load_extended_local_items(cat: SyncCategory, data_dir: &Path) -> Result<BTreeMap<String, Value>> {
+    let mut out = BTreeMap::new();
+    match cat {
+        SyncCategory::AiCommands => {
+            for cmd in ai_commands::load_commands_at(&data_dir.join("ai-commands.json"))? {
+                if !cmd.builtin {
+                    out.insert(cmd.id.clone(), serde_json::to_value(cmd)?);
+                }
+            }
+        }
+        SyncCategory::AiAgents => {
+            for agent in ai_workspace::load_agents_at(&data_dir.join("ai-agents.json"))? {
+                if !agent.builtin {
+                    out.insert(agent.id.clone(), serde_json::to_value(agent)?);
+                }
+            }
+        }
+        SyncCategory::AiProjects => {
+            for project in ai_workspace::load_projects_at(&data_dir.join("ai-projects.json"))? {
+                out.insert(project.id.clone(), serde_json::to_value(project)?);
+            }
+        }
+        SyncCategory::McpConfigs => {
+            for srv in mcp::load_user_servers_at(&data_dir.join("mcp-servers.json"))? {
+                out.insert(srv.name.clone(), srv.to_registry_value()?);
+            }
+        }
+        SyncCategory::WindowLayouts => {
+            for layout in window_layouts::load_layouts_from(&data_dir.join("window-layouts.json"))? {
+                out.insert(layout.id.clone(), serde_json::to_value(layout)?);
+            }
+        }
+        SyncCategory::DictationStyles => {
+            let path = data_dir.join("dictation-settings.json");
+            if path.exists() {
+                let settings = dictation::load_dictation_settings_at(&path)?;
+                out.insert("settings".to_owned(), serde_json::to_value(settings)?);
+            }
+        }
+        _ => {}
+    }
+    Ok(out)
+}
+
+fn save_extended_local_items(
+    cat: SyncCategory,
+    data_dir: &Path,
+    items: &BTreeMap<String, Value>,
+) -> Result<()> {
+    match cat {
+        SyncCategory::AiCommands => {
+            let mut cmds = Vec::with_capacity(items.len());
+            for v in items.values() {
+                let mut cmd: AiCommand = serde_json::from_value(v.clone())?;
+                cmd.builtin = false;
+                ai_commands::validate_command(&cmd)?;
+                cmds.push(cmd);
+            }
+            ai_commands::save_commands_at(&data_dir.join("ai-commands.json"), &cmds)?;
+        }
+        SyncCategory::AiAgents => {
+            let path = data_dir.join("ai-agents.json");
+            for old in ai_workspace::load_agents_at(&path)? {
+                if !items.contains_key(&old.id) {
+                    let _ = ai_workspace::delete_agent_at(&path, &old.id);
+                }
+            }
+            for v in items.values() {
+                let mut agent: AiAgent = serde_json::from_value(v.clone())?;
+                agent.builtin = false;
+                ai_workspace::upsert_agent_at(&path, agent)?;
+            }
+        }
+        SyncCategory::AiProjects => {
+            let path = data_dir.join("ai-projects.json");
+            for old in ai_workspace::load_projects_at(&path)? {
+                if !items.contains_key(&old.id) {
+                    let _ = ai_workspace::delete_project_at(&path, &old.id);
+                }
+            }
+            for v in items.values() {
+                let project: AiProject = serde_json::from_value(v.clone())?;
+                ai_workspace::upsert_project_at(&path, project)?;
+            }
+        }
+        SyncCategory::McpConfigs => {
+            let mut servers = Vec::with_capacity(items.len());
+            for v in items.values() {
+                servers.push(McpServerConfig::from_registry_value(None, v)?);
+            }
+            mcp::save_user_servers_at(&data_dir.join("mcp-servers.json"), &servers)?;
+        }
+        SyncCategory::WindowLayouts => {
+            let mut layouts = Vec::with_capacity(items.len());
+            for v in items.values() {
+                layouts.push(serde_json::from_value::<WindowLayout>(v.clone())?);
+            }
+            window_layouts::save_layouts_to(&data_dir.join("window-layouts.json"), &layouts)?;
+        }
+        SyncCategory::DictationStyles => {
+            if let Some(v) = items.get("settings") {
+                let settings: DictationSettings = serde_json::from_value(v.clone())?;
+                dictation::save_dictation_settings_at(
+                    &data_dir.join("dictation-settings.json"),
+                    &settings,
+                )?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub fn run_sync(
+    data_dir: &Path,
+    store: &Store,
+    base: &Url,
+    token: &str,
+    categories: &SyncCategorySettings,
+) -> Result<SyncReport> {
+    let _lock = lock_sync(data_dir)?;
+    if let Some(managed) = load_effective_policy(data_dir)? {
+        managed.enforce_sync(true, categories, enterprise_policy::unix_now())?;
+    }
+    let client = http_client(15)?;
+    let account = fetch_account_id(&client, base, token)?;
+    bind_store_for_account(store, base, token, &account)?;
+    let scope = format!("{base}\n{account}");
+    let config: EncryptionConfig = client
+        .get(endpoint(base, &["v1", "sync-encryption"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let key = match config.key_id {
+        Some(id) => {
+            let verifier = config.verifier.as_ref().context("encryption verifier missing")?;
+            let (key, recovered) = load_or_recover_key(data_dir, &scope, &account, &id, verifier)?;
+            if recovered {
+                match store.encryption_key_id()? {
+                    Some(old_pin) if old_pin != id => {
+                        store.rotate_encryption_key_pin(&old_pin, &id)?;
+                        let _ = fs::remove_file(data_dir.join("sync-extended-state.json"));
+                    }
+                    _ => store.pin_encryption_key(&id)?,
+                }
+            } else {
+                store.pin_encryption_key(&id)?;
+            }
+            Some(key)
+        }
+        None => {
+            if store.encryption_key_id()?.is_some() {
+                bail!("server attempted private sync encryption downgrade");
+            }
+            None
+        }
+    };
+    if let Some(managed) = load_effective_policy(data_dir)? {
+        managed.enforce_sync(key.is_some(), categories, enterprise_policy::unix_now())?;
+    }
+
+    let mut report = SyncReport::default();
+    let mut remaining = MAX_SYNC_DOWNLOAD_BYTES;
+    let all_core = [
+        (SyncCategory::Quicklinks, "quicklinks", EntryKind::Quicklink),
+        (SyncCategory::Snippets, "snippets", EntryKind::Snippet),
+        (SyncCategory::Notes, "notes", EntryKind::Note),
+    ];
+    let core_collections: Vec<_> = all_core
+        .into_iter()
+        .filter(|(cat, _, _)| categories.is_enabled(*cat))
+        .map(|(_, name, kind)| (name, kind))
+        .collect();
+
+    // Decode all remote pages before applying local merges so malformed remote payloads stay atomic.
+    let mut downloaded = Vec::new();
+    for &(collection, kind) in &core_collections {
+        let cursor = store.cursor(collection)?;
+        let (changes, _) = fetch_collection_changes(
+            &client,
+            base,
+            token,
+            &account,
+            collection,
+            key.as_ref(),
+            cursor,
+            &mut remaining,
+        )?;
+        for (id, payload, revision) in changes {
+            let document = match payload {
+                None => None,
+                Some(val) => Some(content_document(val, &id, kind)?),
+            };
+            downloaded.push((collection, kind, id, document, revision));
+        }
+    }
+    report.downloaded += downloaded.len();
+    for (collection, kind, id, document, revision) in &downloaded {
+        store.merge_sync_content_document(collection, *kind, id, document.as_ref(), *revision)?;
+    }
+    for &(collection, kind) in &core_collections {
+        for change in store.pending_content_documents(kind)? {
+            let deleted = change.document.is_none();
+            let plain = change
+                .document
+                .as_ref()
+                .map(encode_content_document)
+                .transpose()?;
+            let (remote_id, payload) = encode_item(
+                key.as_ref(),
+                &account,
+                collection,
+                &change.id,
+                deleted,
+                plain,
+            )?;
+            let uploaded: RemoteItem = client
+                .put(endpoint(base, &["v1", "sync", collection, &remote_id])?)
+                .bearer_auth(token)
+                .json(&PutItem {
+                    payload,
+                    deleted,
+                    expected_revision: change.expected_revision,
+                })
+                .send()?
+                .error_for_status()
+                .with_context(|| format!("upload {} failed; local data is retained", change.id))?
+                .json()?;
+            ensure!(
+                uploaded.item_id == remote_id
+                    && uploaded.revision > change.expected_revision.unwrap_or(0),
+                "server returned an invalid upload acknowledgment"
+            );
+            store.mark_uploaded(&change.id, uploaded.revision, change.local_version)?;
+            report.uploaded += 1;
+        }
+        report.collections.push(collection.to_owned());
+    }
+
+    if categories.is_enabled(SyncCategory::Settings) {
+        let collection = "settings";
+        let cursor = store.cursor(collection)?;
+        let (changes, _) = fetch_collection_changes(
+            &client,
+            base,
+            token,
+            &account,
+            collection,
+            key.as_ref(),
+            cursor,
+            &mut remaining,
+        )?;
+        for (wire_id, payload, revision) in changes {
+            if let Some(id) = wire_id.strip_prefix("launcher:") {
+                let settings = match payload {
+                    None => LauncherSettings::default(),
+                    Some(val) => serde_json::from_value(val)?,
+                };
+                store.merge_launcher_settings(id, &settings, revision)?;
+                report.downloaded += 1;
+            } else {
+                store.set_cursor(collection, revision)?;
+            }
+        }
+        for change in store.pending_launcher_settings()? {
+            let id = format!("launcher:{}", change.id);
+            let (remote_id, payload) = encode_item(
+                key.as_ref(),
+                &account,
+                collection,
+                &id,
+                false,
+                Some(serde_json::to_value(&change.settings)?),
+            )?;
+            let uploaded: RemoteItem = client
+                .put(endpoint(base, &["v1", "sync", collection, &remote_id])?)
+                .bearer_auth(token)
+                .json(&PutItem {
+                    payload,
+                    deleted: false,
+                    expected_revision: change.expected_revision,
+                })
+                .send()?
+                .error_for_status()
+                .context("launcher settings upload failed; local changes retained")?
+                .json()?;
+            ensure!(
+                uploaded.item_id == remote_id
+                    && uploaded.revision > change.expected_revision.unwrap_or(0),
+                "invalid launcher settings acknowledgment"
+            );
+            store.mark_launcher_settings_uploaded(
+                &change.id,
+                uploaded.revision,
+                change.local_version,
+            )?;
+            report.uploaded += 1;
+        }
+        report.collections.push(collection.to_owned());
+    }
+
+    let extended = [
+        SyncCategory::AiCommands,
+        SyncCategory::AiAgents,
+        SyncCategory::AiProjects,
+        SyncCategory::McpConfigs,
+        SyncCategory::WindowLayouts,
+        SyncCategory::DictationStyles,
+    ];
+    let active_ext: Vec<SyncCategory> = extended
+        .into_iter()
+        .filter(|cat| categories.is_enabled(*cat))
+        .collect();
+    if !active_ext.is_empty() {
+        let mut ext_state = ExtendedSyncState::load(data_dir)?;
+        for cat in active_ext {
+            let collection = cat.collection_name();
+            let prev_cursor = store.cursor(collection)?;
+            let (changes, next_cursor) = fetch_collection_changes(
+                &client,
+                base,
+                token,
+                &account,
+                collection,
+                key.as_ref(),
+                prev_cursor,
+                &mut remaining,
+            )?;
+            let col_state = ext_state.collections.entry(collection.to_owned()).or_default();
+            let mut local_items = load_extended_local_items(cat, data_dir)?;
+            let mut changed_local = false;
+            for (id, payload, rev) in changes {
+                col_state.revisions.insert(id.clone(), rev);
+                match payload {
+                    None => {
+                        let local_dirty = local_items
+                            .get(&id)
+                            .and_then(|v| serde_json::to_vec(&prepare_wire_value(cat, v)).ok())
+                            .map(|b| sha256_hex(&b))
+                            .is_some_and(|h| col_state.hashes.get(&id) != Some(&h));
+                        if !local_dirty && local_items.remove(&id).is_some() {
+                            col_state.hashes.remove(&id);
+                            changed_local = true;
+                            report.downloaded += 1;
+                        } else if !local_dirty {
+                            col_state.hashes.remove(&id);
+                        }
+                    }
+                    Some(remote_val) => {
+                        validate_sync_envelope_version(&remote_val, 1)?;
+                        let wire_val = prepare_wire_value(cat, &remote_val);
+                        let remote_hash = sha256_hex(&serde_json::to_vec(&wire_val)?);
+                        let existing_local = local_items.get(&id);
+                        let local_dirty = existing_local
+                            .and_then(|v| serde_json::to_vec(&prepare_wire_value(cat, v)).ok())
+                            .map(|b| sha256_hex(&b))
+                            .is_some_and(|h| col_state.hashes.get(&id) != Some(&h));
+                        let take_remote = if !local_dirty {
+                            true
+                        } else {
+                            let local_ts = existing_local
+                                .and_then(|v| v.get("updated_at_unix").and_then(Value::as_i64))
+                                .unwrap_or(0);
+                            let remote_ts = remote_val
+                                .get("updated_at_unix")
+                                .and_then(Value::as_i64)
+                                .unwrap_or(0);
+                            sync_config::merge_versioned_record(local_ts, remote_ts, false, false)
+                                == sync_config::MergeDecision::TakeRemote
+                        };
+                        if take_remote {
+                            let stored = if cat == SyncCategory::McpConfigs {
+                                merge_mcp_server_preserving_local_secrets(
+                                    &remote_val,
+                                    existing_local,
+                                )
+                            } else {
+                                remote_val
+                            };
+                            col_state.hashes.insert(id.clone(), remote_hash);
+                            local_items.insert(id, stored);
+                            changed_local = true;
+                            report.downloaded += 1;
+                        }
+                    }
+                }
+            }
+            if changed_local {
+                save_extended_local_items(cat, data_dir, &local_items)?;
+            }
+            if next_cursor > prev_cursor {
+                store.set_cursor(collection, next_cursor)?;
+            }
+            let mut dirty_uploads = Vec::new();
+            for (id, value) in &local_items {
+                let wire_val = prepare_wire_value(cat, value);
+                let h = sha256_hex(&serde_json::to_vec(&wire_val)?);
+                if col_state.hashes.get(id) != Some(&h) {
+                    dirty_uploads.push((id.clone(), Some(wire_val), Some(h)));
+                }
+            }
+            let deleted_ids: Vec<String> = col_state
+                .hashes
+                .keys()
+                .filter(|id| !local_items.contains_key(*id) && col_state.revisions.contains_key(*id))
+                .cloned()
+                .collect();
+            for id in deleted_ids {
+                dirty_uploads.push((id, None, None));
+            }
+            for (id, payload_opt, hash_opt) in dirty_uploads {
+                let deleted = payload_opt.is_none();
+                let expected_revision = col_state.revisions.get(&id).copied();
+                let (remote_id, wire_payload) =
+                    encode_item(key.as_ref(), &account, collection, &id, deleted, payload_opt)?;
+                let uploaded: RemoteItem = client
+                    .put(endpoint(base, &["v1", "sync", collection, &remote_id])?)
+                    .bearer_auth(token)
+                    .json(&PutItem {
+                        payload: wire_payload,
+                        deleted,
+                        expected_revision,
+                    })
+                    .send()?
+                    .error_for_status()
+                    .with_context(|| {
+                        format!("upload {collection}/{id} failed; local data is retained")
+                    })?
+                    .json()?;
+                ensure!(
+                    uploaded.item_id == remote_id
+                        && uploaded.revision > expected_revision.unwrap_or(0),
+                    "server returned invalid upload acknowledgment for {collection}/{id}"
+                );
+                col_state.revisions.insert(id.clone(), uploaded.revision);
+                match hash_opt {
+                    Some(h) => {
+                        col_state.hashes.insert(id, h);
+                    }
+                    None => {
+                        col_state.hashes.remove(&id);
+                    }
+                }
+                report.uploaded += 1;
+            }
+            ext_state.save(data_dir)?;
+            report.collections.push(collection.to_owned());
+        }
+    }
+
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Entry;
+    use std::{
+        collections::HashMap,
+        sync::{Arc, Mutex},
+    };
+
+    #[derive(Default)]
+    struct MockServerState {
+        account_id: String,
+        token: String,
+        key_id: Option<String>,
+        verifier: Option<Value>,
+        rev_seq: i64,
+        items: HashMap<String, Vec<Value>>,
+        policy_status: u16,
+        policy_body: Value,
+        revoked: bool,
+    }
+
+    fn spawn_mock_sync_server(state: Arc<Mutex<MockServerState>>) -> (Url, std::thread::JoinHandle<()>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let handle = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                if reader.read_line(&mut first).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                let parts: Vec<&str> = first.split_whitespace().collect();
+                if parts.len() < 2 {
+                    continue;
+                }
+                let method = parts[0];
+                let path_query = parts[1];
+                let (path, query) = path_query.split_once('?').unwrap_or((path_query, ""));
+                if path == "/__shutdown" {
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                    break;
+                }
+                let mut st = state.lock().unwrap();
+                let send_json = |s: &mut std::net::TcpStream, code: u16, val: Value| {
+                    let body = val.to_string();
+                    write!(
+                        s,
+                        "HTTP/1.1 {code} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .unwrap();
+                };
+                match (method, path) {
+                    ("POST", p) if p.ends_with("/oidc/start") => {
+                        let cb_port = query
+                            .strip_prefix("cb=")
+                            .unwrap_or("18443");
+                        let _ = cb_port;
+                        let body: Value = serde_json::from_slice(&req_body).unwrap_or_default();
+                        let redir = body["redirect_uri"].as_str().unwrap_or("http://127.0.0.1:18443/callback");
+                        let challenge = "c".repeat(43);
+                        let mut auth = Url::parse("https://idp.example/auth").unwrap();
+                        auth.query_pairs_mut().extend_pairs([
+                            ("response_type", "code"),
+                            ("client_id", "xcast"),
+                            ("redirect_uri", redir),
+                            ("state", "oidcstate1234567890"),
+                            ("code_challenge", &challenge),
+                            ("code_challenge_method", "S256"),
+                        ]);
+                        send_json(
+                            &mut stream,
+                            200,
+                            json!({"authorization_url": auth.to_string(), "state": "oidcstate1234567890"}),
+                        );
+                    }
+                    ("POST", p) if p.ends_with("/oidc/callback") => {
+                        let tok = st.token.clone();
+                        send_json(&mut stream, 200, json!({"token": tok}));
+                    }
+                    ("GET", "/v1/enterprise/policy") => {
+                        send_json(&mut stream, st.policy_status, st.policy_body.clone());
+                    }
+                    ("DELETE", "/v1/tokens/current") => {
+                        st.revoked = true;
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    ("GET", "/v1/account") => {
+                        let id = st.account_id.clone();
+                        send_json(&mut stream, 200, json!({"id": id, "email": "sync@acme.test"}));
+                    }
+                    ("GET", "/v1/sync-encryption") => {
+                        let body = json!({"key_id": st.key_id, "verifier": st.verifier});
+                        send_json(&mut stream, 200, body);
+                    }
+                    ("PUT", "/v1/sync-encryption") => {
+                        let body: Value = serde_json::from_slice(&req_body).unwrap();
+                        st.key_id = body["key_id"].as_str().map(str::to_owned);
+                        st.verifier = Some(body["verifier"].clone());
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    ("GET", p) if p.starts_with("/v1/sync/") => {
+                        let col = p.trim_start_matches("/v1/sync/");
+                        let after: i64 = query.strip_prefix("after=").and_then(|s| s.parse().ok()).unwrap_or(0);
+                        let list: Vec<Value> = st
+                            .items
+                            .get(col)
+                            .into_iter()
+                            .flatten()
+                            .filter(|it| it["revision"].as_i64().unwrap_or(0) > after)
+                            .cloned()
+                            .collect();
+                        let next_cursor = list.last().and_then(|v| v["revision"].as_i64()).unwrap_or(after);
+                        send_json(&mut stream, 200, json!({"items": list, "next_cursor": next_cursor}));
+                    }
+                    ("PUT", p) if p.starts_with("/v1/sync/") => {
+                        let rest = p.trim_start_matches("/v1/sync/");
+                        let (col, item_id) = rest.split_once('/').unwrap();
+                        let body: Value = serde_json::from_slice(&req_body).unwrap();
+                        st.rev_seq += 1;
+                        let rev = st.rev_seq;
+                        let row = json!({
+                            "item_id": item_id,
+                            "payload": body["payload"],
+                            "deleted": body["deleted"].as_bool().unwrap_or(false),
+                            "revision": rev
+                        });
+                        let vec = st.items.entry(col.to_owned()).or_default();
+                        vec.retain(|x| x["item_id"] != item_id);
+                        vec.push(row.clone());
+                        send_json(&mut stream, 200, row);
+                    }
+                    _ => send_json(&mut stream, 404, json!({"error": "not found"})),
+                }
+            }
+        });
+        (base, handle)
+    }
+
+    #[test]
+    fn cloud_settings_session_oidc_rollback_and_e2ee_roundtrip_work() {
+        let dir_a = tempfile::tempdir().unwrap();
+        let dir_b = tempfile::tempdir().unwrap();
+        CloudSettings {
+            url: "https://sync.acme.example".into(),
+            store_public_key: "ab".repeat(32),
+        }
+        .validate()
+        .unwrap();
+        assert!(CloudSettings {
+            url: "http://remote.example".into(),
+            store_public_key: String::new(),
+        }
+        .validate()
+        .is_err());
+
+        let state = Arc::new(Mutex::new(MockServerState {
+            account_id: "11111111-1111-1111-1111-111111111111".into(),
+            token: "tok-oidc-1".into(),
+            policy_status: 200,
+            policy_body: json!({"managed": true, "policy": {"schema_version": 1, "org_id": "acme", "sync_allowed": true, "sync_require_e2ee": true}}),
+            ..Default::default()
+        }));
+        let (base, server_thread) = spawn_mock_sync_server(Arc::clone(&state));
+        let team_id = "22222222-2222-2222-2222-222222222222";
+
+        // 1. OIDC loopback login with live local HTTP callback & managed policy persistence
+        let probe = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let redir = format!("http://127.0.0.1:{port}/callback");
+        login_with_oidc_loopback(dir_a.path(), &base, team_id, Some(&redir), |auth| {
+            let parsed = Url::parse(auth).unwrap();
+            let st_val = one_query_param(&parsed, "state").unwrap().unwrap();
+            std::thread::spawn(move || {
+                let r = reqwest::blocking::Client::new()
+                    .get(format!("http://127.0.0.1:{port}/callback?state={st_val}&code=cb-code"))
+                    .send()
+                    .unwrap();
+                assert_eq!(r.status().as_u16(), 200);
+            });
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(load_session_token(dir_a.path(), &base).unwrap(), "tok-oidc-1");
+        assert!(load_session_token(
+            dir_a.path(),
+            &Url::parse("https://other.example/").unwrap()
+        )
+        .is_err());
+
+        // 2. Device A enables E2EE and uploads encrypted Note + MCP config (with secret stripped!)
+        let store_a = Store::open(&dir_a.path().join("xcast.sqlite")).unwrap();
+        store_a
+            .upsert(&Entry {
+                id: "note-a".into(),
+                kind: EntryKind::Note,
+                title: "Cross Client".into(),
+                subtitle: String::new(),
+                target: "E2EE Secret Note Body".into(),
+            })
+            .unwrap();
+        mcp::save_user_servers_at(
+            &dir_a.path().join("mcp-servers.json"),
+            &[McpServerConfig {
+                name: "demo".into(),
+                transport: "stdio".into(),
+                command: Some("npx".into()),
+                args: vec!["server".into()],
+                env: BTreeMap::from([("API_KEY".into(), "top-secret-local".into())]),
+                url: None,
+                headers: BTreeMap::new(),
+                description: None,
+                source: None,
+            }],
+        )
+        .unwrap();
+        let mut cats = SyncCategorySettings::default();
+        cats.set_enabled(SyncCategory::McpConfigs, true);
+        let recovery_key =
+            enable_encryption(dir_a.path(), &store_a, &base, "tok-oidc-1", &cats).unwrap();
+
+        // Confirm zero plaintext reached mock server
+        {
+            let st = state.lock().unwrap();
+            let dumped = json!(st.items).to_string();
+            assert!(!dumped.contains("E2EE Secret Note Body"));
+            assert!(!dumped.contains("top-secret-local"));
+            assert!(dumped.contains("enc:"));
+        }
+
+        // 3. Device B imports recovery key, downloads encrypted Note & sanitized MCP config
+        let store_b = Store::open(&dir_b.path().join("xcast.sqlite")).unwrap();
+        store_session(dir_b.path(), &base, "tok-oidc-1").unwrap();
+        import_recovery_key(dir_b.path(), &store_b, &base, "tok-oidc-1", &recovery_key).unwrap();
+        let rep = run_sync(dir_b.path(), &store_b, &base, "tok-oidc-1", &cats).unwrap();
+        assert!(rep.downloaded >= 2);
+        let synced_note = store_b
+            .search("", 50)
+            .unwrap()
+            .into_iter()
+            .find(|e| e.id == "note-a")
+            .unwrap();
+        assert_eq!(synced_note.target, "E2EE Secret Note Body");
+        let synced_mcp = mcp::load_user_servers_at(&dir_b.path().join("mcp-servers.json")).unwrap();
+        assert_eq!(synced_mcp[0].name, "demo");
+        assert!(!synced_mcp[0].env.contains_key("API_KEY"));
+
+        // Downgrade guard: if server clears key_id after client pinned one, run_sync fails closed.
+        let saved_key_id = {
+            let mut st = state.lock().unwrap();
+            st.key_id.take()
+        };
+        let downgrade_err = run_sync(dir_b.path(), &store_b, &base, "tok-oidc-1", &cats)
+            .unwrap_err()
+            .to_string();
+        assert!(downgrade_err.contains("downgrade"), "unexpected error: {downgrade_err}");
+        state.lock().unwrap().key_id = saved_key_id;
+
+        // 4. Policy rejection on OIDC login revokes token and stores nothing
+        {
+            let mut st = state.lock().unwrap();
+            st.policy_status = 403;
+            st.policy_body = json!({"error": "IP blocked"});
+            st.revoked = false;
+        }
+        let dir_fail = tempfile::tempdir().unwrap();
+        let probe2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port2 = probe2.local_addr().unwrap().port();
+        drop(probe2);
+        let redir2 = format!("http://127.0.0.1:{port2}/callback");
+        assert!(login_with_oidc_loopback(
+            dir_fail.path(),
+            &base,
+            team_id,
+            Some(&redir2),
+            |auth| {
+                let parsed = Url::parse(auth).unwrap();
+                let st_val = one_query_param(&parsed, "state").unwrap().unwrap();
+                std::thread::spawn(move || {
+                    let _ = reqwest::blocking::Client::new()
+                        .get(format!("http://127.0.0.1:{port2}/callback?state={st_val}&code=cb-403"))
+                        .send();
+                });
+                Ok(())
+            },
+        )
+        .is_err());
+        assert!(state.lock().unwrap().revoked);
+        assert!(!has_saved_session(dir_fail.path(), Some(&base)));
+
+        // Logout cleans session & disables sync
+        logout(dir_a.path(), &store_a, Some(&base)).unwrap();
+        assert!(!has_saved_session(dir_a.path(), Some(&base)));
+        assert!(!store_a.sync_enabled().unwrap());
+
+        let _ = reqwest::blocking::Client::new()
+            .get(format!("{base}__shutdown"))
+            .send();
+        server_thread.join().unwrap();
+    }
+}

@@ -137,6 +137,8 @@ enum Action {
     ScriptDismissOutput,
     SyncCategoryToggle,
     SyncCategoryReset,
+    SyncNow,
+    SyncToggleBackground,
 }
 struct EmojiKeywordEditor {
     value: String,
@@ -322,6 +324,8 @@ struct Launcher {
     auto_quit_last_check: Instant,
     focus_last_enforce: Instant,
     backup_last_check: Instant,
+    sync_rx: Option<std::sync::mpsc::Receiver<Result<xcast_core::cloud_sync::SyncReport>>>,
+    sync_last_run: Instant,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -546,6 +550,8 @@ impl Launcher {
             auto_quit_last_check: Instant::now() - Duration::from_secs(30),
             focus_last_enforce: Instant::now() - Duration::from_secs(5),
             backup_last_check: Instant::now() - Duration::from_secs(300),
+            sync_rx: None,
+            sync_last_run: Instant::now() - Duration::from_secs(60),
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -827,7 +833,56 @@ impl Launcher {
             PanelAction::ScriptCopyOutput => self.action(Action::ScriptCopyOutput, window, cx),
             PanelAction::SyncCategoryToggle => self.action(Action::SyncCategoryToggle, window, cx),
             PanelAction::SyncCategoryReset => self.action(Action::SyncCategoryReset, window, cx),
+            PanelAction::SyncNow => self.action(Action::SyncNow, window, cx),
+            PanelAction::SyncToggleBackground => {
+                self.action(Action::SyncToggleBackground, window, cx)
+            }
         }
+    }
+
+    fn spawn_cloud_sync(&mut self, manual: bool, cx: &mut Context<Self>) -> Result<()> {
+        if self.sync_rx.is_some() {
+            if manual {
+                self.status = i18n::text("Cloud sync is already running");
+                cx.notify();
+            }
+            return Ok(());
+        }
+        let dir = data_dir()?;
+        let base = match xcast_core::cloud_sync::resolve_sync_url(&dir) {
+            Ok(url) => url,
+            Err(err) => {
+                if manual {
+                    return Err(err);
+                }
+                return Ok(());
+            }
+        };
+        let token = match xcast_core::cloud_sync::load_session_token(&dir, &base) {
+            Ok(tok) => tok,
+            Err(err) => {
+                if manual {
+                    return Err(err);
+                }
+                return Ok(());
+            }
+        };
+        let categories = xcast_core::SyncCategorySettings::load_from(&dir.join("sync-categories.json"))?;
+        let db_path = default_db_path();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.sync_rx = Some(rx);
+        self.sync_last_run = Instant::now();
+        if manual {
+            self.status = i18n::text("Synchronizing cloud data…");
+            cx.notify();
+        }
+        std::thread::spawn(move || {
+            let res = Store::open(&db_path).and_then(|store| {
+                xcast_core::cloud_sync::run_sync(&dir, &store, &base, &token, &categories)
+            });
+            let _ = tx.send(res);
+        });
+        Ok(())
     }
 
     fn refresh(&mut self, cx: &mut Context<Self>) {
@@ -1407,7 +1462,50 @@ impl Launcher {
                 }
                 SubView::SyncCategories => {
                     let settings = xcast_core::SyncCategorySettings::load();
+                    let dir = data_dir().unwrap_or_else(|_| xcast_core::cloud_sync::default_data_dir());
+                    let base_res = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    let signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, base_res.as_ref().ok());
+                    let bg_enabled = self.store.sync_enabled().unwrap_or(false);
                     let mut list = Vec::new();
+                    let sync_now_title = if self.sync_rx.is_some() {
+                        i18n::text("Sync Now · Synchronizing…")
+                    } else if let (Ok(ref url), true) = (&base_res, signed_in) {
+                        format!("{} · {}", i18n::text("Sync Now"), url.host_str().unwrap_or("cloud"))
+                    } else {
+                        format!("{} · {}", i18n::text("Sync Now"), i18n::text("Not signed in (local mode)"))
+                    };
+                    let sync_now_sub = i18n::text("Run an immediate E2EE cloud sync pass using CLI login / SSO session");
+                    if ql.is_empty()
+                        || sync_now_title.to_lowercase().contains(&ql)
+                        || sync_now_sub.to_lowercase().contains(&ql)
+                    {
+                        list.push(Entry {
+                            id: "sync-action:now".into(),
+                            kind: EntryKind::Command,
+                            title: sync_now_title,
+                            subtitle: sync_now_sub,
+                            target: String::new(),
+                        });
+                    }
+                    let bg_title = format!(
+                        "{} · {}",
+                        i18n::text("Background Sync"),
+                        i18n::text(if bg_enabled { "Enabled" } else { "Disabled" })
+                    );
+                    let bg_sub = i18n::text("Automatically sync enabled categories every 60s when signed in");
+                    if ql.is_empty()
+                        || bg_title.to_lowercase().contains(&ql)
+                        || bg_sub.to_lowercase().contains(&ql)
+                    {
+                        list.push(Entry {
+                            id: "sync-action:toggle-bg".into(),
+                            kind: EntryKind::Command,
+                            title: bg_title,
+                            subtitle: bg_sub,
+                            target: String::new(),
+                        });
+                    }
                     for cat in xcast_core::SyncCategory::ALL {
                         let on = settings.is_enabled(cat);
                         let badge = i18n::text(if on { "Enabled" } else { "Disabled" });
@@ -2469,7 +2567,11 @@ impl Launcher {
                     return;
                 }
                 SubView::SyncCategories => {
-                    if entry.id == "sync-cat-reset" {
+                    if entry.id == "sync-action:now" {
+                        self.action(Action::SyncNow, window, cx);
+                    } else if entry.id == "sync-action:toggle-bg" {
+                        self.action(Action::SyncToggleBackground, window, cx);
+                    } else if entry.id == "sync-cat-reset" {
                         self.action(Action::SyncCategoryReset, window, cx);
                     } else if entry.id.starts_with("sync-cat:") {
                         self.action(Action::SyncCategoryToggle, window, cx);
@@ -3843,6 +3945,18 @@ impl Launcher {
                     let defaults = xcast_core::SyncCategorySettings::default();
                     defaults.save()?;
                     self.status = i18n::text("Sync categories reset to defaults");
+                }
+                Action::SyncNow => {
+                    self.spawn_cloud_sync(true, cx)?;
+                }
+                Action::SyncToggleBackground => {
+                    let next = !self.store.sync_enabled()?;
+                    self.store.set_sync_enabled(next)?;
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("Background Sync"),
+                        i18n::text(if next { "Enabled" } else { "Disabled" })
+                    );
                 }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
@@ -5880,6 +5994,41 @@ fn check_quicklink_application(store: &Store, entry: &Entry) -> Result<()> {
     Ok(())
 }
 
+fn run_cloud_cli(args: &[String]) -> Result<()> {
+    let dir = data_dir()?;
+    match args {
+        [] => {}
+        [cmd] if cmd == "show" => {}
+        [cmd, url] if cmd == "set-url" => {
+            let mut settings = xcast_core::cloud_sync::load_cloud_settings(&dir);
+            settings.url = url.trim().to_owned();
+            xcast_core::cloud_sync::save_cloud_settings(&dir, &settings)?;
+            println!("Saved cloud URL: {}", settings.url);
+            return Ok(());
+        }
+        [cmd] if cmd == "clear" => {
+            xcast_core::cloud_sync::save_cloud_settings(
+                &dir,
+                &xcast_core::cloud_sync::CloudSettings::default(),
+            )?;
+            println!("Cleared cloud URL");
+            return Ok(());
+        }
+        _ => anyhow::bail!("Usage: xcast-launcher cloud [show|set-url URL|clear]"),
+    }
+    let settings = xcast_core::cloud_sync::load_cloud_settings(&dir);
+    let url_display = if settings.url.is_empty() {
+        "(unset)"
+    } else {
+        settings.url.as_str()
+    };
+    let base = xcast_core::cloud_sync::resolve_sync_url(&dir).ok();
+    let signed_in = xcast_core::cloud_sync::has_saved_session(&dir, base.as_ref());
+    println!("Cloud URL: {url_display}");
+    println!("Session: {}", if signed_in { "signed in" } else { "signed out" });
+    Ok(())
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -5933,7 +6082,152 @@ fn main() -> Result<()> {
     if args.first().is_some_and(|arg| arg == "lifecycle") {
         return run_lifecycle_cli(&args[1..]);
     }
-    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps]");
+    if args.first().is_some_and(|arg| arg == "cloud") {
+        return run_cloud_cli(&args[1..]);
+    }
+    if args.first().is_some_and(|arg| arg == "login") {
+        anyhow::ensure!(args.len() == 2, "Usage: xcast-launcher login EMAIL");
+        use std::io::Read;
+        let dir = data_dir()?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+        let mut password = String::new();
+        std::io::stdin().take(4096).read_to_string(&mut password)?;
+        let password = password.trim_end_matches(['\r', '\n']);
+        let totp = std::env::var("XCAST_TOTP_CODE").ok();
+        xcast_core::cloud_sync::login_with_password_and_totp(
+            &dir,
+            &base,
+            &args[1],
+            password,
+            totp.as_deref(),
+        )?;
+        println!("Logged in successfully");
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "sso-login") {
+        anyhow::ensure!(args.len() == 2, "Usage: xcast-launcher sso-login TEAM_UUID");
+        let dir = data_dir()?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+        let redirect_uri = std::env::var("XCAST_SSO_REDIRECT_URI")
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        xcast_core::cloud_sync::login_with_oidc_loopback(
+            &dir,
+            &base,
+            &args[1],
+            redirect_uri.as_deref(),
+            |auth_url| {
+                if !xcast_core::cloud_sync::write_test_auth_url_if_configured(auth_url)? {
+                    xcast_launcher::platform_ops::open_web_url(auth_url)?;
+                }
+                Ok(())
+            },
+        )?;
+        println!("Logged in via SSO successfully");
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "logout") {
+        anyhow::ensure!(args.len() == 1, "Usage: xcast-launcher logout");
+        let dir = data_dir()?;
+        let store = Store::open(&default_db_path())?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir).ok();
+        xcast_core::cloud_sync::logout(&dir, &store, base.as_ref())?;
+        println!("Logged out");
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "sync") {
+        let dir = data_dir()?;
+        let store = Store::open(&default_db_path())?;
+        if args.len() == 1 {
+            let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+            let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+            let categories =
+                xcast_core::SyncCategorySettings::load_from(&dir.join("sync-categories.json"))?;
+            let report =
+                xcast_core::cloud_sync::run_sync(&dir, &store, &base, &token, &categories)?;
+            for col in &report.collections {
+                println!("{col}: synchronized");
+            }
+            println!(
+                "Sync complete (downloaded={}, uploaded={})",
+                report.downloaded, report.uploaded
+            );
+            return Ok(());
+        }
+        anyhow::ensure!(
+            args.len() == 2 && matches!(args[1].as_str(), "enable" | "disable" | "status"),
+            "Usage: xcast-launcher sync [enable|disable|status]"
+        );
+        match args[1].as_str() {
+            "enable" => store.set_sync_enabled(true)?,
+            "disable" => store.set_sync_enabled(false)?,
+            _ => {}
+        }
+        println!(
+            "Background private sync: {}",
+            if store.sync_enabled()? { "enabled" } else { "disabled" }
+        );
+        return Ok(());
+    }
+    if args.first().is_some_and(|arg| arg == "encryption") {
+        use std::io::Read;
+        anyhow::ensure!(
+            args.len() == 2
+                && matches!(args[1].as_str(), "enable" | "import" | "export" | "status"),
+            "Usage: xcast-launcher encryption [enable|import|export|status]"
+        );
+        let dir = data_dir()?;
+        let store = Store::open(&default_db_path())?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+        let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+        match args[1].as_str() {
+            "enable" => {
+                let categories =
+                    xcast_core::SyncCategorySettings::load_from(&dir.join("sync-categories.json"))?;
+                let recovery = xcast_core::cloud_sync::enable_encryption(
+                    &dir,
+                    &store,
+                    &base,
+                    &token,
+                    &categories,
+                )?;
+                println!("{recovery}");
+            }
+            "import" => {
+                let mut recovery = String::new();
+                std::io::stdin().take(4096).read_to_string(&mut recovery)?;
+                xcast_core::cloud_sync::import_recovery_key(
+                    &dir,
+                    &store,
+                    &base,
+                    &token,
+                    &recovery,
+                )?;
+                println!("Recovery key imported");
+            }
+            "export" => {
+                println!(
+                    "{}",
+                    xcast_core::cloud_sync::export_recovery_key(&dir, &base, &token)?
+                );
+            }
+            _ => {
+                let st =
+                    xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
+                println!(
+                    "Private sync encryption: {}",
+                    if st.enabled { "enabled" } else { "disabled" }
+                );
+                if let Some(id) = st.key_id {
+                    println!("Key ID: {id}");
+                    println!("Recovery key verified: {}", st.key_verified);
+                }
+            }
+        }
+        return Ok(());
+    }
+    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | lifecycle]");
     let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
         Ok(Claim::Primary(primary)) => primary,
@@ -6344,6 +6638,41 @@ fn main() -> Result<()> {
                                 xcast_core::focus::unix_now(),
                                 false,
                             );
+                        }
+                        if let Some(rx) = &this.sync_rx {
+                            match rx.try_recv() {
+                                Ok(Ok(report)) => {
+                                    this.sync_rx = None;
+                                    this.sync_last_run = Instant::now();
+                                    if report.downloaded > 0 {
+                                        this.refresh(cx);
+                                    }
+                                    if report.downloaded > 0 || report.uploaded > 0 {
+                                        this.status = format!(
+                                            "{} ({}/{})",
+                                            i18n::text("Cloud sync complete"),
+                                            report.downloaded,
+                                            report.uploaded
+                                        );
+                                    }
+                                    cx.notify();
+                                }
+                                Ok(Err(err)) => {
+                                    this.sync_rx = None;
+                                    this.sync_last_run = Instant::now();
+                                    this.status = err.to_string();
+                                    cx.notify();
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    this.sync_rx = None;
+                                }
+                            }
+                        } else if this.sync_last_run.elapsed() >= Duration::from_secs(60)
+                            && this.store.sync_enabled().unwrap_or(false)
+                        {
+                            this.sync_last_run = Instant::now();
+                            let _ = this.spawn_cloud_sync(false, cx);
                         }
                         if this.clipboard_last_poll.elapsed() >= Duration::from_millis(500) {
                             this.clipboard_last_poll = Instant::now();

@@ -78,6 +78,8 @@ pub(crate) enum PanelAction {
     ScriptCopyOutput,
     SyncCategoryToggle,
     SyncCategoryReset,
+    SyncNow,
+    SyncToggleBackground,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -483,6 +485,13 @@ pub(crate) fn sync_categories_actions(can_toggle: bool) -> Vec<ActionItem> {
         PanelAction::SyncCategoryReset,
         "Reset to Default Categories",
         "Sync Categories",
+        "",
+    ));
+    items.push(item(PanelAction::SyncNow, "Sync Now", "Cloud Sync", ""));
+    items.push(item(
+        PanelAction::SyncToggleBackground,
+        "Toggle Background Sync",
+        "Cloud Sync",
         "",
     ));
     items
@@ -925,5 +934,7 @@ mod tests {
         let syn = sync_categories_actions(true);
         assert_eq!(syn[0].action, PanelAction::SyncCategoryToggle);
         assert_eq!(syn[1].action, PanelAction::SyncCategoryReset);
+        assert!(syn.iter().any(|i| i.action == PanelAction::SyncNow));
+        assert!(syn.iter().any(|i| i.action == PanelAction::SyncToggleBackground));
     }
 }
