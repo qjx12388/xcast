@@ -25,6 +25,17 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
     @Published public var enabledExtendedCollections: Set<String> = []
     @Published public var showRotateConfirm: Bool = false
     @Published public var showWipeConfirm: Bool = false
+    @Published public var totpSetupInfo: MobileTOTPSetupInfo?
+    @Published public var totpCurrentCodeInput: String = ""
+    @Published public var totpConfirmCodeInput: String = ""
+    @Published public var totpDisableCodeInput: String = ""
+    @Published public var totpEnabled: Bool = false
+    @Published public var teams: [MobileTeamSummary] = []
+    @Published public var selectedTeamID: String?
+    @Published public var teamSharedItems: [MobileTeamSharedItem] = []
+    @Published public var teamInvitations: [MobileTeamInvitation] = []
+    @Published public var invitationTokenInput: String = ""
+    @Published public var teamSharingStatus: String = "Select a team to browse shared Quicklinks, Snippets, and Notes."
     @Published public var statusText: String = "Local data works offline without an account."
     @Published public var busy: Bool = false
 
@@ -57,6 +68,12 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
                 keyVerified = false
                 keyID = nil
                 sessions = []
+                totpSetupInfo = nil
+                totpEnabled = false
+                teams = []
+                selectedTeamID = nil
+                teamSharedItems = []
+                teamInvitations = []
             }
         } catch {
             statusText = error.localizedDescription
@@ -144,6 +161,16 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
         defer { busy = false }
         await client.logout()
         exportedKeyOnce = nil
+        totpSetupInfo = nil
+        totpEnabled = false
+        totpCurrentCodeInput = ""
+        totpConfirmCodeInput = ""
+        totpDisableCodeInput = ""
+        teams = []
+        selectedTeamID = nil
+        teamSharedItems = []
+        teamInvitations = []
+        invitationTokenInput = ""
         statusText = "Logged out; local data on this device was preserved."
         await refresh()
     }
@@ -268,6 +295,133 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
             statusText = error.localizedDescription
         }
     }
+
+    // MARK: - TOTP 2FA Actions (In-Memory Only)
+
+    public func setupTOTP() async {
+        busy = true
+        let currentCode = totpCurrentCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        totpCurrentCodeInput = ""
+        defer { busy = false }
+        do {
+            let info = try await client.setupTOTP(currentCode: currentCode.isEmpty ? nil : currentCode)
+            totpSetupInfo = info
+            statusText = "2FA setup started. Add the URI/secret to your authenticator and save recovery codes (in memory only)."
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func confirmTOTP() async {
+        busy = true
+        let code = totpConfirmCodeInput
+        totpConfirmCodeInput = ""
+        defer { busy = false }
+        do {
+            _ = try await client.confirmTOTP(code: code)
+            totpEnabled = true
+            statusText = "TOTP 2FA enabled. Save your recovery codes, then tap Hide 2FA Secrets."
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func disableTOTP() async {
+        busy = true
+        let code = totpDisableCodeInput
+        totpDisableCodeInput = ""
+        defer { busy = false }
+        do {
+            try await client.disableTOTP(code: code)
+            totpEnabled = false
+            totpSetupInfo = nil
+            statusText = "TOTP 2FA disabled for this account."
+        } catch {
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func clearTOTPSetupSecrets() {
+        totpSetupInfo = nil
+        totpConfirmCodeInput = ""
+        statusText = "Cleared 2FA setup secret and recovery codes from memory."
+    }
+
+    // MARK: - Team Sharing & Invitations
+
+    public func loadTeams() async {
+        busy = true
+        defer { busy = false }
+        do {
+            let fetched = try await client.listTeams()
+            teams = fetched
+            teamSharingStatus = fetched.isEmpty
+                ? "No teams found. Accept an invitation token to join a team."
+                : "Loaded \(fetched.count) team(s)."
+            if let current = selectedTeamID, !fetched.contains(where: { $0.id == current }) {
+                selectedTeamID = nil
+                teamSharedItems = []
+                teamInvitations = []
+            }
+        } catch {
+            teamSharingStatus = error.localizedDescription
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func selectTeam(id: String) async {
+        busy = true
+        selectedTeamID = id
+        defer { busy = false }
+        do {
+            let items = try await client.listTeamSharedItems(teamID: id)
+            teamSharedItems = items
+            let role = teams.first(where: { $0.id == id })?.role
+            if role == "owner" || role == "admin" {
+                teamInvitations = (try? await client.listTeamInvitations(teamID: id)) ?? []
+            } else {
+                teamInvitations = []
+            }
+            teamSharingStatus = items.isEmpty
+                ? "No shared items in this team yet."
+                : "Loaded \(items.count) shared item(s). Tap Import to save locally for offline use."
+        } catch {
+            teamSharedItems = []
+            teamInvitations = []
+            teamSharingStatus = error.localizedDescription
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func acceptTeamInvitation() async {
+        busy = true
+        let token = invitationTokenInput
+        invitationTokenInput = ""
+        defer { busy = false }
+        do {
+            let accepted = try await client.acceptTeamInvitation(token: token)
+            teamSharingStatus = "Joined team \(accepted.teamID) as \(accepted.role)."
+            statusText = teamSharingStatus
+            teams = (try? await client.listTeams()) ?? teams
+        } catch {
+            teamSharingStatus = error.localizedDescription
+            statusText = error.localizedDescription
+        }
+    }
+
+    public func importSharedItem(_ item: MobileTeamSharedItem) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let imported = try await client.importTeamSharedItem(item)
+            teamSharingStatus = "Imported '\(imported.title)' into local offline store."
+            statusText = teamSharingStatus
+            onSynced()
+        } catch {
+            teamSharingStatus = error.localizedDescription
+            statusText = error.localizedDescription
+        }
+    }
 }
 
 public struct CloudSyncSettingsView: View {
@@ -285,6 +439,7 @@ public struct CloudSyncSettingsView: View {
                     Text(viewModel.statusText)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("xcast.cloudSyncStatus")
                     if let keyID = viewModel.keyID {
                         Text("Key ID: \(keyID) (\(viewModel.keyVerified ? "verified" : "verification needed"))")
                             .font(.caption2)
@@ -301,10 +456,12 @@ public struct CloudSyncSettingsView: View {
                         .textInputAutocapitalization(.never)
                         .keyboardType(.URL)
                         #endif
+                        .accessibilityIdentifier("xcast.serverURLField")
                     Button("Save Server URL") {
                         Task { await viewModel.saveServerURL() }
                     }
                     .disabled(viewModel.busy)
+                    .accessibilityIdentifier("xcast.saveServerURLButton")
                 }
 
                 if !viewModel.isSignedIn {
@@ -315,12 +472,16 @@ public struct CloudSyncSettingsView: View {
                             .textInputAutocapitalization(.never)
                             .keyboardType(.emailAddress)
                             #endif
+                            .accessibilityIdentifier("xcast.emailField")
                         SecureField("Password", text: $viewModel.passwordInput)
+                            .accessibilityIdentifier("xcast.passwordField")
                         TextField("2FA Code (optional)", text: $viewModel.totpInput)
+                            .accessibilityIdentifier("xcast.loginTotpField")
                         Button("Sign In") {
                             Task { await viewModel.loginWithPassword() }
                         }
                         .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.signInButton")
                     }
 
                     Section("Enterprise OIDC SSO (PKCE)") {
@@ -329,15 +490,18 @@ public struct CloudSyncSettingsView: View {
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
+                            .accessibilityIdentifier("xcast.ssoTeamIDField")
                         Button("Sign in with SSO (OIDC)") {
                             Task { await viewModel.signInWithOIDC() }
                         }
                         .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.oidcSignInButton")
 
                         Button("Sign in with SSO (SAML)") {
                             Task { await viewModel.signInWithSAML() }
                         }
                         .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.samlSignInButton")
                     }
                 } else {
                     Section("Synchronization & Recovery Key") {
@@ -345,6 +509,7 @@ public struct CloudSyncSettingsView: View {
                             Task { await viewModel.syncNow() }
                         }
                         .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.syncNowButton")
 
                         if !viewModel.encryptionEnabled {
                             Button("Enable E2EE") {
@@ -387,10 +552,12 @@ public struct CloudSyncSettingsView: View {
                                     Button("Copy Key") {
                                         UIPasteboard.general.string = exported
                                     }
+                                    .buttonStyle(.borderless)
                                     #endif
                                     Button("Hide") {
                                         viewModel.exportedKeyOnce = nil
                                     }
+                                    .buttonStyle(.borderless)
                                 }
                             }
                         }
@@ -399,6 +566,109 @@ public struct CloudSyncSettingsView: View {
                             Task { await viewModel.logout() }
                         }
                         .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.logoutButton")
+                    }
+
+                    Section("Two-Factor Authentication (TOTP)") {
+                        TextField("Current 2FA Code (if rotating)", text: $viewModel.totpCurrentCodeInput)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .accessibilityIdentifier("xcast.totpCurrentCodeField")
+
+                        Button(viewModel.totpEnabled ? "Rotate 2FA Secret (TOTP)" : "Set Up 2FA (TOTP)") {
+                            Task { await viewModel.setupTOTP() }
+                        }
+                        .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.totpSetupButton")
+
+                        if let setup = viewModel.totpSetupInfo {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Displayed in memory only — never saved to disk.")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                                    .accessibilityIdentifier("xcast.totpMemoryOnlyNotice")
+
+                                Text("Authenticator URI (otpauth://):")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(setup.otpauthURL)
+                                    .font(.caption2.monospaced())
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier("xcast.totpOtpauthURL")
+
+                                Text("Base32 Secret:")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(setup.secret)
+                                    .font(.caption.monospaced())
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier("xcast.totpSecret")
+
+                                Text("One-Time Recovery Codes:")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text(setup.recoveryCodes.joined(separator: "\n"))
+                                    .font(.caption2.monospaced())
+                                    .textSelection(.enabled)
+                                    .accessibilityIdentifier("xcast.totpRecoveryCodes")
+
+                                HStack {
+                                    #if canImport(UIKit)
+                                    Button("Copy URI") {
+                                        UIPasteboard.general.string = setup.otpauthURL
+                                    }
+                                    .buttonStyle(.borderless)
+                                    Button("Copy Codes") {
+                                        UIPasteboard.general.string = setup.recoveryCodes.joined(separator: "\n")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    #endif
+                                    Button("Hide 2FA Secrets") {
+                                        viewModel.clearTOTPSetupSecrets()
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityIdentifier("xcast.totpHideSecretsButton")
+                                }
+                            }
+
+                            TextField("6-Digit Confirmation Code", text: $viewModel.totpConfirmCodeInput)
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .keyboardType(.numberPad)
+                                #endif
+                                .accessibilityIdentifier("xcast.totpConfirmCodeField")
+
+                            Button("Confirm 2FA") {
+                                Task { await viewModel.confirmTOTP() }
+                            }
+                            .disabled(viewModel.busy)
+                            .accessibilityIdentifier("xcast.totpConfirmButton")
+                        }
+
+                        TextField("2FA or Recovery Code to Disable", text: $viewModel.totpDisableCodeInput)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                            .accessibilityIdentifier("xcast.totpDisableCodeField")
+
+                        Button("Disable 2FA", role: .destructive) {
+                            Task { await viewModel.disableTOTP() }
+                        }
+                        .disabled(viewModel.busy)
+                        .accessibilityIdentifier("xcast.totpDisableButton")
+                    }
+
+                    Section("Team Sharing & Invitations") {
+                        NavigationLink {
+                            TeamSharingView(viewModel: viewModel)
+                        } label: {
+                            Label("Browse Teams & Shared Items", systemImage: "person.2")
+                        }
+                        .accessibilityIdentifier("xcast.teamSharingButton")
                     }
 
                     Section("Extended Sync Categories (Opt-In)") {
@@ -469,10 +739,119 @@ public struct CloudSyncSettingsView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
+                        .accessibilityIdentifier("xcast.cloudSyncDoneButton")
                 }
             }
             .task {
                 await viewModel.refresh()
+            }
+        }
+    }
+}
+
+public struct TeamSharingView: View {
+    @ObservedObject var viewModel: CloudSyncSettingsViewModel
+
+    public init(viewModel: CloudSyncSettingsViewModel) {
+        self.viewModel = viewModel
+    }
+
+    public var body: some View {
+        Form {
+            Section("Status") {
+                Text(viewModel.teamSharingStatus)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("xcast.teamSharingStatus")
+            }
+
+            Section("Accept Team Invitation") {
+                TextField("64-char Invitation Token", text: $viewModel.invitationTokenInput)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .accessibilityIdentifier("xcast.invitationTokenField")
+                Button("Accept Invitation") {
+                    Task { await viewModel.acceptTeamInvitation() }
+                }
+                .disabled(viewModel.busy)
+                .accessibilityIdentifier("xcast.acceptInvitationButton")
+            }
+
+            Section("Teams") {
+                Button("Refresh Teams") {
+                    Task { await viewModel.loadTeams() }
+                }
+                .disabled(viewModel.busy)
+                .accessibilityIdentifier("xcast.refreshTeamsButton")
+
+                ForEach(viewModel.teams) { team in
+                    Button {
+                        Task { await viewModel.selectTeam(id: team.id) }
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(team.name).font(.subheadline)
+                                Text("Role: \(team.role)").font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if viewModel.selectedTeamID == team.id {
+                                Image(systemName: "checkmark")
+                                    .foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("xcast.teamRow.\(team.id)")
+                }
+            }
+
+            if viewModel.selectedTeamID != nil {
+                Section("Shared Items") {
+                    if viewModel.teamSharedItems.isEmpty {
+                        Text("No shared Quicklinks, Snippets, or Notes in this team.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(viewModel.teamSharedItems) { item in
+                            HStack(alignment: .top, spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.entry.title).font(.subheadline)
+                                    Text("\(item.entry.kind.rawValue) · \(item.entry.target)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                Spacer()
+                                Button("Import") {
+                                    Task { await viewModel.importSharedItem(item) }
+                                }
+                                .disabled(viewModel.busy)
+                                .accessibilityIdentifier("xcast.importSharedItemButton.\(item.id)")
+                            }
+                        }
+                    }
+                }
+
+                if !viewModel.teamInvitations.isEmpty {
+                    Section("Pending Invitations") {
+                        ForEach(viewModel.teamInvitations) { inv in
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(inv.email).font(.subheadline)
+                                Text("Role: \(inv.role) · Expires: \(inv.expiresAt)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .accessibilityIdentifier("xcast.teamInvitationRow.\(inv.id)")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Team Sharing")
+        .task {
+            if viewModel.teams.isEmpty {
+                await viewModel.loadTeams()
             }
         }
     }

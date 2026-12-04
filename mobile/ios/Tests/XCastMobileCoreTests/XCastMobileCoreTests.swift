@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import XCTest
 @testable import XCastMobileCore
@@ -707,6 +708,408 @@ final class XCastMobileCoreTests: XCTestCase {
             )
             XCTAssertFalse(reply.isEmpty)
         }
+        if env["XCAST_LIVE_TEST_SHARING"] == "1" {
+            let teams = try await client.listTeams()
+            XCTAssertTrue(teams.contains(where: { $0.id == teamID.lowercased() }))
+            let sharedItems = try await client.listTeamSharedItems(teamID: teamID)
+            if let first = sharedItems.first {
+                let imported = try await client.importTeamSharedItem(first)
+                let localHits = try store.search(query: imported.title, limit: 10)
+                XCTAssertTrue(localHits.contains(where: { $0.id == imported.id }))
+            }
+            if let inviteToken = env["XCAST_LIVE_INVITE_TOKEN"], !inviteToken.isEmpty {
+                let accepted = try await client.acceptTeamInvitation(token: inviteToken)
+                XCTAssertFalse(accepted.teamID.isEmpty)
+            }
+        }
+        if env["XCAST_LIVE_TEST_TOTP"] == "1" {
+            let setup = try await client.setupTOTP()
+            XCTAssertTrue(setup.otpauthURL.hasPrefix("otpauth://totp/"))
+            XCTAssertFalse(setup.recoveryCodes.isEmpty)
+            let totpCode = try computeTestTOTP(base32Secret: setup.secret)
+            let confirmed = try await client.confirmTOTP(code: totpCode)
+            XCTAssertTrue(confirmed)
+            // Use a one-time recovery code to avoid same-30s-window replay rejection on immediate disable.
+            try await client.disableTOTP(code: setup.recoveryCodes[0])
+        }
+    }
+
+    func testTOTP2FASetupConfirmRotateAndDisableContract() async throws {
+        actor TOTPMockTransport: XCastHTTPTransport {
+            var enabled = false
+            var pendingSecret: String?
+            var activeSecret: String?
+            var recoveryCodes: [String] = []
+            var require2FAByOrg = false
+            var lastSetupBody: [String: String]?
+            var lastDisableBody: [String: String]?
+            var disableCount = 0
+
+            func setRequire2FAByOrg(_ flag: Bool) { require2FAByOrg = flag }
+            func getLastSetupBody() -> [String: String]? { lastSetupBody }
+            func getLastDisableBody() -> [String: String]? { lastDisableBody }
+            func getDisableCount() -> Int { disableCount }
+            func isEnabled() -> Bool { enabled }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let method = request.httpMethod ?? "GET"
+                let path = url.path
+                let bodyObj: [String: String]? = request.httpBody
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] }
+
+                func reply(_ status: Int, _ json: Any? = nil) -> (Data, HTTPURLResponse) {
+                    let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+                    let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+                    return (data, resp)
+                }
+
+                if method == "POST", path == "/v1/login" {
+                    return reply(200, ["token": "tok-2fa-1"])
+                }
+                if method == "GET", path == "/v1/enterprise/policy" {
+                    return reply(200, ["managed": false])
+                }
+                if method == "POST", path == "/v1/account/2fa/setup" {
+                    lastSetupBody = bodyObj
+                    if enabled {
+                        let current = bodyObj?["current_code"]
+                        guard current == "123456" else {
+                            return reply(401, ["error": "invalid 2FA code"])
+                        }
+                    }
+                    let secret = enabled ? "JBSWY3DPEHPK3PXR" : "JBSWY3DPEHPK3PXP"
+                    let codes = enabled
+                        ? ["bbbb11112222", "bbbb33334444"]
+                        : ["aaaa11112222", "aaaa33334444"]
+                    pendingSecret = secret
+                    recoveryCodes = codes
+                    return reply(200, [
+                        "secret": secret,
+                        "otpauth_url": "otpauth://totp/XCast:alice@corp.example?secret=\(secret)&issuer=XCast",
+                        "recovery_codes": codes,
+                    ])
+                }
+                if method == "POST", path == "/v1/account/2fa/confirm" {
+                    guard pendingSecret != nil else {
+                        return reply(400, ["error": "start 2FA setup first"])
+                    }
+                    let code = bodyObj?["code"]
+                    guard code == "123456" || code == "654321" else {
+                        return reply(401, ["error": "invalid 2FA code"])
+                    }
+                    activeSecret = pendingSecret
+                    pendingSecret = nil
+                    enabled = true
+                    return reply(200, ["enabled": true])
+                }
+                if method == "DELETE", path == "/v1/account/2fa" {
+                    lastDisableBody = bodyObj
+                    if require2FAByOrg {
+                        return reply(403, ["error": "organization policy requires 2FA"])
+                    }
+                    let code = bodyObj?["code"] ?? ""
+                    guard code == "654321" || recoveryCodes.contains(code) else {
+                        return reply(401, ["error": "invalid 2FA code"])
+                    }
+                    enabled = false
+                    activeSecret = nil
+                    recoveryCodes = []
+                    disableCount += 1
+                    return reply(204, nil)
+                }
+                return reply(404, ["error": "not found"])
+            }
+        }
+
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = TOTPMockTransport()
+        let client = XCastSyncClient(store: store, baseDirectory: dir, secrets: InMemorySecretStore(), transport: transport)
+
+        _ = try await client.setServerURL("https://sync.acme.example")
+        try await client.loginWithPassword(email: "alice@corp.example", password: "secret")
+
+        // 1. Setup 2FA
+        let setup = try await client.setupTOTP()
+        XCTAssertEqual(setup.secret, "JBSWY3DPEHPK3PXP")
+        XCTAssertTrue(setup.otpauthURL.hasPrefix("otpauth://totp/XCast:"))
+        XCTAssertEqual(setup.recoveryCodes, ["aaaa11112222", "aaaa33334444"])
+        let firstSetupBody = await transport.getLastSetupBody()
+        XCTAssertNil(firstSetupBody)
+
+        // Ensure neither secret nor recovery codes are ever written to disk.
+        let diskFiles = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        for fileURL in diskFiles {
+            let text = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
+            XCTAssertFalse(text.contains(setup.secret), "TOTP secret must never be persisted to disk")
+            for code in setup.recoveryCodes {
+                XCTAssertFalse(text.contains(code), "Recovery codes must never be persisted to disk")
+            }
+        }
+
+        // 2. Confirm 2FA (reject empty + wrong code, accept valid code)
+        await XCTAssertThrowsErrorAsync(try await client.confirmTOTP(code: "   "))
+        await XCTAssertThrowsErrorAsync(try await client.confirmTOTP(code: "000000"))
+        let confirmed = try await client.confirmTOTP(code: "123456")
+        XCTAssertTrue(confirmed)
+        let enabledAfterConfirm = await transport.isEnabled()
+        XCTAssertTrue(enabledAfterConfirm)
+
+        // 3. Rotate TOTP secret while enabled requires current_code
+        await XCTAssertThrowsErrorAsync(try await client.setupTOTP())
+        let rotated = try await client.setupTOTP(currentCode: "123456")
+        XCTAssertEqual(rotated.secret, "JBSWY3DPEHPK3PXR")
+        let rotateBody = await transport.getLastSetupBody()
+        XCTAssertEqual(rotateBody?["current_code"], "123456")
+        _ = try await client.confirmTOTP(code: "654321")
+
+        // 4. Org policy blocking disable surfaces enterprisePolicyBlocked
+        await transport.setRequire2FAByOrg(true)
+        do {
+            try await client.disableTOTP(password: "unused-password", code: "bbbb11112222")
+            XCTFail("Expected enterprise policy error")
+        } catch let err as XCastSyncClientError {
+            guard case .enterprisePolicyBlocked = err else {
+                XCTFail("Expected enterprisePolicyBlocked, got \(err)")
+                return
+            }
+        }
+        // Verify password was never sent over the wire on DELETE /v1/account/2fa.
+        let blockedDisableBody = await transport.getLastDisableBody()
+        XCTAssertEqual(blockedDisableBody?["code"], "bbbb11112222")
+        XCTAssertNil(blockedDisableBody?["password"])
+
+        // 5. Disable 2FA with one-time recovery code succeeds once org policy allows it
+        await transport.setRequire2FAByOrg(false)
+        await XCTAssertThrowsErrorAsync(try await client.disableTOTP(code: ""))
+        try await client.disableTOTP(password: nil, code: "bbbb11112222")
+        let disableCount = await transport.getDisableCount()
+        XCTAssertEqual(disableCount, 1)
+        let enabledAfterDisable = await transport.isEnabled()
+        XCTAssertFalse(enabledAfterDisable)
+
+        // Verify test-only RFC 6238 SHA-1 helper matches standard test vector (t=59 -> 287082)
+        XCTAssertEqual(try computeTestTOTP(base32Secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", unixSeconds: 59), "287082")
+    }
+
+    func testTeamSharingListImportInvitationsAndSchemaValidation() async throws {
+        actor SharingMockTransport: XCastHTTPTransport {
+            let teamA = "22222222-2222-4222-8222-222222222222"
+            let teamB = "33333333-3333-4333-8333-333333333333"
+            let pubID = "11111111-1111-4111-8111-111111111111"
+            let linkID = "44444444-4444-4444-8444-444444444444"
+            let snippetID = "55555555-5555-4555-8555-555555555555"
+            let noteID = "66666666-6666-4666-8666-666666666666"
+            let inviteID = "77777777-7777-4777-8777-777777777777"
+            var useV1Fallback = false
+            var injectMaliciousPayload = false
+            var acceptedTokens: [String] = []
+
+            func setUseV1Fallback(_ v: Bool) { useV1Fallback = v }
+            func setInjectMaliciousPayload(_ v: Bool) { injectMaliciousPayload = v }
+            func getAcceptedTokens() -> [String] { acceptedTokens }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let method = request.httpMethod ?? "GET"
+                let path = url.path
+                let bodyObj: [String: Any] = request.httpBody
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+
+                func reply(_ status: Int, _ json: Any? = nil) -> (Data, HTTPURLResponse) {
+                    let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+                    let resp = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+                    return (data, resp)
+                }
+
+                if method == "POST", path == "/v1/login" {
+                    return reply(200, ["token": "tok-share-1"])
+                }
+                if method == "GET", path == "/v1/enterprise/policy" {
+                    return reply(200, ["managed": false])
+                }
+                if method == "DELETE", path == "/v1/tokens/current" {
+                    return reply(204, nil)
+                }
+                if method == "GET", path == "/v1/teams" {
+                    return reply(200, [
+                        ["id": teamA, "name": "Engineering", "role": "owner"],
+                        ["id": teamB, "name": "Design", "role": "member"],
+                    ])
+                }
+                if method == "GET", path == "/v2/teams/\(teamA)/shared" {
+                    if useV1Fallback {
+                        return reply(404, ["error": "not found"])
+                    }
+                    if injectMaliciousPayload {
+                        return reply(200, [[
+                            "id": linkID,
+                            "publisher_id": pubID,
+                            "document": [
+                                "version": 2,
+                                "entry": [
+                                    "id": linkID,
+                                    "kind": "quicklink",
+                                    "title": "Evil",
+                                    "subtitle": "",
+                                    "target": "javascript:alert(1)",
+                                ],
+                            ],
+                        ]])
+                    }
+                    return reply(200, [
+                        [
+                            "id": linkID,
+                            "publisher_id": pubID,
+                            "document": [
+                                "version": 2,
+                                "entry": [
+                                    "id": linkID,
+                                    "kind": "quicklink",
+                                    "title": "Runbook Portal",
+                                    "subtitle": "Ops",
+                                    "target": "https://ops.acme.example/runbooks",
+                                ],
+                                "metadata": [:],
+                            ],
+                        ],
+                        [
+                            "id": snippetID,
+                            "publisher_id": pubID,
+                            "document": [
+                                "version": 2,
+                                "entry": [
+                                    "id": snippetID,
+                                    "kind": "snippet",
+                                    "title": "Incident Template",
+                                    "subtitle": "",
+                                    "target": "SEV-1 Status Update",
+                                ],
+                                "metadata": ["snippet_keyword": ";sev1"],
+                            ],
+                        ],
+                        [
+                            "id": noteID,
+                            "publisher_id": pubID,
+                            "document": [
+                                "version": 2,
+                                "entry": [
+                                    "id": noteID,
+                                    "kind": "note",
+                                    "title": "Release Checklist",
+                                    "subtitle": "v0.1",
+                                    "target": "- [ ] Verify smoke tests",
+                                ],
+                                "metadata": [:],
+                            ],
+                        ],
+                    ])
+                }
+                if method == "GET", path == "/v1/teams/\(teamA)/shared" {
+                    return reply(200, [[
+                        "id": linkID,
+                        "publisher_id": pubID,
+                        "entry": [
+                            "id": linkID,
+                            "kind": "quicklink",
+                            "title": "Legacy Portal",
+                            "subtitle": "v1",
+                            "target": "https://legacy.acme.example",
+                        ],
+                    ]])
+                }
+                if method == "GET", path == "/v1/teams/\(teamA)/invitations" {
+                    return reply(200, [[
+                        "id": inviteID,
+                        "team_id": teamA,
+                        "email": "bob@acme.example",
+                        "role": "member",
+                        "expires_at": "2026-12-11T00:00:00Z",
+                        "created_at": "2026-12-04T00:00:00Z",
+                    ]])
+                }
+                if method == "GET", path == "/v1/teams/\(teamB)/invitations" {
+                    return reply(403, ["error": "team admin required"])
+                }
+                if method == "POST", path == "/v1/invitations/accept" {
+                    let tok = (bodyObj["token"] as? String) ?? ""
+                    acceptedTokens.append(tok)
+                    return reply(200, ["team_id": teamB, "role": "member"])
+                }
+                return reply(404, ["error": "not found"])
+            }
+        }
+
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = SharingMockTransport()
+        let client = XCastSyncClient(store: store, baseDirectory: dir, secrets: InMemorySecretStore(), transport: transport)
+
+        _ = try await client.setServerURL("https://sync.acme.example")
+        try await client.loginWithPassword(email: "alice@acme.example", password: "secret")
+
+        // 1. List teams
+        let teams = try await client.listTeams()
+        XCTAssertEqual(teams.count, 2)
+        XCTAssertEqual(teams[0].name, "Engineering")
+        XCTAssertEqual(teams[0].role, "owner")
+
+        // 2. List v2 shared items (quicklink, snippet with keyword metadata, note)
+        let shared = try await client.listTeamSharedItems(teamID: transport.teamA)
+        XCTAssertEqual(shared.count, 3)
+        XCTAssertEqual(shared[1].snippetKeyword, ";sev1")
+
+        // 3. Import all 3 shared items into local store
+        let importedLink = try await client.importTeamSharedItem(shared[0])
+        let importedSnippet = try await client.importTeamSharedItem(shared[1])
+        let importedNote = try await client.importTeamSharedItem(shared[2])
+        XCTAssertEqual(importedLink.kind, .quicklink)
+        XCTAssertTrue(importedLink.id.hasPrefix("link:shared:"))
+        XCTAssertEqual(importedLink.title, "Runbook Portal (shared copy)")
+        XCTAssertEqual(importedSnippet.subtitle, ";sev1")
+        XCTAssertEqual(importedNote.kind, .note)
+
+        // 4. Schema validation rejects dangerous URLs and non-shareable kinds
+        XCTAssertThrowsError(try store.importSharedEntry(XCastEntry(
+            id: "x", kind: .quicklink, title: "Bad", target: "javascript:alert(1)"
+        )))
+        XCTAssertThrowsError(try store.importSharedEntry(XCastEntry(
+            id: "x", kind: .quicklink, title: "File", target: "file:///etc/passwd"
+        )))
+        XCTAssertThrowsError(try store.importSharedEntry(XCastEntry(
+            id: "x", kind: .scriptCommand, title: "Shell", target: "/bin/sh"
+        )))
+        await transport.setInjectMaliciousPayload(true)
+        await XCTAssertThrowsErrorAsync(try await client.listTeamSharedItems(teamID: transport.teamA))
+        await transport.setInjectMaliciousPayload(false)
+
+        // 5. v1 fallback works cleanly when server does not serve /v2/.../shared
+        await transport.setUseV1Fallback(true)
+        let legacyItems = try await client.listTeamSharedItems(teamID: transport.teamA)
+        XCTAssertEqual(legacyItems.count, 1)
+        XCTAssertEqual(legacyItems[0].entry.title, "Legacy Portal")
+        await transport.setUseV1Fallback(false)
+
+        // 6. List team invitations & accept invitation token validation
+        let invites = try await client.listTeamInvitations(teamID: transport.teamA)
+        XCTAssertEqual(invites.count, 1)
+        XCTAssertEqual(invites[0].email, "bob@acme.example")
+        await XCTAssertThrowsErrorAsync(try await client.listTeamInvitations(teamID: transport.teamB))
+
+        await XCTAssertThrowsErrorAsync(try await client.acceptTeamInvitation(token: "too-short"))
+        await XCTAssertThrowsErrorAsync(try await client.acceptTeamInvitation(token: String(repeating: "z", count: 64)))
+        let validToken = String(repeating: "a1", count: 32)
+        let accepted = try await client.acceptTeamInvitation(token: validToken)
+        XCTAssertEqual(accepted.teamID, transport.teamB)
+        XCTAssertEqual(accepted.role, "member")
+        let seenTokens = await transport.getAcceptedTokens()
+        XCTAssertEqual(seenTokens, [validToken])
+
+        // 7. Imported shared items remain usable offline without an account after logout
+        await client.logout()
+        let offlineEntries = try store.search(query: "shared copy", limit: 20)
+        XCTAssertEqual(offlineEntries.count, 3)
     }
 
     func testPersistentLocalAIConversationHistoryBoundsAndCredentialStripping() async throws {
@@ -816,6 +1219,38 @@ final class XCastMobileCoreTests: XCTestCase {
         XCTAssertFalse(afterDelete.contains(where: { $0.id == clearedTargetID }))
         try reloadedStore.clearAllAIConversations()
         XCTAssertTrue(try reloadedStore.loadAIConversations().isEmpty)
+    }
+
+    private func computeTestTOTP(base32Secret: String, unixSeconds: UInt64 = UInt64(Date().timeIntervalSince1970)) throws -> String {
+        var bytes: [UInt8] = []
+        var buffer: UInt32 = 0
+        var bitsLeft = 0
+        for ch in base32Secret.uppercased().utf8 {
+            if ch == UInt8(ascii: "=") || ch == UInt8(ascii: " ") || ch == UInt8(ascii: "-") { continue }
+            let val: UInt32
+            if ch >= UInt8(ascii: "A") && ch <= UInt8(ascii: "Z") {
+                val = UInt32(ch - UInt8(ascii: "A"))
+            } else if ch >= UInt8(ascii: "2") && ch <= UInt8(ascii: "7") {
+                val = UInt32(26 + (ch - UInt8(ascii: "2")))
+            } else {
+                throw XCastSyncClientError.invalidPayload("Invalid Base32 TOTP secret")
+            }
+            buffer = (buffer << 5) | val
+            bitsLeft += 5
+            if bitsLeft >= 8 {
+                bitsLeft -= 8
+                bytes.append(UInt8((buffer >> bitsLeft) & 0xFF))
+            }
+        }
+        var counter = (unixSeconds / 30).bigEndian
+        let counterData = withUnsafeBytes(of: &counter) { Data($0) }
+        let mac = Data(HMAC<Insecure.SHA1>.authenticationCode(for: counterData, using: SymmetricKey(data: Data(bytes))))
+        let offset = Int(mac[mac.count - 1] & 0x0F)
+        let binary = (UInt32(mac[offset] & 0x7F) << 24)
+            | (UInt32(mac[offset + 1]) << 16)
+            | (UInt32(mac[offset + 2]) << 8)
+            | UInt32(mac[offset + 3])
+        return String(format: "%06u", binary % 1_000_000)
     }
 
     private func XCTAssertThrowsErrorAsync<T>(

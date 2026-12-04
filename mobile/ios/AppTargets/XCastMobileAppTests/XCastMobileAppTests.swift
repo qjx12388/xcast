@@ -88,6 +88,136 @@ final class XCastMobileAppTests: XCTestCase {
         XCTAssertEqual(viewModel.statusMessage, "Offline ready · Local account-free mode")
     }
 
+    func testCloudSyncSettingsViewModelTOTPAndTeamSharingFlows() async throws {
+        actor AppMockTransport: XCastHTTPTransport {
+            let teamID = "22222222-2222-4222-8222-222222222222"
+            let pubID = "11111111-1111-4111-8111-111111111111"
+            let itemID = "44444444-4444-4444-8444-444444444444"
+            let inviteID = "77777777-7777-4777-8777-777777777777"
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let method = request.httpMethod ?? "GET"
+                let path = url.path
+
+                func reply(_ status: Int, _ json: Any? = nil) -> (Data, HTTPURLResponse) {
+                    let data = json.flatMap { try? JSONSerialization.data(withJSONObject: $0) } ?? Data()
+                    return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+
+                if method == "POST", path == "/v1/login" { return reply(200, ["token": "tok-app-1"]) }
+                if method == "GET", path == "/v1/enterprise/policy" { return reply(200, ["managed": false]) }
+                if method == "GET", path == "/v1/account" { return reply(200, ["id": pubID, "email": "ios@acme.example"]) }
+                if method == "GET", path == "/v1/sync-encryption" { return reply(200, [:]) }
+                if method == "DELETE", path == "/v1/tokens/current" { return reply(204, nil) }
+                if method == "POST", path == "/v1/account/2fa/setup" {
+                    return reply(200, [
+                        "secret": "JBSWY3DPEHPK3PXP",
+                        "otpauth_url": "otpauth://totp/XCast:ios@acme.example?secret=JBSWY3DPEHPK3PXP&issuer=XCast",
+                        "recovery_codes": ["aabbcc112233", "ddeeff445566"],
+                    ])
+                }
+                if method == "POST", path == "/v1/account/2fa/confirm" { return reply(200, ["enabled": true]) }
+                if method == "DELETE", path == "/v1/account/2fa" { return reply(204, nil) }
+                if method == "GET", path == "/v1/teams" {
+                    return reply(200, [["id": teamID, "name": "Mobile Team", "role": "owner"]])
+                }
+                if method == "GET", path == "/v2/teams/\(teamID)/shared" {
+                    return reply(200, [[
+                        "id": itemID,
+                        "publisher_id": pubID,
+                        "document": [
+                            "version": 2,
+                            "entry": [
+                                "id": itemID,
+                                "kind": "quicklink",
+                                "title": "Team Status",
+                                "subtitle": "Dashboard",
+                                "target": "https://status.acme.example",
+                            ],
+                            "metadata": [:],
+                        ],
+                    ]])
+                }
+                if method == "GET", path == "/v1/teams/\(teamID)/invitations" {
+                    return reply(200, [[
+                        "id": inviteID,
+                        "team_id": teamID,
+                        "email": "newbie@acme.example",
+                        "role": "member",
+                        "expires_at": "2026-12-12T00:00:00Z",
+                        "created_at": "2026-12-04T00:00:00Z",
+                    ]])
+                }
+                if method == "POST", path == "/v1/invitations/accept" {
+                    return reply(200, ["team_id": teamID, "role": "member"])
+                }
+                return reply(404, ["error": "not found"])
+            }
+        }
+
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = AppMockTransport()
+        let client = XCastSyncClient(store: store, baseDirectory: dir, secrets: InMemorySecretStore(), transport: transport)
+        var syncedCallbacks = 0
+        let vm = CloudSyncSettingsViewModel(client: client, onSynced: { syncedCallbacks += 1 })
+
+        vm.serverURLInput = "https://sync.acme.example"
+        vm.emailInput = "ios@acme.example"
+        vm.passwordInput = "secret"
+        await vm.loginWithPassword()
+        XCTAssertTrue(vm.isSignedIn)
+
+        // TOTP setup -> confirm -> hide -> disable (strictly in memory)
+        await vm.setupTOTP()
+        XCTAssertEqual(vm.totpSetupInfo?.secret, "JBSWY3DPEHPK3PXP")
+        XCTAssertEqual(vm.totpSetupInfo?.recoveryCodes.count, 2)
+        vm.totpConfirmCodeInput = "123456"
+        await vm.confirmTOTP()
+        XCTAssertTrue(vm.totpEnabled)
+        vm.clearTOTPSetupSecrets()
+        XCTAssertNil(vm.totpSetupInfo)
+        vm.totpDisableCodeInput = "aabbcc112233"
+        await vm.disableTOTP()
+        XCTAssertFalse(vm.totpEnabled)
+
+        // Confirm zero TOTP material persisted on disk
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        for fileURL in files {
+            let content = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? ""
+            XCTAssertFalse(content.contains("JBSWY3DPEHPK3PXP"))
+            XCTAssertFalse(content.contains("aabbcc112233"))
+        }
+
+        // Team sharing browse, invite accept, and import into local offline store
+        await vm.loadTeams()
+        XCTAssertEqual(vm.teams.count, 1)
+        await vm.selectTeam(id: transport.teamID)
+        XCTAssertEqual(vm.teamSharedItems.count, 1)
+        XCTAssertEqual(vm.teamInvitations.count, 1)
+
+        await vm.importSharedItem(vm.teamSharedItems[0])
+        XCTAssertEqual(syncedCallbacks, 1)
+
+        vm.invitationTokenInput = String(repeating: "f0", count: 32)
+        await vm.acceptTeamInvitation()
+        XCTAssertTrue(vm.invitationTokenInput.isEmpty)
+
+        let settingsHost = UIHostingController(rootView: CloudSyncSettingsView(viewModel: vm))
+        XCTAssertNotNil(settingsHost.view)
+        let sharingHost = UIHostingController(rootView: TeamSharingView(viewModel: vm))
+        XCTAssertNotNil(sharingHost.view)
+
+        // Logout clears session and sensitive state while keeping imported shared items offline
+        await vm.logout()
+        XCTAssertFalse(vm.isSignedIn)
+        XCTAssertTrue(vm.teams.isEmpty)
+        XCTAssertTrue(vm.teamSharedItems.isEmpty)
+        let offline = try store.search(query: "Team Status", limit: 10)
+        XCTAssertEqual(offline.count, 1)
+    }
+
     func testHomeViewModelPersistentMultiTurnLocalAIConversations() async throws {
         actor MultiTurnAIMockTransport: XCastHTTPTransport {
             var requestMessageCounts: [Int] = []

@@ -229,6 +229,103 @@ public struct MobileRotationResult: Sendable, Equatable {
     }
 }
 
+/// In-memory-only TOTP enrollment payload returned by `POST /v1/account/2fa/setup`.
+/// Intentionally not `Encodable` so secrets and one-time recovery codes are never persisted to disk.
+public struct MobileTOTPSetupInfo: Sendable, Equatable {
+    public let secret: String
+    public let otpauthURL: String
+    public let recoveryCodes: [String]
+
+    public init(secret: String, otpauthURL: String, recoveryCodes: [String]) {
+        self.secret = secret
+        self.otpauthURL = otpauthURL
+        self.recoveryCodes = recoveryCodes
+    }
+}
+
+public struct MobileTeamSummary: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let role: String
+
+    public init(id: String, name: String, role: String) {
+        self.id = id
+        self.name = name
+        self.role = role
+    }
+}
+
+public struct MobileTeamInvitation: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let teamID: String
+    public let email: String
+    public let role: String
+    public let expiresAt: String
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case teamID = "team_id"
+        case email
+        case role
+        case expiresAt = "expires_at"
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        teamID: String,
+        email: String,
+        role: String,
+        expiresAt: String,
+        createdAt: String
+    ) {
+        self.id = id
+        self.teamID = teamID
+        self.email = email
+        self.role = role
+        self.expiresAt = expiresAt
+        self.createdAt = createdAt
+    }
+}
+
+public struct MobileAcceptedInvitation: Sendable, Codable, Equatable {
+    public let teamID: String
+    public let role: String
+
+    enum CodingKeys: String, CodingKey {
+        case teamID = "team_id"
+        case role
+    }
+
+    public init(teamID: String, role: String) {
+        self.teamID = teamID
+        self.role = role
+    }
+}
+
+public struct MobileTeamSharedItem: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let teamID: String
+    public let publisherID: String
+    public let entry: XCastEntry
+    public let snippetKeyword: String?
+
+    public init(
+        id: String,
+        teamID: String,
+        publisherID: String,
+        entry: XCastEntry,
+        snippetKeyword: String? = nil
+    ) {
+        self.id = id
+        self.teamID = teamID
+        self.publisherID = publisherID
+        self.entry = entry
+        self.snippetKeyword = snippetKeyword
+    }
+}
+
 public enum MobileAIChatRole: String, Sendable, Codable, Equatable, CaseIterable {
     case system
     case user
@@ -692,6 +789,97 @@ public final class XCastMobileStore: @unchecked Sendable {
                 throw XCastMobileValidationError.invalidIntent("Missing target ID")
             }
         }
+    }
+
+    public static func validateSharedImportEntry(_ entry: XCastEntry) throws {
+        guard entry.kind == .quicklink || entry.kind == .snippet || entry.kind == .note else {
+            throw XCastMobileValidationError.invalidSharedEntry(
+                "Only Quicklinks, Snippets, and Notes can be imported from team sharing."
+            )
+        }
+        let cleanTitle = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty,
+              cleanTitle.count <= 512,
+              !entry.title.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+            throw XCastMobileValidationError.invalidSharedEntry("Shared item title is invalid.")
+        }
+        guard entry.subtitle.count <= 4096, !entry.subtitle.contains("\0") else {
+            throw XCastMobileValidationError.invalidSharedEntry("Shared item subtitle is invalid.")
+        }
+        guard !entry.target.isEmpty, !entry.target.contains("\0") else {
+            throw XCastMobileValidationError.invalidSharedEntry("Shared item target is invalid.")
+        }
+        switch entry.kind {
+        case .quicklink:
+            guard entry.target.utf8.count <= 65_536,
+                  !entry.target.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
+                throw XCastMobileValidationError.invalidSharedEntry("Shared Quicklink URL is invalid.")
+            }
+            let lower = entry.target.lowercased()
+            if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
+                guard let url = URL(string: entry.target),
+                      let host = url.host, !host.isEmpty else {
+                    throw XCastMobileValidationError.invalidSharedEntry("Shared Quicklink URL has an invalid host.")
+                }
+            } else if lower.hasPrefix("mailto:") {
+                let recipient = String(entry.target.dropFirst("mailto:".count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !recipient.isEmpty else {
+                    throw XCastMobileValidationError.invalidSharedEntry("Shared mailto Quicklink is missing a recipient.")
+                }
+            } else {
+                throw XCastMobileValidationError.invalidSharedEntry(
+                    "Shared Quicklinks must use http://, https://, or mailto:."
+                )
+            }
+        case .snippet:
+            guard entry.target.utf8.count <= 65_536 else {
+                throw XCastMobileValidationError.invalidSharedEntry("Shared Snippet exceeds 64 KiB limit.")
+            }
+        case .note:
+            guard entry.target.utf8.count <= XCastMobileConstants.maxNoteBodyBytes else {
+                throw XCastMobileValidationError.invalidSharedEntry("Shared Note exceeds 1 MiB limit.")
+            }
+        default:
+            throw XCastMobileValidationError.invalidSharedEntry("Unsupported shared entry kind.")
+        }
+    }
+
+    public func importSharedEntry(_ entry: XCastEntry, snippetKeyword: String? = nil) throws -> XCastEntry {
+        try Self.validateSharedImportEntry(entry)
+        let prefix: String
+        switch entry.kind {
+        case .quicklink: prefix = "link"
+        case .snippet: prefix = "snippet"
+        case .note: prefix = "note"
+        default:
+            throw XCastMobileValidationError.invalidSharedEntry("Unsupported shared entry kind.")
+        }
+        let trimmedTitle = entry.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let copySuffix = " (shared copy)"
+        let finalTitle = trimmedTitle.hasSuffix(copySuffix)
+            ? trimmedTitle
+            : String((trimmedTitle + copySuffix).prefix(512))
+        var finalSubtitle = entry.subtitle
+        if finalSubtitle.isEmpty,
+           entry.kind == .snippet,
+           let kw = snippetKeyword?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !kw.isEmpty,
+           kw.count <= 128,
+           !kw.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+            finalSubtitle = kw
+        }
+        let imported = XCastEntry(
+            id: "\(prefix):shared:\(UUID().uuidString.lowercased())",
+            kind: entry.kind,
+            title: finalTitle,
+            subtitle: finalSubtitle,
+            target: entry.target,
+            updatedAtUnix: Int64(Date().timeIntervalSince1970)
+        )
+        try upsertEntry(imported)
+        _ = try? refreshWidgetSnapshot(maxItems: 8)
+        return imported
     }
 
     public static func sanitizeAIConversationText(_ raw: String, redactSecrets: [String] = []) -> String {

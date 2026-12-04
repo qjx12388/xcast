@@ -882,6 +882,230 @@ public actor XCastSyncClient {
         }
     }
 
+    // MARK: - TOTP 2FA Management
+
+    /// Starts TOTP 2FA enrollment (or rotates an existing secret when `currentCode` is supplied).
+    /// Returned secret, `otpauth://` URI, and one-time recovery codes remain strictly in memory.
+    public func setupTOTP(currentCode: String? = nil) async throws -> MobileTOTPSetupInfo {
+        let (base, token) = try requireSession()
+        let body: [String: Any]?
+        if let clean = currentCode?.trimmingCharacters(in: .whitespacesAndNewlines), !clean.isEmpty {
+            body = ["current_code": clean]
+        } else {
+            body = nil
+        }
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/account/2fa/setup",
+            method: "POST",
+            token: token,
+            bodyObject: body
+        )
+        if status == 401 {
+            throw XCastSyncClientError.invalidCredentials(errorMessage(from: data) ?? "Current 2FA code required or invalid")
+        }
+        if status == 403 {
+            throw XCastSyncClientError.enterprisePolicyBlocked(errorMessage(from: data) ?? "2FA setup blocked by organization policy")
+        }
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to start 2FA setup")
+        }
+        let obj = try parseJSONObject(data)
+        guard let secret = obj["secret"] as? String, !secret.isEmpty,
+              let otpauthURL = obj["otpauth_url"] as? String, otpauthURL.hasPrefix("otpauth://totp/"),
+              let recoveryCodes = obj["recovery_codes"] as? [String],
+              !recoveryCodes.isEmpty,
+              recoveryCodes.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
+            throw XCastSyncClientError.invalidPayload("Invalid 2FA setup payload from server")
+        }
+        return MobileTOTPSetupInfo(secret: secret, otpauthURL: otpauthURL, recoveryCodes: recoveryCodes)
+    }
+
+    /// Confirms pending TOTP 2FA enrollment using a 6-digit authenticator code.
+    @discardableResult
+    public func confirmTOTP(code: String) async throws -> Bool {
+        let clean = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else {
+            throw XCastSyncClientError.invalidPayload("2FA confirmation code is required")
+        }
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/account/2fa/confirm",
+            method: "POST",
+            token: token,
+            bodyObject: ["code": clean]
+        )
+        if status == 401 {
+            throw XCastSyncClientError.invalidCredentials(errorMessage(from: data) ?? "Invalid 2FA code")
+        }
+        if status == 403 {
+            throw XCastSyncClientError.enterprisePolicyBlocked(errorMessage(from: data) ?? "2FA confirmation blocked by organization policy")
+        }
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to confirm 2FA")
+        }
+        let obj = try parseJSONObject(data)
+        guard (obj["enabled"] as? Bool) == true else {
+            throw XCastSyncClientError.invalidPayload("Server did not confirm 2FA activation")
+        }
+        return true
+    }
+
+    /// Disables TOTP 2FA on the signed-in account.
+    /// Matches server `DELETE /v1/account/2fa` (`TotpCodeBody { code }`), which validates either a
+    /// current TOTP code or a one-time recovery code against the authenticated bearer session.
+    /// `password` is optional for API ergonomics and is not transmitted by the server contract.
+    public func disableTOTP(password: String? = nil, code: String) async throws {
+        _ = password
+        let clean = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else {
+            throw XCastSyncClientError.invalidPayload("2FA or recovery code is required to disable 2FA")
+        }
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/account/2fa",
+            method: "DELETE",
+            token: token,
+            bodyObject: ["code": clean]
+        )
+        if status == 403 {
+            throw XCastSyncClientError.enterprisePolicyBlocked(errorMessage(from: data) ?? "Organization policy requires 2FA")
+        }
+        if status == 401 {
+            throw XCastSyncClientError.invalidCredentials(errorMessage(from: data) ?? "Invalid 2FA or recovery code")
+        }
+        guard status == 204 || status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to disable 2FA")
+        }
+    }
+
+    // MARK: - Team Sharing & Invitations
+
+    public func listTeams() async throws -> [MobileTeamSummary] {
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/teams",
+            method: "GET",
+            token: token
+        )
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to list teams")
+        }
+        let decoded = try JSONDecoder().decode([MobileTeamSummary].self, from: data)
+        return try decoded.map { team in
+            let cleanID = try normalizedUUID(team.id, label: "Team ID")
+            return MobileTeamSummary(id: cleanID, name: team.name, role: team.role)
+        }
+    }
+
+    public func listTeamSharedItems(teamID: String) async throws -> [MobileTeamSharedItem] {
+        let cleanTeam = try normalizedUUID(teamID, label: "Team ID")
+        let (base, token) = try requireSession()
+        var (data, status) = try await requestJSON(
+            base: base,
+            path: "/v2/teams/\(cleanTeam)/shared",
+            method: "GET",
+            token: token
+        )
+        if status == 404 {
+            (data, status) = try await requestJSON(
+                base: base,
+                path: "/v1/teams/\(cleanTeam)/shared",
+                method: "GET",
+                token: token
+            )
+        }
+        if status == 403 {
+            throw XCastSyncClientError.enterprisePolicyBlocked(errorMessage(from: data) ?? "Team access denied")
+        }
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to list team shared items")
+        }
+        guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            throw XCastSyncClientError.invalidPayload("Expected JSON array of shared items")
+        }
+        var seenIDs = Set<String>()
+        var result: [MobileTeamSharedItem] = []
+        result.reserveCapacity(rows.count)
+        for row in rows {
+            guard let rawID = row["id"] as? String,
+                  let rawPublisherID = row["publisher_id"] as? String else {
+                throw XCastSyncClientError.invalidPayload("Shared item missing id or publisher_id")
+            }
+            let rowID = try normalizedUUID(rawID, label: "Shared item ID")
+            let publisherID = try normalizedUUID(rawPublisherID, label: "Publisher ID")
+            guard seenIDs.insert(rowID).inserted else {
+                throw XCastSyncClientError.invalidPayload("Duplicate shared item ID in team catalog")
+            }
+            let (entry, snippetKeyword) = try decodeTeamSharedPayload(row: row, expectedID: rowID)
+            result.append(
+                MobileTeamSharedItem(
+                    id: rowID,
+                    teamID: cleanTeam,
+                    publisherID: publisherID,
+                    entry: entry,
+                    snippetKeyword: snippetKeyword
+                )
+            )
+        }
+        return result
+    }
+
+    public func listTeamInvitations(teamID: String) async throws -> [MobileTeamInvitation] {
+        let cleanTeam = try normalizedUUID(teamID, label: "Team ID")
+        let (base, token) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/teams/\(cleanTeam)/invitations",
+            method: "GET",
+            token: token
+        )
+        if status == 403 {
+            throw XCastSyncClientError.enterprisePolicyBlocked(errorMessage(from: data) ?? "Team admin required to view invitations")
+        }
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to list team invitations")
+        }
+        return try JSONDecoder().decode([MobileTeamInvitation].self, from: data)
+    }
+
+    public func acceptTeamInvitation(token inviteToken: String) async throws -> MobileAcceptedInvitation {
+        let clean = inviteToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isHex = clean.count == 64 && clean.utf8.allSatisfy { b in
+            (b >= 48 && b <= 57) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)
+        }
+        guard isHex else {
+            throw XCastSyncClientError.invalidPayload("Invitation token must be 64 hexadecimal characters")
+        }
+        let (base, sessionToken) = try requireSession()
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/invitations/accept",
+            method: "POST",
+            token: sessionToken,
+            bodyObject: ["token": clean]
+        )
+        if status == 403 {
+            throw XCastSyncClientError.enterprisePolicyBlocked(
+                errorMessage(from: data) ?? "Invitation email does not match signed-in account"
+            )
+        }
+        guard status == 200 else {
+            throw XCastSyncClientError.serverError(status, errorMessage(from: data) ?? "Failed to accept team invitation")
+        }
+        let decoded = try JSONDecoder().decode(MobileAcceptedInvitation.self, from: data)
+        let cleanTeam = try normalizedUUID(decoded.teamID, label: "Team ID")
+        return MobileAcceptedInvitation(teamID: cleanTeam, role: decoded.role)
+    }
+
+    /// Imports a validated shared Quicklink, Snippet, or Note into the local account-free `XCastMobileStore`.
+    public func importTeamSharedItem(_ item: MobileTeamSharedItem) throws -> XCastEntry {
+        try store.importSharedEntry(item.entry, snippetKeyword: item.snippetKeyword)
+    }
+
     public func syncNow() async throws -> MobileSyncReport {
         let (base, token) = try requireSession()
         let allowedPolicyCats = try await refreshAndEnforcePolicy(base: base, token: token)
@@ -1439,6 +1663,60 @@ public actor XCastSyncClient {
             throw XCastSyncClientError.invalidPayload("Remote content identity mismatch")
         }
         return XCastEntry(id: id, kind: kind, title: title, subtitle: subtitle, target: target)
+    }
+
+    private func decodeTeamSharedPayload(
+        row: [String: Any],
+        expectedID: String
+    ) throws -> (XCastEntry, String?) {
+        let entryObj: [String: Any]
+        var snippetKeyword: String?
+        if let doc = row["document"] as? [String: Any] {
+            if doc["version"] != nil || doc["entry"] != nil || doc["metadata"] != nil {
+                guard let version = doc["version"] as? Int, version == 2,
+                      let inner = doc["entry"] as? [String: Any] else {
+                    throw XCastSyncClientError.invalidPayload("Unsupported shared content document version")
+                }
+                entryObj = inner
+                if let meta = doc["metadata"] as? [String: Any],
+                   let kw = meta["snippet_keyword"] as? String,
+                   !kw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    snippetKeyword = kw
+                }
+            } else {
+                entryObj = doc
+            }
+        } else if let legacyEntry = row["entry"] as? [String: Any] {
+            entryObj = legacyEntry
+        } else {
+            throw XCastSyncClientError.invalidPayload("Shared item missing document or entry payload")
+        }
+
+        guard let rawEntryID = entryObj["id"] as? String,
+              let kindRaw = entryObj["kind"] as? String,
+              let kind = XCastEntryKind(rawValue: kindRaw),
+              let title = entryObj["title"] as? String,
+              let target = entryObj["target"] as? String else {
+            throw XCastSyncClientError.invalidPayload("Invalid shared item entry fields")
+        }
+        let cleanEntryID = try normalizedUUID(rawEntryID, label: "Shared entry ID")
+        guard cleanEntryID == expectedID else {
+            throw XCastSyncClientError.invalidPayload("Shared item identity mismatch")
+        }
+        let subtitle = (entryObj["subtitle"] as? String) ?? ""
+        let entry = XCastEntry(
+            id: cleanEntryID,
+            kind: kind,
+            title: title,
+            subtitle: subtitle,
+            target: target
+        )
+        do {
+            try XCastMobileStore.validateSharedImportEntry(entry)
+        } catch {
+            throw XCastSyncClientError.invalidPayload(error.localizedDescription)
+        }
+        return (entry, snippetKeyword)
     }
 
     private func encodePlainSyncWrapper(entry: XCastEntry) throws -> Data {
