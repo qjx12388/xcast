@@ -1352,6 +1352,64 @@ def run_live(database_url_arg: str | None) -> None:
 
         _, scim_tok_obj = http_req(base_url, "POST", f"/v1/teams/{team_id}/scim-tokens", {"label": "okta-prod"}, owner_tok, expected=201)
         scim_tok = scim_tok_obj["token"]
+
+        # SCIM 2.0 RFC 7644 §4 Discovery Endpoints (unauthenticated + valid bearer + invalid bearer 401)
+        _, spc_pub, spc_pub_hdrs = http_req_full(base_url, "GET", "/v1/scim/v2/ServiceProviderConfig", expected=200)
+        assert_scim_headers(spc_pub_hdrs, "GET /v1/scim/v2/ServiceProviderConfig (public)")
+        assert spc_pub["schemas"] == ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"], spc_pub
+        assert spc_pub["patch"]["supported"] is True
+        assert spc_pub["bulk"] == {"supported": True, "maxOperations": 100, "maxPayloadSize": 1048576}, spc_pub
+        assert spc_pub["filter"] == {"supported": True, "maxResults": 200}, spc_pub
+        assert spc_pub["changePassword"]["supported"] is False
+        assert spc_pub["sort"]["supported"] is False
+        assert spc_pub["etag"]["supported"] is False
+        assert spc_pub["authenticationSchemes"][0]["type"] == "oauthbearertoken", spc_pub
+
+        _, spc_auth, spc_auth_hdrs = http_req_full(
+            base_url, "GET", "/v1/scim/v2/ServiceProviderConfig", token=scim_tok, expected=200
+        )
+        assert_scim_headers(spc_auth_hdrs, "GET /v1/scim/v2/ServiceProviderConfig (bearer)")
+        assert spc_auth == spc_pub
+        _, _, spc_bad_hdrs = http_req_full(
+            base_url,
+            "GET",
+            "/v1/scim/v2/ServiceProviderConfig",
+            token="invalid-scim-bearer-token-0000000000000000",
+            expected=401,
+        )
+        assert_scim_headers(spc_bad_hdrs, "GET /v1/scim/v2/ServiceProviderConfig (invalid bearer)")
+
+        _, rts, rts_hdrs = http_req_full(base_url, "GET", "/v1/scim/v2/ResourceTypes", token=scim_tok, expected=200)
+        assert_scim_headers(rts_hdrs, "GET /v1/scim/v2/ResourceTypes")
+        assert rts["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:ListResponse"] and rts["totalResults"] == 2, rts
+        rt_by_id = {rt["id"]: rt for rt in rts["Resources"]}
+        assert set(rt_by_id.keys()) == {"User", "Group"}, rt_by_id
+        assert rt_by_id["User"]["schemaExtensions"] == [
+            {"schema": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User", "required": False}
+        ], rt_by_id["User"]
+        _, rt_user, rt_user_hdrs = http_req_full(base_url, "GET", "/v1/scim/v2/ResourceTypes/User", expected=200)
+        assert_scim_headers(rt_user_hdrs, "GET /v1/scim/v2/ResourceTypes/User")
+        assert rt_user["id"] == "User"
+        http_req_full(base_url, "GET", "/v1/scim/v2/ResourceTypes/Unknown", expected=404)
+
+        _, schemas_doc, schemas_hdrs = http_req_full(base_url, "GET", "/v1/scim/v2/Schemas", token=scim_tok, expected=200)
+        assert_scim_headers(schemas_hdrs, "GET /v1/scim/v2/Schemas")
+        assert schemas_doc["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:ListResponse"] and schemas_doc["totalResults"] == 3, schemas_doc
+        schema_ids = [s["id"] for s in schemas_doc["Resources"]]
+        assert schema_ids == [
+            "urn:ietf:params:scim:schemas:core:2.0:User",
+            "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User",
+            "urn:ietf:params:scim:schemas:core:2.0:Group",
+        ], schema_ids
+        _, user_schema, user_schema_hdrs = http_req_full(
+            base_url,
+            "GET",
+            "/v1/scim/v2/Schemas/urn:ietf:params:scim:schemas:core:2.0:User",
+            expected=200,
+        )
+        assert_scim_headers(user_schema_hdrs, "GET /v1/scim/v2/Schemas/{id}")
+        assert user_schema["id"] == "urn:ietf:params:scim:schemas:core:2.0:User"
+        http_req_full(base_url, "GET", "/v1/scim/v2/Schemas/urn:unknown", expected=404)
         # SCIM verified-domain enforcement & Enterprise User Extension & RFC 7644 patch validation
         ent_schema = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
         http_req(base_url, "POST", "/v1/scim/v2/Users", {"userName": "outsider@unverified.example", "active": True, "xcastRole": "member"}, scim_tok, expected=403)

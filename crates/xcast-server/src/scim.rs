@@ -28,11 +28,17 @@ pub(crate) const SCHEMA_ENTERPRISE_USER: &str =
 pub(crate) const SCHEMA_GROUP: &str = "urn:ietf:params:scim:schemas:core:2.0:Group";
 pub(crate) const SCHEMA_BULK_REQUEST: &str = "urn:ietf:params:scim:api:messages:2.0:BulkRequest";
 pub(crate) const SCHEMA_BULK_RESPONSE: &str = "urn:ietf:params:scim:api:messages:2.0:BulkResponse";
+pub(crate) const SCHEMA_SERVICE_PROVIDER_CONFIG: &str =
+    "urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig";
+pub(crate) const SCHEMA_RESOURCE_TYPE: &str =
+    "urn:ietf:params:scim:schemas:core:2.0:ResourceType";
+pub(crate) const SCHEMA_SCHEMA: &str = "urn:ietf:params:scim:schemas:core:2.0:Schema";
 
 const MAX_FILTER_BYTES: usize = 512;
 const MAX_FILTER_CLAUSES: usize = 16;
 const MAX_PATCH_OPERATIONS: usize = 256;
 const MAX_BULK_OPERATIONS: usize = 100;
+const MAX_BULK_PAYLOAD_BYTES: usize = 1024 * 1024;
 const MAX_DISPLAY_NAME_CHARS: usize = 128;
 const MAX_EXTERNAL_ID_CHARS: usize = 256;
 pub(crate) const DEFAULT_PAGE_COUNT: i64 = 100;
@@ -200,6 +206,21 @@ async fn authenticate_scim(
         .map_err(from_api_error)?;
 
     Ok(team_id)
+}
+
+/// RFC 7644 §4 discovery endpoints serve static, non-tenant schema metadata and
+/// MAY be queried without credentials. If a caller supplies an `Authorization`
+/// header (e.g., an IdP testing SCIM connector credentials), validate the token
+/// and team IP policy strictly so invalid/revoked tokens fail closed with 401/403.
+async fn authenticate_scim_optional(
+    state: &AppState,
+    headers: &HeaderMap,
+    peer: Option<SocketAddr>,
+) -> Result<(), ScimError> {
+    if headers.contains_key(header::AUTHORIZATION) {
+        authenticate_scim(state, headers, peer).await?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1284,8 +1305,484 @@ pub fn group_routes() -> Router<AppState> {
         )
         .route(
             "/v1/scim/v2/Bulk",
-            post(bulk_operations).layer(DefaultBodyLimit::max(1024 * 1024)),
+            post(bulk_operations).layer(DefaultBodyLimit::max(MAX_BULK_PAYLOAD_BYTES)),
         )
+}
+
+// ---------------------------------------------------------------------------
+// SCIM 2.0 Discovery Endpoints (RFC 7643 §5-7 / RFC 7644 §4)
+// ---------------------------------------------------------------------------
+
+pub fn discovery_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/scim/v2/ServiceProviderConfig",
+            get(service_provider_config),
+        )
+        .route("/v1/scim/v2/ResourceTypes", get(list_resource_types))
+        .route("/v1/scim/v2/ResourceTypes/{id}", get(get_resource_type))
+        .route("/v1/scim/v2/Schemas", get(list_schemas))
+        .route("/v1/scim/v2/Schemas/{id}", get(get_schema))
+}
+
+pub(crate) fn service_provider_config_json() -> Value {
+    json!({
+        "schemas": [SCHEMA_SERVICE_PROVIDER_CONFIG],
+        "documentationUri": "https://datatracker.ietf.org/doc/html/rfc7644",
+        "patch": {
+            "supported": true,
+        },
+        "bulk": {
+            "supported": true,
+            "maxOperations": MAX_BULK_OPERATIONS,
+            "maxPayloadSize": MAX_BULK_PAYLOAD_BYTES,
+        },
+        "filter": {
+            "supported": true,
+            "maxResults": MAX_PAGE_COUNT,
+        },
+        "changePassword": {
+            "supported": false,
+        },
+        "sort": {
+            "supported": false,
+        },
+        "etag": {
+            "supported": false,
+        },
+        "authenticationSchemes": [
+            {
+                "type": "oauthbearertoken",
+                "name": "OAuth Bearer Token",
+                "description": "Authentication scheme using a team-scoped XCast SCIM 2.0 Bearer Token in the Authorization header.",
+                "specUri": "https://datatracker.ietf.org/doc/html/rfc6750",
+                "primary": true,
+            }
+        ],
+        "meta": {
+            "resourceType": "ServiceProviderConfig",
+            "location": "/v1/scim/v2/ServiceProviderConfig",
+        },
+    })
+}
+
+pub(crate) fn resource_types_vec() -> Vec<Value> {
+    vec![
+        json!({
+            "schemas": [SCHEMA_RESOURCE_TYPE],
+            "id": "User",
+            "name": "User",
+            "endpoint": "/Users",
+            "description": "User Account",
+            "schema": SCHEMA_USER,
+            "schemaExtensions": [
+                {
+                    "schema": SCHEMA_ENTERPRISE_USER,
+                    "required": false,
+                }
+            ],
+            "meta": {
+                "resourceType": "ResourceType",
+                "location": "/v1/scim/v2/ResourceTypes/User",
+            },
+        }),
+        json!({
+            "schemas": [SCHEMA_RESOURCE_TYPE],
+            "id": "Group",
+            "name": "Group",
+            "endpoint": "/Groups",
+            "description": "Group",
+            "schema": SCHEMA_GROUP,
+            "meta": {
+                "resourceType": "ResourceType",
+                "location": "/v1/scim/v2/ResourceTypes/Group",
+            },
+        }),
+    ]
+}
+
+pub(crate) fn resource_types_list_json() -> Value {
+    let resources = resource_types_vec();
+    list_response_json(resources.len() as i64, 1, resources)
+}
+
+pub(crate) fn schemas_vec() -> Vec<Value> {
+    vec![
+        json!({
+            "schemas": [SCHEMA_SCHEMA],
+            "id": SCHEMA_USER,
+            "name": "User",
+            "description": "User Account",
+            "attributes": [
+                {
+                    "name": "userName",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Unique email identifier for the user within the organization.",
+                    "required": true,
+                    "caseExact": false,
+                    "mutability": "immutable",
+                    "returned": "default",
+                    "uniqueness": "server",
+                },
+                {
+                    "name": "externalId",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Identifier for the user as defined by the provisioning client.",
+                    "required": false,
+                    "caseExact": true,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "active",
+                    "type": "boolean",
+                    "multiValued": false,
+                    "description": "Indicates the user's active status within the team.",
+                    "required": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "emails",
+                    "type": "complex",
+                    "multiValued": true,
+                    "description": "Email addresses for the user.",
+                    "required": false,
+                    "mutability": "readOnly",
+                    "returned": "default",
+                    "uniqueness": "none",
+                    "subAttributes": [
+                        {
+                            "name": "value",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "Email address value.",
+                            "required": false,
+                            "caseExact": false,
+                            "mutability": "readOnly",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        },
+                        {
+                            "name": "primary",
+                            "type": "boolean",
+                            "multiValued": false,
+                            "description": "Indicates the primary email address.",
+                            "required": false,
+                            "mutability": "readOnly",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        }
+                    ],
+                },
+                {
+                    "name": "groups",
+                    "type": "complex",
+                    "multiValued": true,
+                    "description": "SCIM groups to which the user belongs.",
+                    "required": false,
+                    "mutability": "readOnly",
+                    "returned": "default",
+                    "uniqueness": "none",
+                    "subAttributes": [
+                        {
+                            "name": "value",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "Identifier of the user's group.",
+                            "required": false,
+                            "caseExact": false,
+                            "mutability": "readOnly",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        },
+                        {
+                            "name": "display",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "Display name of the group.",
+                            "required": false,
+                            "caseExact": false,
+                            "mutability": "readOnly",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        }
+                    ],
+                },
+                {
+                    "name": "xcastRole",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "XCast organization role assigned to the team member.",
+                    "required": false,
+                    "caseExact": false,
+                    "canonicalValues": ["admin", "security_admin", "member", "auditor"],
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                }
+            ],
+            "meta": {
+                "resourceType": "Schema",
+                "location": format!("/v1/scim/v2/Schemas/{SCHEMA_USER}"),
+            },
+        }),
+        json!({
+            "schemas": [SCHEMA_SCHEMA],
+            "id": SCHEMA_ENTERPRISE_USER,
+            "name": "EnterpriseUser",
+            "description": "Enterprise User",
+            "attributes": [
+                {
+                    "name": "employeeNumber",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Numeric or alphanumeric identifier assigned to a person.",
+                    "required": false,
+                    "caseExact": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "costCenter",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Identifies the name of a cost center.",
+                    "required": false,
+                    "caseExact": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "organization",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Identifies the name of an organization.",
+                    "required": false,
+                    "caseExact": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "division",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Identifies the name of a division.",
+                    "required": false,
+                    "caseExact": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "department",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Identifies the name of a department.",
+                    "required": false,
+                    "caseExact": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "manager",
+                    "type": "complex",
+                    "multiValued": false,
+                    "description": "The user's manager.",
+                    "required": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                    "subAttributes": [
+                        {
+                            "name": "value",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "The identifier of the user's manager.",
+                            "required": true,
+                            "caseExact": false,
+                            "mutability": "readWrite",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        },
+                        {
+                            "name": "$ref",
+                            "type": "reference",
+                            "referenceTypes": ["User"],
+                            "multiValued": false,
+                            "description": "The URI of the SCIM resource representing the user's manager.",
+                            "required": false,
+                            "caseExact": false,
+                            "mutability": "readWrite",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        },
+                        {
+                            "name": "displayName",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "The displayName of the user's manager.",
+                            "required": false,
+                            "caseExact": false,
+                            "mutability": "readWrite",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        }
+                    ],
+                }
+            ],
+            "meta": {
+                "resourceType": "Schema",
+                "location": format!("/v1/scim/v2/Schemas/{SCHEMA_ENTERPRISE_USER}"),
+            },
+        }),
+        json!({
+            "schemas": [SCHEMA_SCHEMA],
+            "id": SCHEMA_GROUP,
+            "name": "Group",
+            "description": "Group",
+            "attributes": [
+                {
+                    "name": "displayName",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "A human-readable name for the Group.",
+                    "required": true,
+                    "caseExact": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "server",
+                },
+                {
+                    "name": "externalId",
+                    "type": "string",
+                    "multiValued": false,
+                    "description": "Identifier for the group as defined by the provisioning client.",
+                    "required": false,
+                    "caseExact": true,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                },
+                {
+                    "name": "members",
+                    "type": "complex",
+                    "multiValued": true,
+                    "description": "A list of members of the Group.",
+                    "required": false,
+                    "mutability": "readWrite",
+                    "returned": "default",
+                    "uniqueness": "none",
+                    "subAttributes": [
+                        {
+                            "name": "value",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "Identifier of the member of this Group.",
+                            "required": true,
+                            "caseExact": false,
+                            "mutability": "immutable",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        },
+                        {
+                            "name": "display",
+                            "type": "string",
+                            "multiValued": false,
+                            "description": "Display name (email) of the member.",
+                            "required": false,
+                            "caseExact": false,
+                            "mutability": "readOnly",
+                            "returned": "default",
+                            "uniqueness": "none",
+                        }
+                    ],
+                }
+            ],
+            "meta": {
+                "resourceType": "Schema",
+                "location": format!("/v1/scim/v2/Schemas/{SCHEMA_GROUP}"),
+            },
+        }),
+    ]
+}
+
+pub(crate) fn schemas_list_json() -> Value {
+    let resources = schemas_vec();
+    list_response_json(resources.len() as i64, 1, resources)
+}
+
+pub async fn service_provider_config(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+) -> Result<ScimJson, ScimError> {
+    authenticate_scim_optional(&state, &headers, peer).await?;
+    Ok(ScimJson::ok(service_provider_config_json()))
+}
+
+pub async fn list_resource_types(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+) -> Result<ScimJson, ScimError> {
+    authenticate_scim_optional(&state, &headers, peer).await?;
+    Ok(ScimJson::ok(resource_types_list_json()))
+}
+
+pub async fn get_resource_type(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> Result<ScimJson, ScimError> {
+    authenticate_scim_optional(&state, &headers, peer).await?;
+    let wanted = raw_id.trim();
+    let found = resource_types_vec().into_iter().find(|rt| {
+        rt.get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.eq_ignore_ascii_case(wanted))
+    });
+    match found {
+        Some(rt) => Ok(ScimJson::ok(rt)),
+        None => Err(ScimError::not_found("SCIM resource type not found")),
+    }
+}
+
+pub async fn list_schemas(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+) -> Result<ScimJson, ScimError> {
+    authenticate_scim_optional(&state, &headers, peer).await?;
+    Ok(ScimJson::ok(schemas_list_json()))
+}
+
+pub async fn get_schema(
+    State(state): State<AppState>,
+    enterprise::PeerIp(peer): enterprise::PeerIp,
+    headers: HeaderMap,
+    Path(raw_id): Path<String>,
+) -> Result<ScimJson, ScimError> {
+    authenticate_scim_optional(&state, &headers, peer).await?;
+    let wanted = raw_id.trim();
+    let found = schemas_vec().into_iter().find(|s| {
+        s.get("id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.eq_ignore_ascii_case(wanted))
+    });
+    match found {
+        Some(schema) => Ok(ScimJson::ok(schema)),
+        None => Err(ScimError::not_found("SCIM schema not found")),
+    }
 }
 
 pub async fn list_groups(
@@ -2774,5 +3271,100 @@ mod tests {
 
         let mut bad_payload = json!({ "members": [{ "value": "bulkId:unknown" }] });
         assert!(resolve_bulk_ids_in_value(&mut bad_payload, &ids).is_err());
+    }
+
+    #[test]
+    fn scim_discovery_documents_match_rfc7643_and_real_capabilities() {
+        // ServiceProviderConfig
+        let spc = service_provider_config_json();
+        assert_eq!(spc["schemas"], json!([SCHEMA_SERVICE_PROVIDER_CONFIG]));
+        assert_eq!(spc["patch"]["supported"], json!(true));
+        assert_eq!(spc["bulk"]["supported"], json!(true));
+        assert_eq!(spc["bulk"]["maxOperations"], json!(100));
+        assert_eq!(spc["bulk"]["maxPayloadSize"], json!(1_048_576));
+        assert_eq!(spc["filter"]["supported"], json!(true));
+        assert_eq!(spc["filter"]["maxResults"], json!(200));
+        assert_eq!(spc["changePassword"]["supported"], json!(false));
+        assert_eq!(spc["sort"]["supported"], json!(false));
+        assert_eq!(spc["etag"]["supported"], json!(false));
+        let schemes = spc["authenticationSchemes"].as_array().unwrap();
+        assert_eq!(schemes.len(), 1);
+        assert_eq!(schemes[0]["type"], json!("oauthbearertoken"));
+        assert_eq!(spc["meta"]["resourceType"], json!("ServiceProviderConfig"));
+        assert_eq!(spc["meta"]["location"], json!("/v1/scim/v2/ServiceProviderConfig"));
+
+        let spc_resp = ScimJson::ok(spc).into_response();
+        assert_eq!(spc_resp.status(), StatusCode::OK);
+        assert_eq!(
+            spc_resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some(SCIM_CONTENT_TYPE)
+        );
+        assert_eq!(
+            spc_resp
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+
+        // ResourceTypes
+        let rts = resource_types_list_json();
+        assert_eq!(rts["schemas"], json!([SCHEMA_LIST_RESPONSE]));
+        assert_eq!(rts["totalResults"], json!(2));
+        assert_eq!(rts["startIndex"], json!(1));
+        assert_eq!(rts["itemsPerPage"], json!(2));
+        let rt_items = rts["Resources"].as_array().unwrap();
+        let user_rt = rt_items.iter().find(|r| r["id"] == "User").unwrap();
+        assert_eq!(user_rt["schemas"], json!([SCHEMA_RESOURCE_TYPE]));
+        assert_eq!(user_rt["endpoint"], json!("/Users"));
+        assert_eq!(user_rt["schema"], json!(SCHEMA_USER));
+        assert_eq!(
+            user_rt["schemaExtensions"],
+            json!([{ "schema": SCHEMA_ENTERPRISE_USER, "required": false }])
+        );
+        let group_rt = rt_items.iter().find(|r| r["id"] == "Group").unwrap();
+        assert_eq!(group_rt["schemas"], json!([SCHEMA_RESOURCE_TYPE]));
+        assert_eq!(group_rt["endpoint"], json!("/Groups"));
+        assert_eq!(group_rt["schema"], json!(SCHEMA_GROUP));
+
+        let rts_resp = ScimJson::ok(rts).into_response();
+        assert_eq!(
+            rts_resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some(SCIM_CONTENT_TYPE)
+        );
+
+        // Schemas
+        let schemas = schemas_list_json();
+        assert_eq!(schemas["schemas"], json!([SCHEMA_LIST_RESPONSE]));
+        assert_eq!(schemas["totalResults"], json!(3));
+        assert_eq!(schemas["itemsPerPage"], json!(3));
+        let schema_ids: Vec<&str> = schemas["Resources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        assert_eq!(
+            schema_ids,
+            vec![SCHEMA_USER, SCHEMA_ENTERPRISE_USER, SCHEMA_GROUP]
+        );
+        for s in schemas["Resources"].as_array().unwrap() {
+            assert_eq!(s["schemas"], json!([SCHEMA_SCHEMA]));
+            assert!(!s["attributes"].as_array().unwrap().is_empty());
+        }
+        let schemas_resp = ScimJson::ok(schemas).into_response();
+        assert_eq!(
+            schemas_resp
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some(SCIM_CONTENT_TYPE)
+        );
     }
 }

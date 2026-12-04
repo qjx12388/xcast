@@ -607,6 +607,7 @@ async fn main() -> Result<()> {
                 .delete(enterprise::scim_delete_user),
         )
         .merge(scim::group_routes())
+        .merge(scim::discovery_routes())
         .with_state(state);
     let addr: SocketAddr = std::env::var("XCAST_BIND")
         .unwrap_or_else(|_| "127.0.0.1:8787".into())
