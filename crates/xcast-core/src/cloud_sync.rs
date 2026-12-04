@@ -1128,6 +1128,134 @@ pub fn enable_encryption(
     }
 }
 
+pub fn rotate_recovery_key(
+    data_dir: &Path,
+    store: &Store,
+    base: &Url,
+    token: &str,
+) -> Result<String> {
+    let _lock = lock_sync(data_dir)?;
+    if let Some(managed) = load_effective_policy(data_dir)? {
+        ensure!(
+            !managed.is_stale(enterprise_policy::unix_now()),
+            "cached organization policy expired; refresh enterprise policy before rotating keys"
+        );
+        ensure!(
+            managed.policy.sync_allowed,
+            "Cloud Sync is disabled by organization enterprise policy"
+        );
+    }
+    let client = http_client(60)?;
+    let account = fetch_account_id(&client, base, token)?;
+    bind_store_for_account(store, base, token, &account)?;
+    let scope = format!("{base}\n{account}");
+    let config: EncryptionConfig = client
+        .get(endpoint(base, &["v1", "sync-encryption"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()?
+        .json()?;
+    let old_key_id = config
+        .key_id
+        .as_deref()
+        .context("enable private sync encryption before rotating keys")?;
+    let verifier = config
+        .verifier
+        .as_ref()
+        .context("encryption verifier missing")?;
+    verify_or_recover_pin(store, &config, data_dir, &scope, &account)?;
+    let (old_key, _) = load_or_recover_key(data_dir, &scope, &account, old_key_id, verifier)?;
+
+    let new_key = Key::generate()?;
+    save_key_for_scope(data_dir, &scope, true, &new_key)?;
+
+    let mut snapshot = Vec::new();
+    let mut remaining = MAX_SYNC_DOWNLOAD_BYTES;
+    for collection in SYNC_COLLECTIONS {
+        let mut cursor = 0i64;
+        loop {
+            let changes = fetch_page(&client, base, token, collection, cursor, &mut remaining)?;
+            let count = changes.items.len();
+            for item in changes.items {
+                if item.revision <= cursor {
+                    bail!("invalid rotation revision");
+                }
+                let (plain_id, plain_payload) =
+                    decode_item(Some(&old_key), &account, collection, &item)?;
+                let (encrypted_id, reencoded_payload) = encode_item(
+                    Some(&new_key),
+                    &account,
+                    collection,
+                    &plain_id,
+                    item.deleted,
+                    plain_payload,
+                )?;
+                cursor = item.revision;
+                snapshot.push(json!({
+                    "collection": collection,
+                    "item_id": item.item_id,
+                    "expected_revision": item.revision,
+                    "encrypted_id": encrypted_id,
+                    "payload": reencoded_payload,
+                    "deleted": item.deleted,
+                }));
+            }
+            if count < 500 {
+                break;
+            }
+            if cursor != changes.next_cursor {
+                bail!("invalid rotation cursor");
+            }
+        }
+    }
+
+    let body = serde_json::to_vec(&json!({
+        "old_key_id": old_key.id(),
+        "new_key_id": new_key.id(),
+        "verifier": new_key.verifier(&account)?,
+        "items": snapshot,
+    }))?;
+    ensure!(
+        body.len() <= MAX_SYNC_DOWNLOAD_BYTES,
+        "key rotation snapshot exceeds 64 MiB; server data was not changed"
+    );
+    client
+        .post(endpoint(base, &["v1", "sync-encryption", "rotate"])?)
+        .bearer_auth(token)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(body)
+        .send()?
+        .error_for_status()
+        .context("key rotation failed; retry after syncing")?;
+
+    match store.encryption_key_id()? {
+        Some(_) => store.rotate_encryption_key_pin(&old_key.id(), &new_key.id())?,
+        None => store.pin_encryption_key(&new_key.id())?,
+    }
+    let _ = fs::remove_file(data_dir.join("sync-extended-state.json"));
+    save_key_for_scope(data_dir, &scope, false, &new_key)?;
+    let _ = delete_key_for_scope(data_dir, &scope, true);
+    Ok(new_key.export())
+}
+
+pub fn wipe_cloud_sync(data_dir: &Path, store: &Store, base: &Url, token: &str) -> Result<()> {
+    let _lock = lock_sync(data_dir)?;
+    let client = http_client(30)?;
+    let account = fetch_account_id(&client, base, token)?;
+    let scope = format!("{base}\n{account}");
+    client
+        .delete(endpoint(base, &["v1", "sync"])?)
+        .bearer_auth(token)
+        .send()?
+        .error_for_status()
+        .context("remote sync wipe failed")?;
+    store.reset_sync_state()?;
+    let _ = fs::remove_file(data_dir.join("sync-extended-state.json"));
+    let _ = delete_key_for_scope(data_dir, &scope, false);
+    let _ = delete_key_for_scope(data_dir, &scope, true);
+    Ok(())
+}
+
 type DecodedChanges = Vec<(String, Option<Value>, i64)>;
 
 fn fetch_page(
@@ -1768,6 +1896,37 @@ mod tests {
                         st.verifier = Some(body["verifier"].clone());
                         write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                     }
+                    ("POST", "/v1/sync-encryption/rotate") => {
+                        let body: Value = serde_json::from_slice(&req_body).unwrap();
+                        if st.key_id.as_deref() != body["old_key_id"].as_str() {
+                            send_json(&mut stream, 409, json!({"error": "old_key_id mismatch"}));
+                        } else {
+                            st.key_id = body["new_key_id"].as_str().map(str::to_owned);
+                            st.verifier = Some(body["verifier"].clone());
+                            for item in body["items"].as_array().into_iter().flatten() {
+                                let col = item["collection"].as_str().unwrap();
+                                let old_id = item["item_id"].as_str().unwrap();
+                                let new_id = item["encrypted_id"].as_str().unwrap();
+                                st.rev_seq += 1;
+                                let rev = st.rev_seq;
+                                let vec = st.items.entry(col.to_owned()).or_default();
+                                vec.retain(|x| x["item_id"] != old_id);
+                                vec.push(json!({
+                                    "item_id": new_id,
+                                    "payload": item["payload"],
+                                    "deleted": item["deleted"].as_bool().unwrap_or(false),
+                                    "revision": rev
+                                }));
+                            }
+                            write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                        }
+                    }
+                    ("DELETE", "/v1/sync") => {
+                        st.items.clear();
+                        st.key_id = None;
+                        st.verifier = None;
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
                     ("GET", p) if p.starts_with("/v1/sync/") => {
                         let col = p.trim_start_matches("/v1/sync/");
                         let after: i64 = query.strip_prefix("after=").and_then(|s| s.parse().ok()).unwrap_or(0);
@@ -1925,6 +2084,52 @@ mod tests {
             .to_string();
         assert!(downgrade_err.contains("downgrade"), "unexpected error: {downgrade_err}");
         state.lock().unwrap().key_id = saved_key_id;
+
+        // 3b. Recovery key rotation: Device A rotates, Device B fails closed until importing new key,
+        // then syncs bidirectionally; wipe clears server state while preserving local SQLite entries.
+        let rotated_key = rotate_recovery_key(dir_a.path(), &store_a, &base, "tok-oidc-1").unwrap();
+        assert_ne!(rotated_key, recovery_key);
+        assert!(!sync_key_secret_path(
+            dir_a.path(),
+            &format!("{base}\n11111111-1111-1111-1111-111111111111"),
+            true
+        )
+        .exists());
+        assert!(export_recovery_key(dir_a.path(), &base, "tok-oidc-1").unwrap() == rotated_key);
+
+        store_b
+            .upsert(&Entry {
+                id: "note-offline-b".into(),
+                kind: EntryKind::Note,
+                title: "Offline B".into(),
+                subtitle: String::new(),
+                target: "Survived Key Rotation".into(),
+            })
+            .unwrap();
+        assert!(run_sync(dir_b.path(), &store_b, &base, "tok-oidc-1", &cats).is_err());
+        import_recovery_key(dir_b.path(), &store_b, &base, "tok-oidc-1", &rotated_key).unwrap();
+        let rep_rot_b = run_sync(dir_b.path(), &store_b, &base, "tok-oidc-1", &cats).unwrap();
+        assert!(rep_rot_b.uploaded >= 1);
+        let rep_rot_a = run_sync(dir_a.path(), &store_a, &base, "tok-oidc-1", &cats).unwrap();
+        assert!(rep_rot_a.downloaded >= 1);
+        assert!(store_a
+            .search("", 50)
+            .unwrap()
+            .into_iter()
+            .any(|e| e.id == "note-offline-b" && e.target == "Survived Key Rotation"));
+
+        wipe_cloud_sync(dir_b.path(), &store_b, &base, "tok-oidc-1").unwrap();
+        {
+            let st = state.lock().unwrap();
+            assert!(st.items.is_empty());
+            assert!(st.key_id.is_none());
+        }
+        assert!(store_b.encryption_key_id().unwrap().is_none());
+        assert!(store_b
+            .search("", 50)
+            .unwrap()
+            .into_iter()
+            .any(|e| e.id == "note-offline-b"));
 
         // 4. Policy rejection on OIDC login revokes token and stores nothing
         {

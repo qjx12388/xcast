@@ -40,6 +40,7 @@ PLAINTEXT_MARKERS = [
     "confidential-marker-note-A",
     "secret-marker-link-B",
     "device-b-marker-note-B",
+    "offline-after-rotate-marker-B",
 ]
 
 
@@ -475,7 +476,87 @@ def run_live(database_url_arg: str | None) -> None:
             f"Device A missing Device B note: {by_title_a}"
         )
 
-        print("CLIENT_OIDC_SYNC_LIVE_OK items=5")
+        # Key rotation + offline edit + fail-closed pin mismatch -> rotated key import -> resumed sync
+        run_cli([str(DESKTOP), "encryption", "rotate"], env_a)
+        rotated_key = run_cli([str(DESKTOP), "encryption", "export"], env_a).stdout.strip()
+        assert rotated_key and rotated_key != recovery_key, "expected distinct rotated recovery key"
+
+        offline_note_id = f"note:{uuid.uuid4()}"
+        with sqlite3.connect(db_b) as conn:
+            conn.execute(
+                "INSERT INTO entries (id, kind, title, subtitle, target, updated_at) VALUES (?, ?, ?, ?, ?, unixepoch())",
+                (offline_note_id, "note", "Offline Rotation Note", "offline-after-rotate-marker-B", "offline-after-rotate-marker-B"),
+            )
+            conn.execute(
+                "INSERT INTO sync_items (id, kind, pending, deleted, local_version) VALUES (?, ?, 1, 0, 1)",
+                (offline_note_id, "note"),
+            )
+            conn.commit()
+
+        # Re-authenticate Device B via SSO (rotation revokes sibling tokens) and verify fail-closed pin mismatch.
+        port_b2 = pick_free_port()
+        idp.redirect_uri = f"http://127.0.0.1:{port_b2}/callback"
+        live.http_req(
+            base_url,
+            "PUT",
+            f"/v1/teams/{team_id}/sso",
+            {**sso_cfg_base, "oidc_redirect_uri": idp.redirect_uri},
+            owner_tok,
+            expected=204,
+        )
+        auth_b2 = artifacts / "auth-b2.url"
+        env_b2 = {**env_b, "XCAST_SSO_AUTH_URL_FILE": str(auth_b2)}
+        run_oidc_sso_cli(
+            live,
+            idp,
+            LAUNCHER,
+            team_id,
+            env_b2,
+            auth_b2,
+            email="alice@corp.example",
+            sub="sub-alice-e2ee",
+            alg="EdDSA",
+        )
+        pin_fail = subprocess.run(
+            [str(LAUNCHER), "sync"],
+            env=env_b2,
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        assert pin_fail.returncode != 0, f"expected sync to fail closed on rotated key pin mismatch, got: {pin_fail.stdout}"
+
+        run_cli([str(LAUNCHER), "encryption", "import"], env_b2, input_text=f"{rotated_key}\n")
+        sync_b_rot = run_cli([str(LAUNCHER), "sync"], env_b2).stdout
+        assert "Sync complete" in sync_b_rot, f"expected Device B post-rotation sync to succeed, got:\n{sync_b_rot}"
+        assert_postgres_e2ee(docker_id, db_url, db_name, expected_min_rows=6)
+
+        run_cli([str(DESKTOP), "sync"], env_a)
+        list_a_rot = json.loads(run_cli([str(DESKTOP), "list"], env_a).stdout)
+        by_title_a_rot = {item["title"]: (item["kind"], item["target"]) for item in list_a_rot}
+        assert by_title_a_rot.get("Offline Rotation Note") == ("note", "offline-after-rotate-marker-B"), (
+            f"Device A missing Device B offline post-rotation note: {by_title_a_rot}"
+        )
+
+        # Remote wipe clears cloud sync state while keeping local Device B SQLite entries intact.
+        wipe_out = run_cli([str(LAUNCHER), "encryption", "wipe"], env_b2).stdout
+        assert "local data on this device was preserved" in wipe_out, f"unexpected wipe output: {wipe_out!r}"
+        assert_postgres_e2ee(docker_id, db_url, db_name, expected_min_rows=0)
+        if docker_id:
+            row_count = int(
+                subprocess.check_output(
+                    ["docker", "exec", docker_id, "psql", "-U", "postgres", "-d", db_name, "-At", "-c", "SELECT COUNT(*) FROM sync_items;"],
+                    text=True,
+                ).strip()
+            )
+            assert row_count == 0, f"expected 0 sync_items rows after wipe, got {row_count}"
+        with sqlite3.connect(db_b) as conn:
+            local_titles = {row[0] for row in conn.execute("SELECT title FROM entries").fetchall()}
+        assert {"Acme Portal", "Beta Link", "Offline Rotation Note"}.issubset(local_titles), (
+            f"local Device B entries were not preserved across wipe: {local_titles}"
+        )
+
+        print("CLIENT_OIDC_SYNC_LIVE_OK items=6 rotated_and_wiped=1")
     finally:
         if server_proc is not None:
             server_proc.terminate()

@@ -139,6 +139,71 @@ enum Action {
     SyncCategoryReset,
     SyncNow,
     SyncToggleBackground,
+    SyncCloudAccount,
+    CloudSetMode(CloudDialogMode),
+    CloudSaveUrl,
+    CloudSubmitPasswordLogin,
+    CloudSubmitOidcLogin,
+    CloudLogout,
+    CloudEnableE2ee,
+    CloudImportKey,
+    CloudExportKey,
+    CloudRotateKey,
+    CloudConfirmWipe,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloudDialogMode {
+    Overview,
+    Url,
+    PasswordLogin,
+    OidcSso,
+    ImportKey,
+    ConfirmWipe,
+}
+
+enum CloudOpOutcome {
+    Status {
+        message: String,
+        url: String,
+        signed_in: bool,
+        key_id: Option<String>,
+        key_verified: Option<bool>,
+    },
+    CopyKey {
+        message: String,
+        recovery_key: String,
+        key_id: Option<String>,
+    },
+    Wiped,
+}
+
+struct CloudAccountDialog {
+    mode: CloudDialogMode,
+    url_input: Entity<TextInput>,
+    email_input: Entity<TextInput>,
+    password_input: Entity<TextInput>,
+    totp_input: Entity<TextInput>,
+    team_input: Entity<TextInput>,
+    recovery_input: Entity<TextInput>,
+    cloud_url: String,
+    signed_in: bool,
+    background_sync: bool,
+    key_id: Option<String>,
+    key_verified: Option<bool>,
+    status_note: String,
+    pending: bool,
+}
+
+impl CloudAccountDialog {
+    fn is_composing(&self, cx: &Context<Launcher>) -> bool {
+        self.url_input.read(cx).is_composing()
+            || self.email_input.read(cx).is_composing()
+            || self.password_input.read(cx).is_composing()
+            || self.totp_input.read(cx).is_composing()
+            || self.team_input.read(cx).is_composing()
+            || self.recovery_input.read(cx).is_composing()
+    }
 }
 struct EmojiKeywordEditor {
     value: String,
@@ -326,6 +391,8 @@ struct Launcher {
     backup_last_check: Instant,
     sync_rx: Option<std::sync::mpsc::Receiver<Result<xcast_core::cloud_sync::SyncReport>>>,
     sync_last_run: Instant,
+    cloud_dialog: Option<CloudAccountDialog>,
+    cloud_op_rx: Option<std::sync::mpsc::Receiver<Result<CloudOpOutcome>>>,
     ai: Option<ai::AiState>,
     emoji_picker: bool,
     emoji_category: Option<String>,
@@ -552,6 +619,8 @@ impl Launcher {
             backup_last_check: Instant::now() - Duration::from_secs(300),
             sync_rx: None,
             sync_last_run: Instant::now() - Duration::from_secs(60),
+            cloud_dialog: None,
+            cloud_op_rx: None,
             ai: None,
             emoji_picker: false,
             emoji_category: None,
@@ -608,6 +677,7 @@ impl Launcher {
             && self.run_command_dialog.is_none()
             && self.backup_transfer.is_none()
             && self.script_dialog.is_none()
+            && self.cloud_dialog.is_none()
             && !(self.emoji_picker && self.emoji_variant_source.is_some())
     }
 
@@ -837,7 +907,134 @@ impl Launcher {
             PanelAction::SyncToggleBackground => {
                 self.action(Action::SyncToggleBackground, window, cx)
             }
+            PanelAction::SyncCloudAccount => self.action(Action::SyncCloudAccount, window, cx),
         }
+    }
+
+    fn focus_cloud_mode(&self, window: &mut Window, cx: &Context<Self>) {
+        let Some(dlg) = &self.cloud_dialog else {
+            return;
+        };
+        match dlg.mode {
+            CloudDialogMode::Overview | CloudDialogMode::ConfirmWipe => {}
+            CloudDialogMode::Url => window.focus(&dlg.url_input.focus_handle(cx)),
+            CloudDialogMode::PasswordLogin => window.focus(&dlg.email_input.focus_handle(cx)),
+            CloudDialogMode::OidcSso => window.focus(&dlg.team_input.focus_handle(cx)),
+            CloudDialogMode::ImportKey => window.focus(&dlg.recovery_input.focus_handle(cx)),
+        }
+    }
+
+    fn spawn_cloud_op(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce() -> Result<CloudOpOutcome> + Send + 'static,
+    ) -> Result<()> {
+        if self.cloud_op_rx.is_some() || self.sync_rx.is_some() {
+            if let Some(dlg) = &mut self.cloud_dialog {
+                dlg.status_note = i18n::text("A cloud operation is already running");
+            }
+            self.status = i18n::text("A cloud operation is already running");
+            cx.notify();
+            return Ok(());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.cloud_op_rx = Some(rx);
+        if let Some(dlg) = &mut self.cloud_dialog {
+            dlg.pending = true;
+            dlg.status_note = i18n::text("Working…");
+        }
+        cx.notify();
+        std::thread::spawn(move || {
+            let _ = tx.send(work());
+        });
+        Ok(())
+    }
+
+    fn open_cloud_dialog(&mut self, cx: &mut Context<Self>) -> Result<()> {
+        let dir = data_dir()?;
+        let settings = xcast_core::cloud_sync::load_cloud_settings(&dir);
+        let resolved = xcast_core::cloud_sync::resolve_sync_url(&dir);
+        let url_str = resolved
+            .as_ref()
+            .map(|u| u.as_str().trim_end_matches('/').to_owned())
+            .unwrap_or_else(|_| settings.url.clone());
+        let signed_in = xcast_core::cloud_sync::has_saved_session(&dir, resolved.as_ref().ok());
+        let background_sync = self.store.sync_enabled().unwrap_or(false);
+        let key_id = self.store.encryption_key_id().unwrap_or(None);
+
+        let url_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_text(&url_str, cx);
+            input.set_placeholder("https://cloud.example (or http://127.0.0.1:8787)", cx);
+            input
+        });
+        let email_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_placeholder(&i18n::text("Email"), cx);
+            input
+        });
+        let password_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_masked(true, cx);
+            input.set_placeholder(&i18n::text("Password"), cx);
+            input
+        });
+        let totp_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_placeholder(&i18n::text("2FA Code (optional)"), cx);
+            input
+        });
+        let team_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_placeholder("Team UUID (for OIDC SSO)", cx);
+            input
+        });
+        let recovery_input = cx.new(|cx| {
+            let mut input = TextInput::new(cx);
+            input.set_masked(true, cx);
+            input.set_placeholder(&i18n::text("Base64 recovery key"), cx);
+            input
+        });
+
+        self.cloud_dialog = Some(CloudAccountDialog {
+            mode: CloudDialogMode::Overview,
+            url_input,
+            email_input,
+            password_input,
+            totp_input,
+            team_input,
+            recovery_input,
+            cloud_url: url_str,
+            signed_in,
+            background_sync,
+            key_id: key_id.clone(),
+            key_verified: None,
+            status_note: if signed_in {
+                i18n::text("Signed in; checking encryption state…")
+            } else {
+                i18n::text("Local account-free mode active")
+            },
+            pending: false,
+        });
+        if let (Ok(base), true) = (resolved, signed_in) {
+            if let Ok(token) = xcast_core::cloud_sync::load_session_token(&dir, &base) {
+                let db_path = default_db_path();
+                let url_display = base.as_str().trim_end_matches('/').to_owned();
+                let _ = self.spawn_cloud_op(cx, move || {
+                    let store = Store::open(&db_path)?;
+                    let st = xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
+                    Ok(CloudOpOutcome::Status {
+                        message: i18n::text("Cloud status up to date"),
+                        url: url_display,
+                        signed_in: true,
+                        key_id: st.key_id,
+                        key_verified: Some(st.key_verified),
+                    })
+                });
+            }
+        }
+        cx.notify();
+        Ok(())
     }
 
     fn spawn_cloud_sync(&mut self, manual: bool, cx: &mut Context<Self>) -> Result<()> {
@@ -1506,6 +1703,26 @@ impl Launcher {
                             target: String::new(),
                         });
                     }
+                    let acct_title = if signed_in {
+                        i18n::text("Cloud Account & E2EE Keys… · Signed in")
+                    } else {
+                        i18n::text("Cloud Account & E2EE Keys…")
+                    };
+                    let acct_sub = i18n::text(
+                        "Configure URL, password/OIDC SSO login, and enable/import/export/rotate/wipe keys",
+                    );
+                    if ql.is_empty()
+                        || acct_title.to_lowercase().contains(&ql)
+                        || acct_sub.to_lowercase().contains(&ql)
+                    {
+                        list.push(Entry {
+                            id: "sync-action:account".into(),
+                            kind: EntryKind::Command,
+                            title: acct_title,
+                            subtitle: acct_sub,
+                            target: String::new(),
+                        });
+                    }
                     for cat in xcast_core::SyncCategory::ALL {
                         let on = settings.is_enabled(cat);
                         let badge = i18n::text(if on { "Enabled" } else { "Disabled" });
@@ -1690,6 +1907,7 @@ impl Launcher {
                 ("xcast:cli-providers", "CLI AI Providers", "Detect and activate Claude Code CLI or Codex CLI subscription profiles"),
                 ("xcast:scripts", "Script Commands", "Register folders and run @raycast/@xcast script commands"),
                 ("xcast:sync-categories", "Sync Categories", "Choose which categories participate in opt-in cloud sync"),
+                ("xcast:cloud-sync", "Cloud Account & Sync", "Configure cloud URL, sign in (Password/OIDC SSO), and manage E2EE recovery keys"),
                 ("xcast:enterprise-policy", "Enterprise Policy Status", "Inspect active MDM or organization policy boundaries"),
                 ("xcast:popout-notes", "Open Notes Window", "Pop out standalone Markdown & Checklist Notes window"),
                 ("xcast:popout-ai-chat", "Open AI Chat Window", "Pop out standalone AI Chat workspace window"),
@@ -2340,6 +2558,10 @@ impl Launcher {
             );
             return;
         }
+        if entry.id == "xcast:cloud-sync" {
+            self.action(Action::SyncCloudAccount, window, cx);
+            return;
+        }
         if entry.id == "xcast:enterprise-policy" {
             self.enter_subview(
                 SubView::EnterprisePolicy,
@@ -2571,6 +2793,8 @@ impl Launcher {
                         self.action(Action::SyncNow, window, cx);
                     } else if entry.id == "sync-action:toggle-bg" {
                         self.action(Action::SyncToggleBackground, window, cx);
+                    } else if entry.id == "sync-action:account" {
+                        self.action(Action::SyncCloudAccount, window, cx);
                     } else if entry.id == "sync-cat-reset" {
                         self.action(Action::SyncCategoryReset, window, cx);
                     } else if entry.id.starts_with("sync-cat:") {
@@ -3261,6 +3485,11 @@ impl Launcher {
                     self.translator_dialog = None;
                     self.script_dialog = None;
                     self.script_output = None;
+                    if let Some(dlg) = self.cloud_dialog.take() {
+                        dlg.password_input.update(cx, |i, cx| i.set_text("", cx));
+                        dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                        dlg.recovery_input.update(cx, |i, cx| i.set_text("", cx));
+                    }
                     window.focus(&self.input.focus_handle(cx));
                 }
                 Action::Delete => {
@@ -3947,16 +4176,267 @@ impl Launcher {
                     self.status = i18n::text("Sync categories reset to defaults");
                 }
                 Action::SyncNow => {
-                    self.spawn_cloud_sync(true, cx)?;
+                    match self.spawn_cloud_sync(true, cx) {
+                        Ok(()) => {
+                            if let Some(dlg) = &mut self.cloud_dialog {
+                                if self.sync_rx.is_some() {
+                                    dlg.pending = true;
+                                    dlg.status_note = i18n::text("Synchronizing cloud data…");
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            if let Some(dlg) = &mut self.cloud_dialog {
+                                dlg.pending = false;
+                                dlg.status_note = err.to_string();
+                            }
+                            return Err(err);
+                        }
+                    }
                 }
                 Action::SyncToggleBackground => {
                     let next = !self.store.sync_enabled()?;
                     self.store.set_sync_enabled(next)?;
+                    if let Some(dlg) = &mut self.cloud_dialog {
+                        dlg.background_sync = next;
+                    }
                     self.status = format!(
                         "{}: {}",
                         i18n::text("Background Sync"),
                         i18n::text(if next { "Enabled" } else { "Disabled" })
                     );
+                }
+                Action::SyncCloudAccount => {
+                    self.open_cloud_dialog(cx)?;
+                }
+                Action::CloudSetMode(mode) => {
+                    if let Some(dlg) = &mut self.cloud_dialog {
+                        dlg.mode = mode;
+                        dlg.password_input.update(cx, |i, cx| i.set_text("", cx));
+                        dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                        dlg.recovery_input.update(cx, |i, cx| i.set_text("", cx));
+                    }
+                    self.focus_cloud_mode(window, cx);
+                }
+                Action::CloudSaveUrl => {
+                    let Some(dlg) = &mut self.cloud_dialog else {
+                        return Ok(());
+                    };
+                    let raw = dlg.url_input.read(cx).text().trim().to_owned();
+                    let dir = data_dir()?;
+                    let mut settings = xcast_core::cloud_sync::load_cloud_settings(&dir);
+                    settings.url = raw.clone();
+                    xcast_core::cloud_sync::save_cloud_settings(&dir, &settings)?;
+                    let resolved = xcast_core::cloud_sync::resolve_sync_url(&dir);
+                    dlg.cloud_url = resolved
+                        .as_ref()
+                        .map(|u| u.as_str().trim_end_matches('/').to_owned())
+                        .unwrap_or(raw);
+                    dlg.signed_in =
+                        xcast_core::cloud_sync::has_saved_session(&dir, resolved.as_ref().ok());
+                    dlg.mode = CloudDialogMode::Overview;
+                    dlg.status_note = if dlg.cloud_url.is_empty() {
+                        i18n::text("Cloud URL cleared")
+                    } else {
+                        format!("{}: {}", i18n::text("Saved cloud URL"), dlg.cloud_url)
+                    };
+                    self.status = dlg.status_note.clone();
+                }
+                Action::CloudSubmitPasswordLogin => {
+                    let Some(dlg) = &self.cloud_dialog else {
+                        return Ok(());
+                    };
+                    let email = dlg.email_input.read(cx).text().trim().to_owned();
+                    let password = dlg.password_input.read(cx).text().to_owned();
+                    let totp = dlg.totp_input.read(cx).text().trim().to_owned();
+                    dlg.password_input.update(cx, |i, cx| i.set_text("", cx));
+                    dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let db_path = default_db_path();
+                    let url_display = base.as_str().trim_end_matches('/').to_owned();
+                    self.spawn_cloud_op(cx, move || {
+                        let totp_opt = (!totp.is_empty()).then_some(totp.as_str());
+                        xcast_core::cloud_sync::login_with_password_and_totp(
+                            &dir,
+                            &base,
+                            &email,
+                            &password,
+                            totp_opt,
+                        )?;
+                        let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                        let store = Store::open(&db_path)?;
+                        let st =
+                            xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
+                        Ok(CloudOpOutcome::Status {
+                            message: i18n::text("Signed in to cloud account"),
+                            url: url_display,
+                            signed_in: true,
+                            key_id: st.key_id,
+                            key_verified: Some(st.key_verified),
+                        })
+                    })?;
+                }
+                Action::CloudSubmitOidcLogin => {
+                    let Some(dlg) = &self.cloud_dialog else {
+                        return Ok(());
+                    };
+                    let team_id = dlg.team_input.read(cx).text().trim().to_owned();
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let db_path = default_db_path();
+                    let url_display = base.as_str().trim_end_matches('/').to_owned();
+                    let redirect_uri = std::env::var("XCAST_SSO_REDIRECT_URI")
+                        .ok()
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty());
+                    self.spawn_cloud_op(cx, move || {
+                        xcast_core::cloud_sync::login_with_oidc_loopback(
+                            &dir,
+                            &base,
+                            &team_id,
+                            redirect_uri.as_deref(),
+                            |auth_url| {
+                                if !xcast_core::cloud_sync::write_test_auth_url_if_configured(
+                                    auth_url,
+                                )? {
+                                    xcast_launcher::platform_ops::open_web_url(auth_url)?;
+                                }
+                                Ok(())
+                            },
+                        )?;
+                        let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                        let store = Store::open(&db_path)?;
+                        let st =
+                            xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
+                        Ok(CloudOpOutcome::Status {
+                            message: i18n::text("Signed in via SSO successfully"),
+                            url: url_display,
+                            signed_in: true,
+                            key_id: st.key_id,
+                            key_verified: Some(st.key_verified),
+                        })
+                    })?;
+                }
+                Action::CloudLogout => {
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir).ok();
+                    let db_path = default_db_path();
+                    let url_display = base
+                        .as_ref()
+                        .map(|u| u.as_str().trim_end_matches('/').to_owned())
+                        .unwrap_or_default();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        xcast_core::cloud_sync::logout(&dir, &store, base.as_ref())?;
+                        Ok(CloudOpOutcome::Status {
+                            message: i18n::text("Logged out; local data preserved"),
+                            url: url_display,
+                            signed_in: false,
+                            key_id: store.encryption_key_id().unwrap_or(None),
+                            key_verified: None,
+                        })
+                    })?;
+                }
+                Action::CloudEnableE2ee => {
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                    let categories =
+                        xcast_core::SyncCategorySettings::load_from(&dir.join("sync-categories.json"))?;
+                    let db_path = default_db_path();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        let recovery_key = xcast_core::cloud_sync::enable_encryption(
+                            &dir,
+                            &store,
+                            &base,
+                            &token,
+                            &categories,
+                        )?;
+                        let key_id = store.encryption_key_id().unwrap_or(None);
+                        Ok(CloudOpOutcome::CopyKey {
+                            message: i18n::text(
+                                "E2EE enabled; recovery key copied to clipboard once — store it safely",
+                            ),
+                            recovery_key,
+                            key_id,
+                        })
+                    })?;
+                }
+                Action::CloudImportKey => {
+                    let Some(dlg) = &self.cloud_dialog else {
+                        return Ok(());
+                    };
+                    let recovery = dlg.recovery_input.read(cx).text().to_owned();
+                    dlg.recovery_input.update(cx, |i, cx| i.set_text("", cx));
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                    let db_path = default_db_path();
+                    let url_display = base.as_str().trim_end_matches('/').to_owned();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        xcast_core::cloud_sync::import_recovery_key(
+                            &dir, &store, &base, &token, &recovery,
+                        )?;
+                        let st =
+                            xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
+                        Ok(CloudOpOutcome::Status {
+                            message: i18n::text("Recovery key imported and verified"),
+                            url: url_display,
+                            signed_in: true,
+                            key_id: st.key_id,
+                            key_verified: Some(st.key_verified),
+                        })
+                    })?;
+                }
+                Action::CloudExportKey => {
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                    let db_path = default_db_path();
+                    self.spawn_cloud_op(cx, move || {
+                        let recovery_key =
+                            xcast_core::cloud_sync::export_recovery_key(&dir, &base, &token)?;
+                        let key_id = Store::open(&db_path)?.encryption_key_id().unwrap_or(None);
+                        Ok(CloudOpOutcome::CopyKey {
+                            message: i18n::text("Recovery key copied to clipboard"),
+                            recovery_key,
+                            key_id,
+                        })
+                    })?;
+                }
+                Action::CloudRotateKey => {
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                    let db_path = default_db_path();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        let recovery_key = xcast_core::cloud_sync::rotate_recovery_key(
+                            &dir, &store, &base, &token,
+                        )?;
+                        let key_id = store.encryption_key_id().unwrap_or(None);
+                        Ok(CloudOpOutcome::CopyKey {
+                            message: i18n::text(
+                                "Recovery key rotated; new key copied to clipboard — update backups",
+                            ),
+                            recovery_key,
+                            key_id,
+                        })
+                    })?;
+                }
+                Action::CloudConfirmWipe => {
+                    let dir = data_dir()?;
+                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+                    let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+                    let db_path = default_db_path();
+                    self.spawn_cloud_op(cx, move || {
+                        let store = Store::open(&db_path)?;
+                        xcast_core::cloud_sync::wipe_cloud_sync(&dir, &store, &base, &token)?;
+                        Ok(CloudOpOutcome::Wiped)
+                    })?;
                 }
                 Action::ConfirmDelete => {
                     if let Some(entry) = &self.pending_delete {
@@ -4184,6 +4664,7 @@ impl Launcher {
                 || self.backup_transfer.is_some()
                 || self.translator_dialog.is_some()
                 || self.script_dialog.is_some()
+                || self.cloud_dialog.is_some()
             {
                 None
             } else if let Some(editor) = &self.editor {
@@ -4271,6 +4752,45 @@ impl Launcher {
             } else if key.key == "enter" && (key.modifiers.control || key.modifiers.platform) {
                 self.action(Action::TranslateRun, window, cx);
                 cx.stop_propagation();
+            }
+            return;
+        }
+        if let Some(dlg) = &self.cloud_dialog {
+            if dlg.is_composing(cx) {
+                return;
+            }
+            if key.key == "escape" {
+                self.action(Action::Cancel, window, cx);
+                cx.stop_propagation();
+            } else if key.key == "tab" && dlg.mode == CloudDialogMode::PasswordLogin {
+                let fields = [
+                    dlg.email_input.focus_handle(cx),
+                    dlg.password_input.focus_handle(cx),
+                    dlg.totp_input.focus_handle(cx),
+                ];
+                let current = fields
+                    .iter()
+                    .position(|f| f.is_focused(window))
+                    .unwrap_or(0);
+                let next = if key.modifiers.shift {
+                    (current + fields.len() - 1) % fields.len()
+                } else {
+                    (current + 1) % fields.len()
+                };
+                window.focus(&fields[next]);
+                cx.stop_propagation();
+            } else if key.key == "enter" {
+                let submit = match dlg.mode {
+                    CloudDialogMode::Url => Some(Action::CloudSaveUrl),
+                    CloudDialogMode::PasswordLogin => Some(Action::CloudSubmitPasswordLogin),
+                    CloudDialogMode::OidcSso => Some(Action::CloudSubmitOidcLogin),
+                    CloudDialogMode::ImportKey => Some(Action::CloudImportKey),
+                    CloudDialogMode::Overview | CloudDialogMode::ConfirmWipe => None,
+                };
+                if let Some(act) = submit {
+                    self.action(act, window, cx);
+                    cx.stop_propagation();
+                }
             }
             return;
         }
@@ -4565,7 +5085,164 @@ impl Render for Launcher {
                             .child(self.button("Appearance", Action::Theme, cx)),
                     )),
             );
-        if let Some(dlg) = &self.translator_dialog {
+        if let Some(dlg) = &self.cloud_dialog {
+            let mut panel = div()
+                .id("cloud-account-dialog")
+                .flex_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_3()
+                .child(i18n::text("Cloud Account & E2EE Sync"))
+                .child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .text_sm()
+                        .child(format!(
+                            "{}: {}",
+                            i18n::text("Server URL"),
+                            if dlg.cloud_url.is_empty() {
+                                i18n::text("Not configured (local mode)")
+                            } else {
+                                dlg.cloud_url.clone()
+                            }
+                        ))
+                        .child(format!(
+                            "{}: {} · {}: {}",
+                            i18n::text("Session"),
+                            i18n::text(if dlg.signed_in { "Signed in" } else { "Local only" }),
+                            i18n::text("Background Sync"),
+                            i18n::text(if dlg.background_sync { "Enabled" } else { "Disabled" })
+                        ))
+                        .child(format!(
+                            "{}: {}{}",
+                            i18n::text("E2EE Key"),
+                            dlg.key_id.as_deref().unwrap_or("None"),
+                            match dlg.key_verified {
+                                Some(true) => " (verified)",
+                                Some(false) => " (verification required)",
+                                None => "",
+                            }
+                        ))
+                        .when(!dlg.status_note.is_empty(), |d| d.child(dlg.status_note.clone())),
+                );
+            match dlg.mode {
+                CloudDialogMode::Overview => {
+                    let auth_row = div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(self.button("Configure URL", Action::CloudSetMode(CloudDialogMode::Url), cx))
+                        .when(!dlg.signed_in, |d| {
+                            d.child(self.button("Sign In (Password)", Action::CloudSetMode(CloudDialogMode::PasswordLogin), cx))
+                                .child(self.button("Sign In (OIDC SSO)", Action::CloudSetMode(CloudDialogMode::OidcSso), cx))
+                        })
+                        .when(dlg.signed_in, |d| {
+                            d.child(self.button("Sync Now", Action::SyncNow, cx))
+                                .child(self.dynamic_button(
+                                    "cloud-toggle-bg",
+                                    format!(
+                                        "{}: {}",
+                                        i18n::text("Background Sync"),
+                                        i18n::text(if dlg.background_sync { "On" } else { "Off" })
+                                    ),
+                                    Action::SyncToggleBackground,
+                                    cx,
+                                ))
+                                .child(self.button("Log Out", Action::CloudLogout, cx))
+                        });
+                    let key_row = div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .when(dlg.signed_in && dlg.key_id.is_none(), |d| {
+                            d.child(self.button("Enable E2EE", Action::CloudEnableE2ee, cx))
+                        })
+                        .when(dlg.signed_in, |d| {
+                            d.child(self.button("Import Key", Action::CloudSetMode(CloudDialogMode::ImportKey), cx))
+                        })
+                        .when(dlg.signed_in && dlg.key_id.is_some(), |d| {
+                            d.child(self.button("Export Key", Action::CloudExportKey, cx))
+                                .child(self.button("Rotate Key", Action::CloudRotateKey, cx))
+                                .child(self.button("Wipe Cloud Data…", Action::CloudSetMode(CloudDialogMode::ConfirmWipe), cx))
+                        })
+                        .child(self.button("Close", Action::Cancel, cx));
+                    panel = panel.child(auth_row).child(key_row);
+                }
+                CloudDialogMode::Url => {
+                    panel = panel
+                        .child(dlg.url_input.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Save URL", Action::CloudSaveUrl, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+                CloudDialogMode::PasswordLogin => {
+                    panel = panel
+                        .child(dlg.email_input.clone())
+                        .child(dlg.password_input.clone())
+                        .child(dlg.totp_input.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Log In", Action::CloudSubmitPasswordLogin, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+                CloudDialogMode::OidcSso => {
+                    panel = panel
+                        .child(dlg.team_input.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Continue in Browser (SSO)", Action::CloudSubmitOidcLogin, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+                CloudDialogMode::ImportKey => {
+                    panel = panel
+                        .child(dlg.recovery_input.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Import Recovery Key", Action::CloudImportKey, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+                CloudDialogMode::ConfirmWipe => {
+                    panel = panel
+                        .child(i18n::text(
+                            "Permanently delete encrypted cloud data and reset cloud sync binding? Local items on this device stay intact.",
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Confirm Wipe Cloud Data", Action::CloudConfirmWipe, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+            }
+            content = content.child(panel);
+        } else if let Some(dlg) = &self.translator_dialog {
             let src = &xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx];
             let tgt = &xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx];
             let mut panel = div()
@@ -6174,8 +6851,11 @@ fn main() -> Result<()> {
         use std::io::Read;
         anyhow::ensure!(
             args.len() == 2
-                && matches!(args[1].as_str(), "enable" | "import" | "export" | "status"),
-            "Usage: xcast-launcher encryption [enable|import|export|status]"
+                && matches!(
+                    args[1].as_str(),
+                    "enable" | "import" | "export" | "rotate" | "wipe" | "status"
+                ),
+            "Usage: xcast-launcher encryption [enable|import|export|rotate|wipe|status]"
         );
         let dir = data_dir()?;
         let store = Store::open(&default_db_path())?;
@@ -6211,6 +6891,16 @@ fn main() -> Result<()> {
                     "{}",
                     xcast_core::cloud_sync::export_recovery_key(&dir, &base, &token)?
                 );
+            }
+            "rotate" => {
+                println!(
+                    "{}",
+                    xcast_core::cloud_sync::rotate_recovery_key(&dir, &store, &base, &token)?
+                );
+            }
+            "wipe" => {
+                xcast_core::cloud_sync::wipe_cloud_sync(&dir, &store, &base, &token)?;
+                println!("Cloud sync data wiped; local data on this device was preserved.");
             }
             _ => {
                 let st =
@@ -6639,6 +7329,86 @@ fn main() -> Result<()> {
                                 false,
                             );
                         }
+                        if let Some(rx) = &this.cloud_op_rx {
+                            match rx.try_recv() {
+                                Ok(Ok(outcome)) => {
+                                    this.cloud_op_rx = None;
+                                    match outcome {
+                                        CloudOpOutcome::Status {
+                                            message,
+                                            url,
+                                            signed_in,
+                                            key_id,
+                                            key_verified,
+                                        } => {
+                                            if let Some(dlg) = &mut this.cloud_dialog {
+                                                dlg.pending = false;
+                                                dlg.mode = CloudDialogMode::Overview;
+                                                dlg.cloud_url = url;
+                                                dlg.signed_in = signed_in;
+                                                dlg.key_id = key_id;
+                                                dlg.key_verified = key_verified;
+                                                dlg.status_note = message.clone();
+                                            }
+                                            this.status = message;
+                                        }
+                                        CloudOpOutcome::CopyKey {
+                                            message,
+                                            recovery_key,
+                                            key_id,
+                                        } => {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                recovery_key,
+                                            ));
+                                            if let Some(dlg) = &mut this.cloud_dialog {
+                                                dlg.pending = false;
+                                                dlg.mode = CloudDialogMode::Overview;
+                                                dlg.key_id = key_id;
+                                                dlg.key_verified = Some(true);
+                                                dlg.status_note = message.clone();
+                                            }
+                                            this.status = message;
+                                        }
+                                        CloudOpOutcome::Wiped => {
+                                            if let Some(dlg) = &mut this.cloud_dialog {
+                                                dlg.pending = false;
+                                                dlg.mode = CloudDialogMode::Overview;
+                                                dlg.key_id = None;
+                                                dlg.key_verified = None;
+                                                dlg.background_sync = false;
+                                                dlg.status_note = i18n::text(
+                                                    "Cloud sync data wiped; local data on this device was preserved.",
+                                                );
+                                            }
+                                            this.status = i18n::text(
+                                                "Cloud sync data wiped; local data on this device was preserved.",
+                                            );
+                                        }
+                                    }
+                                    if matches!(this.subview, Some(SubView::SyncCategories)) {
+                                        this.refresh(cx);
+                                    }
+                                    cx.notify();
+                                }
+                                Ok(Err(err)) => {
+                                    this.cloud_op_rx = None;
+                                    let msg = err.to_string();
+                                    if let Some(dlg) = &mut this.cloud_dialog {
+                                        dlg.pending = false;
+                                        dlg.status_note = msg.clone();
+                                    }
+                                    this.status = msg;
+                                    cx.notify();
+                                }
+                                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                                    this.cloud_op_rx = None;
+                                    if let Some(dlg) = &mut this.cloud_dialog {
+                                        dlg.pending = false;
+                                    }
+                                }
+                            }
+                        }
                         if let Some(rx) = &this.sync_rx {
                             match rx.try_recv() {
                                 Ok(Ok(report)) => {
@@ -6647,20 +7417,30 @@ fn main() -> Result<()> {
                                     if report.downloaded > 0 {
                                         this.refresh(cx);
                                     }
+                                    let note = format!(
+                                        "{} ({}/{})",
+                                        i18n::text("Cloud sync complete"),
+                                        report.downloaded,
+                                        report.uploaded
+                                    );
+                                    if let Some(dlg) = &mut this.cloud_dialog {
+                                        dlg.pending = false;
+                                        dlg.status_note = note.clone();
+                                    }
                                     if report.downloaded > 0 || report.uploaded > 0 {
-                                        this.status = format!(
-                                            "{} ({}/{})",
-                                            i18n::text("Cloud sync complete"),
-                                            report.downloaded,
-                                            report.uploaded
-                                        );
+                                        this.status = note;
                                     }
                                     cx.notify();
                                 }
                                 Ok(Err(err)) => {
                                     this.sync_rx = None;
                                     this.sync_last_run = Instant::now();
-                                    this.status = err.to_string();
+                                    let msg = err.to_string();
+                                    if let Some(dlg) = &mut this.cloud_dialog {
+                                        dlg.pending = false;
+                                        dlg.status_note = msg.clone();
+                                    }
+                                    this.status = msg;
                                     cx.notify();
                                 }
                                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -7444,5 +8224,21 @@ mod ai_cli_tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn cloud_dialog_modes_and_sync_actions_stay_wired() {
+        let modes = [
+            CloudDialogMode::Overview,
+            CloudDialogMode::Url,
+            CloudDialogMode::PasswordLogin,
+            CloudDialogMode::OidcSso,
+            CloudDialogMode::ImportKey,
+            CloudDialogMode::ConfirmWipe,
+        ];
+        assert_eq!(modes.len(), 6);
+        assert!(actions::sync_categories_actions(false)
+            .iter()
+            .any(|item| item.action == PanelAction::SyncCloudAccount));
     }
 }

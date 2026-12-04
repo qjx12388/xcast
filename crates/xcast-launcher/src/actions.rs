@@ -80,6 +80,7 @@ pub(crate) enum PanelAction {
     SyncCategoryReset,
     SyncNow,
     SyncToggleBackground,
+    SyncCloudAccount,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -491,6 +492,12 @@ pub(crate) fn sync_categories_actions(can_toggle: bool) -> Vec<ActionItem> {
     items.push(item(
         PanelAction::SyncToggleBackground,
         "Toggle Background Sync",
+        "Cloud Sync",
+        "",
+    ));
+    items.push(item(
+        PanelAction::SyncCloudAccount,
+        "Cloud Account & Sync…",
         "Cloud Sync",
         "",
     ));
@@ -936,5 +943,6 @@ mod tests {
         assert_eq!(syn[1].action, PanelAction::SyncCategoryReset);
         assert!(syn.iter().any(|i| i.action == PanelAction::SyncNow));
         assert!(syn.iter().any(|i| i.action == PanelAction::SyncToggleBackground));
+        assert!(syn.iter().any(|i| i.action == PanelAction::SyncCloudAccount));
     }
 }
