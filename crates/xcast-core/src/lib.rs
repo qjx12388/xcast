@@ -27,6 +27,8 @@ pub mod ai_key;
 #[cfg(feature = "ai")]
 pub mod ai_attach;
 #[cfg(feature = "ai")]
+pub mod cloud_sharing;
+#[cfg(feature = "ai")]
 pub mod cloud_sync;
 #[cfg(feature = "ai")]
 pub mod currency;

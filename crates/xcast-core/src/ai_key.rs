@@ -215,15 +215,70 @@ const MAX_PLATFORM_SECRET_BYTES: usize = 12 * 1024;
 const MAX_WINDOWS_DPAPI_FILE_BYTES: usize = 16 * 1024;
 
 #[cfg(unix)]
-pub fn save_platform_secret(path: &std::path::Path, secret: &[u8]) -> Result<()> {
-    use std::{
-        io::Write,
-        os::unix::fs::OpenOptionsExt,
+const KEYRING_MARKER: &[u8] = b"xcast-keyring-v1";
+#[cfg(unix)]
+const SECRET_SERVICE_NAME: &str = "dev.xcast.secret";
+
+#[cfg(unix)]
+fn canonical_secret_account(path: &std::path::Path) -> String {
+    let resolved = match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+            std::fs::canonicalize(parent)
+                .map(|p| p.join(name))
+                .unwrap_or_else(|_| path.to_path_buf())
+        }
+        _ => path.to_path_buf(),
     };
-    anyhow::ensure!(
-        secret.len() <= MAX_PLATFORM_SECRET_BYTES,
-        "platform secret exceeds size limit"
-    );
+    hex(digest::digest(&digest::SHA256, resolved.to_string_lossy().as_bytes()).as_ref())
+}
+
+#[cfg(unix)]
+fn run_secret_tool(
+    bin: &std::path::Path,
+    args: &[&str],
+    stdin_bytes: Option<&[u8]>,
+) -> Result<std::process::Output> {
+    use std::{
+        io::{Read, Write},
+        process::{Command, Stdio},
+        time::{Duration, Instant},
+    };
+    let mut cmd = Command::new(bin);
+    cmd.args(args)
+        .stdin(if stdin_bytes.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().context("spawn secret-tool")?;
+    if let Some(bytes) = stdin_bytes {
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(bytes)?;
+        }
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let mut stdout = Vec::new();
+            let mut stderr = Vec::new();
+            if let Some(out) = child.stdout.take() {
+                let _ = out.take(MAX_PLATFORM_SECRET_BYTES as u64 * 2 + 128).read_to_end(&mut stdout);
+            }
+            if let Some(err) = child.stderr.take() {
+                let _ = err.take(4096).read_to_end(&mut stderr);
+            }
+            return Ok(std::process::Output { status, stdout, stderr });
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("secret-tool timed out");
+        }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+}
+
+#[cfg(unix)]
+fn write_private_unix_file(path: &std::path::Path, secret: &[u8]) -> Result<()> {
+    use std::{io::Write, os::unix::fs::OpenOptionsExt};
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
@@ -247,7 +302,7 @@ pub fn save_platform_secret(path: &std::path::Path, secret: &[u8]) -> Result<()>
 }
 
 #[cfg(unix)]
-pub fn load_platform_secret(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
+fn read_private_unix_file(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
     use std::{
         io::Read,
         os::unix::fs::{OpenOptionsExt, PermissionsExt},
@@ -275,6 +330,141 @@ pub fn load_platform_secret(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
         "platform secret exceeds size limit"
     );
     Ok(Some(bytes))
+}
+
+#[cfg(unix)]
+fn configured_secret_tool_bin() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "linux")]
+    {
+        if std::env::var("XCAST_DISABLE_SECRET_SERVICE").as_deref() == Ok("1") {
+            return None;
+        }
+        let has_dbus = std::env::var("DBUS_SESSION_BUS_ADDRESS")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty());
+        if !has_dbus {
+            return None;
+        }
+        Some(std::path::PathBuf::from("secret-tool"))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+#[cfg(unix)]
+fn save_platform_secret_with_tool(
+    path: &std::path::Path,
+    secret: &[u8],
+    secret_tool: Option<&std::path::Path>,
+) -> Result<()> {
+    anyhow::ensure!(
+        secret.len() <= MAX_PLATFORM_SECRET_BYTES,
+        "platform secret exceeds size limit"
+    );
+    if let Some(bin) = secret_tool {
+        let acct = canonical_secret_account(path);
+        let encoded = STANDARD.encode(secret);
+        let stored = run_secret_tool(
+            bin,
+            &[
+                "store",
+                "--label=XCast Private Secret",
+                "service",
+                SECRET_SERVICE_NAME,
+                "account",
+                &acct,
+            ],
+            Some(encoded.as_bytes()),
+        )
+        .is_ok_and(|out| out.status.success());
+        if stored {
+            return write_private_unix_file(path, KEYRING_MARKER);
+        }
+    }
+    write_private_unix_file(path, secret)
+}
+
+#[cfg(unix)]
+fn load_platform_secret_with_tool(
+    path: &std::path::Path,
+    secret_tool: Option<&std::path::Path>,
+) -> Result<Option<Vec<u8>>> {
+    let Some(bytes) = read_private_unix_file(path)? else {
+        return Ok(None);
+    };
+    if bytes == KEYRING_MARKER {
+        let bin = secret_tool.context("Secret Service required for keyring-backed secret")?;
+        let acct = canonical_secret_account(path);
+        let out = run_secret_tool(
+            bin,
+            &[
+                "lookup",
+                "service",
+                SECRET_SERVICE_NAME,
+                "account",
+                &acct,
+            ],
+            None,
+        )?;
+        anyhow::ensure!(
+            out.status.success(),
+            "Secret Service lookup failed; unlock your desktop keyring"
+        );
+        let encoded = std::str::from_utf8(&out.stdout)
+            .context("invalid UTF-8 from Secret Service")?
+            .trim();
+        let decoded = STANDARD
+            .decode(encoded)
+            .context("invalid secret encoding in Secret Service")?;
+        anyhow::ensure!(
+            decoded.len() <= MAX_PLATFORM_SECRET_BYTES,
+            "platform secret exceeds size limit"
+        );
+        return Ok(Some(decoded));
+    }
+    Ok(Some(bytes))
+}
+
+#[cfg(unix)]
+fn delete_platform_secret_with_tool(
+    path: &std::path::Path,
+    secret_tool: Option<&std::path::Path>,
+) -> Result<()> {
+    if let Some(bin) = secret_tool {
+        if read_private_unix_file(path).ok().flatten().as_deref() == Some(KEYRING_MARKER) {
+            let acct = canonical_secret_account(path);
+            let _ = run_secret_tool(
+                bin,
+                &[
+                    "clear",
+                    "service",
+                    SECRET_SERVICE_NAME,
+                    "account",
+                    &acct,
+                ],
+                None,
+            );
+        }
+    }
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+#[cfg(unix)]
+pub fn save_platform_secret(path: &std::path::Path, secret: &[u8]) -> Result<()> {
+    let bin = configured_secret_tool_bin();
+    save_platform_secret_with_tool(path, secret, bin.as_deref())
+}
+
+#[cfg(unix)]
+pub fn load_platform_secret(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
+    let bin = configured_secret_tool_bin();
+    load_platform_secret_with_tool(path, bin.as_deref())
 }
 
 #[cfg(windows)]
@@ -331,6 +521,12 @@ pub fn load_platform_secret(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
 }
 
 pub fn delete_platform_secret(path: &std::path::Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        let bin = configured_secret_tool_bin();
+        delete_platform_secret_with_tool(path, bin.as_deref())
+    }
+    #[cfg(not(unix))]
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -416,5 +612,52 @@ mod tests {
         }
         delete_platform_secret(&sec).unwrap();
         assert_eq!(load_platform_secret(&sec).unwrap(), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_secret_tool_keyring_marker_fail_closed_and_fallback() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("keyring-store.txt");
+        let tool = dir.path().join("mock-secret-tool");
+        let fail_tool = dir.path().join("fail-secret-tool");
+        std::fs::write(
+            &tool,
+            format!(
+                "#!/bin/sh\nset -e\ncmd=\"$1\"\nshift\ncase \"$cmd\" in\n  store) cat > \"{}\" ;;\n  lookup) cat \"{}\" ;;\n  clear) rm -f \"{}\" ;;\n  *) exit 2 ;;\nesac\n",
+                db.display(),
+                db.display(),
+                db.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(&fail_tool, "#!/bin/sh\nexit 1\n").unwrap();
+        std::fs::set_permissions(&fail_tool, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let sec = dir.path().join("keyring.sec");
+        save_platform_secret_with_tool(&sec, b"super-secret-token", Some(&tool)).unwrap();
+        assert_eq!(std::fs::read(&sec).unwrap(), KEYRING_MARKER);
+        assert_eq!(
+            load_platform_secret_with_tool(&sec, Some(&tool)).unwrap().unwrap(),
+            b"super-secret-token"
+        );
+        // Marker fails closed when keyring lookup is unavailable/locked.
+        assert!(load_platform_secret_with_tool(&sec, Some(&fail_tool)).is_err());
+        assert!(load_platform_secret_with_tool(&sec, None).is_err());
+
+        delete_platform_secret_with_tool(&sec, Some(&tool)).unwrap();
+        assert!(!sec.exists());
+        assert!(!db.exists());
+
+        // Fallback to 0o600 private file when secret-tool fails (e.g., headless session).
+        let fallback = dir.path().join("fallback.sec");
+        save_platform_secret_with_tool(&fallback, b"fallback-secret", Some(&fail_tool)).unwrap();
+        assert_eq!(std::fs::read(&fallback).unwrap(), b"fallback-secret");
+        assert_eq!(
+            load_platform_secret_with_tool(&fallback, Some(&fail_tool)).unwrap().unwrap(),
+            b"fallback-secret"
+        );
     }
 }

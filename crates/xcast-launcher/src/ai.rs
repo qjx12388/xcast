@@ -132,22 +132,24 @@ fn render_command_preview(
     values: &[String],
     selection: &str,
     clock: impl FnOnce() -> Result<xcast_core::SnippetClock>,
+    clipboard: impl FnOnce() -> Result<Option<String>>,
 ) -> Result<String> {
     snapshot.preflight_ai(values)?;
     anyhow::ensure!(
         snapshot.browser_tabs()?.is_empty(),
         "Browser tab placeholders require the XCast browser extension on macOS; this launcher does not support browser capture"
     );
-    anyhow::ensure!(
-        !snapshot.ai_uses_clipboard()?,
-        "Clipboard placeholders are not supported in this launcher"
-    );
+    let clipboard = if snapshot.ai_uses_clipboard()? {
+        Some(crate::snippet::read_checked_clipboard(clipboard)?)
+    } else {
+        None
+    };
     let clock = if snapshot.ai_uses_clock()? {
         Some(clock()?)
     } else {
         None
     };
-    snapshot.render_ai(values, clock.as_ref(), None, Some(selection))
+    snapshot.render_ai(values, clock.as_ref(), clipboard.as_deref(), Some(selection))
 }
 
 fn checked_preview<'a>(preview: &'a CommandPreview, inputs: &CommandInputs) -> Result<&'a str> {
@@ -226,11 +228,11 @@ fn filter_tab_label(filter: ConversationFilter) -> &'static str {
     }
 }
 
-fn expand_command_snippet(template: &str, existing: &str) -> String {
+fn expand_command_snippet(template: &str, existing: &str, clipboard: Option<&str>) -> String {
     let mut out = template
         .replace("{selection}", existing)
         .replace("{argument}", existing)
-        .replace("{clipboard}", "");
+        .replace("{clipboard}", clipboard.unwrap_or(""));
     let had_placeholder = template.contains("{selection}") || template.contains("{argument}");
     let trimmed = existing.trim();
     if !had_placeholder && !trimmed.is_empty() {
@@ -971,6 +973,7 @@ fn action(
                     &inputs.values,
                     &inputs.selection,
                     xcast_core::SnippetClock::capture,
+                    || Ok(cx.read_from_clipboard().and_then(|item| item.text())),
                 )?;
                 form.preview = Some(CommandPreview { inputs, prompt });
                 state.status.clear();
@@ -1298,7 +1301,16 @@ fn action(
                 state.tools = cmd.allow_tools;
                 state.reasoning_effort = cmd.reasoning_effort;
                 let existing_text = state.prompt.read(cx).text().to_owned();
-                let filled = expand_command_snippet(&cmd.prompt, &existing_text);
+                let clipboard_text = if cmd.prompt.contains("{clipboard}") {
+                    cx.read_from_clipboard().and_then(|item| item.text())
+                } else {
+                    None
+                };
+                let filled = expand_command_snippet(
+                    &cmd.prompt,
+                    &existing_text,
+                    clipboard_text.as_deref(),
+                );
                 state
                     .prompt
                     .update(cx, |input, cx| input.set_text(&filled, cx));
@@ -2407,6 +2419,7 @@ mod tests {
             &["{date}".into()],
             "selection & text",
             || panic!("no clock needed"),
+            || panic!("no clipboard needed"),
         )
         .unwrap();
         assert!(preview.contains("{date}"));
@@ -2422,13 +2435,13 @@ mod tests {
             .unwrap();
         let invalid = render_command_preview(&snapshot, &[String::new()], "", || {
             panic!("clock must remain unread")
-        })
+        }, || panic!("clipboard must remain unread"))
         .unwrap_err()
         .to_string();
         assert!(!invalid.contains("Browser tab placeholders"));
         let unavailable = render_command_preview(&snapshot, &["valid".into()], "", || {
             panic!("clock must remain unread")
-        })
+        }, || panic!("clipboard must remain unread"))
         .unwrap_err()
         .to_string();
         assert!(unavailable.contains("this launcher does not support browser capture"));
@@ -2437,7 +2450,7 @@ mod tests {
             .unwrap();
         assert!(selector.ai_arguments().unwrap().is_empty());
         assert!(
-            render_command_preview(&selector, &[], "", || panic!("clock must remain unread"))
+            render_command_preview(&selector, &[], "", || panic!("clock must remain unread"), || panic!("clipboard must remain unread"))
                 .unwrap_err()
                 .to_string()
                 .contains("this launcher does not support browser capture")
@@ -2446,7 +2459,7 @@ mod tests {
         assert_eq!(
             render_command_preview(&ordinary, &["{browser-tab}".into()], "", || {
                 panic!("clock must remain unread")
-            })
+            }, || panic!("clipboard must remain unread"))
             .unwrap(),
             r#"Input: """{browser-tab}""""#
         );
@@ -2464,9 +2477,23 @@ mod tests {
             };
             assert!(render_command_preview(&snapshot, &values, "", || {
                 panic!("must fail before clock")
-            })
+            }, || Ok(None))
             .is_err());
         }
+        let clip_snap = store.prepare_ai_template("Summarize: {clipboard}").unwrap();
+        let clip_out = render_command_preview(
+            &clip_snap,
+            &[],
+            "",
+            || panic!("clock must remain unread"),
+            || Ok(Some("copied text".into())),
+        )
+        .unwrap();
+        assert!(clip_out.contains("copied text"));
+        assert_eq!(
+            expand_command_snippet("Prompt {clipboard}", "extra", Some("clip-val")),
+            "Prompt clip-val\n\nextra"
+        );
         let inputs = CommandInputs {
             source: "template".into(),
             selection: "selection".into(),

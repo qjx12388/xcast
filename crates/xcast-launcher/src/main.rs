@@ -2841,12 +2841,16 @@ impl Launcher {
             match prepared {
                 Ok((prepared_snippet, arguments)) if arguments.is_empty() && !(entry.kind == EntryKind::Quicklink && prepared_snippet.uses_selection().unwrap_or(false)) => {
                     if entry.kind == EntryKind::Quicklink {
-                        match snippet::render_quicklink(&prepared_snippet, &[], None) {
+                        match snippet::render_quicklink(&prepared_snippet, &[], None, || {
+                            Ok(cx.read_from_clipboard().and_then(|item| item.text()))
+                        }) {
                             Ok(target) => { let mut rendered = entry; rendered.target = target; self.launch_entry(rendered, false, window, cx); }
                             Err(error) => self.status = error.to_string(),
                         }
                     } else {
-                        match snippet::render(&prepared_snippet, &[]) {
+                        match snippet::render(&prepared_snippet, &[], || {
+                            Ok(cx.read_from_clipboard().and_then(|item| item.text()))
+                        }) {
                             Ok(value) => self.copy_snippet(&entry, value, cx),
                             Err(error) => self.status = error.to_string(),
                         }
@@ -3412,10 +3416,19 @@ impl Launcher {
                         let mut entry = form.entry.clone();
                         if entry.kind == EntryKind::Quicklink {
                             let selection = form.selection.as_ref().map(|input| input.read(cx).text().to_owned());
-                            entry.target = snippet::render_quicklink(form.prepared_snippet.as_ref().context("Missing Quicklink snapshot")?, &values, selection.as_deref())?;
+                            entry.target = snippet::render_quicklink(
+                                form.prepared_snippet.as_ref().context("Missing Quicklink snapshot")?,
+                                &values,
+                                selection.as_deref(),
+                                || Ok(cx.read_from_clipboard().and_then(|item| item.text())),
+                            )?;
                             self.launch_entry(entry, true, window, cx);
                         } else {
-                            let value = snippet::render(form.prepared_snippet.as_ref().context("Missing snippet snapshot")?, &values)?;
+                            let value = snippet::render(
+                                form.prepared_snippet.as_ref().context("Missing snippet snapshot")?,
+                                &values,
+                                || Ok(cx.read_from_clipboard().and_then(|item| item.text())),
+                            )?;
                             self.copy_snippet(&entry, value, cx);
                             self.snippet_arguments = None;
                             window.focus(&self.input.focus_handle(cx));
@@ -6917,7 +6930,15 @@ fn main() -> Result<()> {
         }
         return Ok(());
     }
-    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | lifecycle]");
+    if args.first().is_some_and(|arg| arg == "sharing") {
+        let dir = data_dir()?;
+        let store = Store::open(&default_db_path())?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+        let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+        xcast_core::cloud_sharing::run_cli(&store, &base, &token, &args[1..])?;
+        return Ok(());
+    }
+    anyhow::ensure!(args.is_empty(), "Usage: xcast-launcher [--list-apps | cloud | login | sso-login | logout | sync | encryption | sharing | lifecycle]");
     let data_dir = data_dir()?;
     let primary = match xcast_launcher::instance::claim(&data_dir) {
         Ok(Claim::Primary(primary)) => primary,

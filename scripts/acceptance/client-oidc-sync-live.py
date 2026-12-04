@@ -538,6 +538,36 @@ def run_live(database_url_arg: str | None) -> None:
             f"Device A missing Device B offline post-rotation note: {by_title_a_rot}"
         )
 
+        # Cross-client Team Sharing v2: publish on Device A -> list/import on Device B -> remove -> sync revoke
+        pub_out = json.loads(
+            run_cli([str(DESKTOP), "sharing", "publish", team_id, "link:Acme Portal"], env_a).stdout
+        )
+        share_id = pub_out["id"]
+        shared_list = json.loads(
+            run_cli([str(LAUNCHER), "sharing", "list", team_id], env_b2).stdout
+        )
+        assert any(row["id"] == share_id for row in shared_list), (
+            f"Device B missing published team item {share_id} in {shared_list}"
+        )
+        imported_out = json.loads(
+            run_cli([str(LAUNCHER), "sharing", "import", team_id, share_id], env_b2).stdout
+        )
+        imported_entry = imported_out.get("entry") if isinstance(imported_out.get("entry"), dict) else imported_out
+        assert imported_entry["title"] == "Acme Portal (shared copy)", (
+            f"unexpected imported team copy: {imported_out}"
+        )
+        with sqlite3.connect(db_b) as conn:
+            shared_titles = {row[0] for row in conn.execute("SELECT title FROM entries").fetchall()}
+        assert "Acme Portal (shared copy)" in shared_titles, (
+            f"Device B SQLite missing imported shared copy: {shared_titles}"
+        )
+        run_cli([str(DESKTOP), "sharing", "remove", team_id, share_id], env_a)
+        revoked_out = json.loads(run_cli([str(LAUNCHER), "sharing", "sync"], env_b2).stdout)
+        assert revoked_out.get("removed") == 1, f"expected 1 revoked shared copy, got {revoked_out}"
+        with sqlite3.connect(db_b) as conn:
+            post_revoke_titles = {row[0] for row in conn.execute("SELECT title FROM entries").fetchall()}
+        assert "Acme Portal (shared copy)" not in post_revoke_titles and "Acme Portal" in post_revoke_titles
+
         # Remote wipe clears cloud sync state while keeping local Device B SQLite entries intact.
         wipe_out = run_cli([str(LAUNCHER), "encryption", "wipe"], env_b2).stdout
         assert "local data on this device was preserved" in wipe_out, f"unexpected wipe output: {wipe_out!r}"
