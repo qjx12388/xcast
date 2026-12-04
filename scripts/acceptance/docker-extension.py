@@ -289,7 +289,11 @@ try:
         run(ARTIFACTS / 'ax', gui.pid, 'press', 'Add Connection…', stdout=subprocess.DEVNULL)
         check_tree('settings', 'Runtime URL', 'Runtime token')
         run(ARTIFACTS / 'ax', gui.pid, 'set', 'Runtime URL', url, stdout=subprocess.DEVNULL)
+        wait(lambda: any(row.get('label') == 'Runtime URL' and row.get('value') == url for row in tree(gui.pid)),
+             'runtime URL applied')
         run(ARTIFACTS / 'ax', gui.pid, 'focus', 'Runtime token', stdout=subprocess.DEVNULL)
+        wait(lambda: any(row.get('label') == 'Runtime token' and row.get('focused') for row in tree(gui.pid)),
+             'runtime token focused')
         # Pass the token over stdin, not in a process argument or evidence file.
         script = ('tell application "System Events"\n'
                   f'set p to first application process whose unix id is {gui.pid}\n'

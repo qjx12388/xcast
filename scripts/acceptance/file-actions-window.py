@@ -40,7 +40,9 @@ def tree():
 def find(id): return next((r for r in tree() if r.get('id')==id),None)
 def action(op,label,*args): subprocess.run([str(ax),str(gui.pid),op,label,*args],check=True,stdout=subprocess.DEVNULL)
 def foreground():
- subprocess.run(['osascript','-e',f'tell application "System Events" to set frontmost of first application process whose unix id is {gui.pid} to true'],check=True)
+ subprocess.run([str(window_helper),'activate',str(gui.pid)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ subprocess.run(['osascript','-e',f'tell application "System Events"\nset p to first application process whose unix id is {gui.pid}\nset frontmost of p to true\nperform action "AXRaise" of window 1 of p\nend tell'],check=True,stdout=subprocess.DEVNULL)
+ wait(lambda:subprocess.run(['osascript','-e','tell application "System Events" to get unix id of first application process whose frontmost is true'],capture_output=True,text=True).stdout.strip()==str(gui.pid),'foreground launcher',seconds=5)
 def key(code,mod=''):
  foreground(); subprocess.run(['osascript','-e',f'tell application "System Events" to tell first application process whose unix id is {gui.pid} to key code {code} {mod}'],check=True)
 def ql_pids():
@@ -95,7 +97,7 @@ try:
  select(a);panel();choose('Quick Look');wait(lambda:p not in ql_pids(),'toggle preview closed')
  p=preview(a,baseline);wait(lambda:bool(window(p)),'preview reopened')
  select(b);panel();choose('Quick Look');wait(lambda:p not in ql_pids() and bool(ql_pids()-baseline),'preview replacement');p=next(iter(ql_pids()-baseline));wait(lambda:bool(window(p)),'replacement window')
- key(53);wait(lambda:p not in ql_pids(),'mode exit preview cleanup')
+ key(53);wait(lambda:p not in ql_pids() and (find('heading') or {}).get('label')=='Search','mode exit preview cleanup')
  assert gui.poll() is None
  # Confirm the default handler creates a window naming the unique fixture.
  # Never close windows: existing user documents remain untouched.
@@ -111,7 +113,7 @@ try:
  # Delete after the result has been selected and panel opened, so dispatch sees a stale path.
  select(b);panel();b.unlink();choose('Quick Look')
  wait(lambda:any('not exist' in str(r).lower() or 'unavailable' in str(r).lower() or 'no such file' in str(r).lower() or 'existing files only' in str(r).lower() for r in tree()),'stale path error')
- key(53)
+ key(53);wait(lambda:(find('heading') or {}).get('label')=='Search','stale error mode exit')
  # An unrelated Quick Look process must survive host death and cleanup.
  unrelated=subprocess.Popen(['/usr/bin/qlmanage','-p','--',str(unrelated_file)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
  wait(lambda:bool(window(unrelated.pid)),'unrelated preview');baseline=ql_pids()

@@ -106,6 +106,8 @@ def start(name):
 
 
 def open_store(name):
+    key(0, "command down")
+    key(51)
     type_text("Browse Extension Store")
     capture(f"{name}-command", ["Browse Extension Store"])
     key(36)
@@ -363,7 +365,7 @@ try:
     run(HELPER, "click-window", gui.pid, "120", "267")
     capture("mouse-selection", ["missing or invalid"])
     key(53)
-    capture("back-to-root", ["Search apps and commands"])
+    capture("back-to-root", ["Run Command", "Browse Extension Store"])
     open_store("reopened")
 
     # No-match results retain the global actions. Cancellation must not register.
@@ -456,6 +458,9 @@ try:
     assert alpha_manifest.is_file(), "local removal deleted source files"
     capture("local-removed", ["No matching extensions"])
     key(53)
+    capture("back-to-root-final", ["Run Command", "Browse Extension Store"])
+    key(0, "command down")
+    key(51)
     type_text("Gamma Acceptance Command")
     capture("added-root-command", ["Gamma Acceptance Command"])
     assert not marker.exists(), "Store browsing executed extension code"
