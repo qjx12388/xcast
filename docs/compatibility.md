@@ -2,6 +2,20 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-03 — Native OIDC SSO Desktop Flow, Cross-Platform Launcher E2EE Sync & CI Live PG17
+
+- **Native OIDC PKCE Redirects & Desktop SSO (`crates/xcast-server/src/oidc.rs`, `crates/xcast-desktop/src/{oauth,saas,saas_ui,main}.rs`):**
+  - `validate_redirect_uri_with_loopback` permits RFC 8252 native literal loopback callbacks (`http://127.0.0.1:<port>/callback`, `http://[::1]:<port>/callback`, non-zero port, no query/credentials/fragment) and XCast app callbacks (`xcast://oauth`, `dev.xcast.xcast:/oauth`) without relaxing SSRF DNS/IP pinning (`validate_oidc_url_with_loopback`) for server-side `oidc_token_endpoint` / `oidc_jwks_uri` fetches.
+  - Added browser PKCE `S256` OIDC SSO login in `xcast-desktop` GUI (`Sign in with SSO (OIDC)` -> `account_sso_login`) and CLI (`xcast-desktop sso-login <TEAM_UUID>`), enforcing exact `state` validation and fail-closed `GET /v1/enterprise/policy` checks before saving the server-bound Keychain session.
+- **Cross-Platform E2EE Cloud Sync & SSO Client (`crates/xcast-core/src/{cloud_sync,ai_key,lib}.rs`, `crates/xcast-launcher/src/{actions,main}.rs`):**
+  - Added `xcast-core::cloud_sync` (`#[cfg(feature = "ai")]`, keeping `xcast-core --no-default-features` unchanged) sharing wire-compatible ChaCha20-Poly1305 E2EE crypto (`Key::remote_id`, `verifier`, `verify`), server-bound session storage, fail-closed managed enterprise policy enforcement, exclusive sync lock (`flock` on Unix, exclusive share-mode file lock on Windows), and bidirectional sync across 10 collections (`quicklinks`, `snippets`, `notes`, `settings`, `ai_commands`, `ai_agents`, `ai_projects`, `mcp_configs`, `window_layouts`, `dictation_styles`).
+  - Wired `xcast-launcher` CLI commands (`cloud`, `login`, `sso-login`, `logout`, `sync`, `encryption`) and non-blocking `Sync Now` + 60-second background auto-sync toggles inside `Sync Categories`.
+  - **Storage & Platform Boundaries:** Windows protects `saas-session.sec` and `sync-key-<sha256_prefix>.sec` using per-user Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`); Unix hosts without macOS Keychain store secrets in `0o600` files opened with `O_NOFOLLOW` rather than `libsecret`/`kwallet`. All local features remain usable without an account; untrusted extension/script subprocesses retain their existing isolation boundaries.
+- **Cross-Client Live PG17 E2E Acceptance & CI (`.github/workflows/ci.yml`, `scripts/acceptance/client-oidc-sync-live.py`):**
+  - Added `scripts/acceptance/client-oidc-sync-live.py` verifying live `xcast-desktop` (`RS256`) <-> `xcast-server` (PG17) <-> `xcast-launcher` (`EdDSA`) OIDC PKCE logins, recovery-key export/import, and bidirectional E2EE sync (`Quicklink`, `Snippet`, `Note`) with zero plaintext in PostgreSQL `sync_items` (`CLIENT_OIDC_SYNC_LIVE_OK items=5`).
+  - Added `server-live` job (`ubuntu-24.04` + `postgres:17-alpine` service) to `.github/workflows/ci.yml` running `xcast-server` unit tests, Clippy, build, and `scripts/acceptance/r9-r10-r12-server-live.py` (`--self-test` and live PG17).
+  - Release tagging (`0.1.0`) remains held pending further feature refinement; physical Windows/Linux live-server desktop UI verification and external third-party IdP/SCIM fleet testing remain external gates.
+
 ### 2026-12-03 — Enterprise Server OIDC PKCE/JWKS & SCIM 2.0 Users/Groups
 
 - **Native OIDC PKCE + JWKS SSO (`crates/xcast-server/src/oidc.rs`, `012_enterprise_oidc_states.sql`, `enterprise.rs`):**
