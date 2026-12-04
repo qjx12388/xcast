@@ -235,11 +235,24 @@ if args[1] == "input-check" {
     guard let window = windows.first(where: { ($0[kCGWindowOwnerPID as String] as? Int32) == Int32(args[2]) && (args.contains("--any-layer") || ($0[kCGWindowLayer as String] as? Int) == 0) }),
           let id = window[kCGWindowNumber as String] else { exit(1) }
     print(id)
+} else if args[1] == "activate" {
+    guard args.count >= 3, let pid = Int32(args[2]) else { exit(2) }
+    let ok = NSRunningApplication(processIdentifier: pid)?.activate(options: .activateIgnoringOtherApps) ?? false
+    exit(ok ? 0 : 1)
 } else {
-    class Observer: NSObject, NSTextViewDelegate, NSTextFieldDelegate {
+    class Observer: NSObject, NSApplicationDelegate, NSTextViewDelegate, NSTextFieldDelegate {
+        weak var window: NSWindow?
+        weak var field: NSView?
         func save(_ value: String) { try? value.write(toFile: CommandLine.arguments[2], atomically: true, encoding: .utf8) }
         func textDidChange(_ notification: Notification) { if let field = notification.object as? NSTextView { save(field.string) } }
         func controlTextDidChange(_ notification: Notification) { if let field = notification.object as? NSTextField { save(field.stringValue) } }
+        func applicationDidFinishLaunching(_ notification: Notification) {
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+            if let field {
+                window?.makeFirstResponder(field)
+            }
+        }
     }
     let app = NSApplication.shared
     app.setActivationPolicy(.regular)
@@ -256,15 +269,19 @@ if args[1] == "input-check" {
     let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 660, height: 300), styleMask: [.titled, .closable], backing: .buffered, defer: false)
     window.title = "XCast isolated text expansion acceptance"
     let observer = Observer()
+    observer.window = window
+    app.delegate = observer
     if args.contains("--secure") {
         let field = NSSecureTextField(frame: NSRect(x: 24, y: 180, width: 600, height: 30))
         field.delegate = observer
+        observer.field = field
         window.contentView!.addSubview(field)
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(field)
     } else {
         let field = NSTextView(frame: window.contentView!.bounds)
         field.delegate = observer
+        observer.field = field
         window.contentView = field
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(field)

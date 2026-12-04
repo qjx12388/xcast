@@ -135,6 +135,7 @@ def start_editor(secure=False, stall=False):
         perform action "AXRaise" of window 1 of p
     end tell'''
     for attempt in range(3):
+        subprocess.run([str(FIXTURE), "activate", str(editor.pid)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         result = subprocess.run(["osascript", "-e", script], text=True, capture_output=True)
         if result.returncode:
             detail = result.stderr.strip()
@@ -144,6 +145,7 @@ def start_editor(secure=False, stall=False):
                 raise RuntimeError(f"Could not raise the isolated editor window: {detail}")
             time.sleep(.2)
             continue
+        subprocess.run([str(FIXTURE), "activate", str(editor.pid)], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run([str(FIXTURE), "click-window", str(editor.pid), "330", "130"], check=False, stdout=subprocess.DEVNULL)
         time.sleep(.25)
         focused = any(row.get("focused") and row.get("role") in ("AXTextArea", "AXTextField") for row in rows(editor.pid))
