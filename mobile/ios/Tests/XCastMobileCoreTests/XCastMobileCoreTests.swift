@@ -199,6 +199,17 @@ final class XCastMobileCoreTests: XCTestCase {
                 if method == "POST", path.hasSuffix("/oidc/callback") {
                     return reply(200, ["token": "tok-oidc-1"])
                 }
+                if method == "POST", path.hasSuffix("/saml/start") {
+                    let redir = (bodyObj["redirect_uri"] as? String) ?? "xcast://oauth"
+                    let encoded = redir.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? redir
+                    return reply(200, [
+                        "authorization_url": "https://idp.example/saml?SAMLRequest=fZJNT8MwDIbv&RelayState=samlstate1234567890&redirect_uri=\(encoded)",
+                        "state": "samlstate1234567890",
+                    ])
+                }
+                if method == "POST", path.hasSuffix("/saml/exchange") {
+                    return reply(200, ["token": "tok-saml-1"])
+                }
                 if method == "GET", path == "/v1/enterprise/policy" {
                     let resp = HTTPURLResponse(url: url, statusCode: policyStatus, httpVersion: "HTTP/1.1", headerFields: nil)!
                     return (policyBodyData, resp)
@@ -300,13 +311,19 @@ final class XCastMobileCoreTests: XCTestCase {
         XCTAssertFalse(dumpedText.contains("ios-secret-snippet"))
         XCTAssertTrue(dumpedText.contains("enc:"))
 
-        // OIDC PKCE start/complete on Device B + state mismatch rejection
+        // OIDC PKCE & SAML start/complete on Device B + state mismatch rejection
         let teamUUID = "22222222-2222-2222-2222-222222222222"
         let start = try await clientB.startOIDCLogin(teamID: teamUUID, redirectURI: "xcast://oauth")
         let badCallback = URL(string: "xcast://oauth?code=c1&state=wrong-state")!
         await XCTAssertThrowsErrorAsync(try await clientB.completeOIDCLogin(teamID: teamUUID, callbackURL: badCallback, expectedState: start.state))
         let goodCallback = URL(string: "xcast://oauth?code=c1&state=\(start.state)")!
         try await clientB.completeOIDCLogin(teamID: teamUUID, callbackURL: goodCallback, expectedState: start.state)
+
+        let samlStart = try await clientB.startSAMLLogin(teamID: teamUUID, redirectURI: "xcast://oauth")
+        let badSamlCallback = URL(string: "xcast://oauth?code=s1&state=wrong-state")!
+        await XCTAssertThrowsErrorAsync(try await clientB.completeSAMLLogin(teamID: teamUUID, callbackURL: badSamlCallback, expectedState: samlStart.state))
+        let goodSamlCallback = URL(string: "xcast://oauth?code=s1&state=\(samlStart.state)")!
+        try await clientB.completeSAMLLogin(teamID: teamUUID, callbackURL: goodSamlCallback, expectedState: samlStart.state)
 
         // Wrong recovery key fails closed; valid key syncs all 3 items cleanly
         let wrongKey = try XCastSyncKey.generate().exportBase64()
@@ -655,6 +672,28 @@ final class XCastMobileCoreTests: XCTestCase {
         let sessions = try await client.listSessions()
         XCTAssertTrue(sessions.contains(where: \.current))
 
+        if let samlTeam = env["XCAST_LIVE_SAML_TEAM_ID"], !samlTeam.isEmpty {
+            let (sDir, sStore) = try makeTempStore()
+            defer { try? FileManager.default.removeItem(at: sDir) }
+            let samlClient = XCastSyncClient(
+                store: sStore,
+                baseDirectory: sDir,
+                secrets: InMemorySecretStore(),
+                transport: transport
+            )
+            _ = try await samlClient.setServerURL(serverURL)
+            let samlStart = try await samlClient.startSAMLLogin(teamID: samlTeam, redirectURI: "xcast://oauth")
+            let (_, samlHTTP) = try await transport.send(URLRequest(url: samlStart.authorizationURL))
+            guard (300..<400).contains(samlHTTP.statusCode),
+                  let samlLoc = samlHTTP.value(forHTTPHeaderField: "Location"),
+                  let samlCb = URL(string: samlLoc) else {
+                XCTFail("Expected 302 Location callback from mock SAML IdP, got HTTP \(samlHTTP.statusCode)")
+                return
+            }
+            try await samlClient.completeSAMLLogin(teamID: samlTeam, callbackURL: samlCb, expectedState: samlStart.state)
+            let samlSessions = try await samlClient.listSessions()
+            XCTAssertTrue(samlSessions.contains(where: \.current))
+        }
         if let mcpURL = env["XCAST_LIVE_MCP_URL"], !mcpURL.isEmpty {
             let tools = try await XCastRemoteMCPClient().listTools(serverURL: mcpURL)
             XCTAssertFalse(tools.isEmpty)

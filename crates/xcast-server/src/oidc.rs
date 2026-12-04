@@ -86,7 +86,7 @@ pub(crate) fn pkce_s256(code_verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(code_verifier.as_bytes()))
 }
 
-fn allow_insecure_oidc_loopback() -> bool {
+pub(crate) fn allow_insecure_oidc_loopback() -> bool {
     std::env::var("XCAST_ALLOW_INSECURE_OIDC_LOOPBACK").ok().as_deref() == Some("1")
 }
 

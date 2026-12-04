@@ -15074,19 +15074,33 @@ impl Launcher {
                         }}).detach();
                         return Ok(());
                     }
-                    if view["xcastSaas"] == "account" && action == "sso-login" {
+                    if view["xcastSaas"] == "account"
+                        && matches!(action.as_str(), "sso-login" | "saml-login")
+                    {
+                        let (title, sso_view) = if action == "saml-login" {
+                            (
+                                crate::i18n::text("Sign in with SSO (SAML)"),
+                                crate::saas_ui::account_saml_login(),
+                            )
+                        } else {
+                            (
+                                crate::i18n::text("Sign in with SSO (OIDC)"),
+                                crate::saas_ui::account_sso_login(),
+                            )
+                        };
                         self.set_mode(
-                            Mode::ExtensionView {
-                                title: crate::i18n::text("Sign in with SSO (OIDC)"),
-                                view: crate::saas_ui::account_sso_login(),
-                            },
+                            Mode::ExtensionView { title, view: sso_view },
                             "",
                             "Team ID (UUID)",
                             cx,
                         );
                         return Ok(());
                     }
-                    if view["xcastSaas"] == "account-sso" && action == "back-login" {
+                    if matches!(
+                        view["xcastSaas"].as_str(),
+                        Some("account-sso" | "account-saml")
+                    ) && action == "back-login"
+                    {
                         self.set_mode(
                             Mode::ExtensionView {
                                 title: crate::i18n::text("SaaS Account"),
@@ -15098,7 +15112,10 @@ impl Launcher {
                         );
                         return Ok(());
                     }
-                    if view["xcastSaas"] == "account-sso" && action == "sso-login-submit" {
+                    if (view["xcastSaas"] == "account-sso" && action == "sso-login-submit")
+                        || (view["xcastSaas"] == "account-saml" && action == "saml-login-submit")
+                    {
+                        let use_saml = action == "saml-login-submit";
                         let team_id = view["fields"]
                             .as_array()
                             .and_then(|arr| arr.iter().find(|f| f["id"] == "team_id"))
@@ -15108,7 +15125,11 @@ impl Launcher {
                             .to_owned();
                         let (tx, rx) = std::sync::mpsc::channel();
                         std::thread::spawn(move || {
-                            let r = crate::saas::login_with_oidc(&team_id, None);
+                            let r = if use_saml {
+                                crate::saas::login_with_saml(&team_id, None)
+                            } else {
+                                crate::saas::login_with_oidc(&team_id, None)
+                            };
                             let _ = tx.send(r);
                         });
                         self.status = Some(crate::i18n::text("Waiting for browser SSO sign-in…"));
@@ -21413,6 +21434,7 @@ fn main() -> Result<()> {
             "quicklinks" => return quicklink_json::run(&store, &args[1..]),
             "login" if args.len() == 2 => return saas::login(&args[1]),
             "sso-login" if args.len() == 2 => return saas::sso_login(&args[1]),
+            "saml-login" if args.len() == 2 => return saas::saml_login(&args[1]),
             "register" if args.len() == 2 => return saas::register(&args[1]),
             "verify-email" if args.len() == 1 => return saas::verify_email_stdin(),
             "forgot-password" if args.len() == 2 => return saas::forgot_password(&args[1]),

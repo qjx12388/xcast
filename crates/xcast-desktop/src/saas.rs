@@ -305,6 +305,34 @@ fn default_sso_device_name() -> String {
         .unwrap_or_else(|| "XCast Desktop".to_owned())
 }
 
+fn exchange_sso_token(
+    base: &Url,
+    team_uuid: &str,
+    tail: &[&str],
+    code: &str,
+    state: &str,
+    label: &str,
+) -> Result<String> {
+    let mut path = Vec::with_capacity(3 + tail.len());
+    path.extend_from_slice(&["v1", "sso", team_uuid]);
+    path.extend_from_slice(tail);
+    let callback_resp: Value = client()?
+        .post(endpoint(base, &path)?)
+        .json(&json!({
+            "code": code,
+            "state": state,
+            "device_name": default_sso_device_name(),
+        }))
+        .send()?
+        .error_for_status()
+        .with_context(|| format!("{label} SSO callback rejected"))?
+        .json()?;
+    callback_resp["token"]
+        .as_str()
+        .map(str::to_owned)
+        .with_context(|| format!("{label} callback response has no token"))
+}
+
 pub(crate) fn login_with_oidc_using<A, F>(
     base: &Url,
     team_id: &str,
@@ -338,21 +366,65 @@ where
         .as_str()
         .context("OIDC start response missing state")?;
     let code = authorize_fn(auth_url, state)?;
-    let callback_resp: Value = client()?
-        .post(endpoint(base, &["v1", "sso", &team_uuid, "oidc", "callback"])?)
-        .json(&json!({
-            "code": code,
-            "state": state,
-            "device_name": default_sso_device_name(),
-        }))
+    let issued = exchange_sso_token(
+        base,
+        &team_uuid,
+        &["oidc", "callback"],
+        &code,
+        state,
+        "OIDC",
+    )?;
+    finalize_login_token_with_store(base, &issued, policy_cache_path, store_session)
+}
+
+pub(crate) fn login_with_saml_using<A, F>(
+    base: &Url,
+    team_id: &str,
+    redirect_uri: Option<&str>,
+    policy_cache_path: &std::path::Path,
+    authorize_fn: A,
+    store_session: F,
+) -> Result<()>
+where
+    A: FnOnce(&str, &str, &str, Option<std::net::TcpListener>) -> Result<String>,
+    F: FnOnce(&Url, &str) -> Result<()>,
+{
+    let team_uuid = uuid::Uuid::parse_str(team_id.trim())
+        .context("Team ID must be a valid UUID")?
+        .to_string();
+    let (effective_redirect, reserved) =
+        match redirect_uri.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(uri) => (uri.to_owned(), None),
+            None => {
+                let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                    .context("failed to bind SAML callback listener")?;
+                let uri = format!("http://{}/callback", listener.local_addr()?);
+                (uri, Some(listener))
+            }
+        };
+    let start_resp: Value = client()?
+        .post(endpoint(base, &["v1", "sso", &team_uuid, "saml", "start"])?)
+        .json(&json!({ "redirect_uri": effective_redirect }))
         .send()?
         .error_for_status()
-        .context("OIDC SSO callback rejected")?
+        .context("failed to initiate SAML SSO login")?
         .json()?;
-    let issued = callback_resp["token"]
+    let auth_url = start_resp["authorization_url"]
         .as_str()
-        .context("OIDC callback response has no token")?;
-    finalize_login_token_with_store(base, issued, policy_cache_path, store_session)
+        .context("SAML start response missing authorization_url")?;
+    let state = start_resp["state"]
+        .as_str()
+        .context("SAML start response missing state")?;
+    let code = authorize_fn(auth_url, &effective_redirect, state, reserved)?;
+    let issued = exchange_sso_token(
+        base,
+        &team_uuid,
+        &["saml", "exchange"],
+        &code,
+        state,
+        "SAML",
+    )?;
+    finalize_login_token_with_store(base, &issued, policy_cache_path, store_session)
 }
 
 pub fn login_with_oidc(team_id: &str, redirect_uri: Option<&str>) -> Result<()> {
@@ -369,13 +441,38 @@ pub fn login_with_oidc(team_id: &str, redirect_uri: Option<&str>) -> Result<()> 
     )
 }
 
-pub fn sso_login(team_id: &str) -> Result<()> {
-    let redirect_uri = std::env::var("XCAST_SSO_REDIRECT_URI")
+pub fn login_with_saml(team_id: &str, redirect_uri: Option<&str>) -> Result<()> {
+    let base = base_url()?;
+    let cache_path = xcast_core::enterprise_policy::default_policy_cache_path();
+    let cancelled = std::sync::atomic::AtomicBool::new(false);
+    login_with_saml_using(
+        &base,
+        team_id,
+        redirect_uri,
+        &cache_path,
+        |auth_url, redirect, state, reserved| {
+            crate::oauth::authorize_server_saml(auth_url, redirect, state, reserved, &cancelled)
+        },
+        session::store,
+    )
+}
+
+fn env_sso_redirect_uri() -> Option<String> {
+    std::env::var("XCAST_SSO_REDIRECT_URI")
         .ok()
         .map(|s| s.trim().to_owned())
-        .filter(|s| !s.is_empty());
-    login_with_oidc(team_id, redirect_uri.as_deref())?;
+        .filter(|s| !s.is_empty())
+}
+
+pub fn sso_login(team_id: &str) -> Result<()> {
+    login_with_oidc(team_id, env_sso_redirect_uri().as_deref())?;
     println!("Logged in via SSO successfully");
+    Ok(())
+}
+
+pub fn saml_login(team_id: &str) -> Result<()> {
+    login_with_saml(team_id, env_sso_redirect_uri().as_deref())?;
+    println!("Logged in via SAML SSO successfully");
     Ok(())
 }
 
@@ -1504,5 +1601,126 @@ mod tests {
         assert!(server2.join().unwrap());
         assert!(!stored_on_fail);
         assert!(!cache_path_2.exists());
+    }
+
+    #[test]
+    fn saml_login_stores_session_and_caches_managed_policy_or_revokes_on_403() {
+        use std::{
+            io::{BufRead, BufReader, Read, Write},
+            net::TcpListener,
+            thread,
+        };
+        let team_id = "11111111-2222-3333-4444-555555555555";
+        let dir = tempfile::tempdir().unwrap();
+        let cache_path = dir.path().join("enterprise-policy-cache.json");
+
+        assert!(super::login_with_saml_using(
+            &reqwest::Url::parse("http://127.0.0.1:9/").unwrap(),
+            "not-a-uuid",
+            Some("http://127.0.0.1:18443/callback"),
+            &cache_path,
+            |_, _, _, _| panic!("must not authorize bad team id"),
+            |_, _| panic!("must not store session on bad team id"),
+        )
+        .is_err());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base =
+            reqwest::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = thread::spawn(move || {
+            for _ in 0..3 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap();
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                if first.starts_with(&format!("POST /v1/sso/{team_id}/saml/start ")) {
+                    let body: serde_json::Value = serde_json::from_slice(&req_body).unwrap();
+                    let redir = body["redirect_uri"].as_str().unwrap();
+                    assert!(redir.starts_with("http://127.0.0.1:") && redir.ends_with("/callback"));
+                    let resp = json!({
+                        "authorization_url": "https://idp.example/saml?SAMLRequest=abc&RelayState=samlstate1234567890",
+                        "state": "samlstate1234567890",
+                    })
+                    .to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with(&format!("POST /v1/sso/{team_id}/saml/exchange ")) {
+                    let body: serde_json::Value = serde_json::from_slice(&req_body).unwrap();
+                    assert_eq!(body["code"], "saml-code-xyz");
+                    assert_eq!(body["state"], "samlstate1234567890");
+                    let resp = json!({"token": "saml-session-token"}).to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else if first.starts_with("GET /v1/enterprise/policy ") {
+                    let resp = json!({
+                        "managed": true,
+                        "policy": {"schema_version": 1, "org_id": "acme-saml", "require_sso": true}
+                    })
+                    .to_string();
+                    write!(
+                        stream,
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        resp.len(),
+                        resp
+                    )
+                    .unwrap();
+                } else {
+                    panic!("unexpected request: {first}");
+                }
+            }
+        });
+        let mut stored_token = String::new();
+        super::login_with_saml_using(
+            &base,
+            team_id,
+            None,
+            &cache_path,
+            |auth_url, redirect, state, reserved| {
+                assert!(reserved.is_some());
+                assert!(redirect.starts_with("http://127.0.0.1:"));
+                assert!(auth_url.contains("RelayState=samlstate1234567890"));
+                assert_eq!(state, "samlstate1234567890");
+                Ok("saml-code-xyz".to_owned())
+            },
+            |_, tok| {
+                stored_token = tok.to_owned();
+                Ok(())
+            },
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(stored_token, "saml-session-token");
+        let cached = xcast_core::enterprise_policy::load_managed_policy_from(
+            &dir.path().join("missing-mdm.json"),
+            &cache_path,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(cached.policy.org_id, "acme-saml");
     }
 }

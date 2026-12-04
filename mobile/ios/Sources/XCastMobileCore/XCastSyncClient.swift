@@ -434,6 +434,65 @@ public actor XCastSyncClient {
         try await finalizeLogin(base: base, token: token, teamID: nil)
     }
 
+    private func validateSSOAuthURL(
+        _ obj: [String: Any],
+        label: String
+    ) throws -> (url: URL, state: String, query: [String: String]) {
+        guard let authStr = obj["authorization_url"] as? String,
+              let state = obj["state"] as? String,
+              !state.isEmpty,
+              let authURL = URL(string: authStr),
+              let authScheme = authURL.scheme?.lowercased(),
+              authScheme == "https" || (authScheme == "http" && Self.isLoopbackHost(authURL.host)),
+              let comps = URLComponents(url: authURL, resolvingAgainstBaseURL: false) else {
+            throw XCastSyncClientError.invalidOIDCResponse("Invalid \(label) authorization URL")
+        }
+        let queryMap = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        return (authURL, state, queryMap)
+    }
+
+    private func completeSSOCallback(
+        endpointSuffix: String,
+        teamID: String,
+        callbackURL: URL,
+        expectedState: String,
+        label: String
+    ) async throws {
+        let base = try requireOriginURL()
+        let cleanTeam = try normalizedUUID(teamID, label: "Team ID")
+        guard let comps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false) else {
+            throw XCastSyncClientError.invalidOIDCResponse("Invalid \(label) callback URL")
+        }
+        let params = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
+            item.value.map { (item.name, $0) }
+        })
+        if let err = params["error"], !err.isEmpty {
+            throw XCastSyncClientError.invalidOIDCResponse(params["error_description"] ?? err)
+        }
+        guard params["state"] == expectedState else {
+            throw XCastSyncClientError.invalidOIDCState
+        }
+        guard let code = params["code"], !code.isEmpty else {
+            throw XCastSyncClientError.invalidOIDCResponse("\(label) callback missing authorization code")
+        }
+        let (data, status) = try await requestJSON(
+            base: base,
+            path: "/v1/sso/\(cleanTeam)/\(endpointSuffix)",
+            method: "POST",
+            bodyObject: ["code": code, "state": expectedState]
+        )
+        guard status == 200 else {
+            throw XCastSyncClientError.invalidOIDCResponse(errorMessage(from: data) ?? "\(label) callback exchange failed")
+        }
+        let parsed = try parseJSONObject(data)
+        guard let token = parsed["token"] as? String, !token.isEmpty else {
+            throw XCastSyncClientError.invalidOIDCResponse("Server did not return a session token")
+        }
+        try await finalizeLogin(base: base, token: token, teamID: cleanTeam)
+    }
+
     public func startOIDCLogin(teamID: String, redirectURI: String = "xcast://oauth") async throws -> MobileOIDCStartResult {
         let base = try requireOriginURL()
         let cleanTeam = try normalizedUUID(teamID, label: "Team ID")
@@ -447,17 +506,7 @@ public actor XCastSyncClient {
             throw XCastSyncClientError.invalidOIDCResponse(errorMessage(from: data) ?? "OIDC start failed")
         }
         let obj = try parseJSONObject(data)
-        guard let authStr = obj["authorization_url"] as? String,
-              let state = obj["state"] as? String,
-              let authURL = URL(string: authStr),
-              let authScheme = authURL.scheme?.lowercased(),
-              authScheme == "https" || (authScheme == "http" && Self.isLoopbackHost(authURL.host)),
-              let comps = URLComponents(url: authURL, resolvingAgainstBaseURL: false) else {
-            throw XCastSyncClientError.invalidOIDCResponse("Invalid OIDC authorization URL")
-        }
-        let queryMap = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
-            item.value.map { (item.name, $0) }
-        })
+        let (authURL, state, queryMap) = try validateSSOAuthURL(obj, label: "OIDC")
         guard queryMap["state"] == state,
               queryMap["response_type"] == "code",
               queryMap["code_challenge_method"] == "S256",
@@ -469,37 +518,44 @@ public actor XCastSyncClient {
     }
 
     public func completeOIDCLogin(teamID: String, callbackURL: URL, expectedState: String) async throws {
+        try await completeSSOCallback(
+            endpointSuffix: "oidc/callback",
+            teamID: teamID,
+            callbackURL: callbackURL,
+            expectedState: expectedState,
+            label: "OIDC"
+        )
+    }
+
+    public func startSAMLLogin(teamID: String, redirectURI: String = "xcast://oauth") async throws -> MobileOIDCStartResult {
         let base = try requireOriginURL()
         let cleanTeam = try normalizedUUID(teamID, label: "Team ID")
-        guard let comps = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false) else {
-            throw XCastSyncClientError.invalidOIDCResponse("Invalid OIDC callback URL")
-        }
-        let params = Dictionary(uniqueKeysWithValues: (comps.queryItems ?? []).compactMap { item in
-            item.value.map { (item.name, $0) }
-        })
-        if let err = params["error"], !err.isEmpty {
-            throw XCastSyncClientError.invalidOIDCResponse(params["error_description"] ?? err)
-        }
-        guard params["state"] == expectedState else {
-            throw XCastSyncClientError.invalidOIDCState
-        }
-        guard let code = params["code"], !code.isEmpty else {
-            throw XCastSyncClientError.invalidOIDCResponse("OIDC callback missing authorization code")
-        }
         let (data, status) = try await requestJSON(
             base: base,
-            path: "/v1/sso/\(cleanTeam)/oidc/callback",
+            path: "/v1/sso/\(cleanTeam)/saml/start",
             method: "POST",
-            bodyObject: ["code": code, "state": expectedState]
+            bodyObject: ["redirect_uri": redirectURI]
         )
         guard status == 200 else {
-            throw XCastSyncClientError.invalidOIDCResponse(errorMessage(from: data) ?? "OIDC callback exchange failed")
+            throw XCastSyncClientError.invalidOIDCResponse(errorMessage(from: data) ?? "SAML start failed")
         }
-        let parsed = try parseJSONObject(data)
-        guard let token = parsed["token"] as? String, !token.isEmpty else {
-            throw XCastSyncClientError.invalidOIDCResponse("Server did not return a session token")
+        let obj = try parseJSONObject(data)
+        let (authURL, state, queryMap) = try validateSSOAuthURL(obj, label: "SAML")
+        guard queryMap["RelayState"] == state,
+              let samlRequest = queryMap["SAMLRequest"], !samlRequest.isEmpty else {
+            throw XCastSyncClientError.invalidOIDCResponse("SAML start parameters missing AuthnRequest or RelayState")
         }
-        try await finalizeLogin(base: base, token: token, teamID: cleanTeam)
+        return MobileOIDCStartResult(authorizationURL: authURL, state: state)
+    }
+
+    public func completeSAMLLogin(teamID: String, callbackURL: URL, expectedState: String) async throws {
+        try await completeSSOCallback(
+            endpointSuffix: "saml/exchange",
+            teamID: teamID,
+            callbackURL: callbackURL,
+            expectedState: expectedState,
+            label: "SAML"
+        )
     }
 
     public func logout() async {

@@ -144,6 +144,7 @@ enum Action {
     CloudSaveUrl,
     CloudSubmitPasswordLogin,
     CloudSubmitOidcLogin,
+    CloudSubmitSamlLogin,
     CloudLogout,
     CloudEnableE2ee,
     CloudImportKey,
@@ -178,6 +179,7 @@ enum CloudDialogMode {
     Url,
     PasswordLogin,
     OidcSso,
+    SamlSso,
     ImportKey,
     ConfirmWipe,
     TotpManage,
@@ -1134,10 +1136,59 @@ impl Launcher {
             CloudDialogMode::Overview | CloudDialogMode::ConfirmWipe => {}
             CloudDialogMode::Url => window.focus(&dlg.url_input.focus_handle(cx)),
             CloudDialogMode::PasswordLogin => window.focus(&dlg.email_input.focus_handle(cx)),
-            CloudDialogMode::OidcSso => window.focus(&dlg.team_input.focus_handle(cx)),
+            CloudDialogMode::OidcSso | CloudDialogMode::SamlSso => {
+                window.focus(&dlg.team_input.focus_handle(cx))
+            }
             CloudDialogMode::ImportKey => window.focus(&dlg.recovery_input.focus_handle(cx)),
             CloudDialogMode::TotpManage => window.focus(&dlg.totp_input.focus_handle(cx)),
         }
+    }
+
+    fn spawn_cloud_sso_login(&mut self, use_saml: bool, cx: &mut Context<Self>) -> Result<()> {
+        let Some(dlg) = &self.cloud_dialog else {
+            return Ok(());
+        };
+        let team_id = dlg.team_input.read(cx).text().trim().to_owned();
+        let dir = data_dir()?;
+        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+        let db_path = default_db_path();
+        let url_display = base.as_str().trim_end_matches('/').to_owned();
+        let redirect_uri = env_sso_redirect_uri();
+        self.spawn_cloud_op(cx, move || {
+            let open_browser = |auth_url: &str| -> Result<()> {
+                if !xcast_core::cloud_sync::write_test_auth_url_if_configured(auth_url)? {
+                    xcast_launcher::platform_ops::open_web_url(auth_url)?;
+                }
+                Ok(())
+            };
+            if use_saml {
+                xcast_core::cloud_sync::login_with_saml_loopback(
+                    &dir,
+                    &base,
+                    &team_id,
+                    redirect_uri.as_deref(),
+                    open_browser,
+                )?;
+            } else {
+                xcast_core::cloud_sync::login_with_oidc_loopback(
+                    &dir,
+                    &base,
+                    &team_id,
+                    redirect_uri.as_deref(),
+                    open_browser,
+                )?;
+            }
+            let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
+            let store = Store::open(&db_path)?;
+            let st = xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
+            Ok(CloudOpOutcome::Status {
+                message: i18n::text("Signed in via SSO successfully"),
+                url: url_display,
+                signed_in: true,
+                key_id: st.key_id,
+                key_verified: Some(st.key_verified),
+            })
+        })
     }
 
     fn spawn_cloud_op(
@@ -1202,7 +1253,7 @@ impl Launcher {
         });
         let team_input = cx.new(|cx| {
             let mut input = TextInput::new(cx);
-            input.set_placeholder("Team UUID (for OIDC SSO)", cx);
+            input.set_placeholder("Team UUID (for OIDC / SAML SSO)", cx);
             input
         });
         let recovery_input = cx.new(|cx| {
@@ -4764,45 +4815,10 @@ impl Launcher {
                     })?;
                 }
                 Action::CloudSubmitOidcLogin => {
-                    let Some(dlg) = &self.cloud_dialog else {
-                        return Ok(());
-                    };
-                    let team_id = dlg.team_input.read(cx).text().trim().to_owned();
-                    let dir = data_dir()?;
-                    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
-                    let db_path = default_db_path();
-                    let url_display = base.as_str().trim_end_matches('/').to_owned();
-                    let redirect_uri = std::env::var("XCAST_SSO_REDIRECT_URI")
-                        .ok()
-                        .map(|s| s.trim().to_owned())
-                        .filter(|s| !s.is_empty());
-                    self.spawn_cloud_op(cx, move || {
-                        xcast_core::cloud_sync::login_with_oidc_loopback(
-                            &dir,
-                            &base,
-                            &team_id,
-                            redirect_uri.as_deref(),
-                            |auth_url| {
-                                if !xcast_core::cloud_sync::write_test_auth_url_if_configured(
-                                    auth_url,
-                                )? {
-                                    xcast_launcher::platform_ops::open_web_url(auth_url)?;
-                                }
-                                Ok(())
-                            },
-                        )?;
-                        let token = xcast_core::cloud_sync::load_session_token(&dir, &base)?;
-                        let store = Store::open(&db_path)?;
-                        let st =
-                            xcast_core::cloud_sync::encryption_status(&dir, &store, &base, &token)?;
-                        Ok(CloudOpOutcome::Status {
-                            message: i18n::text("Signed in via SSO successfully"),
-                            url: url_display,
-                            signed_in: true,
-                            key_id: st.key_id,
-                            key_verified: Some(st.key_verified),
-                        })
-                    })?;
+                    self.spawn_cloud_sso_login(false, cx)?;
+                }
+                Action::CloudSubmitSamlLogin => {
+                    self.spawn_cloud_sso_login(true, cx)?;
                 }
                 Action::CloudLogout => {
                     let dir = data_dir()?;
@@ -5644,6 +5660,7 @@ impl Launcher {
                     CloudDialogMode::Url => Some(Action::CloudSaveUrl),
                     CloudDialogMode::PasswordLogin => Some(Action::CloudSubmitPasswordLogin),
                     CloudDialogMode::OidcSso => Some(Action::CloudSubmitOidcLogin),
+                    CloudDialogMode::SamlSso => Some(Action::CloudSubmitSamlLogin),
                     CloudDialogMode::ImportKey => Some(Action::CloudImportKey),
                     CloudDialogMode::Overview
                     | CloudDialogMode::ConfirmWipe
@@ -6005,6 +6022,7 @@ impl Render for Launcher {
                         .when(!dlg.signed_in, |d| {
                             d.child(self.button("Sign In (Password)", Action::CloudSetMode(CloudDialogMode::PasswordLogin), cx))
                                 .child(self.button("Sign In (OIDC SSO)", Action::CloudSetMode(CloudDialogMode::OidcSso), cx))
+                                .child(self.button("Sign In (SAML SSO)", Action::CloudSetMode(CloudDialogMode::SamlSso), cx))
                         })
                         .when(dlg.signed_in, |d| {
                             d.child(self.button("Sync Now", Action::SyncNow, cx))
@@ -6073,6 +6091,18 @@ impl Render for Launcher {
                                 .flex()
                                 .gap_2()
                                 .child(self.button("Continue in Browser (SSO)", Action::CloudSubmitOidcLogin, cx))
+                                .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
+                                .child(self.button("Close", Action::Cancel, cx)),
+                        );
+                }
+                CloudDialogMode::SamlSso => {
+                    panel = panel
+                        .child(dlg.team_input.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button("Continue in Browser (SAML SSO)", Action::CloudSubmitSamlLogin, cx))
                                 .child(self.button("Back", Action::CloudSetMode(CloudDialogMode::Overview), cx))
                                 .child(self.button("Close", Action::Cancel, cx)),
                         );
@@ -7612,6 +7642,45 @@ fn run_cloud_cli(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn env_sso_redirect_uri() -> Option<String> {
+    std::env::var("XCAST_SSO_REDIRECT_URI")
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+}
+
+fn run_sso_login_cli(team_id: &str, use_saml: bool) -> Result<()> {
+    let dir = data_dir()?;
+    let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
+    let redirect_uri = env_sso_redirect_uri();
+    let open_browser = |auth_url: &str| -> Result<()> {
+        if !xcast_core::cloud_sync::write_test_auth_url_if_configured(auth_url)? {
+            xcast_launcher::platform_ops::open_web_url(auth_url)?;
+        }
+        Ok(())
+    };
+    if use_saml {
+        xcast_core::cloud_sync::login_with_saml_loopback(
+            &dir,
+            &base,
+            team_id,
+            redirect_uri.as_deref(),
+            open_browser,
+        )?;
+        println!("Logged in via SAML SSO successfully");
+    } else {
+        xcast_core::cloud_sync::login_with_oidc_loopback(
+            &dir,
+            &base,
+            team_id,
+            redirect_uri.as_deref(),
+            open_browser,
+        )?;
+        println!("Logged in via SSO successfully");
+    }
+    Ok(())
+}
+
 fn main() -> Result<()> {
     i18n::initialize();
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -7689,26 +7758,11 @@ fn main() -> Result<()> {
     }
     if args.first().is_some_and(|arg| arg == "sso-login") {
         anyhow::ensure!(args.len() == 2, "Usage: xcast-launcher sso-login TEAM_UUID");
-        let dir = data_dir()?;
-        let base = xcast_core::cloud_sync::resolve_sync_url(&dir)?;
-        let redirect_uri = std::env::var("XCAST_SSO_REDIRECT_URI")
-            .ok()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty());
-        xcast_core::cloud_sync::login_with_oidc_loopback(
-            &dir,
-            &base,
-            &args[1],
-            redirect_uri.as_deref(),
-            |auth_url| {
-                if !xcast_core::cloud_sync::write_test_auth_url_if_configured(auth_url)? {
-                    xcast_launcher::platform_ops::open_web_url(auth_url)?;
-                }
-                Ok(())
-            },
-        )?;
-        println!("Logged in via SSO successfully");
-        return Ok(());
+        return run_sso_login_cli(&args[1], false);
+    }
+    if args.first().is_some_and(|arg| arg == "saml-login") {
+        anyhow::ensure!(args.len() == 2, "Usage: xcast-launcher saml-login TEAM_UUID");
+        return run_sso_login_cli(&args[1], true);
     }
     if args.first().is_some_and(|arg| arg == "logout") {
         anyhow::ensure!(args.len() == 1, "Usage: xcast-launcher logout");
@@ -9249,11 +9303,12 @@ mod ai_cli_tests {
             CloudDialogMode::Url,
             CloudDialogMode::PasswordLogin,
             CloudDialogMode::OidcSso,
+            CloudDialogMode::SamlSso,
             CloudDialogMode::ImportKey,
             CloudDialogMode::ConfirmWipe,
             CloudDialogMode::TotpManage,
         ];
-        assert_eq!(modes.len(), 7);
+        assert_eq!(modes.len(), 8);
         assert!(actions::sync_categories_actions(false)
             .iter()
             .any(|item| item.action == PanelAction::SyncCloudAccount));

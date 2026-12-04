@@ -608,6 +608,76 @@ pub fn write_test_auth_url_if_configured(auth_url: &str) -> Result<bool> {
     Ok(true)
 }
 
+fn validate_sso_start_state_and_url(
+    expected_state: &str,
+    auth_url_str: &str,
+    label: &str,
+) -> Result<Url> {
+    ensure!(
+        (16..=256).contains(&expected_state.len())
+            && expected_state
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
+        "invalid {label} state"
+    );
+    let auth_url =
+        Url::parse(auth_url_str).with_context(|| format!("invalid {label} authorization URL"))?;
+    let auth_local = auth_url
+        .host_str()
+        .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
+    ensure!(
+        (auth_url.scheme() == "https" || (auth_url.scheme() == "http" && auth_local))
+            && auth_url.username().is_empty()
+            && auth_url.password().is_none()
+            && auth_url.fragment().is_none(),
+        "invalid {label} authorization endpoint URL"
+    );
+    Ok(auth_url)
+}
+
+fn bind_verified_loopback_listener(redirect_url: &Url, label: &str) -> Result<TcpListener> {
+    let port = redirect_url
+        .port()
+        .with_context(|| format!("{label} redirect_uri missing port"))?;
+    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).with_context(|| {
+        format!("{label} callback port unavailable; close conflicting service or retry")
+    })?;
+    ensure!(
+        redirect_url.as_str() == format!("http://{}/callback", listener.local_addr()?),
+        "{label} callback listener redirect mismatch"
+    );
+    Ok(listener)
+}
+
+fn exchange_sso_code_and_finalize(
+    data_dir: &Path,
+    base: &Url,
+    team_uuid: &str,
+    tail: &[&str],
+    code: &str,
+    expected_state: &str,
+    label: &str,
+) -> Result<()> {
+    let mut path = Vec::with_capacity(3 + tail.len());
+    path.extend_from_slice(&["v1", "sso", team_uuid]);
+    path.extend_from_slice(tail);
+    let callback_resp: Value = http_client(30)?
+        .post(endpoint(base, &path)?)
+        .json(&json!({
+            "code": code,
+            "state": expected_state,
+            "device_name": default_sso_device_name(),
+        }))
+        .send()?
+        .error_for_status()
+        .with_context(|| format!("{label} SSO callback rejected"))?
+        .json()?;
+    let issued = callback_resp["token"]
+        .as_str()
+        .with_context(|| format!("{label} callback response has no token"))?;
+    finalize_login_token(data_dir, base, issued)
+}
+
 pub fn login_with_oidc_loopback(
     data_dir: &Path,
     base: &Url,
@@ -635,25 +705,7 @@ pub fn login_with_oidc_loopback(
     let expected_state = start_resp["state"]
         .as_str()
         .context("OIDC start response missing state")?;
-    ensure!(
-        (16..=256).contains(&expected_state.len())
-            && expected_state
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
-        "invalid OIDC state"
-    );
-
-    let auth_url = Url::parse(auth_url_str).context("invalid OIDC authorization URL")?;
-    let auth_local = auth_url
-        .host_str()
-        .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
-    ensure!(
-        (auth_url.scheme() == "https" || (auth_url.scheme() == "http" && auth_local))
-            && auth_url.username().is_empty()
-            && auth_url.password().is_none()
-            && auth_url.fragment().is_none(),
-        "invalid OIDC authorization endpoint URL"
-    );
+    let auth_url = validate_sso_start_state_and_url(expected_state, auth_url_str, "OIDC")?;
     ensure!(
         one_query_param(&auth_url, "state")?.as_deref() == Some(expected_state),
         "OIDC state mismatch"
@@ -678,31 +730,80 @@ pub fn login_with_oidc_loopback(
     let redirect_str = one_query_param(&auth_url, "redirect_uri")?
         .context("OIDC redirect_uri missing")?;
     let redirect_url = validate_loopback_redirect_url(&redirect_str)?;
-    let port = redirect_url.port().context("OIDC redirect_uri missing port")?;
-    let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
-        .context("OIDC callback port unavailable; close conflicting service or retry")?;
+    let listener = bind_verified_loopback_listener(&redirect_url, "OIDC")?;
+
+    open_browser(auth_url.as_str())?;
+    let code = accept_loopback_oidc_code(&listener, expected_state)?;
+    exchange_sso_code_and_finalize(
+        data_dir,
+        base,
+        &team_uuid,
+        &["oidc", "callback"],
+        &code,
+        expected_state,
+        "OIDC",
+    )
+}
+
+pub fn login_with_saml_loopback(
+    data_dir: &Path,
+    base: &Url,
+    team_id: &str,
+    redirect_uri: Option<&str>,
+    open_browser: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    let team_uuid = Uuid::parse_str(team_id.trim())
+        .context("Team ID must be a valid UUID")?
+        .to_string();
+    let (listener, redirect_url) = match redirect_uri.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => {
+            let url = validate_loopback_redirect_url(raw)?;
+            let listener = bind_verified_loopback_listener(&url, "SAML")?;
+            (listener, url)
+        }
+        None => {
+            let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                .context("failed to bind SAML loopback callback listener")?;
+            let url = Url::parse(&format!("http://{}/callback", listener.local_addr()?))?;
+            (listener, url)
+        }
+    };
+    let start_resp: Value = http_client(30)?
+        .post(endpoint(base, &["v1", "sso", &team_uuid, "saml", "start"])?)
+        .json(&json!({ "redirect_uri": redirect_url.as_str() }))
+        .send()?
+        .error_for_status()
+        .context("failed to initiate SAML SSO login")?
+        .json()?;
+    let auth_url_str = start_resp["authorization_url"]
+        .as_str()
+        .context("SAML start response missing authorization_url")?;
+    let expected_state = start_resp["state"]
+        .as_str()
+        .context("SAML start response missing state")?;
+    let auth_url = validate_sso_start_state_and_url(expected_state, auth_url_str, "SAML")?;
     ensure!(
-        redirect_url.as_str() == format!("http://{}/callback", listener.local_addr()?),
-        "OIDC callback listener redirect mismatch"
+        one_query_param(&auth_url, "RelayState")?.as_deref() == Some(expected_state),
+        "SAML RelayState mismatch"
+    );
+    ensure!(
+        one_query_param(&auth_url, "SAMLRequest")?
+            .as_deref()
+            .is_some_and(|s| !s.is_empty()),
+        "SAML SAMLRequest missing"
     );
 
     open_browser(auth_url.as_str())?;
     let code = accept_loopback_oidc_code(&listener, expected_state)?;
-    let callback_resp: Value = http_client(30)?
-        .post(endpoint(base, &["v1", "sso", &team_uuid, "oidc", "callback"])?)
-        .json(&json!({
-            "code": code,
-            "state": expected_state,
-            "device_name": default_sso_device_name(),
-        }))
-        .send()?
-        .error_for_status()
-        .context("OIDC SSO callback rejected")?
-        .json()?;
-    let issued = callback_resp["token"]
-        .as_str()
-        .context("OIDC callback response has no token")?;
-    finalize_login_token(data_dir, base, issued)
+    exchange_sso_code_and_finalize(
+        data_dir,
+        base,
+        &team_uuid,
+        &["saml", "exchange"],
+        &code,
+        expected_state,
+        "SAML",
+    )
 }
 
 pub fn logout(data_dir: &Path, store: &Store, base: Option<&Url>) -> Result<()> {
@@ -2508,5 +2609,132 @@ mod tests {
         assert_eq!(logs.len(), 1);
         assert_eq!(logs[0].action, "sso.login");
         handle.join().unwrap();
+    }
+
+    #[test]
+    fn saml_loopback_login_validates_params_and_stores_or_revokes_on_403() {
+        let team_id = "22222222-3333-4444-8555-666666666666";
+        let state = Arc::new(Mutex::new((200u16, false)));
+        let st_srv = state.clone();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let server = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { break };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut first = String::new();
+                if reader.read_line(&mut first).unwrap_or(0) == 0 {
+                    continue;
+                }
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    if line == "\r\n" || line.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut req_body = vec![0; length];
+                if length > 0 {
+                    reader.read_exact(&mut req_body).unwrap();
+                }
+                let parts: Vec<&str> = first.split_whitespace().collect();
+                if parts.len() < 2 {
+                    continue;
+                }
+                if parts[1] == "/__shutdown" {
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                    break;
+                }
+                let mut st = st_srv.lock().unwrap();
+                let send_json = |s: &mut std::net::TcpStream, code: u16, val: Value| {
+                    let raw = val.to_string();
+                    write!(
+                        s,
+                        "HTTP/1.1 {code} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{raw}",
+                        raw.len()
+                    )
+                    .unwrap();
+                };
+                match (parts[0], parts[1]) {
+                    ("POST", p) if p.ends_with("/saml/start") => {
+                        let body: Value = serde_json::from_slice(&req_body).unwrap();
+                        let redir = body["redirect_uri"].as_str().unwrap();
+                        assert!(redir.starts_with("http://127.0.0.1:") && redir.ends_with("/callback"));
+                        let mut auth = Url::parse("https://idp.example/saml").unwrap();
+                        auth.query_pairs_mut().extend_pairs([
+                            ("SAMLRequest", "fZJNT8MwDIbv"),
+                            ("RelayState", "samlstate1234567890"),
+                            ("redirect_uri", redir),
+                        ]);
+                        send_json(
+                            &mut stream,
+                            200,
+                            json!({"authorization_url": auth.to_string(), "state": "samlstate1234567890"}),
+                        );
+                    }
+                    ("POST", p) if p.ends_with("/saml/exchange") => {
+                        let body: Value = serde_json::from_slice(&req_body).unwrap();
+                        assert_eq!(body["code"], "saml-code-1");
+                        assert_eq!(body["state"], "samlstate1234567890");
+                        send_json(&mut stream, 200, json!({"token": "tok-saml-1"}));
+                    }
+                    ("GET", "/v1/enterprise/policy") => {
+                        let code = st.0;
+                        let body = if code == 200 {
+                            json!({"managed": true, "policy": {"schema_version": 1, "org_id": "acme-saml"}})
+                        } else {
+                            json!({"error": "IP blocked"})
+                        };
+                        send_json(&mut stream, code, body);
+                    }
+                    ("DELETE", "/v1/tokens/current") => {
+                        st.1 = true;
+                        write!(stream, "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                    }
+                    other => panic!("unexpected SAML mock request: {other:?}"),
+                }
+            }
+        });
+
+        let dir_ok = tempfile::tempdir().unwrap();
+        login_with_saml_loopback(dir_ok.path(), &base, team_id, None, |auth| {
+            let parsed = Url::parse(auth).unwrap();
+            let redir = one_query_param(&parsed, "redirect_uri").unwrap().unwrap();
+            let relay = one_query_param(&parsed, "RelayState").unwrap().unwrap();
+            std::thread::spawn(move || {
+                let _ = reqwest::blocking::Client::new()
+                    .get(format!("{redir}?state={relay}&code=saml-code-1"))
+                    .send();
+            });
+            Ok(())
+        })
+        .unwrap();
+        assert!(has_saved_session(dir_ok.path(), Some(&base)));
+
+        state.lock().unwrap().0 = 403;
+        let dir_fail = tempfile::tempdir().unwrap();
+        assert!(login_with_saml_loopback(dir_fail.path(), &base, team_id, None, |auth| {
+            let parsed = Url::parse(auth).unwrap();
+            let redir = one_query_param(&parsed, "redirect_uri").unwrap().unwrap();
+            let relay = one_query_param(&parsed, "RelayState").unwrap().unwrap();
+            std::thread::spawn(move || {
+                let _ = reqwest::blocking::Client::new()
+                    .get(format!("{redir}?state={relay}&code=saml-code-1"))
+                    .send();
+            });
+            Ok(())
+        })
+        .is_err());
+        assert!(state.lock().unwrap().1);
+        assert!(!has_saved_session(dir_fail.path(), Some(&base)));
+
+        let _ = reqwest::blocking::Client::new()
+            .get(format!("{base}__shutdown"))
+            .send();
+        server.join().unwrap();
     }
 }

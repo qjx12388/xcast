@@ -558,6 +558,9 @@ async fn main() -> Result<()> {
             get(enterprise::get_sso).put(enterprise::configure_sso),
         )
         .route("/v1/sso/{team}/acs", post(enterprise::sso_acs))
+        .route("/v1/sso/{team}/saml/metadata", get(enterprise::saml_metadata))
+        .route("/v1/sso/{team}/saml/start", post(enterprise::saml_start))
+        .route("/v1/sso/{team}/saml/exchange", post(enterprise::saml_exchange))
         .merge(oidc::routes())
         .route(
             "/v1/teams/{team}/domains",

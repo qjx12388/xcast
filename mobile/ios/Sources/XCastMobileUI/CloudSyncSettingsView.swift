@@ -97,30 +97,46 @@ public final class CloudSyncSettingsViewModel: ObservableObject {
         }
     }
 
-    public func signInWithOIDC() async {
+    private func signInWithWebSSO(
+        successMessage: String,
+        start: (String) async throws -> MobileOIDCStartResult,
+        complete: (String, URL, String) async throws -> Void
+    ) async {
         #if canImport(AuthenticationServices) && os(iOS)
         busy = true
         defer { busy = false }
         do {
             _ = try await client.setServerURL(serverURLInput)
-            let start = try await client.startOIDCLogin(teamID: teamIDInput, redirectURI: "xcast://oauth")
+            let started = try await start(teamIDInput)
             let callbackURL = try await WebAuthCoordinator.authenticate(
-                url: start.authorizationURL,
+                url: started.authorizationURL,
                 callbackScheme: "xcast"
             )
-            try await client.completeOIDCLogin(
-                teamID: teamIDInput,
-                callbackURL: callbackURL,
-                expectedState: start.state
-            )
-            statusText = "Signed in via SSO successfully."
+            try await complete(teamIDInput, callbackURL, started.state)
+            statusText = successMessage
             await refresh()
         } catch {
             statusText = error.localizedDescription
         }
         #else
-        statusText = "Interactive OIDC browser login requires iOS."
+        statusText = "Interactive SSO browser login requires iOS."
         #endif
+    }
+
+    public func signInWithOIDC() async {
+        await signInWithWebSSO(
+            successMessage: "Signed in via SSO successfully.",
+            start: { try await client.startOIDCLogin(teamID: $0, redirectURI: "xcast://oauth") },
+            complete: { try await client.completeOIDCLogin(teamID: $0, callbackURL: $1, expectedState: $2) }
+        )
+    }
+
+    public func signInWithSAML() async {
+        await signInWithWebSSO(
+            successMessage: "Signed in via SAML SSO successfully.",
+            start: { try await client.startSAMLLogin(teamID: $0, redirectURI: "xcast://oauth") },
+            complete: { try await client.completeSAMLLogin(teamID: $0, callbackURL: $1, expectedState: $2) }
+        )
     }
 
     public func logout() async {
@@ -315,6 +331,11 @@ public struct CloudSyncSettingsView: View {
                             #endif
                         Button("Sign in with SSO (OIDC)") {
                             Task { await viewModel.signInWithOIDC() }
+                        }
+                        .disabled(viewModel.busy)
+
+                        Button("Sign in with SSO (SAML)") {
+                            Task { await viewModel.signInWithSAML() }
                         }
                         .disabled(viewModel.busy)
                     }

@@ -312,26 +312,70 @@ fn write_private_auth_url(path: &Path, url: &str) -> Result<()> {
     Ok(())
 }
 
+fn open_sso_browser_or_test_file(url: &Url) -> Result<()> {
+    if std::env::var("XCAST_OAUTH_TEST_NO_BROWSER").as_deref() == Ok("1") {
+        if let Some(path) = std::env::var_os("XCAST_SSO_AUTH_URL_FILE").filter(|v| !v.is_empty())
+        {
+            write_private_auth_url(Path::new(&path), url.as_str())?;
+        }
+    } else {
+        Command::new("/usr/bin/open")
+            .arg(url.as_str())
+            .spawn()
+            .context("open OAuth provider")?;
+    }
+    Ok(())
+}
+
+fn finish_sso_callback_with(
+    url: &Url,
+    redirect_uri: &str,
+    expected_state: &str,
+    reserved: Option<TcpListener>,
+    cancelled: &AtomicBool,
+    label: &str,
+    open_url: impl FnOnce(&Url) -> Result<()>,
+) -> Result<String> {
+    let redirect = redirect(redirect_uri)?;
+    let registration = Registration::new(expected_state, redirect.clone())?;
+    let listener = if redirect.scheme() == "http" {
+        let listener = match reserved {
+            Some(listener) => listener,
+            None => {
+                let port = redirect.port().context("OAuth callback port required")?;
+                TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).context(
+                    "OAuth callback port unavailable; close the conflicting service or configure another registered redirect",
+                )?
+            }
+        };
+        anyhow::ensure!(
+            redirect.as_str() == format!("http://{}/callback", listener.local_addr()?),
+            "OAuth listener redirect mismatch"
+        );
+        Some(listener)
+    } else {
+        anyhow::ensure!(reserved.is_none(), "Unexpected SSO callback reservation");
+        None
+    };
+    open_url(url)?;
+    let result = wait_for_callback(registration, listener, cancelled)?;
+    result["authorizationCode"]
+        .as_str()
+        .map(str::to_owned)
+        .with_context(|| format!("{label} callback missing authorization code"))
+}
+
 pub fn authorize_server_oidc(
     authorization_url: &str,
     expected_state: &str,
     cancelled: &AtomicBool,
 ) -> Result<String> {
-    authorize_server_oidc_with(authorization_url, expected_state, cancelled, |url| {
-        if std::env::var("XCAST_OAUTH_TEST_NO_BROWSER").as_deref() == Ok("1") {
-            if let Some(path) =
-                std::env::var_os("XCAST_SSO_AUTH_URL_FILE").filter(|v| !v.is_empty())
-            {
-                write_private_auth_url(Path::new(&path), url.as_str())?;
-            }
-        } else {
-            Command::new("/usr/bin/open")
-                .arg(url.as_str())
-                .spawn()
-                .context("open OAuth provider")?;
-        }
-        Ok(())
-    })
+    authorize_server_oidc_with(
+        authorization_url,
+        expected_state,
+        cancelled,
+        open_sso_browser_or_test_file,
+    )
 }
 
 fn authorize_server_oidc_with(
@@ -363,26 +407,63 @@ fn authorize_server_oidc_with(
         "invalid OIDC PKCE challenge"
     );
     let redirect_uri = one(&url, "redirect_uri")?.context("OIDC redirect_uri required")?;
-    let redirect = redirect(&redirect_uri)?;
-    let registration = Registration::new(expected_state, redirect.clone())?;
-    let listener = if redirect.scheme() == "http" {
-        let port = redirect.port().context("OAuth callback port required")?;
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))
-            .context("OAuth callback port unavailable; close the conflicting service or configure another registered redirect")?;
-        anyhow::ensure!(
-            redirect.as_str() == format!("http://{}/callback", listener.local_addr()?),
-            "OAuth listener redirect mismatch"
-        );
-        Some(listener)
-    } else {
-        None
-    };
-    open_url(&url)?;
-    let result = wait_for_callback(registration, listener, cancelled)?;
-    result["authorizationCode"]
-        .as_str()
-        .map(str::to_owned)
-        .context("OIDC callback missing authorization code")
+    finish_sso_callback_with(
+        &url,
+        &redirect_uri,
+        expected_state,
+        None,
+        cancelled,
+        "OIDC",
+        open_url,
+    )
+}
+
+pub fn authorize_server_saml(
+    authorization_url: &str,
+    redirect_uri: &str,
+    expected_state: &str,
+    reserved: Option<TcpListener>,
+    cancelled: &AtomicBool,
+) -> Result<String> {
+    authorize_server_saml_with(
+        authorization_url,
+        redirect_uri,
+        expected_state,
+        reserved,
+        cancelled,
+        open_sso_browser_or_test_file,
+    )
+}
+
+fn authorize_server_saml_with(
+    authorization_url: &str,
+    redirect_uri: &str,
+    expected_state: &str,
+    reserved: Option<TcpListener>,
+    cancelled: &AtomicBool,
+    open_url: impl FnOnce(&Url) -> Result<()>,
+) -> Result<String> {
+    let url = endpoint(authorization_url)?;
+    validate_state(expected_state)?;
+    anyhow::ensure!(
+        one(&url, "RelayState")?.as_deref() == Some(expected_state),
+        "SAML RelayState mismatch"
+    );
+    anyhow::ensure!(
+        one(&url, "SAMLRequest")?
+            .as_deref()
+            .is_some_and(|s| !s.is_empty()),
+        "SAML SAMLRequest required"
+    );
+    finish_sso_callback_with(
+        &url,
+        redirect_uri,
+        expected_state,
+        reserved,
+        cancelled,
+        "SAML",
+        open_url,
+    )
 }
 
 fn wait_for_callback(
@@ -854,6 +935,56 @@ mod tests {
             },
         )?;
         assert_eq!(delivered, "oidc-auth-code-123");
+        Ok(())
+    }
+
+    #[test]
+    fn server_saml_loopback_validates_params_and_delivers_code() -> Result<()> {
+        let expected_state = state();
+        let probe = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
+        let port = probe.local_addr()?.port();
+        drop(probe);
+        let callback_uri = format!("http://127.0.0.1:{port}/callback");
+        let mut auth_url = Url::parse("https://idp.example/saml")?;
+        auth_url
+            .query_pairs_mut()
+            .append_pair("SAMLRequest", "fZJNT8MwDIbv")
+            .append_pair("RelayState", expected_state.as_str());
+
+        assert!(authorize_server_saml_with(
+            auth_url.as_str(),
+            &callback_uri,
+            &state(),
+            None,
+            &AtomicBool::new(false),
+            |_| panic!("must not open browser on RelayState mismatch"),
+        )
+        .is_err());
+
+        let expected_url = auth_url.to_string();
+        let state_for_req = expected_state.clone();
+        let delivered = authorize_server_saml_with(
+            &expected_url,
+            &callback_uri,
+            &expected_state,
+            None,
+            &AtomicBool::new(false),
+            |opened| {
+                assert_eq!(opened.as_str(), expected_url);
+                thread::spawn(move || {
+                    let client = reqwest::blocking::Client::new();
+                    let matched = client
+                        .get(format!(
+                            "http://127.0.0.1:{port}/callback?state={state_for_req}&code=saml-code-123"
+                        ))
+                        .send()
+                        .unwrap();
+                    assert_eq!(matched.status().as_u16(), 200);
+                });
+                Ok(())
+            },
+        )?;
+        assert_eq!(delivered, "saml-code-123");
         Ok(())
     }
 }

@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVER = ROOT / "target/debug/xcast-server"
@@ -187,9 +188,9 @@ def assert_post_rotation_sessions(sessions: list[dict]) -> None:
 
 def check_sql_migrations() -> int:
     files = sorted(MIGRATIONS_DIR.glob("*.sql"))
-    expected_prefixes = [f"{i:03d}_" for i in range(1, 15)]
+    expected_prefixes = [f"{i:03d}_" for i in range(1, 16)]
     names = [f.name for f in files]
-    assert len(files) >= 14, f"expected >= 14 migrations, found {names}"
+    assert len(files) >= 15, f"expected >= 15 migrations, found {names}"
     for prefix in expected_prefixes:
         assert any(n.startswith(prefix) for n in names), f"missing migration {prefix}*"
 
@@ -250,6 +251,8 @@ def check_sql_migrations() -> int:
         "scim_enterprise",
     ):
         assert required_token in m14, f"missing SAML/SCIM ext token {required_token!r} in 014 migration"
+    m15 = (MIGRATIONS_DIR / "015_enterprise_saml_states.sql").read_text("utf-8")
+    assert "sso_saml_states" in m15, "missing sso_saml_states in 015 migration"
     return len(files)
 
 
@@ -609,6 +612,7 @@ def sign_saml_xml_rsa256(
     acs_url: str,
     not_before_unix: int,
     not_on_or_after_unix: int,
+    in_response_to: str | None = None,
 ) -> tuple[str, str]:
     """Build and RSA-SHA256 sign a SAML 2.0 XML Response matching exc-c14n."""
     nb = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(not_before_unix))
@@ -620,10 +624,11 @@ def sign_saml_xml_rsa256(
     cert_b64 = "".join(
         line.strip() for line in cert_pem_str.splitlines() if not line.startswith("-----")
     )
+    irt_attr = f' InResponseTo="{html.escape(in_response_to)}"' if in_response_to else ""
     subject_cond = (
         f'<saml:Subject><saml:NameID>{html.escape(email)}</saml:NameID>'
         f'<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">'
-        f'<saml:SubjectConfirmationData NotOnOrAfter="{na}" Recipient="{html.escape(acs_url)}"></saml:SubjectConfirmationData>'
+        f'<saml:SubjectConfirmationData{irt_attr} NotOnOrAfter="{na}" Recipient="{html.escape(acs_url)}"></saml:SubjectConfirmationData>'
         f"</saml:SubjectConfirmation></saml:Subject>"
         f'<saml:Conditions NotBefore="{nb}" NotOnOrAfter="{na}">'
         f"<saml:AudienceRestriction><saml:Audience>{html.escape(sp_entity)}</saml:Audience></saml:AudienceRestriction>"
@@ -663,12 +668,36 @@ def sign_saml_xml_rsa256(
     )
     raw_xml = (
         f'<samlp:Response xmlns:samlp="{ns_samlp}" Destination="{html.escape(acs_url)}" '
-        f'ID="_resp_{html.escape(assertion_id)}" IssueInstant="{nb}" Version="2.0">'
+        f'ID="_resp_{html.escape(assertion_id)}"{irt_attr} IssueInstant="{nb}" Version="2.0">'
         f'<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>'
         f"{open_tag}{issuer_el}{sig_el}{subject_cond}</saml:Assertion>"
         f"</samlp:Response>"
     )
     return base64.b64encode(raw_xml.encode("utf-8")).decode("ascii"), raw_xml
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
+
+
+def http_post_no_redirect(base_url: str, path: str, body: bytes, content_type: str, expected: int):
+    req = urllib.request.Request(
+        f"{base_url}{path}",
+        data=body,
+        headers={"Content-Type": content_type},
+        method="POST",
+    )
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=10) as resp:
+            status, hdrs, raw = resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
+    except urllib.error.HTTPError as err:
+        status, hdrs, raw = err.code, {k.lower(): v for k, v in err.headers.items()}, err.read()
+    assert status == expected, f"POST {path}: expected {expected}, got {status}: {raw!r}"
+    return status, hdrs, raw
 
 
 def self_test() -> None:
@@ -1232,6 +1261,92 @@ def run_live(database_url_arg: str | None) -> None:
             "POST",
             f"/v1/sso/{team_id}/acs",
             {"saml_response": tampered_saml_b64},
+            expected=401,
+        )
+
+        # SP-initiated SAML 2.0 metadata + AuthnRequest redirect + InResponseTo check + 303 redirect + one-time exchange
+        _, saml_meta, meta_hdrs = http_req_full(base_url, "GET", f"/v1/sso/{team_id}/saml/metadata", expected=200)
+        assert "application/samlmetadata+xml" in meta_hdrs.get("content-type", ""), meta_hdrs
+        assert "<md:EntityDescriptor" in saml_meta and saml_sp_entity in saml_meta and saml_acs_url in saml_meta and "HTTP-POST" in saml_meta, saml_meta
+        sp_redirect = "http://127.0.0.1:18443/callback"
+        _, sp_start, start_hdrs = http_req_full(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/saml/start",
+            {"redirect_uri": sp_redirect},
+            expected=200,
+        )
+        assert start_hdrs.get("cache-control") == "no-store", start_hdrs
+        sp_auth_parsed = urllib.parse.urlparse(sp_start["authorization_url"])
+        sp_params = urllib.parse.parse_qs(sp_auth_parsed.query)
+        assert sp_params.get("RelayState") == [sp_start["state"]], sp_params
+        authn_xml = zlib.decompress(base64.b64decode(sp_params["SAMLRequest"][0]), -zlib.MAX_WBITS).decode("utf-8")
+        assert f'ID="{sp_start["request_id"]}"' in authn_xml, authn_xml
+        assert f'AssertionConsumerServiceURL="{saml_acs_url}"' in authn_xml and saml_sp_entity in authn_xml, authn_xml
+
+        wrong_irt_b64, _ = sign_saml_xml_rsa256(
+            find_openssl_ed25519(),
+            saml_key_pem,
+            saml_cert_pem,
+            issuer="https://idp.corp.example/saml",
+            email="sp-saml-user@corp.example",
+            assertion_id="_saml_sp_wrong_irt",
+            sp_entity=saml_sp_entity,
+            acs_url=saml_acs_url,
+            not_before_unix=now - 30,
+            not_on_or_after_unix=now + 180,
+            in_response_to="_wrong_req_id",
+        )
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/acs",
+            urllib.parse.urlencode({"SAMLResponse": wrong_irt_b64, "RelayState": sp_start["state"]}).encode("utf-8"),
+            extra_headers={"Content-Type": "application/x-www-form-urlencoded"},
+            expected=401,
+        )
+
+        sp_saml_b64, _ = sign_saml_xml_rsa256(
+            find_openssl_ed25519(),
+            saml_key_pem,
+            saml_cert_pem,
+            issuer="https://idp.corp.example/saml",
+            email="sp-saml-user@corp.example",
+            assertion_id="_saml_sp_live_1",
+            sp_entity=saml_sp_entity,
+            acs_url=saml_acs_url,
+            not_before_unix=now - 30,
+            not_on_or_after_unix=now + 180,
+            in_response_to=sp_start["request_id"],
+        )
+        sp_form = urllib.parse.urlencode({"SAMLResponse": sp_saml_b64, "RelayState": sp_start["state"]}).encode("utf-8")
+        _, acs_hdrs, _ = http_post_no_redirect(
+            base_url,
+            f"/v1/sso/{team_id}/acs",
+            sp_form,
+            "application/x-www-form-urlencoded",
+            303,
+        )
+        assert acs_hdrs.get("cache-control") == "no-store", acs_hdrs
+        loc = acs_hdrs.get("location", "")
+        assert loc.startswith(f"{sp_redirect}?"), loc
+        loc_q = urllib.parse.parse_qs(urllib.parse.urlparse(loc).query)
+        assert loc_q.get("state") == [sp_start["state"]], loc_q
+        ex_code = loc_q["code"][0]
+        _, sp_tok_resp = http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/saml/exchange",
+            {"code": ex_code, "state": sp_start["state"], "device_name": "SAML SP Live"},
+            expected=200,
+        )
+        _, sp_acct = http_req(base_url, "GET", "/v1/account", token=sp_tok_resp["token"], expected=200)
+        assert sp_acct["email"] == "sp-saml-user@corp.example", sp_acct
+        http_req(
+            base_url,
+            "POST",
+            f"/v1/sso/{team_id}/saml/exchange",
+            {"code": ex_code, "state": sp_start["state"], "device_name": "SAML SP Live"},
             expected=401,
         )
 

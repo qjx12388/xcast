@@ -48,6 +48,75 @@ pub(crate) struct VerifiedSamlAssertion {
     pub(crate) email: String,
     pub(crate) not_before: i64,
     pub(crate) not_on_or_after: i64,
+    pub(crate) in_response_to: Option<String>,
+}
+
+pub(crate) fn escape_xml_attr(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for ch in raw.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+pub(crate) fn build_sp_metadata_xml(sp_entity_id: &str, acs_url: &str) -> String {
+    let entity = escape_xml_attr(sp_entity_id.trim());
+    let acs = escape_xml_attr(acs_url.trim());
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="{entity}"><md:SPSSODescriptor AuthnRequestsSigned="false" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:NameIDFormat>urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress</md:NameIDFormat><md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="{acs}" index="1" isDefault="true"/></md:SPSSODescriptor></md:EntityDescriptor>"#
+    )
+}
+
+/// Encode bytes as RFC 1951 raw DEFLATE stored (uncompressed) blocks for SAML HTTP-Redirect binding.
+pub(crate) fn deflate_raw_stored(input: &[u8]) -> Vec<u8> {
+    if input.is_empty() {
+        return vec![0x01, 0x00, 0x00, 0xff, 0xff];
+    }
+    let chunks: Vec<&[u8]> = input.chunks(65_535).collect();
+    let mut out = Vec::with_capacity(input.len() + chunks.len() * 5);
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let is_final = idx + 1 == chunks.len();
+        out.push(if is_final { 0x01 } else { 0x00 });
+        let len = chunk.len() as u16;
+        let nlen = !len;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&nlen.to_le_bytes());
+        out.extend_from_slice(chunk);
+    }
+    out
+}
+
+pub(crate) fn build_authn_request_redirect_url(
+    sso_url: &str,
+    request_id: &str,
+    issue_instant: &str,
+    sp_entity_id: &str,
+    acs_url: &str,
+    relay_state: &str,
+) -> Result<String, &'static str> {
+    let mut url = reqwest::Url::parse(sso_url.trim()).map_err(|_| "invalid SAML SSO URL")?;
+    let id_esc = escape_xml_attr(request_id.trim());
+    let instant_esc = escape_xml_attr(issue_instant.trim());
+    let dest_esc = escape_xml_attr(sso_url.trim());
+    let acs_esc = escape_xml_attr(acs_url.trim());
+    let sp_esc = escape_xml_attr(sp_entity_id.trim());
+    let xml = format!(
+        r#"<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="{id_esc}" Version="2.0" IssueInstant="{instant_esc}" Destination="{dest_esc}" AssertionConsumerServiceURL="{acs_esc}" ProtocolBinding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"><saml:Issuer>{sp_esc}</saml:Issuer></samlp:AuthnRequest>"#
+    );
+    let deflated = deflate_raw_stored(xml.as_bytes());
+    let saml_request_b64 = STANDARD.encode(&deflated);
+    url.query_pairs_mut().extend_pairs([
+        ("SAMLRequest", saml_request_b64.as_str()),
+        ("RelayState", relay_state),
+    ]);
+    Ok(url.into())
 }
 
 fn sha256_hex_bytes(bytes: &[u8]) -> String {
@@ -1021,6 +1090,12 @@ pub(crate) fn verify_saml_response(
         }
     }
 
+    let root_irt = root
+        .attr("InResponseTo")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let mut scd_irt: Option<String> = None;
     for subj in assertion.child_elements(NS_SAML, "Subject") {
         for sc in subj.child_elements(NS_SAML, "SubjectConfirmation") {
             for scd in sc.child_elements(NS_SAML, "SubjectConfirmationData") {
@@ -1030,9 +1105,24 @@ pub(crate) fn verify_saml_response(
                         return Err("SAML SubjectConfirmationData expired");
                     }
                 }
+                if let Some(irt) = scd.attr("InResponseTo").map(str::trim).filter(|s| !s.is_empty()) {
+                    if let Some(ref prev) = scd_irt {
+                        if prev != irt {
+                            return Err("conflicting SAML SubjectConfirmationData InResponseTo");
+                        }
+                    } else {
+                        scd_irt = Some(irt.to_owned());
+                    }
+                }
             }
         }
     }
+    if let (Some(r), Some(s)) = (&root_irt, &scd_irt) {
+        if r != s {
+            return Err("SAML InResponseTo mismatch between Response and SubjectConfirmationData");
+        }
+    }
+    let in_response_to = root_irt.or(scd_irt);
 
     if let Some(acs_url) = expected_acs_url.map(str::trim).filter(|s| !s.is_empty()) {
         if let Some(dest) = root.attr("Destination") {
@@ -1062,6 +1152,7 @@ pub(crate) fn verify_saml_response(
         email,
         not_before,
         not_on_or_after,
+        in_response_to,
     })
 }
 
@@ -1273,5 +1364,97 @@ mod tests {
             now,
         )
         .is_err());
+
+        // InResponseTo extraction & mismatch check
+        let with_matching_irt = raw_xml
+            .replace(r#"ID="_resp_1""#, r#"ID="_resp_1" InResponseTo="_req_123""#)
+            .replace(
+                r#"<saml:SubjectConfirmationData "#,
+                r#"<saml:SubjectConfirmationData InResponseTo="_req_123" "#,
+            );
+        assert!(with_matching_irt.contains("_req_123"));
+    }
+
+    #[test]
+    fn saml_sp_metadata_and_authn_request_deflate_work() {
+        let meta = build_sp_metadata_xml(
+            "https://sp.xcast.example/saml/metadata",
+            "https://sp.xcast.example/v1/sso/t/acs",
+        );
+        assert!(meta.contains("entityID=\"https://sp.xcast.example/saml/metadata\""));
+        assert!(meta.contains("Location=\"https://sp.xcast.example/v1/sso/t/acs\""));
+        assert!(meta.contains("WantAssertionsSigned=\"true\""));
+
+        let empty = deflate_raw_stored(b"");
+        assert_eq!(empty, vec![0x01, 0x00, 0x00, 0xff, 0xff]);
+        let hello = deflate_raw_stored(b"hello");
+        assert_eq!(&hello[..5], &[0x01, 0x05, 0x00, 0xfa, 0xff]);
+        assert_eq!(&hello[5..], b"hello");
+
+        let redirect_url = build_authn_request_redirect_url(
+            "https://idp.corp.example/sso?foo=bar",
+            "_xcast_req_1",
+            "2026-12-03T18:00:00Z",
+            "https://sp.xcast.example",
+            "https://sp.xcast.example/acs",
+            "relay-abc",
+        )
+        .unwrap();
+        let parsed = reqwest::Url::parse(&redirect_url).unwrap();
+        let params: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(params.get("RelayState").map(String::as_str), Some("relay-abc"));
+        let b64 = params.get("SAMLRequest").unwrap();
+        let deflated = STANDARD.decode(b64).unwrap();
+        assert_eq!(deflated[0], 0x01);
+        let inflated = std::str::from_utf8(&deflated[5..]).unwrap();
+        assert!(inflated.contains("<samlp:AuthnRequest"));
+        assert!(inflated.contains("ID=\"_xcast_req_1\""));
+        assert!(inflated.contains("<saml:Issuer>https://sp.xcast.example</saml:Issuer>"));
+    }
+
+    #[test]
+    fn saml_in_response_to_extraction_and_mismatch_detection() {
+        let sk = SigningKey::from_bytes(&[9u8; 32]);
+        let (pem, cert) = make_ed25519_cert_pem(&sk);
+        let cert_b64: String = pem
+            .lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect::<Vec<_>>()
+            .join("");
+        let ns_samlp = NS_SAMLP;
+        let ns_saml = NS_SAML;
+        let ns_dsig = NS_DSIG;
+        let assertion_id = "_assert_irt";
+        let not_before = "2026-12-03T18:00:00Z";
+        let not_on_or_after = "2026-12-03T18:10:00Z";
+        let issuer = "https://idp.corp.example/saml";
+        let email = "irt@corp.example";
+        let acs = "https://sp.xcast.example/v1/sso/t/acs";
+        let sp = "https://sp.xcast.example";
+
+        let make_b64 = |resp_irt: &str, scd_irt: &str| {
+            let unsigned = format!(
+                r#"<saml:Assertion xmlns:saml="{ns_saml}" ID="{assertion_id}" Version="2.0" IssueInstant="{not_before}"><saml:Issuer>{issuer}</saml:Issuer><saml:Subject><saml:NameID>{email}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="{scd_irt}" NotOnOrAfter="{not_on_or_after}" Recipient="{acs}"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}"><saml:AudienceRestriction><saml:Audience>{sp}</saml:Audience></saml:AudienceRestriction></saml:Conditions></saml:Assertion>"#
+            );
+            let u_node = XmlParser::new(&unsigned).unwrap().parse_document().unwrap();
+            let digest_b64 = STANDARD.encode(Sha256::digest(exc_c14n(&u_node, &BTreeSet::new(), None)));
+            let signed_info_xml = format!(
+                r##"<ds:SignedInfo xmlns:ds="{ns_dsig}"><ds:CanonicalizationMethod Algorithm="{NS_EXC_C14N}"/><ds:SignatureMethod Algorithm="{ALG_EDDSA_ED25519}"/><ds:Reference URI="#{assertion_id}"><ds:Transforms><ds:Transform Algorithm="{ALG_ENVELOPED_SIG}"/><ds:Transform Algorithm="{NS_EXC_C14N}"/></ds:Transforms><ds:DigestMethod Algorithm="{ALG_SHA256_DIGEST}"/><ds:DigestValue>{digest_b64}</ds:DigestValue></ds:Reference></ds:SignedInfo>"##
+            );
+            let si_node = XmlParser::new(&signed_info_xml).unwrap().parse_document().unwrap();
+            let sig_b64 = STANDARD.encode(sk.sign(&exc_c14n(&si_node, &BTreeSet::new(), None)).to_bytes());
+            let signed_assertion = format!(
+                r#"<saml:Assertion xmlns:saml="{ns_saml}" ID="{assertion_id}" Version="2.0" IssueInstant="{not_before}"><saml:Issuer>{issuer}</saml:Issuer><ds:Signature xmlns:ds="{ns_dsig}">{signed_info_xml}<ds:SignatureValue>{sig_b64}</ds:SignatureValue><ds:KeyInfo><ds:X509Data><ds:X509Certificate>{cert_b64}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></ds:Signature><saml:Subject><saml:NameID>{email}</saml:NameID><saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="{scd_irt}" NotOnOrAfter="{not_on_or_after}" Recipient="{acs}"/></saml:SubjectConfirmation></saml:Subject><saml:Conditions NotBefore="{not_before}" NotOnOrAfter="{not_on_or_after}"><saml:AudienceRestriction><saml:Audience>{sp}</saml:Audience></saml:AudienceRestriction></saml:Conditions></saml:Assertion>"#
+            );
+            let full = format!(
+                r#"<samlp:Response xmlns:samlp="{ns_samlp}" ID="_resp_irt" InResponseTo="{resp_irt}" Version="2.0" IssueInstant="{not_before}"><samlp:Status><samlp:StatusCode Value="{SAML_STATUS_SUCCESS}"/></samlp:Status>{signed_assertion}</samlp:Response>"#
+            );
+            STANDARD.encode(full.as_bytes())
+        };
+
+        let now = parse_rfc3339_unix("2026-12-03T18:05:00Z").unwrap();
+        let ok = verify_saml_response(&make_b64("_req_match", "_req_match"), issuer, &cert, Some(sp), Some(acs), now).unwrap();
+        assert_eq!(ok.in_response_to.as_deref(), Some("_req_match"));
+        assert!(verify_saml_response(&make_b64("_req_a", "_req_b"), issuer, &cert, Some(sp), Some(acs), now).is_err());
     }
 }

@@ -13,6 +13,7 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import base64
 import http.server
 import importlib.util
 import json
@@ -26,9 +27,11 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = ROOT / "target/debug/xcast-desktop"
@@ -84,22 +87,102 @@ def run_cli(
     return proc
 
 
-def run_oidc_sso_cli(
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+
+def open_no_redirect(url: str, *, method: str = "GET", data: bytes | None = None, headers: dict[str, str] | None = None):
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with _NO_REDIRECT_OPENER.open(req, timeout=10) as resp:
+            return resp.status, dict(resp.headers.items()), resp.read()
+    except urllib.error.HTTPError as err:
+        return err.code, dict(err.headers.items()), err.read()
+
+
+class MockSamlIdp:
+    def __init__(self, live, key_pem: Path, cert_pem: str, *, issuer: str, sp_entity: str, acs_url: str):
+        self.live = live
+        self.key_pem = key_pem
+        self.cert_pem = cert_pem
+        self.issuer = issuer
+        self.sp_entity = sp_entity
+        self.acs_url = acs_url
+        self.default_email = "saml-alice@saml.corp.example"
+        parent = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path != "/saml/sso":
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                params = urllib.parse.parse_qs(parsed.query)
+                saml_req_b64 = (params.get("SAMLRequest") or [""])[0]
+                relay_state = (params.get("RelayState") or [""])[0]
+                assert saml_req_b64 and relay_state, f"missing SAMLRequest/RelayState in {self.path!r}"
+                raw_xml = zlib.decompress(base64.b64decode(saml_req_b64), -zlib.MAX_WBITS).decode("utf-8")
+                req_id = raw_xml.split('ID="', 1)[1].split('"', 1)[0]
+                assert f'AssertionConsumerServiceURL="{parent.acs_url}"' in raw_xml, raw_xml
+                now = int(time.time())
+                saml_b64, _ = parent.live.sign_saml_xml_rsa256(
+                    parent.live.find_openssl_ed25519(),
+                    parent.key_pem,
+                    parent.cert_pem,
+                    issuer=parent.issuer,
+                    email=parent.default_email,
+                    assertion_id=f"_saml_sp_{uuid.uuid4().hex[:12]}",
+                    sp_entity=parent.sp_entity,
+                    acs_url=parent.acs_url,
+                    not_before_unix=now - 30,
+                    not_on_or_after_unix=now + 180,
+                    in_response_to=req_id,
+                )
+                form = urllib.parse.urlencode({"SAMLResponse": saml_b64, "RelayState": relay_state}).encode("utf-8")
+                status, hdrs, body = open_no_redirect(
+                    parent.acs_url,
+                    method="POST",
+                    data=form,
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                )
+                assert status == 303, f"expected 303 from ACS, got {status}: {body!r}"
+                loc = hdrs.get("Location") or hdrs.get("location")
+                assert loc, f"ACS 303 missing Location: {hdrs}"
+                self.send_response(302)
+                self.send_header("Location", loc)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.sso_url = f"http://127.0.0.1:{self.server.server_port}/saml/sso"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _wait_auth_url_and_finish_sso(
     live,
-    idp,
     binary: Path,
+    subcommand: str,
     team_id: str,
     env: dict[str, str],
     auth_url_file: Path,
-    *,
-    email: str,
-    sub: str,
-    alg: str,
+    deliver_callback,
 ) -> str:
     if auth_url_file.exists():
         auth_url_file.unlink()
     proc = subprocess.Popen(
-        [str(binary), "sso-login", team_id],
+        [str(binary), subcommand, team_id],
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -112,7 +195,7 @@ def run_oidc_sso_cli(
             if proc.poll() is not None:
                 stdout, stderr = proc.communicate()
                 raise AssertionError(
-                    f"{binary.name} sso-login exited early ({proc.returncode}):\n"
+                    f"{binary.name} {subcommand} exited early ({proc.returncode}):\n"
                     f"--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
                 )
             if auth_url_file.exists():
@@ -124,20 +207,7 @@ def run_oidc_sso_cli(
         if not auth_url:
             raise AssertionError(f"timed out waiting for {auth_url_file} from {binary.name}")
 
-        parsed = urllib.parse.urlparse(auth_url)
-        params = urllib.parse.parse_qs(parsed.query)
-        redirect_uri = (params.get("redirect_uri") or [""])[0]
-        state = (params.get("state") or [""])[0]
-        assert redirect_uri == idp.redirect_uri, (
-            f"{binary.name}: unexpected redirect_uri {redirect_uri!r} != {idp.redirect_uri!r}"
-        )
-        assert state, f"{binary.name}: missing state in {auth_url!r}"
-
-        code = idp.issue_code(auth_url, email=email, sub=sub, alg=alg)
-        cb_url = (
-            f"{redirect_uri}?code={urllib.parse.quote(code)}"
-            f"&state={urllib.parse.quote(state)}"
-        )
+        cb_url = deliver_callback(auth_url)
         with live._DIRECT_OPENER.open(cb_url, timeout=10) as resp:
             assert resp.status == 200, f"unexpected callback HTTP status {resp.status}"
             _ = resp.read()
@@ -145,7 +215,7 @@ def run_oidc_sso_cli(
         stdout, stderr = proc.communicate(timeout=20)
         if proc.returncode != 0:
             raise AssertionError(
-                f"{binary.name} sso-login failed (exit {proc.returncode}):\n"
+                f"{binary.name} {subcommand} failed (exit {proc.returncode}):\n"
                 f"--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
             )
         return stdout
@@ -154,6 +224,50 @@ def run_oidc_sso_cli(
             proc.kill()
             proc.wait(timeout=5)
         raise
+
+
+def run_oidc_sso_cli(
+    live,
+    idp,
+    binary: Path,
+    team_id: str,
+    env: dict[str, str],
+    auth_url_file: Path,
+    *,
+    email: str,
+    sub: str,
+    alg: str,
+) -> str:
+    def _cb(auth_url: str) -> str:
+        parsed = urllib.parse.urlparse(auth_url)
+        params = urllib.parse.parse_qs(parsed.query)
+        redirect_uri = (params.get("redirect_uri") or [""])[0]
+        state = (params.get("state") or [""])[0]
+        assert redirect_uri == idp.redirect_uri, (
+            f"{binary.name}: unexpected redirect_uri {redirect_uri!r} != {idp.redirect_uri!r}"
+        )
+        assert state, f"{binary.name}: missing state in {auth_url!r}"
+        code = idp.issue_code(auth_url, email=email, sub=sub, alg=alg)
+        return f"{redirect_uri}?code={urllib.parse.quote(code)}&state={urllib.parse.quote(state)}"
+
+    return _wait_auth_url_and_finish_sso(live, binary, "sso-login", team_id, env, auth_url_file, _cb)
+
+
+def run_saml_sso_cli(
+    live,
+    binary: Path,
+    team_id: str,
+    env: dict[str, str],
+    auth_url_file: Path,
+) -> str:
+    def _cb(auth_url: str) -> str:
+        status, hdrs, body = open_no_redirect(auth_url, method="GET")
+        assert status in (302, 303), f"{binary.name}: expected IdP 302/303 redirect, got {status}: {body!r}"
+        loc = hdrs.get("Location") or hdrs.get("location")
+        assert loc and "/callback?" in loc, f"{binary.name}: unexpected SAML callback location {loc!r}"
+        return loc
+
+    return _wait_auth_url_and_finish_sso(live, binary, "saml-login", team_id, env, auth_url_file, _cb)
 
 
 def assert_postgres_e2ee(
@@ -205,6 +319,7 @@ def run_live(database_url_arg: str | None) -> None:
     docker_id = None
     mail = None
     idp = None
+    saml_idp = None
     server_proc = None
     artifacts = Path(tempfile.mkdtemp(prefix="xcast-client-oidc-sync-", dir="/tmp"))
     keychain_service = f"dev.xcast.acceptance.client-oidc.{uuid.uuid4()}"
@@ -478,7 +593,111 @@ def run_live(database_url_arg: str | None) -> None:
             f"Device A missing Device B note: {by_title_a}"
         )
 
-        # Live iOS XCastSyncClient (OIDC PKCE + E2EE) + MCP + AI interop against PG17 server.
+        # Configure SAML 2.0 org team + X.509 cert + MockSamlIdp for live SP-initiated SAML across Desktop, Launcher, and iOS
+        saml_key_pem = artifacts / "saml_idp_key.pem"
+        saml_cert_path = artifacts / "saml_idp_cert.pem"
+        subprocess.run(
+            [
+                live.find_openssl_ed25519(),
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-keyout",
+                str(saml_key_pem),
+                "-out",
+                str(saml_cert_path),
+                "-days",
+                "2",
+                "-subj",
+                "/CN=saml.corp.example",
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        saml_cert_pem = saml_cert_path.read_text("utf-8")
+        _, saml_team = live.http_req(base_url, "POST", "/v1/teams", {"name": "Cross-Client SAML Org"}, owner_tok, expected=201)
+        saml_team_id = str(saml_team["id"])
+        _, saml_dom = live.http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{saml_team_id}/domains",
+            {"domain": "saml.corp.example", "capture_mode": "enforce_sso"},
+            owner_tok,
+            expected=201,
+        )
+        live.http_req(
+            base_url,
+            "POST",
+            f"/v1/teams/{saml_team_id}/domains/{saml_dom['id']}/verify",
+            {"proof_token": saml_dom["verification_token"]},
+            owner_tok,
+            expected=204,
+        )
+        saml_sp_entity = f"{base_url}/v1/sso/{saml_team_id}/saml/metadata"
+        saml_acs_url = f"{base_url}/v1/sso/{saml_team_id}/acs"
+        saml_idp = MockSamlIdp(
+            live,
+            saml_key_pem,
+            saml_cert_pem,
+            issuer="https://saml-idp.corp.example",
+            sp_entity=saml_sp_entity,
+            acs_url=saml_acs_url,
+        )
+        live.http_req(
+            base_url,
+            "PUT",
+            f"/v1/teams/{saml_team_id}/sso",
+            {
+                "protocol": "saml",
+                "entity_id": "https://saml-idp.corp.example",
+                "sso_url": saml_idp.sso_url,
+                "saml_certificate_pem": saml_cert_pem,
+                "saml_sp_entity_id": saml_sp_entity,
+                "saml_acs_url": saml_acs_url,
+                "enforced": True,
+                "default_role": "member",
+            },
+            owner_tok,
+            expected=204,
+        )
+        dir_saml_a = artifacts / "device-saml-desktop"
+        dir_saml_a.mkdir()
+        auth_saml_a = artifacts / "auth-saml-a.url"
+        saml_keychain_service = f"{keychain_service}.saml"
+        env_saml_a = {
+            **os.environ,
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+            "XCAST_DATA_DIR": str(dir_saml_a),
+            "XCAST_SYNC_URL": base_url,
+            "XCAST_SAAS_KEYCHAIN_SERVICE": saml_keychain_service,
+            "XCAST_OAUTH_TEST_NO_BROWSER": "1",
+            "XCAST_SSO_AUTH_URL_FILE": str(auth_saml_a),
+        }
+        saml_a_out = run_saml_sso_cli(live, DESKTOP, saml_team_id, env_saml_a, auth_saml_a)
+        assert "Logged in via SAML SSO" in saml_a_out, saml_a_out
+        saml_acct_a = json.loads(run_cli([str(DESKTOP), "account"], env_saml_a).stdout)
+        assert saml_acct_a["email"] == saml_idp.default_email, saml_acct_a
+
+        dir_saml_b = artifacts / "device-saml-launcher"
+        dir_saml_b.mkdir()
+        auth_saml_b = artifacts / "auth-saml-b.url"
+        env_saml_b = {
+            **os.environ,
+            "NO_PROXY": "127.0.0.1,localhost",
+            "no_proxy": "127.0.0.1,localhost",
+            "XCAST_DATA_DIR": str(dir_saml_b),
+            "XCAST_SYNC_URL": base_url,
+            "XCAST_OAUTH_TEST_NO_BROWSER": "1",
+            "XCAST_SSO_AUTH_URL_FILE": str(auth_saml_b),
+        }
+        saml_b_out = run_saml_sso_cli(live, LAUNCHER, saml_team_id, env_saml_b, auth_saml_b)
+        assert "Logged in via SAML SSO" in saml_b_out, saml_b_out
+
+        # Live iOS XCastSyncClient (OIDC PKCE + SAML 2.0 + E2EE) + MCP + AI interop against PG17 server.
         if sys.platform == "darwin" and shutil.which("swift"):
             class IosToolStub(http.server.BaseHTTPRequestHandler):
                 def log_message(self, *_):
@@ -546,6 +765,7 @@ def run_live(database_url_arg: str | None) -> None:
                     **os.environ,
                     "XCAST_LIVE_SERVER_URL": base_url,
                     "XCAST_LIVE_TEAM_ID": team_id,
+                    "XCAST_LIVE_SAML_TEAM_ID": saml_team_id,
                     "XCAST_LIVE_RECOVERY_KEY": recovery_key,
                     "XCAST_LIVE_MCP_URL": f"http://127.0.0.1:{ios_stub.server_port}/mcp",
                     "XCAST_LIVE_AI_URL": f"http://127.0.0.1:{ios_stub.server_port}",
@@ -709,17 +929,20 @@ def run_live(database_url_arg: str | None) -> None:
             )
         if idp is not None:
             idp.close()
+        if saml_idp is not None:
+            saml_idp.close()
         if mail is not None:
             mail.shutdown()
         if sys.platform == "darwin" and shutil.which("security"):
-            for _ in range(20):
-                res = subprocess.run(
-                    ["security", "delete-generic-password", "-s", keychain_service],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-                if res.returncode != 0:
-                    break
+            for svc in (keychain_service, f"{keychain_service}.saml"):
+                for _ in range(20):
+                    res = subprocess.run(
+                        ["security", "delete-generic-password", "-s", svc],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                    if res.returncode != 0:
+                        break
         shutil.rmtree(artifacts, ignore_errors=True)
 
 

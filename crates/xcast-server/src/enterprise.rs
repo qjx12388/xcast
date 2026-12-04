@@ -6,7 +6,8 @@ use argon2::password_hash::rand_core::{OsRng, RngCore};
 use axum::{
     body::Bytes,
     extract::{ConnectInfo, FromRequestParts, Path, Query, State},
-    http::{header, request::Parts, HeaderMap, StatusCode},
+    http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
     Json,
 };
 use hmac::{Hmac, Mac};
@@ -1470,6 +1471,11 @@ pub async fn configure_sso(
         .execute(&mut *tx)
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    sqlx::query("DELETE FROM sso_saml_states WHERE team_id=$1")
+        .bind(team)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
     append_audit_event(
         &mut tx,
         team,
@@ -1548,8 +1554,56 @@ enum SsoAcsInput {
     Hmac(SsoAssertion),
     SamlXml {
         saml_response: String,
+        relay_state: Option<String>,
         device_name: Option<String>,
     },
+}
+
+fn no_store_response(mut resp: Response) -> Response {
+    let headers = resp.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
+    resp
+}
+
+fn public_base_url(headers: &HeaderMap) -> Result<String, ApiError> {
+    if let Ok(raw) = std::env::var("XCAST_PUBLIC_URL") {
+        let trimmed = raw.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_owned());
+        }
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .map(str::trim)
+        .filter(|h| !h.is_empty() && !h.chars().any(|c| c.is_control() || c.is_whitespace() || c == '/'))
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "unable to determine public base URL"))?;
+    Ok(format!("http://{host}"))
+}
+
+fn resolve_saml_sp_endpoints(
+    headers: &HeaderMap,
+    team: Uuid,
+    configured_sp: Option<&str>,
+    configured_acs: Option<&str>,
+) -> Result<(String, String), ApiError> {
+    let sp = configured_sp
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let acs = configured_acs
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    if let (Some(sp), Some(acs)) = (&sp, &acs) {
+        return Ok((sp.clone(), acs.clone()));
+    }
+    let base = public_base_url(headers)?;
+    Ok((
+        sp.unwrap_or_else(|| format!("{base}/v1/sso/{team}/saml/metadata")),
+        acs.unwrap_or_else(|| format!("{base}/v1/sso/{team}/acs")),
+    ))
 }
 
 fn decode_form_component(raw: &[u8]) -> Result<String, &'static str> {
@@ -1615,10 +1669,13 @@ fn parse_sso_acs_input(
         let pairs = parse_form_urlencoded(bytes)
             .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
         let mut saml_response = None;
+        let mut relay_state = None;
         let mut device_name = None;
         for (k, v) in pairs {
             if k == "SAMLResponse" {
                 saml_response = Some(v);
+            } else if k == "RelayState" && !v.trim().is_empty() {
+                relay_state = Some(v.trim().to_owned());
             } else if k == "device_name" && !v.trim().is_empty() {
                 device_name = Some(v);
             }
@@ -1628,6 +1685,7 @@ fn parse_sso_acs_input(
             .ok_or_else(|| error(StatusCode::BAD_REQUEST, "missing SAMLResponse field"))?;
         return Ok(SsoAcsInput::SamlXml {
             saml_response,
+            relay_state,
             device_name,
         });
     }
@@ -1640,6 +1698,12 @@ fn parse_sso_acs_input(
             .filter(|s| !s.trim().is_empty())
             .map(str::to_owned)
             .ok_or_else(|| error(StatusCode::BAD_REQUEST, "invalid saml_response field"))?;
+        let relay_state = val
+            .get("relay_state")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
         let device_name = val
             .get("device_name")
             .and_then(Value::as_str)
@@ -1647,6 +1711,7 @@ fn parse_sso_acs_input(
             .map(str::to_owned);
         return Ok(SsoAcsInput::SamlXml {
             saml_response,
+            relay_state,
             device_name,
         });
     }
@@ -1655,13 +1720,170 @@ fn parse_sso_acs_input(
     Ok(SsoAcsInput::Hmac(assertion))
 }
 
+#[derive(Deserialize, Default)]
+pub struct SamlStartBody {
+    #[serde(default)]
+    redirect_uri: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct SamlExchangeBody {
+    code: String,
+    state: String,
+    #[serde(default)]
+    device_name: Option<String>,
+}
+
+pub async fn saml_metadata(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    Path(team): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    check_team_ip_policy(&state.db, team, &headers, peer).await?;
+    let row = sqlx::query(
+        "SELECT protocol, saml_certificate_pem IS NOT NULL AS saml_xml, saml_sp_entity_id, saml_acs_url
+         FROM enterprise_sso_configs WHERE team_id=$1",
+    )
+    .bind(team)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
+    .ok_or_else(|| error(StatusCode::NOT_FOUND, "SSO not configured for team"))?;
+    let protocol: String = row.get("protocol");
+    let saml_xml: bool = row.get("saml_xml");
+    if protocol != "saml" || !saml_xml {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "SAML XML configuration not enabled for team",
+        ));
+    }
+    let sp_opt: Option<String> = row.get("saml_sp_entity_id");
+    let acs_opt: Option<String> = row.get("saml_acs_url");
+    let (sp_entity_id, acs_url) =
+        resolve_saml_sp_endpoints(&headers, team, sp_opt.as_deref(), acs_opt.as_deref())?;
+    let xml = crate::saml::build_sp_metadata_xml(&sp_entity_id, &acs_url);
+    Ok(no_store_response(
+        (
+            StatusCode::OK,
+            [(
+                header::CONTENT_TYPE,
+                "application/samlmetadata+xml; charset=utf-8",
+            )],
+            xml,
+        )
+            .into_response(),
+    ))
+}
+
+pub async fn saml_start(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    Path(team): Path<Uuid>,
+    body: Option<Json<SamlStartBody>>,
+) -> Result<Response, ApiError> {
+    check_team_ip_policy(&state.db, team, &headers, peer).await?;
+    let row = sqlx::query(
+        "SELECT protocol, sso_url, saml_certificate_pem IS NOT NULL AS saml_xml, saml_sp_entity_id, saml_acs_url
+         FROM enterprise_sso_configs WHERE team_id=$1",
+    )
+    .bind(team)
+    .fetch_optional(&state.db)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
+    .ok_or_else(|| error(StatusCode::NOT_FOUND, "SSO not configured for team"))?;
+    let protocol: String = row.get("protocol");
+    let sso_url: String = row.get("sso_url");
+    let saml_xml: bool = row.get("saml_xml");
+    if protocol != "saml" || !saml_xml {
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            "SAML XML configuration not enabled for team",
+        ));
+    }
+
+    let verified_domain_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM enterprise_domains WHERE team_id=$1 AND verified_at IS NOT NULL)",
+    )
+    .bind(team)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    if !verified_domain_exists {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "verified organization domain required for SAML SSO",
+        ));
+    }
+
+    let redirect_uri = body
+        .as_ref()
+        .and_then(|b| b.redirect_uri.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| error(StatusCode::BAD_REQUEST, "redirect_uri is required"))?;
+    let allow_loopback = crate::oidc::allow_insecure_oidc_loopback();
+    crate::oidc::validate_redirect_uri_with_loopback(redirect_uri, allow_loopback)
+        .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+    crate::oidc::validate_oidc_url(&sso_url).map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+
+    let sp_opt: Option<String> = row.get("saml_sp_entity_id");
+    let acs_opt: Option<String> = row.get("saml_acs_url");
+    let (sp_entity_id, acs_url) =
+        resolve_saml_sp_endpoints(&headers, team, sp_opt.as_deref(), acs_opt.as_deref())?;
+
+    let relay_state = random_hex_32();
+    let request_id = format!("_xcast_{}", random_hex_32());
+    let issue_instant = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+    let authorization_url = crate::saml::build_authn_request_redirect_url(
+        &sso_url,
+        &request_id,
+        &issue_instant,
+        &sp_entity_id,
+        &acs_url,
+        &relay_state,
+    )
+    .map_err(|msg| error(StatusCode::BAD_REQUEST, msg))?;
+
+    sqlx::query("DELETE FROM sso_saml_states WHERE expires_at <= now()")
+        .execute(&state.db)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+    let expires_at: String = sqlx::query_scalar(
+        "INSERT INTO sso_saml_states(relay_state, team_id, request_id, redirect_uri, expires_at)
+         VALUES($1, $2, $3, $4, now() + interval '10 minutes')
+         RETURNING to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')",
+    )
+    .bind(&relay_state)
+    .bind(team)
+    .bind(&request_id)
+    .bind(redirect_uri)
+    .fetch_one(&state.db)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+    Ok(no_store_response(
+        Json(json!({
+            "authorization_url": authorization_url,
+            "state": relay_state,
+            "request_id": request_id,
+            "sp_entity_id": sp_entity_id,
+            "acs_url": acs_url,
+            "expires_at": expires_at,
+        }))
+        .into_response(),
+    ))
+}
+
 pub async fn sso_acs(
     State(state): State<AppState>,
     PeerIp(peer): PeerIp,
     headers: HeaderMap,
     Path(team): Path<Uuid>,
     bytes: Bytes,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Response, ApiError> {
     check_team_ip_policy(&state.db, team, &headers, peer).await?;
     let input = parse_sso_acs_input(&headers, &bytes)?;
     let row = sqlx::query(
@@ -1684,55 +1906,61 @@ pub async fn sso_acs(
     let saml_acs_url: Option<String> = row.get("saml_acs_url");
 
     let now = unix_now_u64() as i64;
-    let (assertion_id, email, not_on_or_after, device_name_opt) = match input {
-        SsoAcsInput::Hmac(body) => {
-            let email = verify_sso_assertion(team, &entity_id, &secret_hash, &body, now)
-                .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
-            (
-                body.assertion_id.trim().to_owned(),
-                email,
-                body.not_on_or_after,
-                body.device_name,
-            )
-        }
-        SsoAcsInput::SamlXml {
-            saml_response,
-            device_name,
-        } => {
-            if protocol != "saml" {
-                return Err(error(StatusCode::BAD_REQUEST, "team SSO is not configured for SAML"));
-            }
-            let pem = saml_cert_pem.as_deref().ok_or_else(|| {
-                error(
-                    StatusCode::UNAUTHORIZED,
-                    "SAML XML signing certificate not configured",
+    let (assertion_id, email, not_on_or_after, device_name_opt, sp_relay_state, verified_in_response_to) =
+        match input {
+            SsoAcsInput::Hmac(body) => {
+                let email = verify_sso_assertion(team, &entity_id, &secret_hash, &body, now)
+                    .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
+                (
+                    body.assertion_id.trim().to_owned(),
+                    email,
+                    body.not_on_or_after,
+                    body.device_name,
+                    None,
+                    None,
                 )
-            })?;
-            let cert = crate::saml::parse_x509_pem(pem)
-                .map_err(|msg| error(StatusCode::INTERNAL_SERVER_ERROR, msg))?;
-            if !cert.fingerprint_sha256.eq_ignore_ascii_case(&cert_sha256) {
-                return Err(error(
-                    StatusCode::UNAUTHORIZED,
-                    "pinned SAML certificate fingerprint mismatch",
-                ));
             }
-            let verified = crate::saml::verify_saml_response(
-                &saml_response,
-                &entity_id,
-                &cert,
-                saml_sp_entity_id.as_deref(),
-                saml_acs_url.as_deref(),
-                now,
-            )
-            .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
-            (
-                verified.assertion_id,
-                verified.email,
-                verified.not_on_or_after,
+            SsoAcsInput::SamlXml {
+                saml_response,
+                relay_state,
                 device_name,
-            )
-        }
-    };
+            } => {
+                if protocol != "saml" {
+                    return Err(error(StatusCode::BAD_REQUEST, "team SSO is not configured for SAML"));
+                }
+                let pem = saml_cert_pem.as_deref().ok_or_else(|| {
+                    error(
+                        StatusCode::UNAUTHORIZED,
+                        "SAML XML signing certificate not configured",
+                    )
+                })?;
+                let cert = crate::saml::parse_x509_pem(pem)
+                    .map_err(|msg| error(StatusCode::INTERNAL_SERVER_ERROR, msg))?;
+                if !cert.fingerprint_sha256.eq_ignore_ascii_case(&cert_sha256) {
+                    return Err(error(
+                        StatusCode::UNAUTHORIZED,
+                        "pinned SAML certificate fingerprint mismatch",
+                    ));
+                }
+                let verified = crate::saml::verify_saml_response(
+                    &saml_response,
+                    &entity_id,
+                    &cert,
+                    saml_sp_entity_id.as_deref(),
+                    saml_acs_url.as_deref(),
+                    now,
+                )
+                .map_err(|msg| error(StatusCode::UNAUTHORIZED, msg))?;
+                (
+                    verified.assertion_id,
+                    verified.email,
+                    verified.not_on_or_after,
+                    device_name,
+                    relay_state,
+                    verified.in_response_to,
+                )
+            }
+        };
 
     let email_domain = email.split_once('@').map(|(_, d)| d).unwrap_or("");
     let domain_verified: bool = sqlx::query_scalar(
@@ -1803,6 +2031,70 @@ pub async fn sso_acs(
     .await
     .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
 
+    if let Some(ref relay_state) = sp_relay_state {
+        let state_row = sqlx::query(
+            "SELECT request_id, redirect_uri, exchange_code_hash IS NULL AS unexchanged, expires_at > now() AS active
+             FROM sso_saml_states WHERE relay_state=$1 AND team_id=$2 FOR UPDATE",
+        )
+        .bind(relay_state)
+        .bind(team)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
+        .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "invalid or expired SAML relay state"))?;
+
+        let unexchanged: bool = state_row.get("unexchanged");
+        let active: bool = state_row.get("active");
+        if !unexchanged || !active {
+            return Err(error(StatusCode::UNAUTHORIZED, "invalid or expired SAML relay state"));
+        }
+        let expected_req_id: String = state_row.get("request_id");
+        if verified_in_response_to.as_deref() != Some(expected_req_id.as_str()) {
+            return Err(error(StatusCode::UNAUTHORIZED, "SAML InResponseTo mismatch"));
+        }
+        let redirect_uri: String = state_row.get("redirect_uri");
+        let exchange_code = random_hex_32();
+        let code_hash = sha256_hex(&exchange_code);
+        sqlx::query(
+            "UPDATE sso_saml_states
+             SET exchange_code_hash=$2, account_id=$3, expires_at=LEAST(expires_at, now() + interval '2 minutes')
+             WHERE relay_state=$1",
+        )
+        .bind(relay_state)
+        .bind(&code_hash)
+        .bind(account_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+        append_audit_event(
+            &mut tx,
+            team,
+            Some(account_id),
+            "sso",
+            "sso.saml_acs",
+            Some(&email),
+            "success",
+            extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
+            json!({ "issuer": entity_id, "sp_initiated": true }),
+        )
+        .await?;
+        tx.commit()
+            .await
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+        let mut target_url = reqwest::Url::parse(&redirect_uri)
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "invalid SAML redirect URL"))?;
+        target_url
+            .query_pairs_mut()
+            .extend_pairs([("code", exchange_code.as_str()), ("state", relay_state.as_str())]);
+        let location_hdr = HeaderValue::from_str(target_url.as_str())
+            .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "invalid redirect location"))?;
+        return Ok(no_store_response(
+            (StatusCode::SEE_OTHER, [(header::LOCATION, location_hdr)], ()).into_response(),
+        ));
+    }
+
     let token = random_hex_32();
     let token_hash = sha256_hex(&token);
     let device_name = device_name_opt
@@ -1832,7 +2124,125 @@ pub async fn sso_acs(
     tx.commit()
         .await
         .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
-    Ok(Json(json!({ "token": token, "account_id": account_id, "team_id": team })))
+    Ok(no_store_response(
+        Json(json!({ "token": token, "account_id": account_id, "team_id": team })).into_response(),
+    ))
+}
+
+pub async fn saml_exchange(
+    State(state): State<AppState>,
+    PeerIp(peer): PeerIp,
+    headers: HeaderMap,
+    Path(team): Path<Uuid>,
+    Json(body): Json<SamlExchangeBody>,
+) -> Result<Response, ApiError> {
+    check_team_ip_policy(&state.db, team, &headers, peer).await?;
+    let code = body.code.trim();
+    let relay_state = body.state.trim();
+    if code.is_empty()
+        || code.len() > 256
+        || code.chars().any(char::is_control)
+        || relay_state.is_empty()
+        || relay_state.len() > 256
+        || relay_state.chars().any(char::is_control)
+    {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid SAML exchange parameters"));
+    }
+    if let Some(ref name) = body.device_name {
+        if !crate::security::valid_name(name) {
+            return Err(error(StatusCode::BAD_REQUEST, "invalid device name"));
+        }
+    }
+
+    let mut tx = state
+        .db
+        .begin()
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    let code_hash = sha256_hex(code);
+    let account_id: Uuid = sqlx::query_scalar(
+        "DELETE FROM sso_saml_states
+         WHERE relay_state=$1 AND team_id=$2 AND exchange_code_hash=$3
+           AND account_id IS NOT NULL AND expires_at > now()
+         RETURNING account_id",
+    )
+    .bind(relay_state)
+    .bind(team)
+    .bind(&code_hash)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
+    .ok_or_else(|| error(StatusCode::UNAUTHORIZED, "invalid or expired SAML exchange code"))?;
+
+    let email: String = sqlx::query_scalar("SELECT email FROM accounts WHERE id=$1")
+        .bind(account_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    let email_domain = email.split_once('@').map(|(_, d)| d).unwrap_or("");
+    let domain_verified: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM enterprise_domains WHERE team_id=$1 AND lower(domain)=$2 AND verified_at IS NOT NULL)",
+    )
+    .bind(team)
+    .bind(email_domain)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+    if !domain_verified {
+        return Err(error(
+            StatusCode::FORBIDDEN,
+            "email domain is not verified for this organization",
+        ));
+    }
+
+    let disabled: bool = sqlx::query_scalar(
+        "SELECT COALESCE(disabled_at IS NOT NULL, FALSE) FROM team_members WHERE team_id=$1 AND account_id=$2",
+    )
+    .bind(team)
+    .bind(account_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?
+    .unwrap_or(true);
+    if disabled {
+        return Err(error(StatusCode::FORBIDDEN, "account deprovisioned in this organization"));
+    }
+
+    let token = random_hex_32();
+    let token_hash = sha256_hex(&token);
+    let device_name = body
+        .device_name
+        .as_deref()
+        .filter(|n| crate::security::valid_name(n))
+        .unwrap_or("XCast SAML SSO");
+    sqlx::query("INSERT INTO api_tokens(token_hash,account_id,device_name) VALUES($1,$2,$3)")
+        .bind(token_hash)
+        .bind(account_id)
+        .bind(device_name)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+    append_audit_event(
+        &mut tx,
+        team,
+        Some(account_id),
+        "sso",
+        "sso.saml_login",
+        Some(&email),
+        "success",
+        extract_client_ip(&headers, peer).map(|i| i.to_string()).as_deref(),
+        json!({ "sp_initiated": true }),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, DB_ERROR))?;
+
+    Ok(no_store_response(
+        Json(json!({ "token": token, "account_id": account_id, "team_id": team, "email": email }))
+            .into_response(),
+    ))
 }
 
 // ---------------------------------------------------------------------------
