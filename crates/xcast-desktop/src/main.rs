@@ -105,6 +105,7 @@ mod window_workflows;
 mod focus_enforcer;
 mod notes_window;
 mod ai_chat_window;
+mod settings_window;
 use extension::remote_extensions;
 use input::TextInput;
 use notification::Notification;
@@ -1093,14 +1094,14 @@ fn date_text_edit_ready(field: &serde_json::Value, text: &str, user_edited: bool
     formatted == text || (!date_only && formatted.strip_suffix(":00") == Some(text))
 }
 
-fn appearance_settings_path() -> PathBuf {
+pub(crate) fn appearance_settings_path() -> PathBuf {
     default_db_path().with_file_name("appearance.json")
 }
 
 const LAUNCH_AGENT_LABEL: &str = "cc.corrin.xcast.desktop";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum PopToRootPolicy {
+pub(crate) enum PopToRootPolicy {
     Immediate,
     After30Seconds,
     After1Minute,
@@ -1110,7 +1111,7 @@ enum PopToRootPolicy {
 }
 
 impl PopToRootPolicy {
-    fn from_str_value(value: &str) -> Self {
+    pub(crate) fn from_str_value(value: &str) -> Self {
         match value.trim() {
             "immediate" => Self::Immediate,
             "after_30s" => Self::After30Seconds,
@@ -1121,7 +1122,7 @@ impl PopToRootPolicy {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Immediate => "immediate",
             Self::After30Seconds => "after_30s",
@@ -1131,7 +1132,7 @@ impl PopToRootPolicy {
         }
     }
 
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Immediate => "Immediately",
             Self::After30Seconds => "After 30 Seconds",
@@ -4545,6 +4546,8 @@ struct Launcher {
     ai_commands_cache: Vec<xcast_core::ai_commands::AiCommand>,
     ai_usage_menubar_enabled: bool,
     ai_usage_tray: Option<TrayIcon>,
+    main_window: Option<gpui::WindowHandle<Launcher>>,
+    settings_window: Option<gpui::WindowHandle<settings_window::SettingsWindow>>,
 }
 
 enum HostForm {
@@ -5909,7 +5912,7 @@ impl Launcher {
             && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control
             && event.keystroke.key == ","
         {
-            self.open_settings(cx);
+            self.open_settings_window(None, cx);
             return;
         }
         if let Some(popup) = self.dropdown_popup {
@@ -9180,7 +9183,7 @@ impl Launcher {
         cx.notify();
     }
 
-    fn open_settings(&mut self, cx: &mut Context<Self>) {
+    fn open_inline_settings(&mut self, cx: &mut Context<Self>) {
         self.settings_parent = None;
         self.command_settings_parent = None;
         self.remote_permission = None;
@@ -9195,9 +9198,303 @@ impl Launcher {
         self.set_mode(Mode::ExtensionView { title: crate::i18n::text("XCast Settings"), view: settings_view() }, "", "Search settings", cx);
     }
 
+    fn open_settings_window(
+        &mut self,
+        tab: Option<settings_window::SettingsTab>,
+        cx: &mut Context<Self>,
+    ) {
+        let init = settings_window::SettingsInit {
+            hotkey_text: launcher_hotkey::settings_text().unwrap_or_else(|_| "alt+Space".into()),
+            launch_at_login: self.launch_at_login,
+            show_in_dock: self.show_in_dock,
+            pop_to_root_policy: self.pop_to_root_policy,
+            ai_usage_menubar_enabled: self.ai_usage_menubar_enabled,
+            clipboard_enabled: self.clipboard_settings.enabled,
+            text_expansion_enabled: self
+                .store
+                .text_expansion_settings()
+                .map(|settings| settings.enabled)
+                .unwrap_or(false),
+            online_calc_enabled: self.online_calc_settings.enabled,
+            fallback_enabled: self.fallback_config.enabled,
+            fallback_commands: self.fallback_config.commands.clone(),
+            commands: self.settings_command_entries(),
+        };
+        let mut init_slot = Some(init);
+        if let Some(handle) = self.settings_window {
+            let updated = handle.update(cx, |win, window, cx| {
+                if let Some(fresh_init) = init_slot.take() {
+                    win.sync_and_focus(fresh_init, tab, cx);
+                }
+                window.activate_window();
+                cx.activate(true);
+            });
+            if updated.is_ok() {
+                return;
+            }
+            self.settings_window = None;
+        }
+        let Some(init) = init_slot.take() else {
+            return;
+        };
+        let launcher_weak = cx.entity().downgrade();
+        let main_window = self.main_window;
+        match settings_window::SettingsWindow::open(
+            cx,
+            launcher_weak,
+            main_window,
+            tab.unwrap_or_default(),
+            init,
+        ) {
+            Ok(handle) => {
+                self.settings_window = Some(handle);
+                cx.activate(true);
+            }
+            Err(error) => {
+                self.status = Some(crate::i18n::text(&format!("Failed to open Settings: {error}")));
+                self.open_inline_settings(cx);
+            }
+        }
+    }
+
+    pub(crate) fn open_from_settings(&mut self, id: &str, cx: &mut Context<Self>) -> Result<()> {
+        self.settings_parent = None;
+        self.command_settings_parent = None;
+        match id {
+            "cloud" => {
+                let config = cloud::load();
+                self.set_host_form(
+                    HostForm::Cloud,
+                    Mode::ExtensionView {
+                        title: crate::i18n::text("Cloud Services"),
+                        view: serde_json::json!({
+                            "kind": "form",
+                            "xcastLocalSettings": true,
+                            "fields": [
+                                {"id":"url","kind":"textfield","title":crate::i18n::text("Cloud URL"),"value":config.url},
+                                {"id":"key","kind":"textfield","title":crate::i18n::text("Catalog Public Key"),"value":config.store_public_key},
+                                {"kind":"description","title":crate::i18n::text("Optional cloud services"),"text":crate::i18n::text("Use the connection file from the Docker setup. Leave both fields empty to disconnect. Local features work without an account. Environment overrides take precedence.")}
+                            ],
+                            "actions": [{"id":"save","title":crate::i18n::text("Save Cloud Connection")}]
+                        }),
+                    },
+                    "",
+                    "",
+                    cx,
+                );
+                Ok(())
+            }
+            "files" => {
+                self.set_mode(
+                    Mode::ExtensionView {
+                        title: i18n::text("File Search"),
+                        view: file_search::settings_view(),
+                    },
+                    "",
+                    "Escape to return",
+                    cx,
+                );
+                Ok(())
+            }
+            "general" => {
+                self.open_general_settings(cx);
+                Ok(())
+            }
+            "commands" => {
+                self.open_command_settings(cx);
+                Ok(())
+            }
+            "xcast:notes" => {
+                self.open_notes_window(None, false, cx);
+                Ok(())
+            }
+            "xcast:ai-chat" => {
+                self.open_ai_chat_window(None, None, None, cx);
+                Ok(())
+            }
+            "xcast:saas-account" => {
+                let cfg = cloud::load();
+                let signed_in = !cfg.url.is_empty()
+                    && reqwest::Url::parse(&cfg.url)
+                        .ok()
+                        .and_then(|url| crate::session::load(&url).ok())
+                        .is_some();
+                if signed_in {
+                    self.open_saas_resource(
+                        "SaaS Account",
+                        vec!["v1".into(), "account".into()],
+                        "account",
+                        cx,
+                    );
+                } else if cfg.url.is_empty() {
+                    return self.open_from_settings("cloud", cx);
+                } else {
+                    self.set_mode(
+                        Mode::ExtensionView {
+                            title: crate::i18n::text("SaaS Account"),
+                            view: crate::saas_ui::account_login(),
+                        },
+                        "",
+                        "Email",
+                        cx,
+                    );
+                }
+                Ok(())
+            }
+            other => {
+                let entry = Entry {
+                    id: other.to_owned(),
+                    kind: EntryKind::Command,
+                    title: other.to_owned(),
+                    subtitle: String::new(),
+                    target: String::new(),
+                };
+                self.execute_entry_inner(entry, None, cx)
+            }
+        }
+    }
+
+    pub(crate) fn set_launch_at_login(&mut self, enabled: bool) -> Result<()> {
+        let path = macos_launch_agent_path()?;
+        let args = if enabled {
+            let exe = std::env::current_exe().context("Current executable path is unavailable")?;
+            vec![exe.to_string_lossy().into_owned()]
+        } else {
+            Vec::new()
+        };
+        set_launch_agent(&path, enabled, &args)?;
+        self.launch_at_login = launch_agent_status(&path);
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_launcher_hotkey(&mut self, raw: &str) -> Result<()> {
+        let registry = self
+            .hotkeys
+            .as_mut()
+            .context("Global shortcuts are unavailable")?;
+        registry.set_launcher(raw)?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_command_preference(
+        &mut self,
+        id: &str,
+        alias: String,
+        hotkey: String,
+    ) -> Result<()> {
+        let preference = xcast_core::LauncherPreference {
+            alias: alias.trim().to_owned(),
+            hotkey: hotkey.trim().to_owned(),
+        };
+        let registry = self
+            .hotkeys
+            .as_mut()
+            .context("Global shortcuts are unavailable")?;
+        registry.set_command(&self.store, id, &preference)?;
+        self.launcher_preferences = self.store.launcher_preferences()?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_pop_to_root_policy(&mut self, policy: PopToRootPolicy) -> Result<()> {
+        save_pop_to_root_policy(&pop_to_root_settings_path(), policy)?;
+        self.pop_to_root_policy = policy;
+        self.pop_to_root_suspended = matches!(policy, PopToRootPolicy::Never);
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_ai_usage_menubar(&mut self, enabled: bool) -> Result<()> {
+        save_ai_usage_menubar_enabled_to(&ai_usage_menubar_settings_path(), enabled)?;
+        self.ai_usage_menubar_enabled = enabled;
+        self.sync_ai_usage_menubar();
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_clipboard_capture_enabled(&mut self, enabled: bool) -> Result<()> {
+        let mut updated = self.store.clipboard_settings()?;
+        updated.enabled = enabled;
+        self.store.set_clipboard_settings(&updated)?;
+        self.start_clipboard()?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_text_expansion_enabled(&mut self, enabled: bool) -> Result<()> {
+        let mut settings = self.store.text_expansion_settings()?;
+        settings.enabled = enabled;
+        self.store.set_text_expansion_settings(&settings)?;
+        self.text_expander
+            .sync(&self.store, &Launcher::expansion_data())?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_online_calc_enabled(&mut self, enabled: bool) -> Result<()> {
+        self.online_calc_settings.enabled = enabled;
+        self.online_calc_settings
+            .save_to(&xcast_core::calculator_online::OnlineCalculatorSettings::default_path())?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn set_fallback_enabled(&mut self, enabled: bool) -> Result<()> {
+        self.fallback_config.enabled = enabled;
+        self.fallback_config
+            .save_to(&xcast_core::fallback_commands::FallbackConfig::default_path())?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn toggle_fallback_command(&mut self, id: &str) -> Result<()> {
+        let Some(command) = self
+            .fallback_config
+            .commands
+            .iter_mut()
+            .find(|cmd| cmd.id == id)
+        else {
+            bail!("Fallback command not found");
+        };
+        command.enabled = !command.enabled;
+        self.fallback_config
+            .save_to(&xcast_core::fallback_commands::FallbackConfig::default_path())?;
+        self.refresh();
+        Ok(())
+    }
+
+    pub(crate) fn settings_command_entries(&self) -> Vec<(Entry, xcast_core::LauncherPreference)> {
+        let mut entries = self.search_index.entries().to_vec();
+        for id in self.launcher_preferences.keys() {
+            if !entries.iter().any(|entry| &entry.id == id) {
+                entries.push(Entry {
+                    id: id.clone(),
+                    kind: EntryKind::Command,
+                    title: id.clone(),
+                    subtitle: "No longer installed · clear its shortcut here".into(),
+                    target: String::new(),
+                });
+            }
+        }
+        entries.sort_by_key(|a| a.title.to_lowercase());
+        entries
+            .into_iter()
+            .map(|entry| {
+                let pref = self
+                    .launcher_preferences
+                    .get(&entry.id)
+                    .cloned()
+                    .unwrap_or_default();
+                (entry, pref)
+            })
+            .collect()
+    }
+
     fn return_to_settings(&mut self, cx: &mut Context<Self>) {
         let parent = self.settings_parent.take();
-        self.open_settings(cx);
+        self.open_inline_settings(cx);
         if let Some((query, selected)) = parent {
             self.restore_settings_selection(&query, selected, cx);
         }
@@ -9531,7 +9828,7 @@ impl Launcher {
         } else if self.settings_parent.is_some() {
             self.return_to_settings(cx);
         } else if matches!(self.host_form, Some(HostForm::Preferences)) {
-            self.open_settings(cx);
+            self.open_inline_settings(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastFileInfo"] == true || view["xcastFileShare"] == true)
             && self.file_info_return.is_some()
         {
@@ -20360,7 +20657,7 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:settings" {
-            self.open_settings(cx);
+            self.open_settings_window(None, cx);
             return Ok(());
         }
         if entry.id == "xcast:launcher-shortcut" {
@@ -23918,7 +24215,7 @@ impl Render for Launcher {
                                     .hover(|button| button.bg(colors.surface))
                                     .when_some(resolve_quicklink_icon(Some("cog-16")), |button, path| button.child(themed_icon(path, colors).size(px(14.))))
                                     .child("XCast")
-                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings(cx)))
+                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings_window(None, cx)))
                             ))
                             .when(!matches!(self.mode, Mode::Search), |label| label.child(mode_label.clone())))
                         .when((!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) || (matches!(self.mode, Mode::ClipboardHistory) && !self.clipboard_items.is_empty()) || !self.entries.is_empty()) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_loading_selected()), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
@@ -24812,6 +25109,8 @@ fn main() -> Result<()> {
                                 &ai_usage_menubar_settings_path(),
                             ),
                             ai_usage_tray: None,
+                            main_window: None,
+                            settings_window: None,
                         };
                         if let Err(error) = launcher.start_clipboard() { launcher.status = Some(error.to_string()); }
                         if let Err(error) = launcher.text_expander.sync(&launcher.store, &Launcher::expansion_data()) { launcher.status = Some(error.to_string()); }
@@ -24831,6 +25130,9 @@ fn main() -> Result<()> {
             )
             .expect("open launcher window");
         reopen_view.set(Some(view));
+        let _ = view.update(cx, |launcher, _, _| {
+            launcher.main_window = Some(view);
+        });
         window_lifecycle::install(view, cx);
         let input_entity = view.read(cx).expect("read launcher").input.clone();
         let observer_view = view;
@@ -24868,7 +25170,7 @@ fn main() -> Result<()> {
                         && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control
                         && event.keystroke.key == ","
                     {
-                        launcher.open_settings(cx);
+                        launcher.open_settings_window(None, cx);
                         return true;
                     }
                     if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open

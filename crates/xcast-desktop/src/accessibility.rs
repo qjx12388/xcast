@@ -968,7 +968,7 @@ impl Launcher {
                 } else if (id == "emoji-ai-toggle" || id == "emoji-ai-save-toggle") && matches!(self.mode, Mode::EmojiSearch) && !self.action_panel_open {
                     self.toggle_emoji_ai(id == "emoji-ai-save-toggle", cx)
                 } else if id == "settings" {
-                    self.open_settings(cx);
+                    self.open_inline_settings(cx);
                     Ok(())
                 } else if id == "submit" {
                     self.status = None;

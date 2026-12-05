@@ -164,6 +164,7 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
             }
             launcher.menu_sessions.clear();
             launcher.ai_usage_tray = None;
+            launcher.settings_window = None;
             launcher.clipboard_watcher.take();
             launcher.text_expander = Default::default();
             launcher.keep_awake.stop();

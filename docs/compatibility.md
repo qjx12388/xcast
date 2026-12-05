@@ -2,6 +2,12 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-05 — Raycast-Style Tabbed Settings Window (`SettingsWindow`)
+
+- **Dedicated 7-Tab Preferences Window (`crates/xcast-desktop/src/settings_window.rs`, `crates/xcast-desktop/src/main.rs`):**
+  - Added a standalone `920 × 640` Raycast-style Settings window opened by `⌘,`, the `XCast Settings` command, and the launcher footer Settings button, with a top icon-tabbed toolbar (`General`, `Extensions`, `AI`, `Cloud Sync`, `Account`, `Advanced`, `About`), `⌘1`–`⌘7` tab switching, `⌘W` window-scoped close, live state sync, and immediate-apply controls (`Launch at Login`, `Show XCast in Dock`, interactive hotkey recorder, `Appearance`, preset theme swatches, `Window Size`, `Pop to Root Search`, `Language`, split-pane Extensions table + inspector for inline Alias & per-command Hotkey recording, Fallback toggles, local AI profile switching & `AI Usage Menu Bar`, Cloud URL/public key & 13 `SyncCategory` toggles, offline-safe Account status & sign-out, Clipboard/Text Expansion/Online Calculator toggles, and `About` + updates check).
+  - Preserved `Launcher::open_inline_settings` for headless accessibility scripts (`accessibility.rs` `settings` node) so existing GUI acceptance suites remain compatible without network probes.
+
 ### 2026-12-05 — macOS Background / Accessory Mode
 
 - **Dock-Free & Menu-Bar-Free Background Operation (`packaging/macos/Info.plist`, `crates/xcast-desktop/src/{main,window_lifecycle}.rs`):**
