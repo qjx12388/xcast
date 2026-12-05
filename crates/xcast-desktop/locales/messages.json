@@ -889,6 +889,11 @@
     "外觀",
     "外観"
   ],
+  "Appearance & Themes": [
+    "外观与主题",
+    "外觀與主題",
+    "外観とテーマ"
+  ],
   "Appearance applies immediately after saving. System follows macOS. Animations respect Reduce Motion in System Settings.": [
     "保存后外观立即生效。“跟随系统”使用 macOS 外观，动画遵循系统“减少动态效果”设置。",
     "保存後外觀立即生效。“跟隨系統”使用 macOS 外觀，動畫遵循系統“減少動態效果”設定。",
@@ -2119,6 +2124,11 @@
     "關閉視窗時轉入背景",
     "ウィンドウを閉じたときバックグラウンドへ"
   ],
+  "Close to tray / background": [
+    "关闭窗口时隐藏到托盘 / 后台",
+    "關閉視窗時隱藏至系統列 / 背景",
+    "閉じたときにトレイ / バックグラウンドへ隠す"
+  ],
   "Close window quits XCast": [
     "关闭窗口时将退出 XCast",
     "關閉視窗時將結束 XCast",
@@ -2339,6 +2349,11 @@
     "請在「AI 提供者與模型」中設定提供者後開始聊天。",
     "チャットを始めるには「AI プロバイダーとモデル」でプロバイダーを設定してください。"
   ],
+  "Configure automatic daily or weekly local JSON backups": [
+    "配置每日或每周自动本地 JSON 备份",
+    "設定每日或每週自動本機 JSON 備份",
+    "毎日または毎週の自動ローカル JSON バックアップを設定"
+  ],
   "Configure between 1 and 16 file search roots": [
     "请配置 1 至 16 个文件搜索目录",
     "請設定 1 至 16 個檔案搜尋目錄",
@@ -2348,6 +2363,11 @@
     "配置云端 URL、登录（密码/OIDC SSO）并管理端到端加密恢复密钥",
     "設定雲端 URL、登入（密碼/OIDC SSO）並管理端對端加密復原金鑰",
     "クラウド URL の設定、サインイン（パスワード/OIDC SSO）、E2EE リカバリキーの管理を行います"
+  ],
+  "Configure cloud URL, sign in, and manage E2EE recovery keys": [
+    "配置云端服务器 URL、登录账号并管理端到端加密恢复密钥",
+    "設定雲端伺服器 URL、登入帳號並管理端對端加密復原金鑰",
+    "クラウド URL の設定、サインイン、E2EE 復旧キーの管理"
   ],
   "Configure protocol, base_url, model and api_key locally.": [
     "在本地配置 protocol、base_url、model 和 api_key。",
@@ -2644,6 +2664,11 @@
     "複製 Bundle ID",
     "Bundle ID をコピー"
   ],
+  "Copy Content": [
+    "复制内容",
+    "複製內容",
+    "内容をコピー"
+  ],
   "Copy Email": [
     "复制邮箱",
     "複製電子郵件",
@@ -2718,6 +2743,11 @@
     "复制译文",
     "複製譯文",
     "翻訳をコピー"
+  ],
+  "Copy URL": [
+    "复制 URL",
+    "複製 URL",
+    "URL をコピー"
   ],
   "Copy Unicode": [
     "复制 Unicode",
@@ -2894,6 +2924,11 @@
     "目前裝置",
     "現在のデバイス"
   ],
+  "Current: {} · Ctrl+Shift+L": [
+    "当前：{} · Ctrl+Shift+L",
+    "目前：{} · Ctrl+Shift+L",
+    "現在：{} · Ctrl+Shift+L"
+  ],
   "Custom": [
     "自定义",
     "自訂",
@@ -2993,6 +3028,11 @@
     "切换项目",
     "切換專案",
     "プロジェクトを切り替え"
+  ],
+  "Cycle System / Dark / Light": [
+    "切换 跟随系统 / 深色 / 浅色",
+    "切換 跟隨系統 / 深色 / 淺色",
+    "システム / ダーク / ライトを切り替え"
   ],
   "Daily (HH:MM)": [
     "每日 (HH:MM)",
@@ -3873,6 +3913,11 @@
     "已启用（已选择加入）",
     "已啟用（已選擇加入）",
     "有効（オプトイン済み）"
+  ],
+  "Enabled (opt-in)": [
+    "已启用（需主动开启）",
+    "已啟用（需主動開啟）",
+    "有効（オプトイン）"
   ],
   "Encryption Settings": [
     "加密设置",
@@ -6824,6 +6869,11 @@
     "關閉",
     "オフ"
   ],
+  "Off (local only)": [
+    "已关闭（仅本地运行）",
+    "已關閉（僅本機執行）",
+    "オフ（ローカルのみ）"
+  ],
   "Off by default. Enabling sends typed = weather/distance/flight queries to configured HTTPS endpoints": [
     "默认关闭。启用后会将以 = 开头的天气/距离/航班查询发送到配置的 HTTPS 端点",
     "預設關閉。啟用後會將以 = 開頭的天氣/距離/航班查詢傳送到設定的 HTTPS 端點",
@@ -7659,6 +7709,11 @@
     "偏好已保存在此 Mac 上",
     "設定をこの Mac に保存しました"
   ],
+  "Preferences · appearance · language · startup · Ctrl+,": [
+    "偏好设置 · 外观 · 语言 · 开机启动 · Ctrl+,",
+    "偏好設定 · 外觀 · 語言 · 開機啟動 · Ctrl+,",
+    "環境設定 · 外観 · 言語 · ログイン時起動 · Ctrl+,"
+  ],
   "Preferences · appearance · shortcuts · ⌘,": [
     "偏好 · 外观 · 快捷键 · ⌘,",
     "偏好 · 外觀 · 快捷鍵 · ⌘,",
@@ -8013,6 +8068,11 @@
     "退出 XCast",
     "結束 XCast",
     "XCast を終了"
+  ],
+  "Quit when closed": [
+    "关闭窗口时退出",
+    "關閉視窗時結束",
+    "ウィンドウを閉じたときに終了"
   ],
   "Read file search directories": [
     "读取文件搜索目录",
@@ -9454,6 +9514,11 @@
     "排程本機備份",
     "定期ローカルバックアップ"
   ],
+  "Scheduled Local Backups": [
+    "定时本地备份",
+    "排程本機備份",
+    "スケジュールローカルバックアップ"
+  ],
   "Scheduled backup created": [
     "已创建定时备份",
     "已建立排程備份",
@@ -9698,6 +9763,11 @@
     "按标题或应用名称搜索已打开的窗口",
     "依標題或應用程式名稱搜尋已開啟的視窗",
     "タイトルまたはアプリ名で開いているウィンドウを検索"
+  ],
+  "Search preferences": [
+    "搜索偏好设置",
+    "搜尋偏好設定",
+    "環境設定を検索"
   ],
   "Search ranking telemetry stays on this device.": [
     "搜索排序统计仅保留在此设备本地。",
@@ -10003,6 +10073,11 @@
     "将系统输出音量设为 75%",
     "將系統輸出音量設為 75%",
     "システム出力音量を 75% に設定"
+  ],
+  "Settings": [
+    "设置",
+    "設定",
+    "設定"
   ],
   "Share Quicklink or Snippet": [
     "分享快捷链接或片段",
@@ -10488,6 +10563,11 @@
     "在下方输入开始对话，或选择已保存的 AI 命令。",
     "於下方輸入開始對話，或選擇已儲存的 AI 指令。",
     "下から会話を始めるか、保存済み AI コマンドを選択してください。"
+  ],
+  "Start at Login": [
+    "开机启动",
+    "開機啟動",
+    "ログイン時に起動"
   ],
   "Start at login disabled": [
     "已禁用开机启动",

@@ -161,20 +161,23 @@ every installed-UWP packaging variation are not universally supported.
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+Alt+Space | Activate the running app on Windows/X11 |
-| Up / Down / Enter | Select / open or copy |
+| Ctrl+Alt+Space | Toggle the running app window visible/hidden on Windows/X11 (and macOS preview) |
+| Up / Down / Enter | Select / open or copy (macOS also supports `Ctrl+N` / `Ctrl+P` in lists, Emoji grid, and Action Panel without conflicting with `Cmd+N`) |
+| Ctrl+Enter / Cmd+Enter | Run secondary action (`Reveal` in File Search/Games, `Pin` in Clipboard History, `Copy Publisher` in Extension Store), or save open forms / send Hosted AI |
+| Tab in Root Search | When query is non-empty, open local AI pre-filled with the query (no auto-send) |
+| Tab in a form | Switch title/content or argument field focus |
+| Ctrl+, / Cmd+, | Open Preferences (`SubView::Preferences` / `xcast:settings`, or click `XCast` in the bottom Action Bar) |
 | Ctrl+L / Ctrl+S / Ctrl+N | Create link / snippet / note |
 | Ctrl+E / Ctrl+D / Ctrl+F | Edit / request deletion / toggle favorite |
 | Ctrl+Shift+A / Ctrl+Shift+H | Edit the selected result's alias / global shortcut |
-| Ctrl+Enter / Escape | Save form or send AI input / cancel, leave AI, clear query, or minimize |
-| Tab in a form | Switch title/content focus |
-| Ctrl+R | Refresh applications |
-| Ctrl+K / Cmd+K | Open or close the searchable Action Panel (Root Search and Emoji Picker) |
+| Ctrl+Shift+C / Ctrl+R | Copy path or URI / refresh catalog, games, cloud views, or store |
+| Escape | Close Action Panel or modal (Cloud sub-modes step back to Overview), leave AI/subview, clear non-empty root query, or hide (macOS) / minimize |
+| Ctrl+K / Cmd+K | Open or close the searchable Action Panel (with direct action shortcut execution across Root Search, Emoji Picker, and all SubViews) |
 | Ctrl+Shift+L | Cycle system, English, 简体中文, 繁體中文, 日本語 |
 | Ctrl+T | Cycle system, dark, light appearance |
 | Ctrl+Q | Quit |
 
-Language and appearance also have visible buttons. Forms preserve local changes
+Language and appearance remain accessible from the header buttons and the searchable **Preferences** subview (`Ctrl+,` / `XCast` Action Bar pill), alongside a streamlined root Action Bar (`[Primary Action ↵] | [Actions Ctrl+K]`). Forms preserve local changes
 after validation failure, and deletion requires confirmation naming the item.
 Escape/Cancel discards the open form. Snippets copy text; `xcast-launcher` does not paste into another application or
 run a Windows/Linux system text-expansion daemon. Snippet copies evaluate original

@@ -2,6 +2,20 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-04 — Raycast User Interaction & Usage Convention Alignment
+
+- **macOS `xcast-desktop` (`015fd6b` — `crates/xcast-desktop/src/{input,main}.rs`):**
+  - Added two-stage Root Search `Esc` layering (`RootEscapeAction::ClearQuery` clears non-empty query back to root results before `RootEscapeAction::HideWindow` hides on empty input) and active global launcher hotkey toggle (`launcher_hotkey_should_hide(window.is_window_active())`, preserving background `Mode::Arguments` reactivation).
+  - Added `Tab` (and clickable search-bar `Ask AI ⇥` pill) in non-empty Root Search to prefill local **Quick AI** (`open_local_ai_commands`) without auto-sending or requiring an account (preserving inline `:emoji` `Tab` completion first).
+  - Bound standard macOS Control-key editing keys (`ctrl-a/e/b/f/h/d/k/u/w`) scoped to `TextInput` (`bind_macos_emacs_keys`), wired `Ctrl+N`/`Ctrl+P` (`list_nav_direction`) across Root/File/Clipboard/Emoji/Extension views, Action Panel, dropdown popups, and Argument options, and added direct secondary action shortcuts in `Mode::Search` & `Mode::FileSearch` (`⌘↵`, `⌘⇧C`, `⌘⇧F`, `⌘Y`, `⌘⌥C`, `⌘T`, `⌘D`, `⌃X`, plus `copy_url`/`copy_content` and `⌘↵` edit on Quicklinks/Snippets while keeping indices `0..=2` intact).
+- **Cross-Platform `xcast-launcher` (`62305a8` — `crates/xcast-launcher/src/{actions,main}.rs`):**
+  - Added active global launcher hotkey toggle (`launcher_hotkey_should_hide`), hierarchical Cloud dialog `Esc` stepping back from `CloudDialogMode` sub-modes to `Overview`, clean `cx.hide()` on empty root `Esc` on macOS, and `Tab` / clickable `Ask AI · Tab` pill in non-empty Root Search to pre-fill local AI without auto-sending.
+  - Added `actions::match_shortcut` with search-input text-edit guards (`Ctrl/Cmd + A/C/X/V/Z` preserved) and `Ctrl+Enter` secondary fallback across Root Search, Emoji Picker, and all SubViews, plus macOS `Ctrl+N`/`Ctrl+P` list & Action Panel navigation without disturbing `Cmd+N` (macOS) or `Ctrl+N` (Windows/Linux) Note creation.
+  - Added `Ctrl+,` / `Cmd+,` and `xcast:settings` (`SubView::Preferences` reusing local/opt-in settings without changing `xcast-core` storage), rendered bordered keycap badges (`shortcut_keycaps` / `shortcut_badges`), and streamlined the root bottom Action Bar to `[XCast Ctrl+,] ... [Primary Action ↵] | [Actions Ctrl+K]`.
+- **Localization, Docs & Verification (`crates/xcast-desktop/locales/messages.json`, `docs/{compatibility,cross-platform}.md`):**
+  - Added 16 `[zh-CN, zh-TW, ja]` catalog entries (`2,443` total keys in `messages.json`) and updated `docs/cross-platform.md`; all local utilities and local AI remain usable without an account, and extension/script/MCP workers retain their existing untrusted-process execution boundaries.
+  - Verified on macOS (`--features gpui/runtime_shaders`, `Cargo.toml` & `Cargo.lock` unchanged at `8a45979`, `git tag -l` = `0.0.1`): `cargo test --locked -p xcast-core --no-default-features` (`288` unit + `9` integration + `4` child-proc) & clippy `-D warnings` (`0`), `NO_PROXY=127.0.0.1,localhost cargo test --locked --workspace --features gpui/runtime_shaders` (`xcast-core` `349`+`9`+`4`, `xcast-desktop` `403`, `xcast-launcher` `44` lib + `84` bin, `xcast-server` `44`; `0` failed) & strict clippy (`0` warnings), debug builds (`xcast-desktop`, `xcast-launcher`), `python3.14 scripts/acceptance/action-panel-window.py --static`, `python3 scripts/acceptance/saas-ui-window.py --static`, and live `XCAST_ACCEPTANCE_BINARY=target/debug/xcast-desktop python3 scripts/acceptance/app-actions-window.py` (`passed: true`). Native Windows/Linux X11 desktop UI suites and full remaining live macOS GUI acceptance scripts remain unrun on this host after these edits.
+
 ### 2026-12-04 — Track 1–4 Engineering Parity: SCIM 2.0 Discovery & SAML IdP Metadata XML Import, Launcher Hosted AI/Store Browser, iOS 2FA/Team Sharing/AI History & 9-Harness Live macOS GUI Sweep
 
 - **Track 1 (`2d70bc7`, `c4ad3f6` — `xcast-server`, `xcast-core`, `xcast-desktop`, `xcast-launcher`, `xcast-server/src/store_web/app.js`, `scripts/acceptance/r9-r10-r12-server-live.py`):**
