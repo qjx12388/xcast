@@ -341,6 +341,39 @@ pub fn format_info_markdown(info: &FileInfo) -> String {
     format!("{fence}text\n{}\n{body}\n{fence}", info.name)
 }
 
+pub fn inspect_preview(path: &Path) -> Result<(FileInfo, Option<String>), String> {
+    let info = inspect(path)?;
+    let preview = if info.kind == "File" && info.size_bytes > 0 && info.size_bytes <= 256 * 1024 {
+        read_utf8_preview(path)
+    } else {
+        None
+    };
+    Ok((info, preview))
+}
+
+fn read_utf8_preview(path: &Path) -> Option<String> {
+    use std::io::Read as _;
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(path)
+            .ok()?
+    };
+    #[cfg(not(unix))]
+    let file = fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(4096).read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    (!text.contains('\0')).then_some(text)
+}
+
 enum Request {
     Toggle(PathBuf, u64, mpsc::Sender<Result<(), String>>),
     Close,
@@ -627,4 +660,25 @@ mod tests {
         worker.join().unwrap();
     }
 
+    #[test]
+    fn inspect_preview_reads_utf8_and_skips_binary_and_symlinks() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let txt = dir.path().join("hello.txt");
+        fs::write(&txt, "line 1\nline 2").unwrap();
+        let (info, preview) = inspect_preview(&txt).unwrap();
+        assert_eq!(info.kind, "File");
+        assert_eq!(preview.as_deref(), Some("line 1\nline 2"));
+
+        let bin = dir.path().join("bin.dat");
+        fs::write(&bin, b"\x00\xff\xfe\x80").unwrap();
+        let (_, bin_preview) = inspect_preview(&bin).unwrap();
+        assert!(bin_preview.is_none());
+
+        let link = dir.path().join("alias.txt");
+        symlink(&txt, &link).unwrap();
+        let (link_info, link_preview) = inspect_preview(&link).unwrap();
+        assert_eq!(link_info.kind, "Symlink");
+        assert!(link_preview.is_none());
+    }
 }

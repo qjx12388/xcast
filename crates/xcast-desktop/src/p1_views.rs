@@ -1,4 +1,13 @@
-use crate::{hyper_key::HyperKeyConfig, i18n, native_apple::{AudioInputDevice, CameraDevice, CameraPreferences, CalendarEventRecord, ContactRecord}, screenshots::ScreenshotEntry};
+use crate::{
+    hyper_key::HyperKeyConfig,
+    i18n,
+    native_apple::{
+        AudioDevice, AudioInputDevice, CalendarEventRecord, CameraDevice, CameraPreferences,
+        ContactRecord, MenuItemRecord,
+    },
+    processes::ProcessRecord,
+    screenshots::ScreenshotEntry,
+};
 use serde_json::{json, Value};
 use xcast_core::{
     ai_cli_providers::CliProviderStatus,
@@ -174,17 +183,32 @@ pub fn calendar_view(events: &[CalendarEventRecord]) -> Value {
 }
 
 pub fn create_event_form() -> Value {
+    create_event_form_prefilled("", "", "", "", "", "")
+}
+
+pub fn create_event_form_prefilled(
+    quick: &str,
+    title: &str,
+    start: &str,
+    end: &str,
+    location: &str,
+    notes: &str,
+) -> Value {
     json!({
         "kind": "form",
         "xcastLocalSettings": true,
         "fields": [
-            {"id": "title", "kind": "textfield", "title": i18n::text("Title"), "value": "", "placeholder": i18n::text("Team Sync")},
-            {"id": "start", "kind": "textfield", "title": i18n::text("Start (ISO-8601)"), "value": "", "placeholder": "2026-12-03T10:00:00Z"},
-            {"id": "end", "kind": "textfield", "title": i18n::text("End (ISO-8601)"), "value": "", "placeholder": "2026-12-03T11:00:00Z"},
-            {"id": "location", "kind": "textfield", "title": i18n::text("Location or Link"), "value": "", "placeholder": "https://meet.google.com/..."},
-            {"id": "notes", "kind": "textarea", "title": i18n::text("Notes"), "value": "", "placeholder": i18n::text("Optional agenda")}
+            {"id": "quick", "kind": "textfield", "title": i18n::text("Quick Add (Natural Language)"), "value": quick, "placeholder": "Team Sync tomorrow 3pm for 45m"},
+            {"id": "title", "kind": "textfield", "title": i18n::text("Title"), "value": title, "placeholder": i18n::text("Team Sync")},
+            {"id": "start", "kind": "textfield", "title": i18n::text("Start (ISO-8601)"), "value": start, "placeholder": "2026-12-03T10:00:00Z"},
+            {"id": "end", "kind": "textfield", "title": i18n::text("End (ISO-8601)"), "value": end, "placeholder": "2026-12-03T11:00:00Z"},
+            {"id": "location", "kind": "textfield", "title": i18n::text("Location or Link"), "value": location, "placeholder": "https://meet.google.com/..."},
+            {"id": "notes", "kind": "textarea", "title": i18n::text("Notes"), "value": notes, "placeholder": i18n::text("Optional agenda")}
         ],
-        "actions": [{"id": "save", "title": i18n::text("Create Event")}]
+        "actions": [
+            {"id": "save", "title": i18n::text("Create Event")},
+            {"id": "parse", "title": i18n::text("Parse Quick Add")}
+        ]
     })
 }
 
@@ -570,5 +594,166 @@ pub fn cli_providers_view(statuses: &[CliProviderStatus]) -> Value {
         "actions": [
             {"id": "refresh", "title": i18n::text("Refresh CLI Status")}
         ]
+    })
+}
+
+pub fn menu_items_view(app_name: &str, pid: u32, items: &[MenuItemRecord]) -> Value {
+    let rows: Vec<Value> = items
+        .iter()
+        .map(|item| {
+            let mut accessories = Vec::new();
+            if !item.shortcut.is_empty() {
+                accessories.push(json!({"text": item.shortcut}));
+            }
+            json!({
+                "id": item.id,
+                "pid": pid,
+                "expectedTitle": item.title,
+                "title": item.title,
+                "subtitle": item.path,
+                "accessories": accessories,
+                "keywords": [item.title, item.path, app_name],
+                "actions": [
+                    {"id": "trigger-menu-item", "title": i18n::text("Trigger Menu Item")},
+                    {"id": "refresh-menu-items", "title": i18n::text("Refresh Menu Items")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastMenuItems": true,
+        "targetPid": pid,
+        "items": rows,
+        "empty": i18n::text("No enabled menu items found for target application"),
+        "actions": [
+            {"id": "refresh-menu-items", "title": i18n::text("Refresh Menu Items")}
+        ]
+    })
+}
+
+pub fn define_word_form(word: &str, definition: &str) -> Value {
+    json!({
+        "kind": "form",
+        "xcastLocalSettings": true,
+        "fields": [
+            {"id": "word", "kind": "textfield", "title": i18n::text("Word"), "value": word, "placeholder": i18n::text("Type a word to look up")},
+            {"kind": "description", "title": i18n::text("Definition"), "text": if definition.is_empty() { i18n::text("Press Enter to look up offline via macOS Dictionary") } else { definition.to_owned() }}
+        ],
+        "actions": [
+            {"id": "lookup", "title": i18n::text("Look Up Word")},
+            {"id": "copy", "title": i18n::text("Copy Definition")},
+            {"id": "open-dictionary", "title": i18n::text("Open in Dictionary App")}
+        ]
+    })
+}
+
+pub fn processes_view(items: &[ProcessRecord]) -> Value {
+    let rows: Vec<Value> = items
+        .iter()
+        .map(|proc_item| {
+            let mb = proc_item.rss_kib / 1024;
+            let pid_s = proc_item.pid.to_string();
+            let mut actions = Vec::new();
+            if !proc_item.protected {
+                actions.push(json!({"id": "quit-process", "title": i18n::text("Quit Process (SIGTERM)")}));
+                actions.push(json!({"id": "force-kill-process", "title": i18n::text("Force Kill Process (SIGKILL)"), "style": "destructive"}));
+            }
+            actions.push(json!({"id": "copy-pid", "title": i18n::text("Copy PID")}));
+            actions.push(json!({"id": "refresh-processes", "title": i18n::text("Refresh Processes")}));
+            let title = if proc_item.protected {
+                format!("{} [{}]", proc_item.name, i18n::text("Protected"))
+            } else {
+                proc_item.name.clone()
+            };
+            json!({
+                "id": pid_s,
+                "pid": proc_item.pid,
+                "name": proc_item.name,
+                "protected": proc_item.protected,
+                "title": title,
+                "subtitle": format!("PID {} · {}% CPU · {} MiB · {} · {}", proc_item.pid, proc_item.cpu_percent, mb, proc_item.user, proc_item.command),
+                "keywords": [proc_item.name, pid_s, proc_item.user, proc_item.command],
+                "actions": actions
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastProcesses": true,
+        "items": rows,
+        "empty": i18n::text("No running processes reported"),
+        "actions": [
+            {"id": "refresh-processes", "title": i18n::text("Refresh Processes")}
+        ]
+    })
+}
+
+pub fn audio_devices_view(devices: &[AudioDevice]) -> Value {
+    let rows: Vec<Value> = devices
+        .iter()
+        .map(|dev| {
+            let kind_label = if dev.kind == "output" {
+                i18n::text("Output")
+            } else {
+                i18n::text("Input")
+            };
+            let mut accessories = vec![json!({"text": kind_label})];
+            if dev.is_default {
+                accessories.push(json!({"text": i18n::text("Active")}));
+            }
+            json!({
+                "id": format!("{}:{}", dev.kind, dev.id),
+                "deviceId": dev.id,
+                "deviceKind": dev.kind,
+                "title": dev.name,
+                "subtitle": if dev.is_default { format!("{kind_label} · {}", i18n::text("Default Device")) } else { kind_label },
+                "accessories": accessories,
+                "keywords": [dev.name, dev.kind, dev.uid],
+                "actions": [
+                    {"id": "set-audio-device", "title": i18n::text("Set as Default Audio Device")},
+                    {"id": "refresh-audio-devices", "title": i18n::text("Refresh Audio Devices")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastAudioDevices": true,
+        "items": rows,
+        "empty": i18n::text("No macOS audio devices detected"),
+        "actions": [
+            {"id": "refresh-audio-devices", "title": i18n::text("Refresh Audio Devices")}
+        ]
+    })
+}
+
+pub fn file_share_view(path: &str) -> Value {
+    let services = [
+        ("airdrop", "Share via AirDrop", "Send selected file or folder nearby with AirDrop"),
+        ("mail", "Share via Mail", "Compose a new Apple Mail message with this attachment"),
+        ("messages", "Share via Messages", "Open macOS Messages share sheet for this item"),
+    ];
+    let rows: Vec<Value> = services
+        .into_iter()
+        .map(|(id, title, subtitle)| {
+            json!({
+                "id": id,
+                "path": path,
+                "title": i18n::text(title),
+                "subtitle": i18n::text(subtitle),
+                "keywords": [id, title, path],
+                "actions": [
+                    {"id": "share-now", "title": i18n::text("Share File")}
+                ]
+            })
+        })
+        .collect();
+    json!({
+        "kind": "list",
+        "xcastFileShare": true,
+        "path": path,
+        "items": rows,
+        "empty": i18n::text("No macOS sharing services available")
     })
 }

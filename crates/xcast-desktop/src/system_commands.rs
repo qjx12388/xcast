@@ -27,6 +27,8 @@ enum CommandPlan {
     SetVolume(u8),
     ToggleWifi,
     ToggleDnd,
+    QuitAllApps,
+    ToggleBluetooth,
 }
 
 const CATALOG: &[SystemCommandSpec] = &[
@@ -246,6 +248,24 @@ const CATALOG: &[SystemCommandSpec] = &[
         confirm_message: None,
         confirm_button: None,
     },
+    SystemCommandSpec {
+        id: "xcast:sys-quit-all-apps",
+        title: "Quit All Applications",
+        subtitle: "Gracefully quit all open user applications except XCast and Finder",
+        destructive: true,
+        confirm_title: Some("Quit All Applications?"),
+        confirm_message: Some("Ask all running user applications (except XCast and Finder) to quit gracefully?"),
+        confirm_button: Some("Quit All Apps"),
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-toggle-bluetooth",
+        title: "Toggle Bluetooth",
+        subtitle: "Toggle Bluetooth via blueutil or open macOS Bluetooth Settings",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
 ];
 
 #[cfg(test)]
@@ -347,6 +367,8 @@ fn plan_for(id: &str) -> Option<CommandPlan> {
         }),
         "xcast:sys-toggle-wifi" => Some(CommandPlan::ToggleWifi),
         "xcast:sys-toggle-dnd" => Some(CommandPlan::ToggleDnd),
+        "xcast:sys-quit-all-apps" => Some(CommandPlan::QuitAllApps),
+        "xcast:sys-toggle-bluetooth" => Some(CommandPlan::ToggleBluetooth),
         _ => None,
     }
 }
@@ -489,6 +511,30 @@ pub fn execute(id: &str) -> Result<String> {
                 bail!("Create a macOS Shortcuts workflow named 'Toggle Do Not Disturb' to enable 1-click DND toggling")
             }
         }
+        CommandPlan::QuitAllApps => {
+            bail!("Quit All Applications must execute on the main UI thread")
+        }
+        CommandPlan::ToggleBluetooth => {
+            let blueutil = ["/opt/homebrew/bin/blueutil", "/usr/local/bin/blueutil"]
+                .into_iter()
+                .find(|p| std::path::Path::new(p).is_file());
+            if let Some(bin) = blueutil {
+                let state = run_checked(bin, &["-p"])?;
+                let next = if state.trim() == "0" { "1" } else { "0" };
+                run_checked(bin, &["-p", next])?;
+                Ok(if next == "1" {
+                    "Bluetooth turned on".into()
+                } else {
+                    "Bluetooth turned off".into()
+                })
+            } else {
+                run_checked(
+                    "/usr/bin/open",
+                    &["x-apple.systempreferences:com.apple.BluetoothSettings"],
+                )?;
+                Ok("Opened Bluetooth Settings (install blueutil for 1-click toggle)".into())
+            }
+        }
     }
 }
 
@@ -534,6 +580,7 @@ mod tests {
             "xcast:sys-restart",
             "xcast:sys-shutdown",
             "xcast:sys-empty-trash",
+            "xcast:sys-quit-all-apps",
         ]
         .into_iter()
         .collect();

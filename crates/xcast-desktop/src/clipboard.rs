@@ -21,6 +21,10 @@ pub fn set_paste_target_pid(pid: Option<u32>) {
     PASTE_TARGET_PID.store(pid.unwrap_or(0), Ordering::SeqCst);
 }
 
+pub fn last_target_pid() -> Option<u32> {
+    validate_paste_target(PASTE_TARGET_PID.load(Ordering::SeqCst)).ok()
+}
+
 pub fn request(request: &Value) -> Result<Value> {
     let encoded = serde_json::to_string(request)?;
     if encoded.len() > 1_048_576 {

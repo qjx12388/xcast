@@ -69,6 +69,7 @@ mod file_search;
 mod hyper_key;
 mod native_apple;
 mod p1_views;
+mod processes;
 mod screenshots;
 mod file_icon;
 use file_icon::resolve as resolve_file_icon;
@@ -384,6 +385,10 @@ fn settings_view() -> serde_json::Value {
         ("xcast:calendar", "My Schedule", "View upcoming Calendar events and join meetings", "clock-16"),
         ("xcast:screenshots", "Search Screenshots", "Browse screenshots, extract text/QR (OCR), copy or trash", "copy-clipboard-16"),
         ("xcast:open-camera", "Open Camera", "Inspect video cameras, remember preference and launch preview", "app-window-grid-2x2-16"),
+        ("xcast:menu-items", "Search Menu Items", "Search and trigger menu bar commands of the frontmost app", "app-window-list-16"),
+        ("xcast:define-word", "Define Word", "Look up definitions in macOS Dictionary offline", "blank-document-16"),
+        ("xcast:processes", "Kill Process", "Inspect running processes and quit or force-kill safely", "terminal-16"),
+        ("xcast:audio-devices", "Switch Audio Device", "Select macOS default audio output or input device", "cog-16"),
         ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder", "cog-16"),
         ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore", "keyboard-16"),
         ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks", "code-16"),
@@ -429,6 +434,10 @@ fn settings_view() -> serde_json::Value {
             "xcast:calendar" => "calendar schedule meeting event zoom meet 日历 日程 会议 行事曆 會議 カレンダー 予定",
             "xcast:screenshots" => "screenshot ocr qr image picture capture 截图 截屏 识别 截圖 辨識 スクリーンショット",
             "xcast:open-camera" => "camera video webcam photo booth facetime 相机 摄像头 相機 攝影機 カメラ",
+            "xcast:menu-items" => "menu bar shortcut command window 菜单栏 菜单 選單列 選單 メニューバー",
+            "xcast:define-word" => "dictionary define word lookup meaning 词典 定义 单词 詞典 定義 辞書 意味",
+            "xcast:processes" => "process kill force quit activity monitor cpu 进程 杀进程 程序 行程 終止 プロセス",
+            "xcast:audio-devices" => "audio output input speaker headphone microphone sound 音频 扬声器 耳机 麥克風 音訊 オーディオ",
             "xcast:auto-quit" => "auto quit idle app close terminate 自动退出 空闲 自動結束 自動終了",
             "xcast:hyper-key" => "hyper key capslock hidutil remap shortcut 超级键 大写锁定 鍵位",
             "xcast:quicklink-library" => "quicklink library preset template install 快捷链接 模板 快速連結 クイックリンク",
@@ -844,6 +853,15 @@ fn parse_native_date(value: &str, date_only: bool) -> Option<i64> {
     tm.tm_isdst = -1;
     let seconds = unsafe { libc::mktime(&mut tm) };
     (seconds != -1).then_some(seconds as i64 * 1000)
+}
+
+fn current_tz_offset_secs() -> i32 {
+    let seconds = xcast_core::focus::unix_now() as libc::time_t;
+    let mut local = unsafe { std::mem::zeroed::<libc::tm>() };
+    unsafe {
+        libc::localtime_r(&seconds, &mut local);
+    }
+    local.tm_gmtoff as i32
 }
 
 fn format_native_date(ms: i64, date_only: bool) -> String {
@@ -4282,6 +4300,8 @@ struct Launcher {
     file_query: String,
     file_pending_select: Option<String>,
     file_info_return: Option<(String, Option<PathBuf>, Option<String>)>,
+    file_inspector: Option<(PathBuf, file_actions::FileInfo, Option<String>)>,
+    file_inspector_generation: u64,
     script_generation: Arc<std::sync::atomic::AtomicU64>,
     container_operation: bool,
     clipboard_watcher: Option<clipboard::Watcher>,
@@ -4377,6 +4397,7 @@ enum HostForm {
     Translator,
     CreateContact,
     CreateEvent,
+    DefineWord,
     HyperKey,
     AutoQuitAdd,
     FallbackCommand,
@@ -4512,6 +4533,7 @@ fn file_search_actions(entry: &Entry, browsing: bool) -> serde_json::Value {
         actions.push(serde_json::json!({"id":"browse_folder", "title":crate::i18n::text("Browse Folder")}));
     }
     actions.extend([
+        serde_json::json!({"id":"share_file", "title":crate::i18n::text("Share File…")}),
         serde_json::json!({"id":"file_info", "title":crate::i18n::text("Show File Info")}),
         serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path"), "shortcut":{"modifiers":["cmd","shift"],"key":"c"}}),
         serde_json::json!({"id":"copy_name", "title":crate::i18n::text("Copy Name"), "shortcut":{"modifiers":["cmd","opt"],"key":"c"}}),
@@ -5195,6 +5217,7 @@ impl Launcher {
                             launcher.selected = launcher
                                 .selected
                                 .min(launcher.entries.len().saturating_sub(1));
+                            launcher.refresh_file_inspector(cx);
                         }
                         launcher.status = Some(msg);
                     }
@@ -5439,6 +5462,28 @@ impl Launcher {
                     });
                 })
                 .detach();
+            }
+            "share_file" if matches!(self.mode, Mode::FileSearch) => {
+                let target = entry.target.clone();
+                let saved_return = (
+                    self.input.read(cx).text().to_owned(),
+                    self.file_browse_dir.clone(),
+                    Some(entry.id.clone()),
+                );
+                let title = std::path::Path::new(&target)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| entry.title.clone());
+                self.set_mode(
+                    Mode::ExtensionView {
+                        title: format!("{}: {title}", i18n::text("Share File")),
+                        view: p1_views::file_share_view(&target),
+                    },
+                    "",
+                    "Filter share services",
+                    cx,
+                );
+                self.file_info_return = Some(saved_return);
             }
             "ask_ai_file" if matches!(self.mode, Mode::FileSearch) => {
                 let path = PathBuf::from(&entry.target);
@@ -6246,6 +6291,7 @@ impl Launcher {
                 self.notify_form_focus();
                 if self.selected != previous_selection {
                     self.notify_item_selection();
+                    self.refresh_file_inspector(cx);
                 } else if down {
                     if let Mode::ExtensionView { view, .. } = &self.mode {
                         if view["kind"] != "form" && count > 0 && self.selected == count - 1 {
@@ -7795,6 +7841,8 @@ impl Launcher {
 
     fn request_files(&mut self, query: String, cx: &mut Context<Self>) {
         self.file_preview.close();
+        self.file_inspector = None;
+        self.file_inspector_generation = self.file_inspector_generation.wrapping_add(1);
         use std::sync::atomic::Ordering;
         let generation = self.file_generation.fetch_add(1, Ordering::Relaxed) + 1;
         self.file_query = query.clone();
@@ -7870,6 +7918,7 @@ impl Launcher {
                                         .unwrap_or(0);
                                     launcher.entries = entries;
                                     launcher.scroll_selected_entry_into_view();
+                                    launcher.refresh_file_inspector(cx);
                                 }
                                 Err(error) => launcher.status = Some(crate::i18n::text(&format!("File search failed: {error}"))),
                             }
@@ -7884,6 +7933,51 @@ impl Launcher {
                 }
             }
         }).detach();
+    }
+
+    fn refresh_file_inspector(&mut self, cx: &mut Context<Self>) {
+        if !matches!(self.mode, Mode::FileSearch) {
+            self.file_inspector = None;
+            return;
+        }
+        let Some(path) = self
+            .entries
+            .get(self.selected)
+            .map(|entry| PathBuf::from(&entry.target))
+        else {
+            self.file_inspector = None;
+            return;
+        };
+        if self
+            .file_inspector
+            .as_ref()
+            .is_some_and(|(loaded, _, _)| loaded == &path)
+        {
+            return;
+        }
+        self.file_inspector_generation = self.file_inspector_generation.wrapping_add(1);
+        let gen = self.file_inspector_generation;
+        cx.spawn(async move |this, cx| {
+            let target = path.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move { file_actions::inspect_preview(&target) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if matches!(launcher.mode, Mode::FileSearch)
+                    && launcher.file_inspector_generation == gen
+                    && launcher
+                        .entries
+                        .get(launcher.selected)
+                        .is_some_and(|entry| Path::new(&entry.target) == path)
+                {
+                    launcher.file_inspector =
+                        res.ok().map(|(info, preview)| (path, info, preview));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn request_currency(&mut self, cx: &mut Context<Self>) {
@@ -9088,7 +9182,7 @@ impl Launcher {
             self.return_to_settings(cx);
         } else if matches!(self.host_form, Some(HostForm::Preferences)) {
             self.open_settings(cx);
-        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastFileInfo"] == true)
+        } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastFileInfo"] == true || view["xcastFileShare"] == true)
             && self.file_info_return.is_some()
         {
             self.return_from_file_info(cx);
@@ -10967,6 +11061,148 @@ impl Launcher {
                         if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
                             *view = p1_views::cameras_view(&devices, &prefs);
                         }
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_menu_items_view(&mut self, cx: &mut Context<Self>) {
+        let Some(pid) = clipboard::last_target_pid() else {
+            self.status = Some(i18n::text(
+                "Activate a target application first before using Search Menu Items",
+            ));
+            cx.notify();
+            return;
+        };
+        let app_name = app_actions::running_apps()
+            .into_iter()
+            .find(|app| app.instance.pid() == pid as i32)
+            .map(|app| app.name)
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| format!("PID {pid}"));
+        self.selected = 0;
+        self.status = Some(format!(
+            "{}: {app_name}…",
+            i18n::text("Loading menu items for")
+        ));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: format!("{}: {app_name}", i18n::text("Menu Items")),
+                view: p1_views::menu_items_view(&app_name, pid, &[]),
+            },
+            "",
+            "Filter menu items",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let app_label = app_name.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::menu_list(pid) })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastMenuItems"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(items) => {
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = p1_views::menu_items_view(&app_label, pid, &items);
+                        }
+                        launcher.selected = 0;
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_define_word_view(&mut self, word: &str, definition: &str, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.set_host_form(
+            HostForm::DefineWord,
+            Mode::ExtensionView {
+                title: i18n::text("Define Word"),
+                view: p1_views::define_word_form(word, definition),
+            },
+            "",
+            "Word to look up",
+            cx,
+        );
+    }
+
+    fn open_processes_view(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.status = Some(i18n::text("Loading running processes…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Kill Process"),
+                view: p1_views::processes_view(&[]),
+            },
+            "",
+            "Filter processes by name, PID, or user",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { processes::list_processes() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastProcesses"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(items) => {
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = p1_views::processes_view(&items);
+                        }
+                        launcher.selected = 0;
+                        launcher.status = None;
+                    }
+                    Err(err) => launcher.status = Some(err.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn open_audio_devices_view(&mut self, cx: &mut Context<Self>) {
+        self.selected = 0;
+        self.status = Some(i18n::text("Loading audio devices…"));
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Switch Audio Device"),
+                view: p1_views::audio_devices_view(&[]),
+            },
+            "",
+            "Filter audio output or input devices",
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { native_apple::audio_devices_list() })
+                .await;
+            let _ = this.update(cx, |launcher, cx| {
+                if !matches!(&launcher.mode, Mode::ExtensionView { view, .. } if view["xcastAudioDevices"] == true) {
+                    return;
+                }
+                match res {
+                    Ok(devices) => {
+                        if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
+                            *view = p1_views::audio_devices_view(&devices);
+                        }
+                        launcher.selected = 0;
                         launcher.status = None;
                     }
                     Err(err) => launcher.status = Some(err.to_string()),
@@ -13297,6 +13533,11 @@ impl Launcher {
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::CreateEvent)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("save")
+                        .to_owned();
                     let read_text = |idx: usize| -> String {
                         if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
                             raw_value.clone()
@@ -13304,15 +13545,68 @@ impl Launcher {
                             view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
                         }
                     };
+                    let quick = read_text(0);
+                    let mut title = read_text(1);
+                    let mut start_iso = read_text(2);
+                    let mut end_iso = read_text(3);
+                    let location = read_text(4);
+                    let notes = read_text(5);
+                    if action_id == "parse" {
+                        let parsed = xcast_core::calendar_parse::parse_natural_event(
+                            &quick,
+                            xcast_core::focus::unix_now(),
+                            current_tz_offset_secs(),
+                        )
+                        .context("Could not parse date or time from Quick Add")?;
+                        self.selected = 1;
+                        self.set_host_form(
+                            HostForm::CreateEvent,
+                            Mode::ExtensionView {
+                                title: i18n::text("Create Calendar Event"),
+                                view: p1_views::create_event_form_prefilled(
+                                    &quick,
+                                    &parsed.title,
+                                    &parsed.start_iso,
+                                    &parsed.end_iso,
+                                    &location,
+                                    &notes,
+                                ),
+                            },
+                            "",
+                            "Event title",
+                            cx,
+                        );
+                        self.status = Some(i18n::text("Parsed quick add event details"));
+                        return Ok(());
+                    }
+                    if !quick.trim().is_empty()
+                        && (title.trim().is_empty() || start_iso.trim().is_empty())
+                    {
+                        if let Some(parsed) = xcast_core::calendar_parse::parse_natural_event(
+                            &quick,
+                            xcast_core::focus::unix_now(),
+                            current_tz_offset_secs(),
+                        ) {
+                            if title.trim().is_empty() {
+                                title = parsed.title;
+                            }
+                            if start_iso.trim().is_empty() {
+                                start_iso = parsed.start_iso;
+                            }
+                            if end_iso.trim().is_empty() {
+                                end_iso = parsed.end_iso;
+                            }
+                        }
+                    }
                     let input = native_apple::CreateEventInput {
-                        title: read_text(0),
-                        start_iso: read_text(1),
-                        end_iso: read_text(2),
-                        location: read_text(3),
-                        notes: read_text(4),
+                        title,
+                        start_iso,
+                        end_iso,
+                        location,
+                        notes,
                     };
                     if input.title.trim().is_empty() {
-                        bail!("Event title is required");
+                        bail!("Event title or parsable Quick Add is required");
                     }
                     self.status = Some(i18n::text("Creating calendar event…"));
                     cx.spawn(async move |this, cx| {
@@ -13332,6 +13626,79 @@ impl Launcher {
                         });
                     })
                     .detach();
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::DefineWord)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("lookup")
+                        .to_owned();
+                    let word = if self.selected == 0 && host_text_editable_form_row(&view["fields"][0])
+                    {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    let existing_def = view["fields"][1]["text"].as_str().unwrap_or("").to_owned();
+                    match action_id.as_str() {
+                        "copy" => {
+                            let placeholder =
+                                i18n::text("Press Enter to look up offline via macOS Dictionary");
+                            anyhow::ensure!(
+                                !existing_def.trim().is_empty() && existing_def != placeholder,
+                                "Look up a word before copying"
+                            );
+                            self.copy_text_to_clipboard(
+                                existing_def,
+                                "Copied dictionary definition",
+                                cx,
+                            );
+                        }
+                        "open-dictionary" => {
+                            let clean = word.trim();
+                            anyhow::ensure!(
+                                !clean.is_empty() && !clean.chars().any(char::is_control),
+                                "Enter a valid word to open in Dictionary"
+                            );
+                            let url = format!(
+                                "dict://{}",
+                                xcast_core::fallback_commands::percent_encode_query(clean)
+                            );
+                            Command::new("/usr/bin/open").arg(&url).spawn()?;
+                            self.status = Some(i18n::text("Opened Dictionary app"));
+                        }
+                        _ => {
+                            let lookup_word = word.trim().to_owned();
+                            anyhow::ensure!(!lookup_word.is_empty(), "Enter a word to look up");
+                            self.status = Some(i18n::text("Looking up word…"));
+                            cx.notify();
+                            cx.spawn(async move |this, cx| {
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move { native_apple::define_word(&lookup_word) })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    if !matches!(launcher.host_form, Some(HostForm::DefineWord)) {
+                                        return;
+                                    }
+                                    match res {
+                                        Ok(entry) => {
+                                            launcher.status = None;
+                                            launcher.open_define_word_view(
+                                                &entry.word,
+                                                &entry.definition,
+                                                cx,
+                                            );
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::HyperKey)) {
@@ -15522,6 +15889,280 @@ impl Launcher {
                             self.open_fallback_commands_view(cx);
                         }
                     }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastMenuItems"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("trigger-menu-item")
+                        .to_owned();
+                    if action == "refresh-menu-items" {
+                        self.open_menu_items_view(cx);
+                        return Ok(());
+                    }
+                    let selected_item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .context("Select a menu item")?;
+                    let pid = selected_item["pid"]
+                        .as_u64()
+                        .and_then(|v| u32::try_from(v).ok())
+                        .context("Target application PID unavailable")?;
+                    let dot_path = selected_item["id"]
+                        .as_str()
+                        .context("Menu item path unavailable")?
+                        .to_owned();
+                    let expected_title = selected_item["expectedTitle"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_owned();
+                    self.status = Some(format!(
+                        "{}: {}…",
+                        i18n::text("Triggering menu item"),
+                        expected_title
+                    ));
+                    cx.spawn(async move |this, cx| {
+                        let title_for_bg = expected_title.clone();
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move {
+                                native_apple::menu_press(pid, &dot_path, &title_for_bg)
+                            })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(()) => {
+                                    let msg = format!(
+                                        "{}: {expected_title}",
+                                        i18n::text("Triggered menu item")
+                                    );
+                                    launcher.status = Some(msg.clone());
+                                    launcher.show_notification(
+                                        serde_json::json!({"type":"hud", "title":msg}),
+                                        cx,
+                                    );
+                                    cx.hide();
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastProcesses"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("quit-process")
+                        .to_owned();
+                    if action == "refresh-processes" {
+                        self.open_processes_view(cx);
+                        return Ok(());
+                    }
+                    let selected_item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .context("Select a process")?;
+                    let pid = selected_item["pid"]
+                        .as_u64()
+                        .and_then(|v| u32::try_from(v).ok())
+                        .context("Process PID unavailable")?;
+                    let name = selected_item["name"].as_str().unwrap_or("process").to_owned();
+                    let protected = selected_item["protected"].as_bool().unwrap_or(false);
+                    match action.as_str() {
+                        "copy-pid" => {
+                            self.copy_text_to_clipboard(pid.to_string(), "Copied PID", cx);
+                        }
+                        "force-kill-process" => {
+                            anyhow::ensure!(
+                                !protected,
+                                "Cannot terminate protected system process"
+                            );
+                            let window = cx
+                                .active_window()
+                                .context("No window available for confirmation")?;
+                            let title = format!("{} {} (PID {pid})?", i18n::text("Force Kill"), name);
+                            let message = i18n::text(
+                                "Immediately send SIGKILL to this process? Unsaved work will be lost.",
+                            );
+                            let confirm = i18n::text("Force Kill");
+                            let cancel = i18n::text("Cancel");
+                            cx.spawn(async move |this, cx| {
+                                let Ok(answer) = cx.update_window(window, |_, window, cx| {
+                                    window.prompt(
+                                        PromptLevel::Warning,
+                                        &title,
+                                        Some(&message),
+                                        &[PromptButton::ok(confirm), PromptButton::cancel(cancel)],
+                                        cx,
+                                    )
+                                }) else {
+                                    return;
+                                };
+                                if answer.await != Ok(0) {
+                                    return;
+                                }
+                                let name_bg = name.clone();
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        processes::signal_process(pid, &name_bg, true)
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(()) => {
+                                            let msg = format!(
+                                                "{}: {name} (PID {pid})",
+                                                i18n::text("Force killed process")
+                                            );
+                                            launcher.status = Some(msg.clone());
+                                            launcher.show_notification(
+                                                serde_json::json!({"type":"hud", "title":msg}),
+                                                cx,
+                                            );
+                                            launcher.open_processes_view(cx);
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                        _ => {
+                            anyhow::ensure!(
+                                !protected,
+                                "Cannot terminate protected system process"
+                            );
+                            cx.spawn(async move |this, cx| {
+                                let name_bg = name.clone();
+                                let res = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        processes::signal_process(pid, &name_bg, false)
+                                    })
+                                    .await;
+                                let _ = this.update(cx, |launcher, cx| {
+                                    match res {
+                                        Ok(()) => {
+                                            let msg = format!(
+                                                "{}: {name} (PID {pid})",
+                                                i18n::text("Sent quit signal to process")
+                                            );
+                                            launcher.status = Some(msg.clone());
+                                            launcher.show_notification(
+                                                serde_json::json!({"type":"hud", "title":msg}),
+                                                cx,
+                                            );
+                                            launcher.open_processes_view(cx);
+                                        }
+                                        Err(err) => launcher.status = Some(err.to_string()),
+                                    }
+                                    cx.notify();
+                                });
+                            })
+                            .detach();
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastAudioDevices"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("set-audio-device")
+                        .to_owned();
+                    if action == "refresh-audio-devices" {
+                        self.open_audio_devices_view(cx);
+                        return Ok(());
+                    }
+                    let selected_item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .context("Select an audio device")?;
+                    let dev_id = selected_item["deviceId"]
+                        .as_u64()
+                        .and_then(|v| u32::try_from(v).ok())
+                        .context("Audio device ID unavailable")?;
+                    let dev_kind = selected_item["deviceKind"]
+                        .as_str()
+                        .context("Audio device kind unavailable")?
+                        .to_owned();
+                    let dev_name = selected_item["title"]
+                        .as_str()
+                        .unwrap_or("Audio Device")
+                        .to_owned();
+                    cx.spawn(async move |this, cx| {
+                        let kind_bg = dev_kind.clone();
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move {
+                                native_apple::audio_device_set(dev_id, &kind_bg)
+                            })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(()) => {
+                                    let msg = format!(
+                                        "{}: {dev_name}",
+                                        i18n::text("Switched default audio device")
+                                    );
+                                    launcher.status = Some(msg.clone());
+                                    launcher.show_notification(
+                                        serde_json::json!({"type":"hud", "title":msg}),
+                                        cx,
+                                    );
+                                    launcher.open_audio_devices_view(cx);
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastFileShare"] == true {
+                    let selected_item = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .context("Select a sharing service")?;
+                    let service = selected_item["id"]
+                        .as_str()
+                        .context("Sharing service unavailable")?
+                        .to_owned();
+                    let path_str = selected_item["path"]
+                        .as_str()
+                        .context("File path unavailable")?
+                        .to_owned();
+                    let path = PathBuf::from(&path_str);
+                    self.status = Some(i18n::text("Opening macOS share service…"));
+                    cx.spawn(async move |this, cx| {
+                        let svc_bg = service.clone();
+                        let res = cx
+                            .background_executor()
+                            .spawn(async move { native_apple::share_file(&path, &svc_bg) })
+                            .await;
+                        let _ = this.update(cx, |launcher, cx| {
+                            match res {
+                                Ok(()) => {
+                                    let msg = i18n::text("Opened macOS share sheet");
+                                    launcher.status = Some(msg.clone());
+                                    launcher.show_notification(
+                                        serde_json::json!({"type":"hud", "title":msg}),
+                                        cx,
+                                    );
+                                }
+                                Err(err) => launcher.status = Some(err.to_string()),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
                     return Ok(());
                 }
                 if self.extension_control.is_none() && view["xcastQuicklinkLibrary"] == true {
@@ -18498,6 +19139,10 @@ impl Launcher {
             ("xcast:screenshots", "Search Screenshots", "Browse screenshots, extract text/QR (OCR), copy or trash"),
             ("xcast:paste-latest-screenshot", "Paste Latest Screenshot", "Copy and paste the newest screenshot into the active app"),
             ("xcast:open-camera", "Open Camera", "Inspect video cameras, remember preference and launch preview"),
+            ("xcast:menu-items", "Search Menu Items", "Search and trigger menu bar commands of the frontmost app"),
+            ("xcast:define-word", "Define Word", "Look up definitions in macOS Dictionary offline"),
+            ("xcast:processes", "Kill Process", "Inspect running processes and quit or force-kill safely"),
+            ("xcast:audio-devices", "Switch Audio Device", "Select macOS default audio output or input device"),
             ("xcast:auto-quit", "Auto Quit Applications", "Automatically quit idle applications except XCast and Finder"),
             ("xcast:hyper-key", "Hyper Key", "Remap Caps Lock via hidutil with explicit opt-in and restore"),
             ("xcast:quicklink-library", "Quicklink Library", "Install curated developer, docs and search Quicklinks"),
@@ -19048,6 +19693,17 @@ impl Launcher {
     }
 
     fn run_system_command(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        if id == "xcast:sys-quit-all-apps" {
+            let translated = match app_actions::quit_all_regular_apps() {
+                Ok(0) => i18n::text("No other user applications running"),
+                Ok(count) => format!("{} ({count})", i18n::text("Quit requested for open applications")),
+                Err(error) => i18n::text(&format!("System command failed: {error}")),
+            };
+            self.status = Some(translated.clone());
+            self.show_notification(serde_json::json!({"type":"hud", "title":translated}), cx);
+            cx.notify();
+            return;
+        }
         self.status = Some(i18n::text("Running system command…"));
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -19332,6 +19988,22 @@ impl Launcher {
         }
         if entry.id == "xcast:open-camera" {
             self.open_camera_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:menu-items" {
+            self.open_menu_items_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:define-word" {
+            self.open_define_word_view("", "", cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:processes" {
+            self.open_processes_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:audio-devices" {
+            self.open_audio_devices_view(cx);
             return Ok(());
         }
         if entry.id == "xcast:auto-quit" {
@@ -20497,6 +21169,7 @@ impl Render for Launcher {
                         .hover(|row| row.bg(colors.hover))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             this.selected = index;
+                            this.refresh_file_inspector(cx);
                             cx.notify();
                         }))
                         .when_some(icon, |row, path| row.child(themed_icon(path, colors).size(px(22.)).flex_shrink_0()))
@@ -21118,6 +21791,86 @@ impl Render for Launcher {
                             .when_some(meta_chars, |meta, counts| meta.child(counts))
                             .when(item.pinned, |meta| meta.child(i18n::text("Pinned")))
                             .when_some(queue_label, |meta, q| meta.child(i18n::text(&q))),
+                    )
+            }),
+            Mode::FileSearch => self.entries.get(self.selected).map(|entry| {
+                let path = PathBuf::from(&entry.target);
+                let inspector = self
+                    .file_inspector
+                    .as_ref()
+                    .filter(|(loaded, _, _)| loaded == &path);
+                let title = inspector
+                    .map(|(_, info, _)| info.name.clone())
+                    .unwrap_or_else(|| entry.title.clone());
+                let preview = inspector.and_then(|(_, _, preview)| preview.clone());
+                let meta_lines = if let Some((_, info, _)) = inspector {
+                    let mut lines = vec![
+                        format!("{}: {}", i18n::text("Kind"), i18n::text(&info.kind)),
+                        format!("{}: {}", i18n::text("Size"), info.human_size),
+                        format!(
+                            "{}: {}",
+                            i18n::text("Modified"),
+                            info.modified_utc.as_deref().unwrap_or("—")
+                        ),
+                        format!("{}: {}", i18n::text("Permissions"), info.permissions),
+                        format!("{}: {}", i18n::text("Path"), info.path),
+                    ];
+                    if let Some(target) = &info.symlink_target {
+                        lines.push(format!("{}: {target}", i18n::text("Symlink Target")));
+                    }
+                    lines
+                } else {
+                    vec![
+                        format!("{}: {}", i18n::text("Path"), entry.target),
+                        i18n::text("Loading file metadata…"),
+                    ]
+                };
+                div()
+                    .relative()
+                    .child(accessibility::frame("file-detail"))
+                    .id("file-detail-scroll")
+                    .w(gpui::relative(0.45))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .overflow_y_scroll()
+                    .overflow_x_hidden()
+                    .border_l_1()
+                    .border_color(colors.divider)
+                    .px_4()
+                    .py_3()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(colors.text)
+                            .child(title),
+                    )
+                    .when_some(preview, |pane, text| {
+                        let clipped: String = text.chars().take(4000).collect();
+                        pane.child(
+                            div()
+                                .p_2()
+                                .rounded_md()
+                                .bg(colors.card)
+                                .text_xs()
+                                .text_color(colors.text)
+                                .child(clipped),
+                        )
+                    })
+                    .child(
+                        div()
+                            .border_t_1()
+                            .border_color(colors.subtle_divider)
+                            .pt_2()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .children(meta_lines.into_iter().map(|line| div().child(line))),
                     )
             }),
             _ => None,
@@ -23396,6 +24149,8 @@ fn main() -> Result<()> {
                             file_query: String::new(),
                             file_pending_select: None,
                             file_info_return: None,
+                            file_inspector: None,
+                            file_inspector_generation: 0,
                             script_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
                             container_operation: false,
                             clipboard_watcher: None,
@@ -23719,6 +24474,10 @@ fn main() -> Result<()> {
                             || view["xcastCameras"] == true
                             || view["xcastAutoQuit"] == true
                             || view["xcastFallbackCommands"] == true
+                            || view["xcastMenuItems"] == true
+                            || view["xcastProcesses"] == true
+                            || view["xcastAudioDevices"] == true
+                            || view["xcastFileShare"] == true
                             || view["xcastQuicklinkLibrary"] == true)
                             && view["kind"] == "list"
                         {

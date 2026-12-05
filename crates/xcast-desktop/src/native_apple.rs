@@ -308,6 +308,125 @@ pub fn dictate_once(seconds: u8) -> Result<DictationCaptureResult> {
     Ok(serde_json::from_value(val)?)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuItemRecord {
+    pub id: String,
+    pub title: String,
+    pub path: String,
+    #[serde(default)]
+    pub shortcut: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictionaryDefinition {
+    pub word: String,
+    pub definition: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevice {
+    pub id: u32,
+    pub uid: String,
+    pub name: String,
+    pub kind: String,
+    pub is_default: bool,
+}
+
+fn validate_target_pid(pid: u32) -> Result<String> {
+    anyhow::ensure!(
+        pid > 0 && pid != std::process::id(),
+        "Valid external application PID is required"
+    );
+    Ok(pid.to_string())
+}
+
+fn validate_menu_path(dot_path: &str) -> Result<String> {
+    let trimmed = dot_path.trim();
+    anyhow::ensure!(!trimmed.is_empty(), "Menu item path is required");
+    for seg in trimmed.split('.') {
+        anyhow::ensure!(
+            !seg.is_empty() && seg.bytes().all(|b| b.is_ascii_digit()),
+            "Invalid menu item path"
+        );
+        let _: usize = seg.parse().context("Invalid menu index")?;
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn validate_define_word(word: &str) -> Result<String> {
+    let trimmed = word.trim();
+    anyhow::ensure!(!trimmed.is_empty(), "Word is required");
+    anyhow::ensure!(
+        trimmed.chars().count() <= 128 && !trimmed.chars().any(char::is_control),
+        "Word must be 1..=128 printable characters"
+    );
+    Ok(trimmed.to_owned())
+}
+
+fn validate_audio_kind(kind: &str) -> Result<&'static str> {
+    match kind.trim() {
+        "output" => Ok("output"),
+        "input" => Ok("input"),
+        _ => bail!("Audio device kind must be output or input"),
+    }
+}
+
+fn validate_share_service(service: &str) -> Result<&'static str> {
+    match service.trim() {
+        "airdrop" => Ok("airdrop"),
+        "mail" => Ok("mail"),
+        "messages" => Ok("messages"),
+        _ => bail!("Share service must be airdrop, mail, or messages"),
+    }
+}
+
+pub fn menu_list(pid: u32) -> Result<Vec<MenuItemRecord>> {
+    let pid_s = validate_target_pid(pid)?;
+    let val = invoke("menu-list", &[&pid_s], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn menu_press(pid: u32, dot_path: &str, expected_title: &str) -> Result<()> {
+    let pid_s = validate_target_pid(pid)?;
+    let path_s = validate_menu_path(dot_path)?;
+    let expected = expected_title.trim();
+    if expected.is_empty() {
+        let _ = invoke("menu-press", &[&pid_s, &path_s], None)?;
+    } else {
+        let _ = invoke("menu-press", &[&pid_s, &path_s, expected], None)?;
+    }
+    Ok(())
+}
+
+pub fn define_word(word: &str) -> Result<DictionaryDefinition> {
+    let clean = validate_define_word(word)?;
+    let val = invoke("define-word", &[&clean], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn audio_devices_list() -> Result<Vec<AudioDevice>> {
+    let val = invoke("audio-devices-list", &[], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+pub fn audio_device_set(device_id: u32, kind: &str) -> Result<()> {
+    let kind_s = validate_audio_kind(kind)?;
+    let id_s = device_id.to_string();
+    let _ = invoke("audio-device-set", &[&id_s, kind_s], None)?;
+    Ok(())
+}
+
+pub fn share_file(path: &Path, service: &str) -> Result<()> {
+    anyhow::ensure!(path.exists(), "File does not exist: {}", path.display());
+    let svc = validate_share_service(service)?;
+    let path_s = path.to_string_lossy();
+    let _ = invoke("share-file", &[&path_s, svc], None)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,5 +460,34 @@ mod tests {
         prefs.save_to(&path)?;
         assert_eq!(CameraPreferences::load_from(&path)?, prefs);
         Ok(())
+    }
+
+    #[test]
+    fn validators_reject_invalid_menu_dictionary_audio_and_share_inputs() {
+        assert!(validate_target_pid(0).is_err());
+        assert!(validate_target_pid(std::process::id()).is_err());
+        assert_eq!(validate_target_pid(u32::MAX).unwrap(), u32::MAX.to_string());
+
+        assert!(validate_menu_path("").is_err());
+        assert!(validate_menu_path("1..2").is_err());
+        assert!(validate_menu_path("1.a").is_err());
+        assert_eq!(validate_menu_path("1.0.3").unwrap(), "1.0.3");
+
+        assert!(validate_define_word("").is_err());
+        assert!(validate_define_word("bad\nword").is_err());
+        assert!(validate_define_word(&"a".repeat(129)).is_err());
+        assert_eq!(validate_define_word("  ephemeral ").unwrap(), "ephemeral");
+
+        assert!(validate_audio_kind("midi").is_err());
+        assert_eq!(validate_audio_kind("output").unwrap(), "output");
+        assert_eq!(validate_audio_kind("input").unwrap(), "input");
+
+        assert!(validate_share_service("twitter").is_err());
+        assert_eq!(validate_share_service("airdrop").unwrap(), "airdrop");
+        assert_eq!(validate_share_service("mail").unwrap(), "mail");
+        assert_eq!(validate_share_service("messages").unwrap(), "messages");
+
+        let dir = tempfile::tempdir().unwrap();
+        assert!(share_file(&dir.path().join("missing.txt"), "airdrop").is_err());
     }
 }

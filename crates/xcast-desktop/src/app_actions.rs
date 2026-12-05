@@ -259,6 +259,30 @@ pub fn perform(instances: Vec<Instance>, action: Action) -> Result<()> {
     Ok(())
 }
 
+pub fn quit_all_targets(apps: &[RunningApp], self_pid: i32) -> Vec<Instance> {
+    apps.iter()
+        .filter(|app| {
+            app.regular
+                && app.instance.pid != self_pid
+                && app.bundle_id != "com.apple.finder"
+                && app.bundle_id != "com.apple.dock"
+                && !app.bundle_id.eq_ignore_ascii_case("cc.corrin.xcast.desktop")
+        })
+        .map(|app| app.instance.clone())
+        .collect()
+}
+
+pub fn quit_all_regular_apps() -> Result<usize> {
+    let apps = running_apps();
+    let targets = quit_all_targets(&apps, std::process::id() as i32);
+    let count = targets.len();
+    if count == 0 {
+        return Ok(0);
+    }
+    perform(targets, Action::Quit)?;
+    Ok(count)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +348,20 @@ mod tests {
         );
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].pid, 303);
+    }
+
+    #[test]
+    fn quit_all_targets_skips_xcast_finder_dock_and_background_apps() {
+        let apps = vec![
+            RunningApp::for_test(10, "com.apple.finder", "Finder", false, true),
+            RunningApp::for_test(11, "com.apple.dock", "Dock", false, true),
+            RunningApp::for_test(12, "cc.corrin.xcast.desktop", "XCast", false, true),
+            RunningApp::for_test(13, "com.example.other", "Other", false, true),
+            RunningApp::for_test(14, "com.example.agent", "Agent", false, false),
+            RunningApp::for_test(15, "com.apple.Safari", "Safari", false, true),
+        ];
+        let targets = quit_all_targets(&apps, 13);
+        let pids: Vec<i32> = targets.into_iter().map(|i| i.pid()).collect();
+        assert_eq!(pids, vec![15]);
     }
 }

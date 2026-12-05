@@ -109,6 +109,12 @@ fn main() {
             "PDFKit",
             "-framework",
             "Speech",
+            "-framework",
+            "ApplicationServices",
+            "-framework",
+            "CoreAudio",
+            "-framework",
+            "CoreServices",
         ])
         .status()
         .expect("Swift compiler");
