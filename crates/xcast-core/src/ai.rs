@@ -2004,7 +2004,7 @@ mod tests {
                 reader.read_exact(&mut body).unwrap();
                 let req: Value = serde_json::from_slice(&body).unwrap();
                 if req["method"] == "notifications/initialized" {
-                    write!(sock, "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n").unwrap();
+                    write!(sock, "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                     continue;
                 }
                 let id = req["id"].as_u64().unwrap();
@@ -2014,7 +2014,7 @@ mod tests {
                     json!({"jsonrpc":"2.0","id":id,"result":{"content":[{"type":"text","text":"verified-mcp-value"}],"isError":false}})
                 };
                 let payload = res.to_string();
-                write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", payload.len(), payload).unwrap();
+                write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload).unwrap();
             }
         });
 
@@ -2047,7 +2047,7 @@ mod tests {
                 } else {
                     event(json!({"choices":[{"delta":{"content":"Done with MCP"}}]})) + "data: [DONE]\n\n"
                 };
-                write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{}", sse.len(), sse).unwrap();
+                write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", sse.len(), sse).unwrap();
             }
         });
 
@@ -2189,7 +2189,7 @@ mod tests {
                     } else {
                         event(json!({"choices":[{"delta":{"content":"Tabs verified."}}]})) + "data: [DONE]\n\n"
                     };
-                    write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\n\r\n{}", sse.len(), sse).unwrap();
+                    write!(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", sse.len(), sse).unwrap();
                 }
             }
         });
