@@ -114,6 +114,11 @@
     "15 分鐘",
     "15 分"
   ],
+  "1m": [
+    "1 分钟",
+    "1 分鐘",
+    "1分"
+  ],
   "2 hours": [
     "2 小时",
     "2 小時",
@@ -154,6 +159,11 @@
     "30m、1h、1h30m 或 indefinite",
     "30m、1h、1h30m、または indefinite"
   ],
+  "30s": [
+    "30 秒",
+    "30 秒",
+    "30秒"
+  ],
   "4 hours": [
     "4 小时",
     "4 小時",
@@ -163,6 +173,16 @@
     "45 分钟",
     "45 分鐘",
     "45 分"
+  ],
+  "5m": [
+    "5 分钟",
+    "5 分鐘",
+    "5分"
+  ],
+  "64-character hex public key (optional)": [
+    "64 位十六进制公钥（可选）",
+    "64 字元十六進位公鑰（選填）",
+    "64文字の16進公開鍵（任意）"
   ],
   "A cloud operation is already running": [
     "云端操作正在进行中",
@@ -178,6 +198,11 @@
     "用于搜索此命令的简短名称",
     "用於搜尋此命令的簡短名稱",
     "コマンドを検索するための短い名前"
+  ],
+  "AI": [
+    "AI",
+    "AI",
+    "AI"
   ],
   "AI Agent": [
     "AI 智能体",
@@ -294,6 +319,11 @@
     "AI 技能",
     "AI スキル"
   ],
+  "AI Tools": [
+    "AI 工具",
+    "AI 工具",
+    "AIツール"
+  ],
   "AI Usage Menu Bar": [
     "AI 用量菜单栏",
     "AI 用量選單列",
@@ -308,6 +338,11 @@
     "已隐藏 AI 用量菜单栏",
     "已隱藏 AI 用量選單列",
     "AI利用状況メニューバーを非表示にしました"
+  ],
+  "AI Usage Menu Bar shown": [
+    "已显示 AI 用量菜单栏",
+    "已顯示 AI 用量選單列",
+    "AI利用状況メニューバーを表示しました"
   ],
   "AI agent deleted": [
     "已删除 AI 智能体",
@@ -434,6 +469,11 @@
     "API 金鑰、鑰匙圈與 MCP OAuth 權杖",
     "API キー・キーチェーン・MCP OAuth トークン"
   ],
+  "About": [
+    "关于",
+    "關於",
+    "このアプリについて"
+  ],
   "Accent Color": [
     "强调色",
     "強調色",
@@ -479,6 +519,11 @@
     "帳號",
     "アカウント"
   ],
+  "Account Actions": [
+    "账户操作",
+    "帳號操作",
+    "アカウント操作"
+  ],
   "Account, session and sign out": [
     "账号、会话和退出登录",
     "帳號、會話和退出登錄",
@@ -514,10 +559,20 @@
     "有效",
     "有効"
   ],
+  "Active AI profile updated": [
+    "已更新当前 AI 配置",
+    "已更新目前 AI 設定檔",
+    "アクティブなAIプロファイルを更新しました"
+  ],
   "Active AI provider switched": [
     "已切换当前 AI 提供商",
     "已切換目前 AI 提供者",
     "アクティブな AI プロバイダーを切り替えました"
+  ],
+  "Active Configuration": [
+    "当前配置",
+    "目前設定",
+    "現在の設定"
   ],
   "Active Provider": [
     "当前提供商",
@@ -583,6 +638,11 @@
     "添加",
     "添加",
     "追加"
+  ],
+  "Add / Manage Custom Fallbacks…": [
+    "添加 / 管理自定义回退…",
+    "新增 / 管理自訂後備…",
+    "カスタムフォールバックを追加・管理…"
   ],
   "Add 15 minutes to the active Focus timer": [
     "为当前专注倒计时增加 15 分钟",
@@ -689,6 +749,11 @@
     "新增 Stdio MCP 伺服器…",
     "Stdio MCP サーバーを追加…"
   ],
+  "Add alias…": [
+    "添加别名…",
+    "新增別名…",
+    "エイリアスを追加…"
+  ],
   "Add member": [
     "添加成员",
     "添加成員",
@@ -774,6 +839,11 @@
     "正在添加成員…",
     "メンバーを追加中…"
   ],
+  "Advanced": [
+    "高级",
+    "進階",
+    "詳細"
+  ],
   "After 1 Minute": [
     "1 分钟后",
     "1 分鐘後",
@@ -838,6 +908,11 @@
     "全部标签",
     "全部標籤",
     "すべてのタグ"
+  ],
+  "All local XCast features work offline without an account": [
+    "所有本地 XCast 功能均可离线免账号使用",
+    "所有本機 XCast 功能皆可離線免帳號使用",
+    "すべてのローカルXCast機能はアカウントなしでオフライン動作します"
   ],
   "All synced server items will be atomically re-encrypted under a new Keychain recovery key. Export the new recovery key backup after rotation.": [
     "所有云端同步记录将使用新的钥匙串恢复密钥进行原子重加密。轮换完成后请及时导出新的备份。",
@@ -953,6 +1028,11 @@
     "保存后外观立即生效。“跟随系统”使用 macOS 外观，动画遵循系统“减少动态效果”设置。",
     "保存後外觀立即生效。“跟隨系統”使用 macOS 外觀，動畫遵循系統“減少動態效果”設定。",
     "保存後すぐに外観が変わります。「システム」は macOS に従います。アニメーションは「視差効果を減らす」設定に従います。"
+  ],
+  "Appearance updated": [
+    "外观已更新",
+    "外觀已更新",
+    "外観を更新しました"
   ],
   "Appearance · window behavior": [
     "外观 · 窗口行为",
@@ -1254,6 +1334,11 @@
     "授權碼（在瀏覽器登入後貼上）",
     "認可コード（ブラウザログイン後に貼り付け）"
   ],
+  "Authorizations & Policy": [
+    "授权与策略",
+    "授權與政策",
+    "認可とポリシー"
+  ],
   "Authorize URL": [
     "授权地址 (Authorize URL)",
     "授權網址 (Authorize URL)",
@@ -1288,6 +1373,16 @@
     "自动更新",
     "自動更新",
     "自動アップデート"
+  ],
+  "Automatic daily or weekly local v1 backups": [
+    "每天或每周自动创建本地 v1 备份",
+    "每天或每週自動建立本機 v1 備份",
+    "毎日または毎週のローカルv1自動バックアップ"
+  ],
+  "Automatically open XCast when you log in to macOS": [
+    "登录 macOS 时自动打开 XCast",
+    "登入 macOS 時自動開啟 XCast",
+    "macOSログイン時にXCastを自動起動"
   ],
   "Automatically sync enabled categories every 60s when signed in": [
     "登录后每 60 秒自动同步已启用的分类",
@@ -1894,6 +1989,11 @@
     "檢查更新",
     "アップデートを確認"
   ],
+  "Check for Updates…": [
+    "检查更新…",
+    "檢查更新…",
+    "アップデートを確認…"
+  ],
   "Check for signed updates and manage automatic installation": [
     "检查签名更新并管理自动安装",
     "檢查簽名更新並管理自動安裝",
@@ -2149,6 +2249,11 @@
     "點擊「語音聽寫」或在下方輸入/貼上草稿以格式化…",
     "「音声入力」を押すか下書テキストを入力・貼り付けしてください…"
   ],
+  "Click the shortcut field and press a new key combination": [
+    "点击快捷键框并按下新的组合键",
+    "點擊快捷鍵欄位並按下新的組合鍵",
+    "ショートカット欄をクリックして新しいキーの組み合わせを入力"
+  ],
   "Clipboard Actions": [
     "剪贴板操作",
     "剪貼簿動作",
@@ -2169,6 +2274,11 @@
     "剪貼簿歷史與暫存截圖",
     "クリップボード履歴と一時キャプチャ"
   ],
+  "Clipboard History Capture": [
+    "剪贴板历史采集",
+    "剪貼簿歷史擷取",
+    "クリップボード履歴の記録"
+  ],
   "Clipboard History · local only": [
     "剪贴板历史 · 仅本地",
     "剪貼簿歷史 · 僅本地",
@@ -2178,6 +2288,11 @@
     "剪贴板排除应用已保存在本地",
     "剪貼簿排除應用已保存在本地",
     "クリップボードの除外アプリをローカルに保存しました"
+  ],
+  "Clipboard capture enabled": [
+    "剪贴板采集已启用",
+    "剪貼簿擷取已啟用",
+    "クリップボード記録を有効にしました"
   ],
   "Clipboard capture enabled (local only)": [
     "已启用剪贴板记录（仅本地保存）",
@@ -2449,6 +2564,11 @@
     "使用此附件建立新的 Apple 郵件訊息",
     "この添付ファイルを含む新規メールを作成"
   ],
+  "Configuration": [
+    "配置",
+    "設定",
+    "設定"
+  ],
   "Configure Alias & Shortcut": [
     "配置别名和快捷键",
     "配置別名和快捷鍵",
@@ -2519,10 +2639,40 @@
     "設定雲端伺服器 URL、登入帳號並管理端對端加密復原金鑰",
     "クラウド URL の設定、サインイン、E2EE 復旧キーの管理"
   ],
+  "Configure local Ollama/LM Studio or OpenAI/Anthropic endpoints without an XCast account": [
+    "无需 XCast 账号即可配置本地 Ollama/LM Studio 或 OpenAI/Anthropic 接口",
+    "無需 XCast 帳號即可設定本機 Ollama/LM Studio 或 OpenAI/Anthropic 端點",
+    "XCastアカウントなしでローカルOllama/LM StudioやOpenAI/Anthropicエンドポイントを設定"
+  ],
+  "Configure named agent personas and tool scopes": [
+    "配置命名智能体角色与工具权限",
+    "設定命名代理角色與工具權限",
+    "名前付きエージェントとツール範囲を設定"
+  ],
   "Configure protocol, base_url, model and api_key locally.": [
     "在本地配置 protocol、base_url、model 和 api_key。",
     "在本機設定 protocol、base_url、model 和 api_key。",
     "protocol、base_url、model、api_key をローカルで設定してください。"
+  ],
+  "Configure retention limits and excluded applications": [
+    "配置保留限制与排除应用",
+    "設定保留限制與排除的應用程式",
+    "保持上限と除外アプリを設定"
+  ],
+  "Configure scheduled local AI prompts": [
+    "配置定时本地 AI 提示",
+    "設定排程本機 AI 提示",
+    "スケジュール済みローカルAIプロンプトを設定"
+  ],
+  "Configure snippet permissions and excluded applications": [
+    "配置片段权限与排除应用",
+    "設定片段權限與排除的應用程式",
+    "スニペットの権限と除外アプリを設定"
+  ],
+  "Configure…": [
+    "配置…",
+    "設定…",
+    "設定…"
   ],
   "Confirm": [
     "确认",
@@ -2628,6 +2778,11 @@
     "连接 · 断开授权 · 重试撤销",
     "連線 · 中斷授權 · 重試撤銷",
     "接続 · 認可解除 · 取り消し再試行"
+  ],
+  "Connections, containers, and runtime permissions": [
+    "连接、容器与运行时权限",
+    "連線、容器與執行期權限",
+    "接続、コンテナ、ランタイム権限"
   ],
   "Contacts": [
     "通讯录",
@@ -3244,6 +3399,11 @@
     "自訂主題顏色",
     "テーマカラーをカスタマイズ"
   ],
+  "Customize…": [
+    "自定义…",
+    "自訂…",
+    "カスタマイズ…"
+  ],
   "Cut": [
     "剪切",
     "剪下",
@@ -3333,6 +3493,16 @@
     "深色预设 · 当前使用",
     "深色預設 · 目前使用",
     "ダークプリセット · 使用中"
+  ],
+  "Data Folder": [
+    "数据文件夹",
+    "資料夾",
+    "データフォルダ"
+  ],
+  "Data folder unavailable": [
+    "数据文件夹不可用",
+    "資料夾無法使用",
+    "データフォルダが利用できません"
   ],
   "Date picker failed: {result:?}": [
     "日期选择器失败：{result:?}",
@@ -3584,6 +3754,11 @@
     "詳細資訊",
     "詳細"
   ],
+  "Detect Claude Code CLI or Codex CLI": [
+    "检测 Claude Code CLI 或 Codex CLI",
+    "偵測 Claude Code CLI 或 Codex CLI",
+    "Claude Code CLI または Codex CLI を検出"
+  ],
   "Detect and activate Claude Code CLI or Codex CLI subscription profiles": [
     "检测并启用 Claude Code CLI 或 Codex CLI 本地订阅配置",
     "偵測並啟用 Claude Code CLI 或 Codex CLI 本機訂閱設定檔",
@@ -3793,6 +3968,11 @@
     "显示器已进入睡眠",
     "顯示器已進入睡眠",
     "ディスプレイをスリープしました"
+  ],
+  "Dock Icon": [
+    "程序坞图标",
+    "Dock 圖示",
+    "Dock アイコン"
   ],
   "Docker CLI was not found. Install Docker Desktop, open it, then retry.": [
     "未找到 Docker 命令行工具。请安装并打开 Docker Desktop，然后重试。",
@@ -4494,6 +4674,11 @@
     "到期時間",
     "有効期限"
   ],
+  "Export .rayconfig…": [
+    "导出 .rayconfig…",
+    "匯出 .rayconfig…",
+    ".rayconfig をエクスポート…"
+  ],
   "Export Backup": [
     "导出备份",
     "匯出備份",
@@ -4508,6 +4693,11 @@
     "导出本地备份",
     "匯出本機備份",
     "ローカルバックアップをエクスポート"
+  ],
+  "Export Local Backup…": [
+    "导出本地备份…",
+    "匯出本機備份…",
+    "ローカルバックアップをエクスポート…"
   ],
   "Export MD": [
     "导出 MD",
@@ -4674,6 +4864,11 @@
     "擴充功能 {} 想要執行 {} / {} / {}。",
     "拡張機能 {} が {} / {} / {} の実行を要求しています。"
   ],
+  "Extensions": [
+    "扩展",
+    "擴展",
+    "拡張機能"
+  ],
   "Extract Text / QR (OCR)": [
     "提取文字 / 二维码（OCR）",
     "擷取文字 / QR Code（OCR）",
@@ -4733,6 +4928,21 @@
     "回退命令已保存",
     "後備指令已儲存",
     "フォールバックコマンドを保存しました"
+  ],
+  "Fallback disabled": [
+    "已禁用回退项",
+    "已停用後備項目",
+    "フォールバックを無効にしました"
+  ],
+  "Fallback enabled": [
+    "已启用回退项",
+    "已啟用後備項目",
+    "フォールバックを有効にしました"
+  ],
+  "Fallbacks": [
+    "回退搜索",
+    "後備搜尋",
+    "フォールバック"
   ],
   "Family name": [
     "姓氏",
@@ -5289,6 +5499,11 @@
     "已在 Finder 中顯示隱藏檔案",
     "Finder で隠しファイルを表示しました"
   ],
+  "Hidden · running in background (open via shortcut)": [
+    "已隐藏 · 在后台运行（通过快捷键打开）",
+    "已隱藏 · 在背景執行（透過快捷鍵開啟）",
+    "非表示 · バックグラウンド実行中（ショートカットで開く）"
+  ],
   "Hide AI Usage Menu Bar": [
     "隐藏 AI 用量菜单栏",
     "隱藏 AI 用量選單列",
@@ -5338,6 +5553,11 @@
     "团队托管 AI",
     "團隊託管 AI",
     "チームホスト型 AI"
+  ],
+  "Hotkey": [
+    "快捷键",
+    "快捷鍵",
+    "ホットキー"
   ],
   "Hotkeys & Window Bounds": [
     "快捷键与窗口位置",
@@ -5429,6 +5649,16 @@
     "匯入並套用主題",
     "インポートして適用"
   ],
+  "Import & Export": [
+    "导入与导出",
+    "匯入與匯出",
+    "インポートとエクスポート"
+  ],
+  "Import .rayconfig…": [
+    "导入 .rayconfig…",
+    "匯入 .rayconfig…",
+    ".rayconfig をインポート…"
+  ],
   "Import / Apply Locally": [
     "导入 / 在本地应用",
     "匯入 / 在本機套用",
@@ -5448,6 +5678,11 @@
     "导入本地备份",
     "匯入本機備份",
     "ローカルバックアップをインポート"
+  ],
+  "Import Local Backup…": [
+    "导入本地备份…",
+    "匯入本機備份…",
+    "ローカルバックアップをインポート…"
   ],
   "Import Raycast Config (.rayconfig)": [
     "导入 Raycast 配置 (.rayconfig)",
@@ -5513,6 +5748,11 @@
     "导入便携式 .rayconfig、片段或快速链接 JSON",
     "匯入可攜式 .rayconfig、片段或快速連結 JSON",
     "ポータブル .rayconfig、スニペット、またはクイックリンク JSON をインポート"
+  ],
+  "Import portable Raycast configuration JSON": [
+    "导入便携式 Raycast 配置 JSON",
+    "匯入可攜式 Raycast 設定 JSON",
+    "ポータブルRaycast設定JSONをインポート"
   ],
   "Import tracked copy": [
     "导入跟踪副本",
@@ -5584,6 +5824,11 @@
     "包含片段",
     "スニペットを含める"
   ],
+  "Include at least one modifier key (⌘, ⌥, ⌃, or ⇧)": [
+    "请至少包含一个修饰键（⌘、⌥、⌃ 或 ⇧）",
+    "請至少包含一個修飾鍵（⌘、⌥、⌃ 或 ⇧）",
+    "修飾キー（⌘、⌥、⌃、または ⇧）を1つ以上含めてください"
+  ],
   "Include user memory & personalization when history is non-private": [
     "非隐私模式下注入用户记忆与个性化指令",
     "非隱私模式下注入使用者記憶與個人化指令",
@@ -5639,6 +5884,11 @@
     "插入回答",
     "回答を挿入"
   ],
+  "Inspect Policy…": [
+    "查看策略…",
+    "檢視政策…",
+    "ポリシーを確認…"
+  ],
   "Inspect Skill": [
     "查看技能详情",
     "檢視技能詳情",
@@ -5653,6 +5903,21 @@
     "查看当前 MDM 或组织策略边界",
     "檢視目前 MDM 或組織政策邊界",
     "有効な MDM または組織ポリシーの境界を確認します"
+  ],
+  "Inspect and manage saved memory facts": [
+    "查看与管理已保存的记忆条目",
+    "檢視與管理已儲存的記憶條目",
+    "保存されたメモリ項目を確認・管理"
+  ],
+  "Inspect local MDM or organization compliance policy boundaries": [
+    "查看本地 MDM 或组织合规策略边界",
+    "檢視本機 MDM 或組織合規政策邊界",
+    "ローカルMDMまたは組織のコンプライアンスポリシー境界を確認"
+  ],
+  "Inspect or revoke OAuth connections for extensions": [
+    "查看或撤销扩展的 OAuth 连接",
+    "檢視或撤銷擴展的 OAuth 連線",
+    "拡張機能のOAuth接続を確認または失効"
   ],
   "Inspect organization hash-chained security audit events": [
     "查看组织的哈希链安全审计事件",
@@ -5894,6 +6159,11 @@
     "語言",
     "言語"
   ],
+  "Language updated": [
+    "语言已更新",
+    "語言已更新",
+    "言語を更新しました"
+  ],
   "Language · appearance · window behavior": [
     "语言 · 外观 · 窗口行为",
     "語言 · 外觀 · 窗口行為",
@@ -5934,6 +6204,11 @@
     "登入 macOS 時自動啟動 XCast",
     "macOS へのログイン時に XCast を自動起動"
   ],
+  "Launch at Login": [
+    "登录时启动",
+    "登入時啟動",
+    "ログイン時に起動"
+  ],
   "Launch failed: {error}": [
     "启动失败：{error}",
     "啓動失敗：{error}",
@@ -5963,6 +6238,11 @@
     "启动器快捷键已生效",
     "啓動器快捷鍵已生效",
     "ランチャーのショートカットが有効になりました"
+  ],
+  "Launcher shortcut saved on this Mac": [
+    "启动器快捷键已保存在本机",
+    "啟動器快捷鍵已儲存在本機",
+    "ランチャーショートカットをこのMacに保存しました"
   ],
   "Launching": [
     "正在启动",
@@ -6194,6 +6474,21 @@
     "本地",
     "ローカル"
   ],
+  "Local AI Provider": [
+    "本地 AI 提供商",
+    "本機 AI 提供商",
+    "ローカルAIプロバイダー"
+  ],
+  "Local Backups & Portable Config": [
+    "本地备份与便携配置",
+    "本機備份與可攜設定",
+    "ローカルバックアップとポータブル設定"
+  ],
+  "Local Features & Permissions": [
+    "本地功能与权限",
+    "本機功能與權限",
+    "ローカル機能と権限"
+  ],
   "Local Scripts & Binaries": [
     "本地脚本与可执行程序",
     "本機腳本與可執行程式",
@@ -6253,6 +6548,16 @@
     "本地运行 · 无需账号",
     "本機執行 · 無需帳號",
     "ローカル · アカウント不要"
+  ],
+  "Local-first macOS launcher built with Rust & GPUI": [
+    "基于 Rust 与 GPUI 构建的本地优先 macOS 启动器",
+    "基於 Rust 與 GPUI 建構的本機優先 macOS 啟動器",
+    "Rust と GPUI で構築されたローカルファーストの macOS ランチャー"
+  ],
+  "Local-only mode · no Cloud Server configured": [
+    "仅本地模式 · 未配置云服务器",
+    "僅本機模式 · 未設定雲端伺服器",
+    "ローカル専用モード・クラウドサーバー未設定"
   ],
   "Locally registered extensions": [
     "本地注册的扩展",
@@ -6414,6 +6719,11 @@
     "MDM 設定檔",
     "MDM プロファイル"
   ],
+  "Main launcher window is unavailable": [
+    "主启动器窗口不可用",
+    "主啟動器視窗無法使用",
+    "メインランチャーウィンドウが利用できません"
+  ],
   "Make Larger": [
     "放大",
     "放大",
@@ -6439,6 +6749,21 @@
     "設為成員",
     "メンバーに変更"
   ],
+  "Manage Connections…": [
+    "管理连接…",
+    "管理連線…",
+    "接続を管理…"
+  ],
+  "Manage Model Context Protocol servers and approvals": [
+    "管理 MCP 服务器与工具授权",
+    "管理 MCP 伺服器與工具授權",
+    "MCPサーバーと承認を管理"
+  ],
+  "Manage Providers…": [
+    "管理提供商…",
+    "管理提供商…",
+    "プロバイダーを管理…"
+  ],
   "Manage Retained Data…": [
     "管理保留数据…",
     "管理保留資料…",
@@ -6449,10 +6774,20 @@
     "管理雙重驗證（在下方輸入目前/新的驗證器驗證碼或復原碼）：",
     "二要素認証を管理（現在/新規の認証アプリコードまたはリカバリコードを以下に入力）："
   ],
+  "Manage custom and preset AI commands": [
+    "管理自定义与预设 AI 命令",
+    "管理自訂與預設 AI 指令",
+    "カスタムおよびプリセットAIコマンドを管理"
+  ],
   "Manage installed MCP server configurations": [
     "管理已安装的 MCP 服务器配置",
     "管理已安裝的 MCP 伺服器配置",
     "インストール済みの MCP サーバー設定を管理"
+  ],
+  "Manage local Markdown @skills": [
+    "管理本地 Markdown @skills",
+    "管理本機 Markdown @skills",
+    "ローカルMarkdown @skills を管理"
   ],
   "Manage org SSO, SAML metadata, verified domains, SCIM tokens, policy & audit prune": [
     "管理组织 SSO、SAML 元数据、已验证域名、SCIM 令牌、策略及审计日志清理",
@@ -6618,6 +6953,11 @@
     "修改时间",
     "修改時間",
     "変更日時"
+  ],
+  "Module Settings": [
+    "模块设置",
+    "模組設定",
+    "モジュール設定"
   ],
   "Monthly AI requests": [
     "本月 AI 请求",
@@ -7144,6 +7484,11 @@
     "沒有符合的視窗佈局",
     "一致するレイアウトがありません"
   ],
+  "No model selected": [
+    "未选择模型",
+    "未選取模型",
+    "モデル未選択"
+  ],
   "No online calculator match found": [
     "未找到匹配的在线计算器结果",
     "找不到符合的線上計算機結果",
@@ -7318,6 +7663,11 @@
     "未配置（本地模式）",
     "未設定（本機模式）",
     "未設定（ローカルモード）"
+  ],
+  "Not configured — local AI requires no account": [
+    "未配置 — 本地 AI 无需账号",
+    "未設定 — 本機 AI 無需帳號",
+    "未設定 — ローカルAIはアカウント不要"
   ],
   "Not required": [
     "不需要",
@@ -7539,6 +7889,16 @@
     "線上計算機設定",
     "オンライン電卓設定"
   ],
+  "Online Calculator disabled": [
+    "在线计算器已禁用",
+    "線上計算器已停用",
+    "オンライン計算を無効にしました"
+  ],
+  "Online Calculator enabled": [
+    "在线计算器已启用",
+    "線上計算器已啟用",
+    "オンライン計算を有効にしました"
+  ],
   "Online calculator disabled (offline only)": [
     "已关闭在线计算器（仅本地离线）",
     "已關閉線上計算機（僅限本機離線）",
@@ -7634,6 +7994,11 @@
     "開啟對話",
     "会話を開く"
   ],
+  "Open Data Folder": [
+    "打开数据文件夹",
+    "開啟資料夾",
+    "データフォルダを開く"
+  ],
   "Open Docker Desktop": [
     "打开 Docker Desktop",
     "開啟 Docker Desktop",
@@ -7709,6 +8074,11 @@
     "打開失敗：{error}",
     "開けませんでした：{error}"
   ],
+  "Open floating AI Chat window": [
+    "打开悬浮 AI 聊天窗口",
+    "開啟懸浮 AI 聊天視窗",
+    "フローティングAIチャットウィンドウを開く"
+  ],
   "Open in Browser": [
     "在浏览器中打开",
     "在瀏覽器中開啟",
@@ -7753,6 +8123,11 @@
     "在翻译器中打开",
     "在翻譯器中開啟",
     "翻訳で開く"
+  ],
+  "Open in XCast": [
+    "在 XCast 中打开",
+    "在 XCast 中開啟",
+    "XCast で開く"
   ],
   "Open macOS Messages share sheet for this item": [
     "打开此项目的 macOS 信息共享面板",
@@ -7839,6 +8214,16 @@
     "在瀏覽器中攜帶 SP AuthnRequest 開啟組織的 SAML 2.0 身分識別提供者，並在簽章回應回傳後自動完成登入。",
     "署名付きレスポンスを要求する SP AuthnRequest で組織の SAML 2.0 プロバイダーをブラウザで開き、自動でサインインを完了します。"
   ],
+  "Open…": [
+    "打开…",
+    "開啟…",
+    "開く…"
+  ],
+  "Opt-in weather, forecast, distance and flight lookups": [
+    "可选启用天气、预报、距离和航班查询",
+    "可選啟用天氣、預報、距離與航班查詢",
+    "天気・予報・距離・フライト検索をオプトインで利用"
+  ],
   "Optional Flight Status HTTPS Endpoint": [
     "可选航班状态 HTTPS 端点",
     "選填航班狀態 HTTPS 端點",
@@ -7868,6 +8253,11 @@
     "可选描述",
     "可選描述",
     "任意の説明"
+  ],
+  "Optional; leave empty to use local-only mode without an account": [
+    "可选；留空即可免账号仅在本地运行",
+    "選填；留空即可免帳號僅在本機執行",
+    "任意；空欄のままにするとアカウントなしでローカル動作します"
   ],
   "Organization": [
     "组织/公司",
@@ -7908,6 +8298,11 @@
     "屏幕外边距与平铺窗口之间的内间距",
     "螢幕外邊距與並排視窗之間的內間距",
     "画面端の外側余白とタイル間の内側余白"
+  ],
+  "Outer screen margins and inner tiling spacing": [
+    "外屏幕边距与内部平铺间距",
+    "外螢幕邊距與內部並排間距",
+    "画面外周マージンとタイル間隔"
   ],
   "Outer {outer}px · Inner {inner}px · adjust margins between tiled windows": [
     "外边距 {outer}px · 内间距 {inner}px · 调整平铺窗口边距",
@@ -8324,6 +8719,11 @@
     "彈出獨立視窗",
     "ポップアウト"
   ],
+  "Pop to Root Search": [
+    "返回根搜索",
+    "返回根搜尋",
+    "ルート検索へ戻る"
+  ],
   "Position active window across the first two thirds": [
     "将当前窗口置于横向左侧三分之二区域",
     "將目前視窗置於橫向左側三分之二區域",
@@ -8519,6 +8919,16 @@
     "回車刪除，Esc 取消",
     "Return で削除、Esc でキャンセル"
   ],
+  "Press shortcut…": [
+    "请按下快捷键…",
+    "請按下快捷鍵…",
+    "ショートカットを入力…"
+  ],
+  "Press shortcut… (Esc to cancel)": [
+    "请按下快捷键…（Esc 取消）",
+    "請按下快捷鍵…（Esc 取消）",
+    "ショートカットを入力…（Esc でキャンセル）"
+  ],
   "Prevent display and system sleep during this session": [
     "专注期间防止屏幕与系统休眠",
     "專注期間防止螢幕與系統休眠",
@@ -8598,6 +9008,11 @@
     "私有同步",
     "私有同步",
     "プライベート同期"
+  ],
+  "Private Sync & E2EE…": [
+    "私有同步与端到端加密…",
+    "私有同步與端對端加密…",
+    "プライベート同期とE2EE…"
   ],
   "Private Sync Encryption": [
     "私有同步加密",
@@ -8929,6 +9344,11 @@
     "最近結果 · 複製和管理計算記錄",
     "最近の結果 · 計算のコピーと管理"
   ],
+  "Record Hotkey": [
+    "录制快捷键",
+    "錄製快捷鍵",
+    "ホットキーを記録"
+  ],
   "Recovering": [
     "恢复",
     "復原",
@@ -9169,6 +9589,11 @@
     "相關性",
     "関連度"
   ],
+  "Remap Caps Lock via hidutil with explicit opt-in": [
+    "显式启用后通过 hidutil 重映射 Caps Lock",
+    "明確啟用後透過 hidutil 重新對應 Caps Lock",
+    "明示的オプトインで hidutil 経由の Caps Lock 再割り当て"
+  ],
   "Remaps Caps Lock via macOS /usr/bin/hidutil only when explicitly saved. Restore defaults immediately switches Caps Lock back.": [
     "仅在明确保存后通过 macOS /usr/bin/hidutil 重映射 Caps Lock。点击恢复默认会立即还原。",
     "僅在明確儲存後透過 macOS /usr/bin/hidutil 重對應 Caps Lock。還原預設會立即恢復原本行為。",
@@ -9319,6 +9744,11 @@
     "需要輔助功能權限（替換輸入文本）與輸入監控權限（匹配關鍵詞）。僅在需要跨應用展開時授權。關鍵詞和設定保存在本地。",
     "アクセシビリティ（入力の置換）と入力監視（キーワードの検出）が必要です。アプリ間の展開を使う場合に許可してください。キーワードと設定はローカルに保存されます。"
   ],
+  "Requires macOS Accessibility / Input Monitoring permission": [
+    "需要 macOS 辅助功能 / 输入监控权限",
+    "需要 macOS 輔助使用 / 輸入監控權限",
+    "macOSのアクセシビリティ／入力監視権限が必要です"
+  ],
   "Rescan": [
     "重新扫描",
     "重新掃描",
@@ -9333,6 +9763,11 @@
     "已重新扫描脚本命令",
     "已重新掃描指令碼命令",
     "スクリプトコマンドを再スキャンしました"
+  ],
+  "Reset": [
+    "重置",
+    "重設",
+    "リセット"
   ],
   "Reset Columns": [
     "重置列数",
@@ -9358,6 +9793,11 @@
     "已重置自定义主题",
     "已重設自訂主題",
     "カスタムテーマをリセットしました"
+  ],
+  "Reset hotkey to Option+Space": [
+    "已将快捷键重置为 Option+Space",
+    "已將快捷鍵重設為 Option+Space",
+    "ホットキーを Option+Space にリセットしました"
   ],
   "Reset password": [
     "重置密码",
@@ -9579,10 +10019,20 @@
     "支援佔位符的可重複使用預設與自訂 AI 指令庫",
     "プレースホルダー対応の再利用可能なプリセット／カスタム AI コマンド"
   ],
+  "Reveal Data Folder in Finder": [
+    "在访达中显示数据文件夹",
+    "在 Finder 中顯示資料夾",
+    "Finder でデータフォルダを表示"
+  ],
   "Reveal Install Folder": [
     "显示安装目录",
     "顯示安裝資料夾",
     "インストールフォルダを開く"
+  ],
+  "Reveal ai-provider.json": [
+    "在访达中显示 ai-provider.json",
+    "在 Finder 中顯示 ai-provider.json",
+    "ai-provider.json を表示"
   ],
   "Reveal failed: {error}": [
     "显示位置失败：{error}",
@@ -9828,6 +10278,11 @@
     "运行失败：{error}",
     "執行失敗：{error}",
     "実行に失敗しました：{error}"
+  ],
+  "Run in background without a Dock icon, or show XCast in the Dock": [
+    "在后台运行且不在程序坞显示图标，或在程序坞中显示 XCast",
+    "在背景執行且不在 Dock 顯示圖示，或在 Dock 中顯示 XCast",
+    "Dock アイコンなしでバックグラウンド実行、または Dock に XCast を表示"
   ],
   "Run installed Raycast AI tools with confirmation": [
     "确认后运行已安装的 Raycast AI 工具",
@@ -10079,6 +10534,11 @@
     "儲存 AI 產生的關鍵字：開啟",
     "AI 生成キーワードを保存：オン"
   ],
+  "Save Alias": [
+    "保存别名",
+    "儲存別名",
+    "エイリアスを保存"
+  ],
   "Save Auto Quit Rule": [
     "保存自动退出规则",
     "儲存自動結束規則",
@@ -10098,6 +10558,11 @@
     "保存命令设置",
     "保存命令設定",
     "コマンド設定を保存"
+  ],
+  "Save Connection": [
+    "保存连接",
+    "儲存連線",
+    "接続を保存"
   ],
   "Save Contact": [
     "保存联系人",
@@ -10284,6 +10749,11 @@
     "已儲存的 Markdown 筆記",
     "保存済みの Markdown メモ"
   ],
+  "Saved Provider Profiles": [
+    "已保存的提供商配置",
+    "已儲存的提供商設定檔",
+    "保存済みプロバイダープロファイル"
+  ],
   "Saved cloud URL": [
     "已保存云端 URL",
     "已儲存雲端 URL",
@@ -10454,6 +10924,11 @@
     "指令碼輸出已就緒",
     "スクリプト出力の準備ができました"
   ],
+  "Scripts": [
+    "脚本",
+    "指令碼",
+    "スクリプト"
+  ],
   "Search": [
     "搜索",
     "搜尋",
@@ -10583,6 +11058,11 @@
     "搜索命令",
     "搜尋命令",
     "コマンドを検索"
+  ],
+  "Search commands, extensions, and apps...": [
+    "搜索命令、扩展和应用…",
+    "搜尋指令、擴展與應用程式…",
+    "コマンド、拡張機能、アプリを検索…"
   ],
   "Search conversations": [
     "搜索对话",
@@ -10729,6 +11209,11 @@
     "選擇要設定展開關鍵詞的片段",
     "展開キーワードを設定するスニペットを選択"
   ],
+  "Select a command or extension to set its alias and hotkey": [
+    "选择一个命令或扩展以设置别名与快捷键",
+    "選取指令或擴展以設定別名與快捷鍵",
+    "コマンドまたは拡張機能を選択してエイリアスとホットキーを設定"
+  ],
   "Select a connection to edit; use Actions to refresh or remove it.": [
     "选择要编辑的连接；通过“操作”刷新或移除。",
     "選擇要編輯的連線；通過“操作”刷新或移除。",
@@ -10819,6 +11304,11 @@
     "選取文字（手動提供；不會讀取系統選取內容）",
     "選択テキスト（明示入力のみ；システム選択は読み取りません）"
   ],
+  "Self-Hosted Cloud Server": [
+    "自托管云服务器",
+    "自架雲端伺服器",
+    "セルフホストクラウドサーバー"
+  ],
   "Self-hosted account · sync · signed extension catalog": [
     "自托管账号 · 同步 · 签名扩展目录",
     "自托管帳號 · 同步 · 簽名擴展目錄",
@@ -10908,6 +11398,11 @@
     "会话",
     "工作階段",
     "セッション"
+  ],
+  "Session Status": [
+    "会话状态",
+    "工作階段狀態",
+    "セッション状態"
   ],
   "Session revoked": [
     "会话已吊销",
@@ -11149,6 +11644,11 @@
     "顯示 XCast",
     "XCast を表示"
   ],
+  "Show XCast in Dock": [
+    "在程序坞中显示 XCast",
+    "在 Dock 中顯示 XCast",
+    "Dock に XCast を表示"
+  ],
   "Show fallback web search engines when typing unmatched queries in Root Search": [
     "在根搜索中输入未匹配查询时显示回退网页搜索引擎",
     "在根搜尋中輸入未匹配查詢時顯示後備網頁搜尋引擎",
@@ -11224,6 +11724,16 @@
     "登入（SAML SSO）",
     "サインイン（SAML SSO）"
   ],
+  "Sign In / Manage Account…": [
+    "登录 / 管理账户…",
+    "登入 / 管理帳號…",
+    "サインイン / アカウント管理…"
+  ],
+  "Sign Out": [
+    "退出登录",
+    "登出",
+    "サインアウト"
+  ],
   "Sign in with SSO (OIDC)": [
     "使用 SSO 登录 (OIDC)",
     "使用 SSO 登入 (OIDC)",
@@ -11268,6 +11778,11 @@
     "已登录；正在检查加密状态…",
     "已登入；正在檢查加密狀態…",
     "サインイン済み。暗号化状態を確認中…"
+  ],
+  "Signed out": [
+    "已退出登录",
+    "已登出",
+    "サインアウトしました"
   ],
   "Signed updates are checked daily. Enabling automatic updates also allows background download and installation when XCast quits. Your local data is kept. No account is required.": [
     "每天检查签名更新。启用自动更新也会允许后台下载，并在 XCast 退出时安装。保留本地数据。无需账号。",
@@ -11574,6 +12089,16 @@
     "正在啟動剪貼簿擷取 · 僅本機",
     "クリップボードの記録を開始中 · ローカルのみ"
   ],
+  "Starts disabled until opted in": [
+    "默认禁用，需手动开启",
+    "預設停用，需手動開啟",
+    "オプトインするまで初期状態では無効"
+  ],
+  "Startup": [
+    "启动",
+    "啟動",
+    "起動"
+  ],
   "State Parameter": [
     "State 状态参数",
     "State 狀態參數",
@@ -11618,6 +12143,11 @@
     "已停止",
     "已停止",
     "停止"
+  ],
+  "Storage & Diagnostics": [
+    "存储与诊断",
+    "儲存與診斷",
+    "ストレージと診断"
   ],
   "Store up to 100 entries locally in private 0600 file": [
     "在 0600 私有文件中最多保存 100 条本地记录",
@@ -11794,6 +12324,11 @@
     "已恢復預設同步類別",
     "同期カテゴリをデフォルトにリセットしました"
   ],
+  "Sync categories updated": [
+    "同步类别已更新",
+    "同步類別已更新",
+    "同期カテゴリを更新しました"
+  ],
   "Sync category disabled": [
     "已停用同步类别",
     "已停用同步類別",
@@ -11853,6 +12388,11 @@
     "同步任务已停止，本地更改已保留。",
     "同步任務已停止，本地更改已保留。",
     "同期処理が停止しました。ローカルの変更は維持されます。"
+  ],
+  "Synced Categories": [
+    "同步类别",
+    "同步類別",
+    "同期カテゴリ"
   ],
   "Synchronized tracked imports": [
     "已同步追踪导入项",
@@ -12004,6 +12544,16 @@
     "文本擴展已取消，保留原文",
     "テキスト展開をキャンセルし、元のテキストを保持しました"
   ],
+  "Text Expansion disabled": [
+    "文本扩展已禁用",
+    "文字擴展已停用",
+    "テキスト展開を無効にしました"
+  ],
+  "Text Expansion enabled": [
+    "文本扩展已启用",
+    "文字擴展已啟用",
+    "テキスト展開を有効にしました"
+  ],
   "Text Expansion helper stopped; check the original text": [
     "文本扩展助手已停止，请检查原文",
     "文本擴展助手已停止，請檢查原文",
@@ -12058,6 +12608,11 @@
     "主题已导出到 {path}",
     "主題已匯出至 {path}",
     "テーマを {path} にエクスポートしました"
+  ],
+  "Theme reset to Default": [
+    "主题已重置为默认",
+    "主題已重設為預設",
+    "テーマをデフォルトに戻しました"
   ],
   "Themes": [
     "主题",
@@ -12599,6 +13154,11 @@
     "使用次數與頻率排名",
     "使用回数と頻度データ"
   ],
+  "Use": [
+    "使用",
+    "使用",
+    "使用"
+  ],
   "Use AI Memory": [
     "使用 AI 记忆",
     "使用 AI 記憶",
@@ -12704,10 +13264,20 @@
     "檢視 SAML SP 中繼資料",
     "SAML SP メタデータを表示"
   ],
+  "View encrypted local AI chat history": [
+    "查看已加密的本地 AI 聊天记录",
+    "檢視已加密的本機 AI 聊天記錄",
+    "暗号化されたローカルAIチャット履歴を表示"
+  ],
   "View, rename, and revoke signed-in cloud device sessions": [
     "查看、重命名并吊销已登录的云端设备会话",
     "檢視、重新命名並撤銷已登入的雲端裝置工作階段",
     "サインイン済みのクラウドデバイスセッションの表示・名前変更・失効を行います"
+  ],
+  "Visible · shown in Dock and Application Switcher": [
+    "已显示 · 在程序坞和应用程序切换器中显示",
+    "已顯示 · 在 Dock 和應用程式切換器中顯示",
+    "表示中 · Dock とアプリスイッチャーに表示"
   ],
   "Voice Tools": [
     "语音工具",
@@ -12764,10 +13334,25 @@
     "每週（每 7 天）",
     "毎週（7日ごと）"
   ],
+  "When XCast returns to the main search screen after closing": [
+    "关闭窗口后 XCast 返回主搜索界面的时机",
+    "關閉視窗後 XCast 返回主搜尋畫面的時機",
+    "ウィンドウを閉じた後にXCastがルート検索に戻るタイミング"
+  ],
+  "When disabled, XCast runs in the background without appearing in the Dock": [
+    "禁用时，XCast 在后台运行且不在程序坞显示",
+    "停用時，XCast 在背景執行且不顯示於 Dock",
+    "無効にすると、XCast は Dock に表示せずバックグラウンドで動作します"
+  ],
   "Window": [
     "窗口",
     "視窗",
     "ウインドウ"
+  ],
+  "Window & Search": [
+    "窗口与搜索",
+    "視窗與搜尋",
+    "ウィンドウと検索"
   ],
   "Window Behavior": [
     "窗口行为",
@@ -12794,6 +13379,11 @@
     "目前視窗後端不支援視窗切換器",
     "このバックエンドではウィンドウ切り替えを利用できません"
   ],
+  "Window behavior updated": [
+    "窗口行为已更新",
+    "視窗行為已更新",
+    "ウィンドウ動作を更新しました"
+  ],
   "Window gaps saved": [
     "窗口间距已保存",
     "視窗間距已儲存",
@@ -12803,6 +13393,11 @@
     "窗口已置顶",
     "視窗已置頂",
     "ウィンドウを最前面に固定しました"
+  ],
+  "Window size updated": [
+    "窗口大小已更新",
+    "視窗大小已更新",
+    "ウィンドウサイズを更新しました"
   ],
   "Window unpinned": [
     "已取消窗口置顶",
@@ -12974,6 +13569,11 @@
     "寫入原子 0o600 JSON 備份（不含金鑰與剪貼簿紀錄）",
     "シークレットとクリップボードを除外して 0o600 の JSON バックアップを作成"
   ],
+  "XCast Hotkey": [
+    "XCast 快捷键",
+    "XCast 快捷鍵",
+    "XCast ホットキー"
+  ],
   "XCast Settings": [
     "XCast 设置",
     "XCast 設定",
@@ -12983,6 +13583,16 @@
     "XCast 设置，Command 逗号",
     "XCast 設定，Command 逗號",
     "XCast 設定、Command カンマ"
+  ],
+  "XCast hidden from Dock": [
+    "已从程序坞中隐藏 XCast",
+    "已從 Dock 中隱藏 XCast",
+    "Dock から XCast を隠しました"
+  ],
+  "XCast shown in Dock": [
+    "已在程序坞中显示 XCast",
+    "已在 Dock 中顯示 XCast",
+    "Dock に XCast を表示しました"
   ],
   "You": [
     "你",
@@ -13014,6 +13624,11 @@
     "字元",
     "文字"
   ],
+  "configured rules": [
+    "条已配置规则",
+    "條已設定規則",
+    "件のルール設定済み"
+  ],
   "e.g. Draft Commit Message": [
     "例如：生成 Commit 信息",
     "例如：撰寫 Commit 訊息",
@@ -13023,6 +13638,11 @@
     "张图片",
     "張圖片",
     "枚画像"
+  ],
+  "indexed directories": [
+    "个索引目录",
+    "個索引目錄",
+    "件のインデックスディレクトリ"
   ],
   "items": [
     "项",
