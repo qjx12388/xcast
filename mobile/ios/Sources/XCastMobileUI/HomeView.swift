@@ -1,11 +1,15 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 import XCastMobileCore
 
 @MainActor
 public final class XCastMobileHomeViewModel: ObservableObject {
     @Published public var query: String = ""
     @Published public var entries: [XCastEntry] = []
+    @Published public var calculatorResult: MobileCalculationResult?
     @Published public var homeConfig: MobileHomeConfig = MobileHomeConfig()
     @Published public var remoteMCPs: [MobileRemoteMcpConfig] = []
     @Published public var aiChats: [MobileAIChatSummary] = []
@@ -63,6 +67,7 @@ public final class XCastMobileHomeViewModel: ObservableObject {
             aiAgents = state.aiAgents
             aiProjects = state.aiProjects
             aiCommands = state.aiCommands
+            calculatorResult = XCastMobileCalculator.evaluate(query)
             entries = try store.search(query: query, limit: 50)
             statusMessage = activeHandoffStatus ?? "Offline ready · Local account-free mode"
         } catch {
@@ -283,6 +288,31 @@ public struct XCastMobileHomeView: View {
                     .foregroundStyle(.secondary)
             } header: {
                 Text("XCast Mobile (iOS \(viewModel.capabilities.minIOSVersion)+)")
+            }
+
+            if let calc = viewModel.calculatorResult {
+                Section("Calculator (\(calc.category))") {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(calc.expression)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(calc.result)
+                                .font(.title3.bold())
+                                .textSelection(.enabled)
+                                .accessibilityIdentifier("xcast.calculatorResult")
+                        }
+                        Spacer()
+                        Button("Copy") {
+                            #if os(iOS)
+                            UIPasteboard.general.string = calc.result
+                            #endif
+                            viewModel.statusMessage = "Copied \(calc.result)"
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("xcast.calculatorCopyButton")
+                    }
+                }
             }
 
             if !viewModel.entries.isEmpty {

@@ -1221,6 +1221,53 @@ final class XCastMobileCoreTests: XCTestCase {
         XCTAssertTrue(try reloadedStore.loadAIConversations().isEmpty)
     }
 
+    func testOfflineCalculatorMathUnitsColorsDatesAndNonInterference() throws {
+        // Safe math & percentages
+        XCTAssertEqual(XCastMobileCalculator.evaluate("2^3^2")?.result, "512")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("-2^2")?.result, "-4")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("(-2)^2")?.result, "4")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("20% of 150")?.result, "30")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("100 + 15%")?.result, "115")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("sqrt(81) + 1")?.result, "10")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("= 0.1 + 0.2")?.result, "0.3")
+        XCTAssertNil(XCastMobileCalculator.evaluate("1 / 0"))
+
+        // Color conversions
+        XCTAssertEqual(XCastMobileCalculator.evaluate("#ff5733")?.result, "rgb(255, 87, 51)")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("#f53")?.result, "rgb(255, 85, 51)")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("#ff5733 to hsl")?.result, "hsl(11, 100%, 60%)")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("rgb(255, 87, 51)")?.result, "#ff5733")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("hsl(11, 100%, 60%)")?.result, "#ff5833")
+        XCTAssertNil(XCastMobileCalculator.evaluate("rgb(300, 0, 0)"))
+        XCTAssertNil(XCastMobileCalculator.evaluate("#1234"))
+
+        // Unit conversions
+        XCTAssertEqual(XCastMobileCalculator.evaluate("100 km to m")?.result, "100000 m")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("0 c to f")?.result, "32 °F")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("212 f in c")?.result, "100 °C")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("1 gib to mib")?.result, "1024 MiB")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("2 h to min")?.result, "120 min")
+        XCTAssertNil(XCastMobileCalculator.evaluate("5 kg to m"))
+
+        // Date anchors & properties with deterministic reference date (Wed, Dec 2, 2026 UTC)
+        let utc = TimeZone(secondsFromGMT: 0)!
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = utc
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 12))!
+        XCTAssertEqual(XCastMobileCalculator.evaluate("start of month", now: now, timeZone: utc)?.result, "Tue, Dec 1, 2026")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("end of month", now: now, timeZone: utc)?.result, "Thu, Dec 31, 2026")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("start of next month", now: now, timeZone: utc)?.result, "Fri, Jan 1, 2027")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("end of quarter", now: now, timeZone: utc)?.result, "Thu, Dec 31, 2026")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("days until end of month", now: now, timeZone: utc)?.result, "29 days")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("day of year", now: now, timeZone: utc)?.result, "Day 336 (Wed, Dec 2, 2026)")
+        XCTAssertEqual(XCastMobileCalculator.evaluate("quarter", now: now, timeZone: utc)?.result, "Q4 2026")
+
+        // Non-interference with ordinary search terms & bare numbers
+        for ignored in ["Standup", "Docs", "1Password", "2026", "=", "   "] {
+            XCTAssertNil(XCastMobileCalculator.evaluate(ignored), "Unexpected eval for \(ignored)")
+        }
+    }
+
     private func computeTestTOTP(base32Secret: String, unixSeconds: UInt64 = UInt64(Date().timeIntervalSince1970)) throws -> String {
         var bytes: [UInt8] = []
         var buffer: UInt32 = 0
