@@ -358,6 +358,8 @@ fn settings_view() -> serde_json::Value {
         ("xcast:launcher-shortcut", "Launcher Shortcut", "Global shortcut", "keyboard-16"),
         ("xcast:clipboard-history", "Clipboard History", "Capture · retention · application exclusions", "copy-clipboard-16"),
         ("xcast:text-expansion", "Text Expansion", "Permissions · application exclusions", "text-16"),
+        ("xcast:fallback-commands", "Fallback Commands", "Configure Root Search fallback web searches", "magnifying-glass-16"),
+        ("xcast:launch-at-login", "Start at Login", "Automatically launch XCast when you log in to macOS", "cog-16"),
         ("xcast:docker-extensions", "Docker Extensions", "Connections · containers · permissions", "box-16"),
         ("xcast:automatic-updates", "Automatic Updates", "Signed updates · installation preferences", "arrow-clockwise-16"),
         ("xcast:private-sync", "Private Sync", "Optional account sync · local features work offline", "cloud-16"),
@@ -401,6 +403,8 @@ fn settings_view() -> serde_json::Value {
             "xcast:launcher-shortcut" => "hotkey keyboard 快捷键 热键 快捷鍵 熱鍵 ホットキー ショートカット",
             "xcast:clipboard-history" => "copy paste clipboard 复制 粘贴 剪贴板 複製 貼上 剪貼簿 コピー 貼り付け",
             "xcast:text-expansion" => "snippet abbreviation 片段 缩写 短语 縮寫 スニペット 略語",
+            "xcast:fallback-commands" => "fallback web search google github wikipedia duckduckgo youtube 回退 搜索 後備 搜尋 フォールバック",
+            "xcast:launch-at-login" => "login startup autostart launch agent 开机 启动 登录 開機 啟動 自動起動 ログイン",
             "xcast:docker-extensions" => "docker container extension 容器 扩展 容器 擴展 コンテナ 拡張",
             "xcast:automatic-updates" => "version update 版本 更新 アップデート",
             "xcast:private-sync" => "sync backup 同步 备份 備份 同期 バックアップ",
@@ -1067,31 +1071,227 @@ fn appearance_settings_path() -> PathBuf {
     default_db_path().with_file_name("appearance.json")
 }
 
+const LAUNCH_AGENT_LABEL: &str = "cc.corrin.xcast.desktop";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PopToRootPolicy {
+    #[default]
+    Immediate,
+    After30Seconds,
+    After1Minute,
+    After5Minutes,
+    Never,
+}
+
+impl PopToRootPolicy {
+    fn from_str_value(value: &str) -> Self {
+        match value.trim() {
+            "after_30s" => Self::After30Seconds,
+            "after_1m" => Self::After1Minute,
+            "after_5m" => Self::After5Minutes,
+            "suspended" | "never" => Self::Never,
+            _ => Self::Immediate,
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Immediate => "immediate",
+            Self::After30Seconds => "after_30s",
+            Self::After1Minute => "after_1m",
+            Self::After5Minutes => "after_5m",
+            Self::Never => "suspended",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Immediate => "Immediately",
+            Self::After30Seconds => "After 30 Seconds",
+            Self::After1Minute => "After 1 Minute",
+            Self::After5Minutes => "After 5 Minutes",
+            Self::Never => "Never",
+        }
+    }
+
+    fn timeout(self) -> Option<Duration> {
+        match self {
+            Self::Immediate => Some(Duration::ZERO),
+            Self::After30Seconds => Some(Duration::from_secs(30)),
+            Self::After1Minute => Some(Duration::from_secs(60)),
+            Self::After5Minutes => Some(Duration::from_secs(300)),
+            Self::Never => None,
+        }
+    }
+
+    fn should_pop(self, elapsed: Duration) -> bool {
+        self.timeout().is_some_and(|limit| elapsed >= limit)
+    }
+
+    fn next(self) -> Self {
+        match self {
+            Self::Immediate => Self::After30Seconds,
+            Self::After30Seconds => Self::After1Minute,
+            Self::After1Minute => Self::After5Minutes,
+            Self::After5Minutes => Self::Never,
+            Self::Never => Self::Immediate,
+        }
+    }
+}
+
 fn pop_to_root_settings_path() -> PathBuf {
     default_db_path().with_file_name("window-settings.json")
 }
 
-fn load_pop_to_root_suspended(path: &Path) -> bool {
+fn load_pop_to_root_policy(path: &Path) -> PopToRootPolicy {
     std::fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .and_then(|value| {
-            value["popToRootType"]
-                .as_str()
-                .map(|value| value == "suspended")
-        })
-        .unwrap_or(false)
+        .and_then(|value| value["popToRootType"].as_str().map(PopToRootPolicy::from_str_value))
+        .unwrap_or_default()
 }
 
-fn save_pop_to_root_suspended(path: &Path, suspended: bool) -> Result<()> {
+fn save_pop_to_root_policy(path: &Path, policy: PopToRootPolicy) -> Result<()> {
     let parent = path.parent().context("window settings directory")?;
     std::fs::create_dir_all(parent)?;
     let temporary = parent.join(format!("window-settings-{}.tmp", std::process::id()));
-    let value =
-        serde_json::json!({"popToRootType": if suspended { "suspended" } else { "immediate" }});
+    let value = serde_json::json!({"popToRootType": policy.as_str()});
     std::fs::write(&temporary, serde_json::to_vec_pretty(&value)?)?;
     std::fs::rename(temporary, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+fn load_pop_to_root_suspended(path: &Path) -> bool {
+    matches!(load_pop_to_root_policy(path), PopToRootPolicy::Never)
+}
+
+#[cfg(test)]
+fn save_pop_to_root_suspended(path: &Path, suspended: bool) -> Result<()> {
+    save_pop_to_root_policy(
+        path,
+        if suspended {
+            PopToRootPolicy::Never
+        } else {
+            PopToRootPolicy::Immediate
+        },
+    )
+}
+
+fn macos_launch_agent_path() -> Result<PathBuf> {
+    let home = std::env::var_os("HOME").context("HOME directory is required for Start at Login")?;
+    Ok(PathBuf::from(home)
+        .join("Library")
+        .join("LaunchAgents")
+        .join(format!("{LAUNCH_AGENT_LABEL}.plist")))
+}
+
+fn escape_plist_xml(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&apos;"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+fn macos_launch_agent_plist(program_args: &[String]) -> String {
+    let args_xml = program_args
+        .iter()
+        .map(|arg| format!("\t\t<string>{}</string>", escape_plist_xml(arg)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+         <plist version=\"1.0\">\n\
+         <dict>\n\
+         \t<key>Label</key>\n\
+         \t<string>{}</string>\n\
+         \t<key>ProgramArguments</key>\n\
+         \t<array>\n\
+         {args_xml}\n\
+         \t</array>\n\
+         \t<key>RunAtLoad</key>\n\
+         \t<true/>\n\
+         \t<key>KeepAlive</key>\n\
+         \t<false/>\n\
+         </dict>\n\
+         </plist>\n",
+        escape_plist_xml(LAUNCH_AGENT_LABEL)
+    )
+}
+
+fn launch_agent_status(path: &Path) -> bool {
+    path.is_file()
+}
+
+fn set_launch_agent(path: &Path, enabled: bool, program_args: &[String]) -> Result<()> {
+    if !enabled {
+        match std::fs::remove_file(path) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error).with_context(|| format!("Remove {}", path.display())),
+        }
+    }
+    if program_args.is_empty()
+        || program_args
+            .iter()
+            .any(|arg| arg.trim().is_empty() || arg.chars().any(char::is_control))
+    {
+        bail!("Launch agent program arguments must be non-empty without control characters");
+    }
+    if !Path::new(&program_args[0]).is_absolute() {
+        bail!("Launch agent executable path must be absolute");
+    }
+    let parent = path.parent().context("LaunchAgents directory unavailable")?;
+    std::fs::create_dir_all(parent)?;
+    let plist = macos_launch_agent_plist(program_args);
+    let temp = parent.join(format!(".launch-agent-{}.tmp", uuid::Uuid::new_v4()));
+    let write_res = (|| -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(&temp, plist.as_bytes())?;
+        std::fs::set_permissions(&temp, std::fs::Permissions::from_mode(0o644))?;
+        std::fs::rename(&temp, path)?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    write_res
+}
+
+fn has_modal_or_sheet_window() -> bool {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        use cocoa::{appkit::NSApplication, base::{id, nil}};
+        use objc::{msg_send, sel, sel_impl};
+        let app = NSApplication::sharedApplication(nil);
+        let modal: id = msg_send![app, modalWindow];
+        if modal != nil {
+            return true;
+        }
+        let windows: id = msg_send![app, windows];
+        let count: usize = msg_send![windows, count];
+        for idx in 0..count {
+            let win: id = msg_send![windows, objectAtIndex: idx];
+            let sheet: id = msg_send![win, attachedSheet];
+            if sheet != nil {
+                return true;
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 fn nearest_form_row(view: &serde_json::Value, preferred: usize) -> Option<usize> {
@@ -3504,6 +3704,69 @@ mod action_tests {
         assert!(!load_pop_to_root_suspended(&path));
         std::fs::remove_dir_all(directory).unwrap();
     }
+
+    #[test]
+    fn pop_to_root_policy_timeout_and_round_trip() {
+        use super::{load_pop_to_root_policy, save_pop_to_root_policy, PopToRootPolicy};
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("window-settings.json");
+        assert_eq!(load_pop_to_root_policy(&path), PopToRootPolicy::Immediate);
+        for (policy, raw) in [
+            (PopToRootPolicy::Immediate, "immediate"),
+            (PopToRootPolicy::After30Seconds, "after_30s"),
+            (PopToRootPolicy::After1Minute, "after_1m"),
+            (PopToRootPolicy::After5Minutes, "after_5m"),
+            (PopToRootPolicy::Never, "suspended"),
+        ] {
+            save_pop_to_root_policy(&path, policy).unwrap();
+            assert_eq!(PopToRootPolicy::from_str_value(raw), policy);
+            assert_eq!(load_pop_to_root_policy(&path), policy);
+        }
+        assert!(PopToRootPolicy::Immediate.should_pop(std::time::Duration::ZERO));
+        assert!(!PopToRootPolicy::After30Seconds.should_pop(std::time::Duration::from_secs(29)));
+        assert!(PopToRootPolicy::After30Seconds.should_pop(std::time::Duration::from_secs(30)));
+        assert!(!PopToRootPolicy::After1Minute.should_pop(std::time::Duration::from_secs(59)));
+        assert!(PopToRootPolicy::After1Minute.should_pop(std::time::Duration::from_secs(60)));
+        assert!(!PopToRootPolicy::After5Minutes.should_pop(std::time::Duration::from_secs(299)));
+        assert!(PopToRootPolicy::After5Minutes.should_pop(std::time::Duration::from_secs(300)));
+        assert!(!PopToRootPolicy::Never.should_pop(std::time::Duration::from_secs(86_400)));
+    }
+
+    #[test]
+    fn macos_launch_agent_plist_escapes_and_toggles_cleanly() {
+        use super::{launch_agent_status, macos_launch_agent_plist, set_launch_agent};
+        use std::os::unix::fs::PermissionsExt;
+        let directory = tempfile::tempdir().unwrap();
+        let plist_path = directory.path().join("cc.corrin.xcast.desktop.plist");
+        assert!(!launch_agent_status(&plist_path));
+
+        let special_args = vec![
+            "/Applications/AT&T <XCast>/Contents/MacOS/xcast-desktop".to_owned(),
+            "--flag=\"v'1\"".to_owned(),
+        ];
+        let xml = macos_launch_agent_plist(&special_args);
+        assert!(xml.contains("cc.corrin.xcast.desktop"));
+        assert!(xml.contains("&amp;"));
+        assert!(xml.contains("&lt;"));
+        assert!(xml.contains("&gt;"));
+        assert!(xml.contains("&quot;"));
+        assert!(xml.contains("&apos;"));
+        assert!(xml.contains("<key>RunAtLoad</key>\n\t<true/>"));
+
+        assert!(set_launch_agent(&plist_path, true, &[]).is_err());
+        assert!(set_launch_agent(&plist_path, true, &["relative/bin".into()]).is_err());
+        assert!(set_launch_agent(&plist_path, true, &["/tmp/bad\nbin".into()]).is_err());
+
+        set_launch_agent(&plist_path, true, &special_args).unwrap();
+        assert!(launch_agent_status(&plist_path));
+        let mode = std::fs::metadata(&plist_path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o644);
+        assert_eq!(std::fs::read_to_string(&plist_path).unwrap(), xml);
+
+        set_launch_agent(&plist_path, false, &[]).unwrap();
+        assert!(!launch_agent_status(&plist_path));
+        set_launch_agent(&plist_path, false, &[]).unwrap();
+    }
 }
 
 fn extension_detail_rows(
@@ -4051,7 +4314,12 @@ struct Launcher {
     focus_notified_apps: HashMap<String, std::time::Instant>,
     expansion_request: Option<String>,
     expansion_result: Option<String>,
+    pop_to_root_policy: PopToRootPolicy,
     pop_to_root_suspended: bool,
+    window_was_active: bool,
+    inactive_since: Option<std::time::Instant>,
+    launch_at_login: bool,
+    fallback_config: xcast_core::fallback_commands::FallbackConfig,
     auto_quit_config: xcast_core::auto_quit::AutoQuitConfig,
     auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker,
     auto_quit_last_check: std::time::Instant,
@@ -4111,6 +4379,7 @@ enum HostForm {
     CreateEvent,
     HyperKey,
     AutoQuitAdd,
+    FallbackCommand,
     BackupSchedule,
     OnlineCalculator,
     Dictation,
@@ -4197,6 +4466,7 @@ enum ClipboardAction {
     DeleteUnpinned,
     Clear,
     Toggle,
+    CaptureCurrent,
     Retention,
 }
 
@@ -4265,13 +4535,14 @@ fn file_search_actions(entry: &Entry, browsing: bool) -> serde_json::Value {
 }
 
 fn search_actions(entry: &Entry, favorite: bool) -> serde_json::Value {
+    let is_fallback = entry.id.starts_with("xcast:fallback:");
     let pref_shortcut = if matches!(entry.kind, EntryKind::Command | EntryKind::ScriptCommand) {
         serde_json::json!({"modifiers":["cmd"],"key":"enter"})
     } else {
         serde_json::json!({"modifiers":["cmd","shift"],"key":","})
     };
     let mut actions = vec![
-        serde_json::json!({"id":"open", "title":launcher_primary_action(entry.kind), "shortcut":{"modifiers":[],"key":"enter"}}),
+        serde_json::json!({"id":"open", "title": crate::i18n::text(if is_fallback { "Open in Browser" } else { launcher_primary_action(entry.kind) }), "shortcut":{"modifiers":[],"key":"enter"}}),
         serde_json::json!({"id":"favorite", "title":crate::i18n::text(if favorite {"Remove from Favorites"} else {"Add to Favorites"}), "section_title":"Organize", "shortcut":{"modifiers":["cmd","shift"],"key":"f"}}),
         serde_json::json!({"id":"preferences", "title":crate::i18n::text("Configure Alias & Shortcut"), "shortcut":pref_shortcut}),
     ];
@@ -4374,6 +4645,7 @@ impl Launcher {
                 }
                 actions.extend([
                     toggle_action,
+                    serde_json::json!({"id":"capture_current", "title":crate::i18n::text("Capture Current Clipboard")}),
                     serde_json::json!({"id":"retention", "title":crate::i18n::text(&format!("Retention: {} days / {} items", self.clipboard_settings.max_age_days, self.clipboard_settings.max_count)), "shortcut":{"modifiers":["cmd"],"key":"r"}}),
                     serde_json::json!({"id":"exclusions", "title":crate::i18n::text("Application Exclusions…")}),
                     serde_json::json!({"id":"delete_unpinned", "title":crate::i18n::text(if self.clipboard_confirm_clear_unpinned { "Confirm Delete Unpinned Items" } else { "Delete Unpinned Items" }), "style":"destructive"}),
@@ -4998,6 +5270,7 @@ impl Launcher {
                 "delete_unpinned" => ClipboardAction::DeleteUnpinned,
                 "clear" => ClipboardAction::Clear,
                 "toggle" => ClipboardAction::Toggle,
+                "capture_current" => ClipboardAction::CaptureCurrent,
                 "retention" => ClipboardAction::Retention,
                 _ => return Ok(()),
             };
@@ -7045,6 +7318,14 @@ impl Launcher {
                     crate::i18n::text("Capture paused. Saved history remains until deleted or expired.")
                 });
             }
+            ClipboardAction::CaptureCurrent => {
+                let captured = clipboard::capture_once(&default_db_path())?;
+                self.status = Some(crate::i18n::text(if captured {
+                    "Captured current clipboard item locally"
+                } else {
+                    "Current clipboard is empty, already saved, or marked private"
+                }));
+            }
             ClipboardAction::Retention => {
                 let mut settings = self.clipboard_settings.clone();
                 (settings.max_age_days, settings.max_count) = match settings.max_age_days {
@@ -8679,6 +8960,57 @@ impl Launcher {
         self.scroll_selected_entry_into_view();
     }
 
+    fn reset_to_root_search(&mut self, cx: &mut Context<Self>) {
+        self.action_panel_open = false;
+        self.action_selection = 0;
+        self.action_query.clear();
+        self.dropdown_popup = None;
+        self.host_form = None;
+        self.search_parent = None;
+        self.settings_parent = None;
+        self.command_settings_parent = None;
+        self.remote_permission = None;
+        self.file_info_return = None;
+        self.emoji_snippet_return = None;
+        self.emoji_menu = None;
+        self.clipboard_confirm_clear = false;
+        self.clipboard_confirm_clear_unpinned = false;
+        if let Some(control) = self.extension_control.take() {
+            let _ = control.send(serde_json::json!({"type":"close"}));
+        }
+        self.extension_generation += 1;
+        self.extension_depth = 0;
+        self.extension_root = None;
+        self.extension_icon = None;
+        self.close_notification(cx);
+        self.set_mode(Mode::Search, "", "Search apps and commands", cx);
+        self.query.clear();
+        self.selected = 0;
+        self.refresh();
+        self.results_scroll.scroll_to_item(0);
+    }
+
+    fn handle_window_activation(&mut self, active: bool, cx: &mut Context<Self>) {
+        if self.window_was_active && !active {
+            if !has_modal_or_sheet_window() {
+                self.inactive_since = Some(std::time::Instant::now());
+            }
+        } else if !self.window_was_active && active {
+            if let Some(since) = self.inactive_since.take() {
+                let needs_pop = !matches!(self.mode, Mode::Search) || !self.query.is_empty();
+                if self.pop_to_root_policy.should_pop(since.elapsed())
+                    && needs_pop
+                    && self.expansion_request.is_none()
+                    && !matches!(self.mode, Mode::Arguments { .. })
+                {
+                    self.reset_to_root_search(cx);
+                    cx.notify();
+                }
+            }
+        }
+        self.window_was_active = active;
+    }
+
     fn navigate_back(&mut self, cx: &mut Context<Self>) {
         if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["pending"] == true && (view["xcastSnippetImport"].is_string() || view["xcastSnippetExport"].is_string() || view["xcastQuicklinkImport"].is_string() || view["xcastQuicklinkExport"].is_string())) {
             self.status = Some("Please wait for the snippet operation to finish".into());
@@ -8742,6 +9074,8 @@ impl Launcher {
             self.open_calendar_view(cx);
         } else if matches!(self.host_form, Some(HostForm::AutoQuitAdd)) {
             self.open_auto_quit_view(cx);
+        } else if matches!(self.host_form, Some(HostForm::FallbackCommand)) {
+            self.open_fallback_commands_view(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastTranslationHistory"] == true) {
             self.open_translator_view(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastMcpTools"].is_string()) {
@@ -8831,7 +9165,7 @@ impl Launcher {
 
     fn open_general_settings(&mut self, cx: &mut Context<Self>) {
         let appearance = cx.global::<theme::Theme>().appearance.value();
-        let behavior = if self.pop_to_root_suspended { "suspended" } else { "immediate" };
+        let behavior = self.pop_to_root_policy.as_str();
         self.set_host_form(HostForm::Preferences, Mode::ExtensionView {
             title: crate::i18n::text("General Settings"),
             view: serde_json::json!({"kind":"form", "xcastLocalSettings":true,
@@ -8839,7 +9173,13 @@ impl Launcher {
                     {"id":"appearance", "kind":"dropdown", "title":crate::i18n::text("Appearance"), "value":appearance,
                      "options":[{"value":"system","title":crate::i18n::text("System")},{"value":"dark","title":crate::i18n::text("Dark")},{"value":"light","title":crate::i18n::text("Light")}]},
                     {"id":"behavior", "kind":"dropdown", "title":crate::i18n::text("Return to Search"), "value":behavior,
-                     "options":[{"value":"suspended","title":crate::i18n::text("After Suspension")},{"value":"immediate","title":crate::i18n::text("Immediately")}]},
+                     "options":[
+                        {"value":"immediate","title":crate::i18n::text("Immediately")},
+                        {"value":"after_30s","title":crate::i18n::text("After 30 Seconds")},
+                        {"value":"after_1m","title":crate::i18n::text("After 1 Minute")},
+                        {"value":"after_5m","title":crate::i18n::text("After 5 Minutes")},
+                        {"value":"suspended","title":crate::i18n::text("Never")}
+                     ]},
                     {"id":"language","kind":"dropdown","title":crate::i18n::text("Language"),"value":i18n::preference(),
                      "options":[{"value":"system","title":crate::i18n::text("Follow System")},{"value":"en","title":crate::i18n::text("English")},
                      {"value":"zh-CN","title":"简体中文"},{"value":"zh-TW","title":"繁體中文"},{"value":"ja","title":"日本語"}]},
@@ -8850,6 +9190,66 @@ impl Launcher {
                 ], "actions":[{"id":"save","title":crate::i18n::text("Save Preferences")}]})
         }, "", "", cx);
         self.extension_icon = None;
+    }
+
+    fn open_fallback_commands_view(&mut self, cx: &mut Context<Self>) {
+        let mut items = vec![serde_json::json!({
+            "id": "__global_toggle__",
+            "title": i18n::text(if self.fallback_config.enabled {
+                "Fallback Commands: Enabled"
+            } else {
+                "Fallback Commands: Disabled"
+            }),
+            "subtitle": i18n::text("Show fallback web search engines when typing unmatched queries in Root Search"),
+            "keywords": ["fallback", "global", "enable", "disable"],
+            "actions": [
+                {"id": "toggle-global", "title": i18n::text(if self.fallback_config.enabled { "Disable Fallback Commands" } else { "Enable Fallback Commands" })},
+                {"id": "add-fallback", "title": i18n::text("Add Custom Fallback…")}
+            ]
+        })];
+        for cmd in &self.fallback_config.commands {
+            let state = if cmd.enabled { i18n::text("On") } else { i18n::text("Off") };
+            let mut actions = vec![
+                serde_json::json!({
+                    "id": "toggle-command",
+                    "title": i18n::text(if cmd.enabled { "Disable Fallback" } else { "Enable Fallback" })
+                }),
+                serde_json::json!({
+                    "id": "add-fallback",
+                    "title": i18n::text("Add Custom Fallback…")
+                }),
+            ];
+            if !xcast_core::fallback_commands::is_builtin_preset(&cmd.id) {
+                actions.push(serde_json::json!({
+                    "id": "remove-command",
+                    "title": i18n::text("Delete Fallback"),
+                    "style": "destructive"
+                }));
+            }
+            items.push(serde_json::json!({
+                "id": cmd.id,
+                "title": i18n::text(&cmd.title),
+                "subtitle": format!("[{state}] {}", cmd.url_template),
+                "keywords": [cmd.title, cmd.url_template],
+                "actions": actions
+            }));
+        }
+        self.selected = 0;
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text("Fallback Commands"),
+                view: serde_json::json!({
+                    "kind": "list",
+                    "xcastFallbackCommands": true,
+                    "items": items,
+                    "empty": i18n::text("No fallback commands configured"),
+                    "actions": [{"id": "add-fallback", "title": i18n::text("Add Custom Fallback…")}]
+                }),
+            },
+            "",
+            "Filter fallback commands",
+            cx,
+        );
     }
 
     fn set_host_form(
@@ -12404,20 +12804,21 @@ impl Launcher {
                 }
                 if matches!(self.host_form, Some(HostForm::Preferences)) {
                     let appearance: theme::Appearance = serde_json::from_value(view["fields"][0]["value"].clone()).context("Invalid appearance")?;
-                    let suspended = match view["fields"][1]["value"].as_str() {
-                        Some("suspended") => true,
-                        Some("immediate") => false,
-                        _ => bail!("Invalid window behavior"),
-                    };
+                    let behavior_raw = view["fields"][1]["value"].as_str().context("Invalid window behavior")?;
+                    if !matches!(behavior_raw, "immediate" | "after_30s" | "after_1m" | "after_5m" | "suspended") {
+                        bail!("Invalid window behavior");
+                    }
+                    let policy = PopToRootPolicy::from_str_value(behavior_raw);
                     let language = view["fields"][2]["value"].as_str().context("Invalid language")?.to_owned();
                     let layout: theme::Layout = serde_json::from_value(view["fields"][3]["value"].clone()).context("Invalid window size")?;
                     layout.save()?;
                     self.pending_layout = Some(layout);
                     i18n::save(&language)?;
                     window_lifecycle::menus(cx);
-                    save_pop_to_root_suspended(&pop_to_root_settings_path(), suspended)?;
+                    save_pop_to_root_policy(&pop_to_root_settings_path(), policy)?;
                     appearance.save(&appearance_settings_path())?;
-                    self.pop_to_root_suspended = suspended;
+                    self.pop_to_root_policy = policy;
+                    self.pop_to_root_suspended = matches!(policy, PopToRootPolicy::Never);
                     cx.global_mut::<theme::Theme>().appearance = appearance;
                     self.return_to_settings(cx);
                     self.status = Some(crate::i18n::text("Preferences saved on this Mac"));
@@ -12977,6 +13378,25 @@ impl Launcher {
                         .save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
                     self.status = Some(i18n::text("Auto Quit rule saved"));
                     self.open_auto_quit_view(cx);
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::FallbackCommand)) {
+                    let read_text = |idx: usize| -> String {
+                        if self.selected == idx && host_text_editable_form_row(&view["fields"][idx]) {
+                            raw_value.clone()
+                        } else {
+                            view["fields"][idx]["value"].as_str().unwrap_or("").to_owned()
+                        }
+                    };
+                    let added = self.fallback_config.add_custom(&read_text(0), &read_text(1))?;
+                    self.fallback_config
+                        .save_to(&xcast_core::fallback_commands::FallbackConfig::default_path())?;
+                    self.status = Some(format!(
+                        "{}: {}",
+                        i18n::text("Fallback command saved"),
+                        added.title
+                    ));
+                    self.open_fallback_commands_view(cx);
                     return Ok(());
                 }
                 if matches!(self.host_form, Some(HostForm::BackupSchedule)) {
@@ -15033,6 +15453,73 @@ impl Launcher {
                             }
                             self.auto_quit_config.save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
                             self.open_auto_quit_view(cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if self.extension_control.is_none() && view["xcastFallbackCommands"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("toggle-command")
+                        .to_owned();
+                    let selected_id = view["items"]
+                        .as_array()
+                        .and_then(|items| items.get(self.selected))
+                        .and_then(|item| item["id"].as_str())
+                        .map(str::to_owned);
+                    match action.as_str() {
+                        "add-fallback" => {
+                            self.selected = 0;
+                            self.set_host_form(
+                                HostForm::FallbackCommand,
+                                Mode::ExtensionView {
+                                    title: i18n::text("Add Custom Fallback Command"),
+                                    view: serde_json::json!({
+                                        "kind": "form",
+                                        "xcastLocalSettings": true,
+                                        "fields": [
+                                            {"id":"title","kind":"textfield","title":i18n::text("Title"),"value":"","placeholder":"Search crates.io"},
+                                            {"id":"url_template","kind":"textfield","title":i18n::text("URL Template"),"value":"","placeholder":"https://crates.io/search?q={query}"}
+                                        ],
+                                        "actions": [{"id":"save","title":i18n::text("Save Fallback Command")}]
+                                    }),
+                                },
+                                "",
+                                "Fallback title",
+                                cx,
+                            );
+                        }
+                        "toggle-global" => {
+                            self.fallback_config.enabled = !self.fallback_config.enabled;
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.open_fallback_commands_view(cx);
+                        }
+                        "remove-command" => {
+                            let id = selected_id.context("Select a fallback command")?;
+                            if id != "__global_toggle__"
+                                && !xcast_core::fallback_commands::is_builtin_preset(&id)
+                            {
+                                self.fallback_config.remove_command(&id);
+                                self.fallback_config.save_to(
+                                    &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                                )?;
+                            }
+                            self.open_fallback_commands_view(cx);
+                        }
+                        _ => {
+                            let id = selected_id.context("Select a fallback command")?;
+                            if id == "__global_toggle__" {
+                                self.fallback_config.enabled = !self.fallback_config.enabled;
+                            } else {
+                                self.fallback_config.toggle_command(&id);
+                            }
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.open_fallback_commands_view(cx);
                         }
                     }
                     return Ok(());
@@ -17775,12 +18262,43 @@ impl Launcher {
                     title: "Window Behavior".into(),
                     subtitle: crate::i18n::text(&format!(
                         "Default pop to root: {}",
-                        if self.pop_to_root_suspended {
-                            "Suspended"
-                        } else {
-                            "Immediate"
-                        }
+                        self.pop_to_root_policy.label()
                     )),
+                    target: String::new(),
+                },
+            );
+        }
+        {
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:launch-at-login".into(),
+                    kind: EntryKind::Command,
+                    title: "Start at Login".into(),
+                    subtitle: if self.launch_at_login {
+                        "Enabled · XCast opens automatically at login".into()
+                    } else {
+                        "Disabled · open XCast manually or enable Start at Login".into()
+                    },
+                    target: String::new(),
+                },
+            );
+        }
+        {
+            self.entries.insert(
+                0,
+                Entry {
+                    id: "xcast:fallback-commands".into(),
+                    kind: EntryKind::Command,
+                    title: "Fallback Commands".into(),
+                    subtitle: if self.fallback_config.enabled {
+                        format!(
+                            "Enabled · {} fallback engines configured",
+                            self.fallback_config.commands.iter().filter(|c| c.enabled).count()
+                        )
+                    } else {
+                        "Disabled · configure Root Search fallback web searches".into()
+                    },
                     target: String::new(),
                 },
             );
@@ -18085,6 +18603,14 @@ impl Launcher {
                     target: hit.copy_value.clone(),
                 }];
             }
+        }
+        let has_calculator = self
+            .entries
+            .iter()
+            .any(|entry| entry.kind == EntryKind::Calculator);
+        if !self.query.trim().is_empty() && !self.query.trim().starts_with('=') && !has_calculator {
+            self.entries
+                .extend(self.fallback_config.render_entries(&self.query));
         }
         self.selected = self.selected.min(self.entries.len().saturating_sub(1));
     }
@@ -18911,15 +19437,13 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:window-behavior" {
-            self.pop_to_root_suspended = !self.pop_to_root_suspended;
-            save_pop_to_root_suspended(&pop_to_root_settings_path(), self.pop_to_root_suspended)?;
+            let next = self.pop_to_root_policy.next();
+            save_pop_to_root_policy(&pop_to_root_settings_path(), next)?;
+            self.pop_to_root_policy = next;
+            self.pop_to_root_suspended = matches!(next, PopToRootPolicy::Never);
             self.status = Some(crate::i18n::text(&format!(
                 "Default pop to root: {}",
-                if self.pop_to_root_suspended {
-                    "Suspended"
-                } else {
-                    "Immediate"
-                }
+                next.label()
             )));
             self.refresh();
             cx.notify();
@@ -19230,6 +19754,46 @@ impl Launcher {
         }
         if entry.id == "xcast:mcp-servers" {
             return self.open_mcp_servers_view(cx);
+        }
+        if entry.id == "xcast:fallback-commands" {
+            self.open_fallback_commands_view(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:launch-at-login" {
+            let path = macos_launch_agent_path()?;
+            let next = !launch_agent_status(&path);
+            let args = if next {
+                let exe = std::env::current_exe().context("Current executable path is unavailable")?;
+                vec![exe.to_string_lossy().into_owned()]
+            } else {
+                Vec::new()
+            };
+            set_launch_agent(&path, next, &args)?;
+            self.launch_at_login = launch_agent_status(&path);
+            let msg = crate::i18n::text(if self.launch_at_login {
+                "Start at Login enabled"
+            } else {
+                "Start at Login disabled"
+            });
+            self.status = Some(msg.clone());
+            self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+            self.refresh();
+            cx.notify();
+            return Ok(());
+        }
+        if entry.id.starts_with("xcast:fallback:") {
+            let trimmed = entry.target.trim();
+            if !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+                || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+            {
+                bail!("Invalid fallback URL");
+            }
+            Command::new("/usr/bin/open").arg(trimmed).spawn()?;
+            let msg = crate::i18n::text(&format!("Opened {}", entry.title));
+            self.status = Some(msg.clone());
+            self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+            cx.hide();
+            return Ok(());
         }
         match entry.kind {
             EntryKind::Note => {
@@ -19802,11 +20366,128 @@ impl Render for Launcher {
                             .flatten().and_then(|(icon, _)| resolve_quicklink_icon(icon.as_deref())))
                         .or_else(|| resolve_quicklink_icon(Some(symbol)));
                     let section = launcher_section(entry, &self.launcher_usage);
+                    let is_fallback = entry.id.starts_with("xcast:fallback:");
+                    let prev_is_fallback = index > visible_range.start
+                        && self.entries[index - 1].id.starts_with("xcast:fallback:");
+                    let fallback_header = matches!(self.mode, Mode::Search)
+                        && !self.query.trim().is_empty()
+                        && is_fallback
+                        && !prev_is_fallback;
                     let show_section = matches!(self.mode, Mode::Search) && self.query.trim().is_empty()
                         && (index == visible_range.start || launcher_section(&self.entries[index - 1], &self.launcher_usage) != section);
-                    div().flex_shrink_0().when(show_section, |row| row.child(
+                    let header_text = if fallback_header {
+                        format!("Use \"{}\" with", self.query.trim())
+                    } else {
+                        i18n::text(section)
+                    };
+                    if matches!(self.mode, Mode::Search) && entry.kind == EntryKind::Calculator {
+                        let expression = {
+                            let q = self.query.trim().trim_start_matches('=').trim();
+                            if q.is_empty() {
+                                entry.subtitle.clone()
+                            } else {
+                                q.to_owned()
+                            }
+                        };
+                        return div()
+                            .flex_shrink_0()
+                            .when(show_section || fallback_header, |row| row.child(
+                                div().px_4().pt_3().pb_1().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM)
+                                    .text_color(colors.muted).child(header_text.clone())))
+                            .child(
+                                div()
+                                    .id(("launcher-entry", index))
+                                    .relative()
+                                    .child(accessibility::frame(format!("entry:{}", entry.id)))
+                                    .mx_3()
+                                    .my_2()
+                                    .h(px(96.))
+                                    .px_4()
+                                    .rounded(px(10.))
+                                    .border_1()
+                                    .border_color(if selected { colors.focus } else { colors.border })
+                                    .bg(if selected { colors.surface } else { colors.wash })
+                                    .hover(|row| row.bg(colors.hover))
+                                    .cursor_pointer()
+                                    .tooltip({ let label = format!("{expression}\n{}\n{}", i18n::entry_title(entry), i18n::entry_subtitle(entry)); move |_, cx| cx.new(|_| ExtensionTooltip(label.clone())).into() })
+                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                        this.selected = index;
+                                        cx.notify();
+                                    }))
+                                    .flex()
+                                    .items_center()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .items_center()
+                                            .justify_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .max_w_full()
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .text_size(px(17.))
+                                                    .font_weight(gpui::FontWeight::MEDIUM)
+                                                    .text_color(colors.text)
+                                                    .child(expression),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(px(11.))
+                                                    .text_color(colors.muted)
+                                                    .child(i18n::text("Expression")),
+                                            ),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_shrink_0()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded(px(6.))
+                                            .bg(colors.badge)
+                                            .text_size(px(13.))
+                                            .text_color(colors.muted)
+                                            .child("→"),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .flex()
+                                            .flex_col()
+                                            .items_center()
+                                            .justify_center()
+                                            .gap_1()
+                                            .child(
+                                                div()
+                                                    .max_w_full()
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .text_size(px(22.))
+                                                    .font_weight(gpui::FontWeight::BOLD)
+                                                    .text_color(colors.text)
+                                                    .child(i18n::entry_title(entry)),
+                                            )
+                                            .child(
+                                                div()
+                                                    .max_w_full()
+                                                    .overflow_hidden()
+                                                    .text_ellipsis()
+                                                    .text_size(px(11.))
+                                                    .text_color(colors.muted)
+                                                    .child(i18n::entry_subtitle(entry)),
+                                            ),
+                                    ),
+                            );
+                    }
+                    div().flex_shrink_0().when(show_section || fallback_header, |row| row.child(
                         div().px_4().pt_3().pb_1().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM)
-                            .text_color(colors.muted).child(i18n::text(section))))
+                            .text_color(colors.muted).child(header_text)))
                     .child(div().id(("launcher-entry", index)).relative()
                         .child(accessibility::frame(format!("entry:{}", entry.id)))
                         .flex().items_center().gap_3().mx_2().px_3().h(px(40.)).flex_shrink_0()
@@ -21759,6 +22440,94 @@ impl Render for Launcher {
                                     .child(div().font_weight(gpui::FontWeight::MEDIUM).child(crate::i18n::text(if matches!(self.mode, Mode::EmojiSearch) && self.emoji_ai.loading() { "Loading AI suggestions…" } else { "No results" })))
                                     .when(!matches!(self.mode, Mode::EmojiSearch) || !self.emoji_ai.loading(), |empty| empty.child(div().text_color(colors.muted).child(crate::i18n::text("Try a different name or keyword."))))))
                             .children(clipboard_rows)
+                            .when(matches!(self.mode, Mode::ClipboardHistory) && self.clipboard_items.is_empty(), |list| {
+                                list.child(
+                                    div()
+                                        .m_4()
+                                        .p_4()
+                                        .rounded_md()
+                                        .border_1()
+                                        .border_color(colors.border)
+                                        .bg(colors.surface)
+                                        .flex()
+                                        .flex_col()
+                                        .gap_3()
+                                        .child(
+                                            div()
+                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .text_color(colors.text)
+                                                .child(i18n::text(if self.clipboard_settings.enabled {
+                                                    "No matching clipboard items"
+                                                } else {
+                                                    "Clipboard capture is off"
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(colors.muted)
+                                                .child(i18n::text(if self.clipboard_settings.enabled {
+                                                    "Copy text, links, images, or files to record them locally here."
+                                                } else {
+                                                    "Clipboard capture is off. Enable capture to record future copies locally, or capture the current clipboard once."
+                                                })),
+                                        )
+                                        .when(!self.clipboard_settings.enabled, |box_div| {
+                                            box_div.child(
+                                                div()
+                                                    .flex()
+                                                    .flex_wrap()
+                                                    .gap_2()
+                                                    .child(
+                                                        div()
+                                                            .id("clipboard-empty-enable")
+                                                            .relative()
+                                                            .child(accessibility::frame("clipboard-empty:enable"))
+                                                            .px_3()
+                                                            .py_2()
+                                                            .rounded_md()
+                                                            .bg(colors.selected)
+                                                            .text_sm()
+                                                            .text_color(colors.text)
+                                                            .cursor_pointer()
+                                                            .child(i18n::text("Enable Capture (⌘E)"))
+                                                            .on_mouse_down(
+                                                                gpui::MouseButton::Left,
+                                                                cx.listener(|this, _, _, cx| {
+                                                                    if let Err(error) = this.clipboard_action(ClipboardAction::Toggle, cx) {
+                                                                        this.status = Some(error.to_string());
+                                                                    }
+                                                                    cx.notify();
+                                                                }),
+                                                            ),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("clipboard-empty-capture-once")
+                                                            .relative()
+                                                            .child(accessibility::frame("clipboard-empty:capture-once"))
+                                                            .px_3()
+                                                            .py_2()
+                                                            .rounded_md()
+                                                            .bg(colors.card)
+                                                            .text_sm()
+                                                            .text_color(colors.text)
+                                                            .cursor_pointer()
+                                                            .child(i18n::text("Capture Current Clipboard"))
+                                                            .on_mouse_down(
+                                                                gpui::MouseButton::Left,
+                                                                cx.listener(|this, _, _, cx| {
+                                                                    if let Err(error) = this.clipboard_action(ClipboardAction::CaptureCurrent, cx) {
+                                                                        this.status = Some(error.to_string());
+                                                                    }
+                                                                    cx.notify();
+                                                                }),
+                                                            ),
+                                                    ),
+                                            )
+                                        }),
+                                )
+                            })
                             .children(note_rows)
                             .children(argument_rows)
                             .children(argument_choices)
@@ -21817,13 +22586,23 @@ impl Render for Launcher {
                             .hover(|button| button.bg(colors.surface))
                             .text_size(px(12.)).text_color(colors.text)
                             .child(i18n::text(match &self.mode {
-                                Mode::Search => match self.entries.get(self.selected).map(|entry| entry.kind) {
-                                    Some(EntryKind::Calculator) => "Copy Result",
-                                    Some(EntryKind::Snippet) => "Copy Snippet",
-                                    Some(EntryKind::Note) => "Edit Note",
-                                    Some(EntryKind::Command | EntryKind::ScriptCommand) => "Run Command",
-                                    _ => "Open",
-                                },
+                                Mode::Search => {
+                                    if self
+                                        .entries
+                                        .get(self.selected)
+                                        .is_some_and(|entry| entry.id.starts_with("xcast:fallback:"))
+                                    {
+                                        "Open in Browser"
+                                    } else {
+                                        match self.entries.get(self.selected).map(|entry| entry.kind) {
+                                            Some(EntryKind::Calculator) => "Copy Result",
+                                            Some(EntryKind::Snippet) => "Copy Snippet",
+                                            Some(EntryKind::Note) => "Edit Note",
+                                            Some(EntryKind::Command | EntryKind::ScriptCommand) => "Run Command",
+                                            _ => "Open",
+                                        }
+                                    }
+                                }
                                 Mode::FileSearch => "Open File",
                                 Mode::EmojiSearch => if self.emoji_preferences.primary_action == xcast_core::emoji_symbols::EmojiPrimaryAction::Copy { "Copy to Clipboard" } else { "Paste into Previous Application" },
                                 Mode::ClipboardHistory => "Paste",
@@ -22514,10 +23293,14 @@ fn main() -> Result<()> {
                     });
                     cx.global_mut::<theme::Theme>().system = window.appearance();
                     cx.new(|cx| {
-                        cx.observe_window_appearance(window, |_, window, cx| {
+                        cx.observe_window_appearance(window, |_: &mut Launcher, window, cx| {
                             cx.global_mut::<theme::Theme>().system = window.appearance();
                             cx.refresh_windows();
                         }).detach();
+                        cx.observe_window_activation(window, |launcher: &mut Launcher, window, cx| {
+                            launcher.handle_window_activation(window.is_window_active(), cx);
+                        }).detach();
+                        let initial_pop_policy = load_pop_to_root_policy(&pop_to_root_settings_path());
                         let (initial_focus_session, expired_focus_entry) =
                             xcast_core::focus::FocusSession::load_active(
                                 &xcast_core::focus::session_path(),
@@ -22648,9 +23431,16 @@ fn main() -> Result<()> {
                             focus_notified_apps: HashMap::new(),
                             expansion_request: None,
                             expansion_result: None,
-                            pop_to_root_suspended: load_pop_to_root_suspended(
-                                &pop_to_root_settings_path(),
-                            ),
+                            pop_to_root_policy: initial_pop_policy,
+                            pop_to_root_suspended: matches!(initial_pop_policy, PopToRootPolicy::Never),
+                            window_was_active: false,
+                            inactive_since: None,
+                            launch_at_login: macos_launch_agent_path()
+                                .is_ok_and(|path| launch_agent_status(&path)),
+                            fallback_config: xcast_core::fallback_commands::FallbackConfig::load_from(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )
+                            .unwrap_or_default(),
                             auto_quit_config: xcast_core::auto_quit::AutoQuitConfig::load_from(
                                 &xcast_core::auto_quit::AutoQuitConfig::default_path(),
                             )
@@ -22928,6 +23718,7 @@ fn main() -> Result<()> {
                             || view["xcastScreenshots"] == true
                             || view["xcastCameras"] == true
                             || view["xcastAutoQuit"] == true
+                            || view["xcastFallbackCommands"] == true
                             || view["xcastQuicklinkLibrary"] == true)
                             && view["kind"] == "list"
                         {

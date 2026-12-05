@@ -347,6 +347,77 @@ impl Drop for Watcher {
     }
 }
 
+fn store_captured_value(store: &Store, value: Value, one_shot: bool) -> Result<bool> {
+    if value.as_object().is_none_or(|map| map.is_empty()) {
+        return Ok(false);
+    }
+    let mut item: ClipboardItem = serde_json::from_value(value)?;
+    if let Some(file) = &item.file_path {
+        item.file_path = Some(history_path_string(&history_path(file)?));
+    }
+    item.file_paths = item
+        .file_paths
+        .iter()
+        .map(|file| history_path(file).map(|p| history_path_string(&p)))
+        .collect::<Result<_>>()?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs() as i64;
+    if one_shot {
+        store.capture_clipboard_once(&item, now)
+    } else {
+        store.capture_clipboard(&item, now)
+    }
+}
+
+pub fn capture_once(db: &Path) -> Result<bool> {
+    let helper = helper_path(db.parent().context("clipboard data directory")?)?;
+    capture_once_with_helper(&helper, db)
+}
+
+fn capture_once_with_helper(helper: &Path, db: &Path) -> Result<bool> {
+    let mut child = Command::new(helper)
+        .arg("--once")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take().context("clipboard helper stdout")?;
+    let (tx, rx) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let res = stdout
+            .take(8 * 1_048_576 + 1)
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = tx.send(res);
+    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            let _ = reader.join();
+            let bytes = rx
+                .recv_timeout(Duration::from_millis(200))
+                .context("clipboard helper output missing")??;
+            if !status.success() {
+                bail!("clipboard helper exited with {status}");
+            }
+            if bytes.len() > 8 * 1_048_576 {
+                bail!("clipboard item exceeds 8 MiB limit");
+            }
+            let value: Value = serde_json::from_slice(&bytes)?;
+            return store_captured_value(&Store::open(db)?, value, true);
+        }
+        if std::time::Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = reader.join();
+            bail!("clipboard helper --once timed out");
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
 fn watch_child(
     helper: &Path,
     store: &Store,
@@ -389,22 +460,8 @@ fn watch_child(
                         let _ = send.send(WatchEvent::Status(
                             "Clipboard capture active · local only".into(),
                         ));
-                    } else {
-                        let mut item: ClipboardItem = serde_json::from_value(value)?;
-                        if let Some(file) = &item.file_path {
-                            item.file_path = Some(history_path_string(&history_path(file)?));
-                        }
-                        item.file_paths = item
-                            .file_paths
-                            .iter()
-                            .map(|file| history_path(file).map(|p| history_path_string(&p)))
-                            .collect::<Result<_>>()?;
-                        let now = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)?
-                            .as_secs() as i64;
-                        if store.capture_clipboard(&item, now)? {
-                            let _ = send.send(WatchEvent::Changed);
-                        }
+                    } else if store_captured_value(store, value, false)? {
+                        let _ = send.send(WatchEvent::Changed);
                     }
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -614,6 +671,28 @@ mod binary_path_tests {
             ..Default::default()
         };
         assert!(plain_text_for_item(&img).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn store_captured_value_skips_empty_and_saves_valid_item() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = dir.path().join("xcast.sqlite");
+        let store = Store::open(&db)?;
+        assert!(!store_captured_value(&store, json!({}), true)?);
+        assert!(!store_captured_value(
+            &store,
+            json!({"text": "ignored while off", "source_app": "com.apple.Terminal"}),
+            false
+        )?);
+        assert!(store_captured_value(
+            &store,
+            json!({"text": "one-shot copy", "source_app": "com.apple.Terminal"}),
+            true
+        )?);
+        let history = store.clipboard_history("", 10)?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].text.as_deref(), Some("one-shot copy"));
         Ok(())
     }
 }
