@@ -859,6 +859,66 @@ impl History {
         scored.into_iter().take(max_hits).map(|(_, hit)| hit).collect()
     }
 
+    pub fn read_source_by_id(
+        sources: &[ConversationSearchSource],
+        conversation_id: &str,
+        max_messages: usize,
+    ) -> Option<serde_json::Value> {
+        const MAX_READ_CONVERSATION_BYTES: usize = 16_384;
+        let id = conversation_id.trim();
+        if id.is_empty() {
+            return None;
+        }
+        let source = sources.iter().find(|item| item.id == id)?;
+        let limit = max_messages.clamp(1, 40);
+        let mut collected = Vec::new();
+        let mut total_bytes = 0usize;
+        let mut truncated = false;
+        for (index, message) in source.messages.iter().enumerate() {
+            if collected.len() >= limit {
+                truncated = true;
+                break;
+            }
+            let entry_bytes = message.role.len() + message.content.len();
+            if total_bytes + entry_bytes > MAX_READ_CONVERSATION_BYTES {
+                let remaining = MAX_READ_CONVERSATION_BYTES
+                    .saturating_sub(total_bytes)
+                    .saturating_sub(message.role.len());
+                if remaining >= 64 {
+                    let cut = message
+                        .content
+                        .char_indices()
+                        .take_while(|(byte, ch)| byte + ch.len_utf8() <= remaining)
+                        .last()
+                        .map(|(byte, ch)| byte + ch.len_utf8())
+                        .unwrap_or(0);
+                    if cut > 0 {
+                        collected.push(serde_json::json!({
+                            "index": index,
+                            "role": message.role,
+                            "content": format!("{}…", &message.content[..cut]),
+                        }));
+                    }
+                }
+                truncated = true;
+                break;
+            }
+            total_bytes += entry_bytes;
+            collected.push(serde_json::json!({
+                "index": index,
+                "role": message.role,
+                "content": message.content,
+            }));
+        }
+        Some(serde_json::json!({
+            "id": source.id,
+            "title": source.title,
+            "total_messages": source.messages.len(),
+            "truncated": truncated,
+            "messages": collected,
+        }))
+    }
+
     fn check_loaded(&self) -> Result<()> {
         anyhow::ensure!(
             self.load_error.is_none(),

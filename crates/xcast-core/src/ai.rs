@@ -1099,14 +1099,321 @@ fn fetch_url_read_only(url_str: &str) -> Result<Value> {
     Ok(json!({ "url": url.as_str(), "excerpt": excerpt }))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebSearchHit {
+    pub title: String,
+    pub url: String,
+    pub snippet: String,
+}
+
+fn is_reserved_builtin_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "calculate"
+            | "search_documents"
+            | "search_conversations"
+            | "read_conversation"
+            | "fetch_url"
+            | "web_search"
+    )
+}
+
+fn decode_html_entities(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        let after_amp = &rest[amp + 1..];
+        if let Some(semi) = after_amp.find(';').filter(|&idx| idx <= 10) {
+            let entity = &after_amp[..semi];
+            let decoded = match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" | "#39" => Some('\''),
+                "nbsp" => Some(' '),
+                _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                    u32::from_str_radix(&entity[2..], 16).ok().and_then(char::from_u32)
+                }
+                _ if entity.starts_with('#') => {
+                    entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &after_amp[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = after_amp;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn extract_html_attr(tag: &str, attr: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{attr}=");
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find(&needle) {
+        let idx = pos + rel;
+        let boundary_ok = idx == 0 || tag.as_bytes()[idx - 1].is_ascii_whitespace();
+        if boundary_ok {
+            let after = tag[idx + needle.len()..].trim_start();
+            let value = if let Some(rest) = after.strip_prefix('"') {
+                rest.split('"').next()?
+            } else if let Some(rest) = after.strip_prefix('\'') {
+                rest.split('\'').next()?
+            } else {
+                after.split(|c: char| c.is_ascii_whitespace() || c == '>').next()?
+            };
+            return Some(decode_html_entities(value));
+        }
+        pos = idx + needle.len();
+    }
+    None
+}
+
+fn tag_has_class(tag: &str, expected: &str) -> bool {
+    extract_html_attr(tag, "class").is_some_and(|classes| {
+        classes
+            .split_ascii_whitespace()
+            .any(|token| token.eq_ignore_ascii_case(expected))
+    })
+}
+
+fn normalize_safe_web_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return None;
+    }
+    let resolved = if trimmed.starts_with("//") {
+        format!("https:{trimmed}")
+    } else if trimmed.starts_with('/') {
+        format!("https://html.duckduckgo.com{trimmed}")
+    } else {
+        trimmed.to_owned()
+    };
+    let parsed = Url::parse(&resolved).ok()?;
+    let target = if parsed.host_str() == Some("html.duckduckgo.com")
+        || parsed.host_str() == Some("duckduckgo.com")
+    {
+        if parsed.path().starts_with("/l/") {
+            let uddg = parsed
+                .query_pairs()
+                .find(|(k, _)| k == "uddg")
+                .map(|(_, v)| v.into_owned())?;
+            Url::parse(uddg.trim()).ok()?
+        } else {
+            parsed
+        }
+    } else {
+        parsed
+    };
+    let final_str = target.as_str();
+    if !matches!(target.scheme(), "https" | "http")
+        || target.host_str().is_none_or(str::is_empty)
+        || !target.username().is_empty()
+        || target.password().is_some()
+        || final_str.chars().any(char::is_control)
+        || final_str.len() > 512
+    {
+        return None;
+    }
+    Some(final_str.to_owned())
+}
+
+pub fn parse_duckduckgo_html_results(html: &str, max_results: usize) -> Vec<WebSearchHit> {
+    let limit = max_results.clamp(1, 8);
+    let lower = html.to_ascii_lowercase();
+    let mut hits = Vec::new();
+    let mut seen_urls = std::collections::HashSet::new();
+    let mut pos = 0usize;
+    while pos < html.len() && hits.len() < limit {
+        let Some(rel) = lower[pos..].find("<a") else {
+            break;
+        };
+        let tag_start = pos + rel;
+        let next_byte = html.as_bytes().get(tag_start + 2).copied();
+        if !next_byte.is_some_and(|b| b.is_ascii_whitespace()) {
+            pos = tag_start + 2;
+            continue;
+        }
+        let Some(open_end_rel) = html[tag_start..].find('>') else {
+            break;
+        };
+        let open_end = tag_start + open_end_rel + 1;
+        let open_tag = &html[tag_start..open_end];
+        if !tag_has_class(open_tag, "result__a") {
+            pos = open_end;
+            continue;
+        }
+        let Some(close_rel) = lower[open_end..].find("</a>") else {
+            break;
+        };
+        let close_start = open_end + close_rel;
+        let close_end = close_start + 4;
+        pos = close_end;
+
+        let Some(href) = extract_html_attr(open_tag, "href") else {
+            continue;
+        };
+        let Some(url) = normalize_safe_web_url(&href) else {
+            continue;
+        };
+        let title = truncate_summary(
+            &decode_html_entities(&strip_html_to_text(&html[open_end..close_start])),
+            160,
+        );
+        if title.is_empty() || !seen_urls.insert(url.clone()) {
+            continue;
+        }
+
+        let window_end = lower[close_end..]
+            .find("result__a")
+            .map(|next| close_end + next)
+            .unwrap_or(html.len())
+            .min(close_end.saturating_add(4096));
+        let block_html = &html[close_end..window_end];
+        let block_lower = &lower[close_end..window_end];
+        let snippet = block_lower
+            .find("result__snippet")
+            .and_then(|class_pos| block_html[..class_pos].rfind('<').map(|open| (open, class_pos)))
+            .and_then(|(elem_start, _)| {
+                let tag_end = elem_start + block_html[elem_start..].find('>')? + 1;
+                let open_slice = &block_html[elem_start..tag_end];
+                if !tag_has_class(open_slice, "result__snippet") {
+                    return None;
+                }
+                let tag_name = block_lower[elem_start + 1..]
+                    .split(|c: char| c.is_ascii_whitespace() || c == '>')
+                    .next()?;
+                let end_marker = format!("</{tag_name}>");
+                let inner_end = tag_end + block_lower[tag_end..].find(&end_marker)?;
+                Some(truncate_summary(
+                    &decode_html_entities(&strip_html_to_text(&block_html[tag_end..inner_end])),
+                    280,
+                ))
+            })
+            .unwrap_or_default();
+
+        hits.push(WebSearchHit { title, url, snippet });
+    }
+    hits
+}
+
+fn web_search_read_only(query: &str, max_results: usize) -> Result<Value> {
+    let trimmed = query.trim();
+    ensure!(
+        !trimmed.is_empty() && trimmed.len() <= 256,
+        "Web search query must be 1–256 characters"
+    );
+    let encoded = crate::fallback_commands::percent_encode_query(trimmed);
+    let search_url = format!("https://html.duckduckgo.com/html/?q={encoded}");
+    let (url, pinned_addr) = validate_public_https_url(&search_url)?;
+    let host = url.host_str().context("URL host missing")?.to_owned();
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve(&host, pinned_addr)
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(10))
+        .build()?;
+    let mut resp = client
+        .get(url)
+        .header(reqwest::header::USER_AGENT, "XCast-AI/1.0")
+        .send()
+        .map_err(|_| anyhow::anyhow!("Web search connection failed or timed out"))?;
+    ensure!(
+        resp.status().is_success(),
+        "Web search HTTP {}",
+        resp.status().as_u16()
+    );
+    let mut bytes = Vec::new();
+    resp.by_ref().take(256 * 1024 + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= 256 * 1024,
+        "Web search response exceeds 256 KiB limit"
+    );
+    let raw_html = String::from_utf8_lossy(&bytes);
+    let results = parse_duckduckgo_html_results(&raw_html, max_results);
+    let urls: Vec<&str> = results.iter().map(|hit| hit.url.as_str()).collect();
+    Ok(json!({
+        "query": trimmed,
+        "urls": urls,
+        "results": results,
+    }))
+}
+
+fn extract_http_urls(text: &str) -> Vec<String> {
+    let mut urls = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut pos = 0usize;
+    while pos < text.len() {
+        let next_https = text[pos..].find("https://");
+        let next_http = text[pos..].find("http://");
+        let rel = match (next_https, next_http) {
+            (Some(a), Some(b)) => a.min(b),
+            (Some(a), None) => a,
+            (None, Some(b)) => b,
+            (None, None) => break,
+        };
+        let start = pos + rel;
+        let end = text[start..]
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\'' | '`' | '\\'))
+            .map(|offset| start + offset)
+            .unwrap_or(text.len());
+        let candidate = text[start..end].trim_end_matches(|c: char| {
+            matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ']' | ')' | '}')
+        });
+        if let Ok(parsed) = Url::parse(candidate) {
+            if matches!(parsed.scheme(), "https" | "http") && parsed.host_str().is_some() {
+                let s = parsed.as_str().to_owned();
+                if seen.insert(s.clone()) {
+                    urls.push(s);
+                }
+            }
+        }
+        pos = end.max(start + 7);
+    }
+    urls
+}
+
+pub fn extract_verified_web_citations(
+    reply: &str,
+    tool_log: &[crate::mcp::ToolCallRecord],
+) -> Vec<String> {
+    let mut verified_urls = std::collections::HashSet::new();
+    for record in tool_log {
+        if record.is_error || !matches!(record.tool_name.as_str(), "web_search" | "fetch_url") {
+            continue;
+        }
+        for url in extract_http_urls(&record.arguments_summary)
+            .into_iter()
+            .chain(extract_http_urls(&record.result_excerpt))
+        {
+            verified_urls.insert(url);
+        }
+    }
+    extract_http_urls(reply)
+        .into_iter()
+        .filter(|url| verified_urls.contains(url))
+        .collect()
+}
+
 fn builtin_tool_definitions(allow_web_fetch: bool) -> Vec<Value> {
     let mut tools = vec![
         json!({"type":"function","function":{"name":"calculate","description":"Evaluate a mathematical expression. No code execution.","parameters":{"type":"object","properties":{"expression":{"type":"string"}},"required":["expression"],"additionalProperties":false}}}),
         json!({"type":"function","function":{"name":"search_documents","description":"Search only the text attachments explicitly shared in this conversation. Returns source IDs and line ranges.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}}}),
         json!({"type":"function","function":{"name":"search_conversations","description":"Search non-trashed past local conversations in read-only mode when conversation history is enabled. Never exposes credentials or deleted chats.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}}}),
+        json!({"type":"function","function":{"name":"read_conversation","description":"Read messages from a specific non-trashed past local conversation by ID (returned by search_conversations) in read-only mode. Never exposes private or deleted chats or credentials.","parameters":{"type":"object","properties":{"id":{"type":"string"},"max_messages":{"type":"integer","minimum":1,"maximum":40}},"required":["id"],"additionalProperties":false}}}),
     ];
     if allow_web_fetch {
         tools.push(json!({"type":"function","function":{"name":"fetch_url","description":"Read-only HTTPS web page excerpt fetch (private/loopback networks blocked, no redirects).","parameters":{"type":"object","properties":{"url":{"type":"string"}},"required":["url"],"additionalProperties":false}}}));
+        tools.push(json!({"type":"function","function":{"name":"web_search","description":"Read-only SSRF-guarded HTTPS web search returning titles, URLs, and snippets (opt-in, no redirects).","parameters":{"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer","minimum":1,"maximum":8}},"required":["query"],"additionalProperties":false}}}));
     }
     tools
 }
@@ -1141,7 +1448,17 @@ fn tool_with_pool(
     ensure!(arguments.len() <= 4096, "AI tool arguments exceed limit");
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Calculation { expression: String }
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct Search { query: String }
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct ReadConversation {
+        id: String,
+        #[serde(default)]
+        max_messages: Option<usize>,
+    }
     #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct FetchUrl { url: String }
+    #[derive(Deserialize)] #[serde(deny_unknown_fields)] struct WebSearch {
+        query: String,
+        #[serde(default)]
+        max_results: Option<usize>,
+    }
     if let Some(bound) = mcp_tools.iter().find(|item| item.function_name == name) {
         let parsed: Value = serde_json::from_str(arguments).context("Invalid MCP tool arguments JSON")?;
         let (output, is_error) =
@@ -1170,11 +1487,29 @@ fn tool_with_pool(
             let hits = crate::ai_history::History::search_sources_for_query(search_pool, &args.query, 5);
             Ok((json!({"hits": hits}), None))
         },
+        "read_conversation" => {
+            let args: ReadConversation = serde_json::from_str(arguments)?;
+            let id = args.id.trim();
+            ensure!(!id.is_empty() && id.len() <= 128, "Invalid conversation ID");
+            let conv = crate::ai_history::History::read_source_by_id(
+                search_pool,
+                id,
+                args.max_messages.unwrap_or(20),
+            )
+            .context("Conversation not found or unavailable")?;
+            Ok((conv, None))
+        },
         "fetch_url" => {
             ensure!(allow_web_fetch, "Web fetch permission was not granted");
             let args: FetchUrl = serde_json::from_str(arguments)?;
             ensure!(args.url.len() <= 2048, "URL exceeds 2048 bytes");
             Ok((fetch_url_read_only(&args.url)?, None))
+        },
+        "web_search" => {
+            ensure!(allow_web_fetch, "Web search permission was not granted");
+            let args: WebSearch = serde_json::from_str(arguments)?;
+            ensure!(!args.query.trim().is_empty() && args.query.len() <= 256, "Invalid web search query");
+            Ok((web_search_read_only(&args.query, args.max_results.unwrap_or(5))?, None))
         },
         _ => bail!("AI requested an unsupported tool"),
     }
@@ -1223,7 +1558,7 @@ fn dispatch_tool_call(
     options: &RunOptions,
     allow_tools: bool,
 ) -> Result<(Value, Option<String>)> {
-    if allow_tools {
+    if allow_tools && !is_reserved_builtin_tool(name) {
         if let Some(exec) = &options.host_tool_executor {
             if let Some(spec) = options.host_tools.iter().find(|t| t.name == name) {
                 ensure!(arguments.len() <= 4096, "AI tool arguments exceed limit");
@@ -1378,10 +1713,8 @@ pub fn run_with_options(
     }
     if allow_tools && options.host_tool_executor.is_some() {
         for spec in &options.host_tools {
-            if matches!(
-                spec.name.as_str(),
-                "calculate" | "search_documents" | "search_conversations" | "fetch_url"
-            ) || spec.name.starts_with("mcp__")
+            if is_reserved_builtin_tool(&spec.name)
+                || spec.name.starts_with("mcp__")
                 || spec.name.trim().is_empty()
             {
                 continue;
@@ -1434,12 +1767,25 @@ pub fn run_with_options(
                                 .get("output")
                                 .and_then(|v| v.as_str())
                                 .map(|s| s.to_owned())
-                                .unwrap_or_else(|| encoded.clone());
+                                .unwrap_or_else(|| {
+                                    if let Some(urls) = value.get("urls").and_then(|v| v.as_array()) {
+                                        let url_list = urls
+                                            .iter()
+                                            .filter_map(|u| u.as_str())
+                                            .collect::<Vec<_>>()
+                                            .join(" ");
+                                        if !url_list.is_empty() {
+                                            return format!("{url_list} {encoded}");
+                                        }
+                                    }
+                                    encoded.clone()
+                                });
+                            let excerpt_limit = if name == "web_search" { 1600 } else { 600 };
                             list.push(crate::mcp::ToolCallRecord {
                                 tool_name: name.to_owned(),
                                 server_name,
                                 arguments_summary: truncate_summary(arguments, 240),
-                                result_excerpt: truncate_summary(&excerpt, 600),
+                                result_excerpt: truncate_summary(&excerpt, excerpt_limit),
                                 is_error: is_err,
                                 duration_ms,
                                 timestamp_unix: crate::ai_history::unix_now(),
@@ -2256,5 +2602,203 @@ mod tests {
             model: "codex-default".into(),
             api_key: String::new(),
         }).unwrap()[0], "codex-default");
+    }
+
+    #[test]
+    fn read_conversation_tool_reads_pool_respects_bounds_and_denies_missing_or_disabled() {
+        let default_defs = builtin_tool_definitions(false);
+        assert!(default_defs
+            .iter()
+            .any(|t| t["function"]["name"] == "read_conversation"));
+        assert!(!default_defs
+            .iter()
+            .any(|t| t["function"]["name"] == "web_search"));
+        let web_defs = builtin_tool_definitions(true);
+        assert!(web_defs.iter().any(|t| t["function"]["name"] == "fetch_url"));
+        assert!(web_defs.iter().any(|t| t["function"]["name"] == "web_search"));
+
+        let conv_id = uuid::Uuid::new_v4().to_string();
+        let pool = vec![crate::ai_history::ConversationSearchSource {
+            id: conv_id.clone(),
+            title: "Architecture Discussion".into(),
+            messages: vec![
+                crate::ai_history::Message {
+                    role: "user".into(),
+                    content: "Should we isolate extension workers?".into(),
+                },
+                crate::ai_history::Message {
+                    role: "assistant".into(),
+                    content: "Yes, keep them in a separate Node worker process.".into(),
+                },
+                crate::ai_history::Message {
+                    role: "user".into(),
+                    content: "Great, add timeout guards too.".into(),
+                },
+            ],
+        }];
+
+        // Denied when tools disabled
+        assert!(tool_with_pool(
+            "read_conversation",
+            &format!(r#"{{"id":"{conv_id}"}}"#),
+            &[],
+            &pool,
+            false,
+            &[],
+            false
+        )
+        .is_err());
+
+        // Missing or trashed/private ID excluded from search_pool fails
+        assert!(tool_with_pool(
+            "read_conversation",
+            r#"{"id":"missing-private-or-trashed"}"#,
+            &[],
+            &pool,
+            false,
+            &[],
+            true
+        )
+        .is_err());
+
+        // Bounded max_messages truncates cleanly
+        let (bounded, _) = tool_with_pool(
+            "read_conversation",
+            &format!(r#"{{"id":"{conv_id}","max_messages":2}}"#),
+            &[],
+            &pool,
+            false,
+            &[],
+            true,
+        )
+        .unwrap();
+        assert_eq!(bounded["id"], conv_id);
+        assert_eq!(bounded["total_messages"], 3);
+        assert_eq!(bounded["truncated"], true);
+        let msgs = bounded["messages"].as_array().unwrap();
+        assert_eq!(msgs.len(), 2);
+        assert_eq!(msgs[1]["role"], "assistant");
+
+        // Huge message triggers 16 KiB UTF-8 byte budget safely
+        let big_id = "big-conv";
+        let big_pool = vec![crate::ai_history::ConversationSearchSource {
+            id: big_id.into(),
+            title: "Big Chat".into(),
+            messages: vec![
+                crate::ai_history::Message {
+                    role: "user".into(),
+                    content: "x".repeat(12_000),
+                },
+                crate::ai_history::Message {
+                    role: "assistant".into(),
+                    content: "y".repeat(8_000),
+                },
+            ],
+        }];
+        let (capped, _) = tool_with_pool(
+            "read_conversation",
+            r#"{"id":"big-conv","max_messages":40}"#,
+            &[],
+            &big_pool,
+            false,
+            &[],
+            true,
+        )
+        .unwrap();
+        assert_eq!(capped["truncated"], true);
+        let capped_msgs = capped["messages"].as_array().unwrap();
+        assert_eq!(capped_msgs.len(), 2);
+        assert!(capped_msgs[1]["content"].as_str().unwrap().len() < 8_000);
+    }
+
+    #[test]
+    fn parse_duckduckgo_html_results_unwraps_redirects_decodes_entities_and_filters_unsafe_urls() {
+        let sample_html = r#"
+        <html><body>
+          <div class="result results_links">
+            <a class="result__a" href="/l/?uddg=https%3A%2F%2Frust-lang.org%2F&amp;rut=abc123">Rust &amp; Ownership &#39;Guide&#39;</a>
+            <a class="result__snippet" href="/l/?uddg=https%3A%2F%2Frust-lang.org%2F">Memory safety &lt;without&gt; garbage collection.</a>
+          </div>
+          <div class="result">
+            <a class="result__a" href="javascript:alert(1)">Evil Script Link</a>
+            <a class="result__snippet">Should be skipped.</a>
+          </div>
+          <div class="result">
+            <a class="result__a" href="https://docs.rs/anyhow">anyhow - Rust docs</a>
+            <div class="result__snippet">Flexible concrete Error type built on std::error::Error.</div>
+          </div>
+          <div class="result">
+            <a class="result__a" href="https://docs.rs/anyhow">Duplicate anyhow link</a>
+            <div class="result__snippet">Duplicate URL should be deduplicated.</div>
+          </div>
+          <div class="result">
+            <a class="result__a" href="https://crates.io/crates/serde">serde crate</a>
+            <div class="result__snippet">Serialization framework.</div>
+          </div>
+        </body></html>
+        "#;
+
+        let hits = parse_duckduckgo_html_results(sample_html, 2);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0].title, "Rust & Ownership 'Guide'");
+        assert_eq!(hits[0].url, "https://rust-lang.org/");
+        assert_eq!(hits[0].snippet, "Memory safety <without> garbage collection.");
+        assert_eq!(hits[1].title, "anyhow - Rust docs");
+        assert_eq!(hits[1].url, "https://docs.rs/anyhow");
+        assert!(hits[1].snippet.contains("Flexible concrete Error type"));
+    }
+
+    #[test]
+    fn web_search_requires_opt_in_permission_and_verified_web_citations_filter_forged_urls() {
+        assert!(tool_with_pool(
+            "web_search",
+            r#"{"query":"rust async"}"#,
+            &[],
+            &[],
+            false,
+            &[],
+            true
+        )
+        .is_err());
+        assert!(tool_with_pool(
+            "web_search",
+            r#"{"query":"rust async"}"#,
+            &[],
+            &[],
+            true,
+            &[],
+            false
+        )
+        .is_err());
+
+        let log = vec![
+            crate::mcp::ToolCallRecord {
+                tool_name: "web_search".into(),
+                server_name: None,
+                arguments_summary: r#"{"query":"rust"}"#.into(),
+                result_excerpt: r#"https://rust-lang.org/ https://docs.rs/anyhow {"urls":["https://rust-lang.org/","https://docs.rs/anyhow"]}"#.into(),
+                is_error: false,
+                duration_ms: 42,
+                timestamp_unix: 100,
+            },
+            crate::mcp::ToolCallRecord {
+                tool_name: "fetch_url".into(),
+                server_name: None,
+                arguments_summary: r#"{"url":"https://evil-failed.example/"}"#.into(),
+                result_excerpt: "Blocked".into(),
+                is_error: true,
+                duration_ms: 5,
+                timestamp_unix: 101,
+            },
+        ];
+        let reply = "See [Rust](https://rust-lang.org/), https://docs.rs/anyhow, forged https://hallucinated.example/fake, and failed https://evil-failed.example/.";
+        let verified = extract_verified_web_citations(reply, &log);
+        assert_eq!(
+            verified,
+            vec![
+                "https://rust-lang.org/".to_owned(),
+                "https://docs.rs/anyhow".to_owned(),
+            ]
+        );
     }
 }
