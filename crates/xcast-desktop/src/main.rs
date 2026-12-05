@@ -372,6 +372,7 @@ fn settings_view() -> serde_json::Value {
         ("xcast:focus-status", "Focus", "Block distracting apps and websites during sleep-aware sessions", "bulls-eye-16"),
         ("xcast:ai-chat", "AI Chat", "Floating AI Chat window with streaming, reasoning, compaction and history", "terminal-16"),
         ("xcast:ai-library", "Saved AI Commands", "Reusable custom and preset AI commands with placeholders", "code-16"),
+        ("xcast:ai-menubar-usage", "AI Usage Menu Bar", "Show or hide local AI usage & quick actions in the macOS menu bar", "cog-16"),
         ("xcast:ai-profiles", "AI Providers & Models", "Local and cloud AI profiles, reasoning effort and auto routing", "cog-16"),
         ("xcast:mcp-servers", "MCP Servers", "Discover tools and manage explicit per-tool AI approvals", "box-16"),
         ("xcast:ai-agents", "AI Agents", "Named AI agents with instructions, tools and MCP scopes", "terminal-16"),
@@ -421,6 +422,7 @@ fn settings_view() -> serde_json::Value {
             "xcast:focus-status" => "focus session block allow timer pomodoro deep work 专注 屏蔽 免打扰 專注 封鎖 集中 フォーカス",
             "xcast:ai-chat" => "ai chat float stream reasoning compact history 对话 聊天 推理 压缩 對話 聊天 推論 壓縮 AIチャット 推論",
             "xcast:ai-library" => "ai command prompt preset template saved 命令 提示词 模板 指令 提示詞 範本 AIコマンド プロンプト",
+            "xcast:ai-menubar-usage" => "ai usage menu bar status chat tokens quota 菜单栏 用量 選單列 用量 メニューバー 利用量",
             "xcast:ai-profiles" => "ai provider model ollama lmstudio openai anthropic reasoning 模型 配置 本地 推理 モデル 設定 ローカル",
             "xcast:mcp-servers" => "mcp server tool approve protocol stdio http 工具 授权 协议 工具 授權 協定 ツール 承認",
             "xcast:ai-agents" => "ai agent assistant role instructions 智能体 助手 代理 角色 AIエージェント",
@@ -1194,6 +1196,71 @@ fn save_pop_to_root_suspended(path: &Path, suspended: bool) -> Result<()> {
             PopToRootPolicy::Immediate
         },
     )
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct AiUsageMenubarSettings {
+    #[serde(default)]
+    enabled: bool,
+}
+
+fn ai_usage_menubar_settings_path() -> PathBuf {
+    default_db_path().with_file_name("ai-usage-menubar.json")
+}
+
+fn load_ai_usage_menubar_enabled_from(path: &Path) -> bool {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<AiUsageMenubarSettings>(&bytes).ok())
+        .is_some_and(|settings| settings.enabled)
+}
+
+fn save_ai_usage_menubar_enabled_to(path: &Path, enabled: bool) -> Result<()> {
+    let parent = path.parent().context("AI usage menu bar settings directory")?;
+    std::fs::create_dir_all(parent)?;
+    let temporary = parent.join(format!("ai-usage-menubar-{}.tmp", std::process::id()));
+    std::fs::write(
+        &temporary,
+        serde_json::to_vec_pretty(&AiUsageMenubarSettings { enabled })?,
+    )?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::rename(temporary, path)?;
+    Ok(())
+}
+
+fn format_ai_usage_menubar(
+    provider_label: &str,
+    model: &str,
+    conversations: usize,
+    messages: usize,
+    hosted_summary: Option<&str>,
+) -> (String, String) {
+    let hosted = hosted_summary.map(str::trim).filter(|s| !s.is_empty());
+    let title = match hosted {
+        Some(summary) => truncate_summary(&format!("AI · {summary}"), 23),
+        None => format!("AI · {conversations}c"),
+    };
+    let mut parts = vec!["XCast AI".to_owned()];
+    let clean_model = model.trim();
+    if clean_model.is_empty() {
+        parts.push("Local AI not configured".into());
+    } else {
+        let clean_provider = provider_label.trim();
+        if clean_provider.is_empty() {
+            parts.push(clean_model.to_owned());
+        } else {
+            parts.push(format!("{clean_provider} ({clean_model})"));
+        }
+    }
+    parts.push(format!("{conversations} chats / {messages} msgs"));
+    if let Some(summary) = hosted {
+        parts.push(summary.to_owned());
+    }
+    (title, parts.join(" · "))
 }
 
 fn macos_launch_agent_path() -> Result<PathBuf> {
@@ -3785,6 +3852,46 @@ mod action_tests {
         assert!(!launch_agent_status(&plist_path));
         set_launch_agent(&plist_path, false, &[]).unwrap();
     }
+
+    #[test]
+    fn ai_usage_menubar_settings_and_formatter_work_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ai-usage-menubar.json");
+        assert!(!super::load_ai_usage_menubar_enabled_from(&path));
+
+        super::save_ai_usage_menubar_enabled_to(&path, true).unwrap();
+        assert!(super::load_ai_usage_menubar_enabled_from(&path));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        super::save_ai_usage_menubar_enabled_to(&path, false).unwrap();
+        assert!(!super::load_ai_usage_menubar_enabled_from(&path));
+
+        let (title_unconf, tip_unconf) = super::format_ai_usage_menubar("", "", 0, 0, None);
+        assert_eq!(title_unconf, "AI · 0c");
+        assert!(tip_unconf.contains("Local AI not configured"));
+        assert!(tip_unconf.contains("0 chats / 0 msgs"));
+
+        let (title_local, tip_local) =
+            super::format_ai_usage_menubar("Ollama Local", "llama3.2", 4, 18, None);
+        assert_eq!(title_local, "AI · 4c");
+        assert!(tip_local.contains("Ollama Local (llama3.2)"));
+        assert!(tip_local.contains("4 chats / 18 msgs"));
+
+        let (title_hosted, tip_hosted) = super::format_ai_usage_menubar(
+            "Team AI",
+            "claude-sonnet-4",
+            2,
+            6,
+            Some("120 / 1000 credits used"),
+        );
+        assert!(title_hosted.chars().count() <= 24);
+        assert!(tip_hosted.contains("120 / 1000 credits used"));
+    }
 }
 
 fn extension_detail_rows(
@@ -4354,6 +4461,9 @@ struct Launcher {
     dictation_preview: String,
     last_generated_image_path: Option<String>,
     clipboard_ocr_pending: bool,
+    ai_commands_cache: Vec<xcast_core::ai_commands::AiCommand>,
+    ai_usage_menubar_enabled: bool,
+    ai_usage_tray: Option<TrayIcon>,
 }
 
 enum HostForm {
@@ -7827,6 +7937,7 @@ impl Launcher {
                         launcher.status = Some(error.to_string());
                     } else if ok {
                         launcher.ai_chat_revision.fetch_add(1, Ordering::Relaxed);
+                        launcher.sync_ai_usage_menubar();
                         let ready = i18n::text("AI reply ready");
                         launcher.show_notification(serde_json::json!({"type":"hud","title":ready}), cx);
                     }
@@ -9045,6 +9156,127 @@ impl Launcher {
         self.open_local_ai_commands("Quick AI", Some(query), cx);
     }
 
+    fn open_saved_ai_command(
+        &mut self,
+        cmd: &xcast_core::ai_commands::AiCommand,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = core_ai::resolve_active_settings()
+            .map(|(s, _)| s)
+            .or_else(|_| core_ai::load())
+            .unwrap_or_default();
+        let mut form = ai_views::form(&settings);
+        ai_views::set_field(&mut form, "prompt", cmd.prompt.clone().into());
+        ai_views::set_field(&mut form, "reasoning", cmd.reasoning_effort.as_str().into());
+        ai_views::set_field(&mut form, "tools", cmd.allow_tools.into());
+        if let Some(selected_text) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
+            ai_views::set_field(&mut form, "input", selected_text.into());
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: cmd.title.clone(),
+                view: form,
+            },
+            "",
+            "",
+            cx,
+        );
+        self.selected = 1;
+        self.show_selected_form_field(cx);
+        self.notify_form_focus();
+    }
+
+    fn sync_ai_usage_menubar(&mut self) {
+        if !self.ai_usage_menubar_enabled {
+            self.ai_usage_tray = None;
+            return;
+        }
+        let (provider_label, model) = match core_ai::resolve_active_settings() {
+            Ok((settings, profile)) => (
+                profile
+                    .map(|p| p.name)
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| settings.protocol.clone()),
+                settings.model,
+            ),
+            Err(_) => (String::new(), String::new()),
+        };
+        let active_chats: Vec<_> = self
+            .ai_history
+            .conversations
+            .iter()
+            .filter(|chat| !chat.is_trashed())
+            .collect();
+        let conversations = active_chats.len();
+        let messages = active_chats.iter().map(|chat| chat.messages.len()).sum();
+        let (title, tooltip) =
+            format_ai_usage_menubar(&provider_label, &model, conversations, messages, None);
+
+        let build_menu = || -> Result<Menu> {
+            let menu = Menu::new();
+            menu.append(&MenuItem::new(&tooltip, false, None))?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            menu.append(&MenuItem::with_id(
+                "xcast-ai-usage:open-chat",
+                i18n::text("Open AI Chat"),
+                true,
+                None,
+            ))?;
+            menu.append(&MenuItem::with_id(
+                "xcast-ai-usage:quick-ai",
+                i18n::text("Quick AI"),
+                true,
+                None,
+            ))?;
+            menu.append(&MenuItem::with_id(
+                "xcast-ai-usage:commands",
+                i18n::text("Saved AI Commands"),
+                true,
+                None,
+            ))?;
+            menu.append(&MenuItem::with_id(
+                "xcast-ai-usage:refresh",
+                i18n::text("Refresh AI Usage"),
+                true,
+                None,
+            ))?;
+            menu.append(&PredefinedMenuItem::separator())?;
+            menu.append(&MenuItem::with_id(
+                "xcast-ai-usage:hide",
+                i18n::text("Hide AI Usage Menu Bar"),
+                true,
+                None,
+            ))?;
+            Ok(menu)
+        };
+        let menu = match build_menu() {
+            Ok(menu) => menu,
+            Err(error) => {
+                self.status = Some(format!("AI Usage Menu Bar failed: {error}"));
+                return;
+            }
+        };
+        if let Some(tray) = self.ai_usage_tray.as_ref() {
+            tray.set_menu(Some(Box::new(menu)));
+            tray.set_title(Some(&title));
+            if let Err(error) = tray.set_tooltip(Some(&tooltip)) {
+                self.status = Some(format!("AI Usage Menu Bar failed: {error}"));
+            }
+        } else {
+            match TrayIconBuilder::new()
+                .with_title(&title)
+                .with_tooltip(&tooltip)
+                .with_menu(Box::new(menu))
+                .build()
+            {
+                Ok(tray) => self.ai_usage_tray = Some(tray),
+                Err(error) => {
+                    self.status = Some(format!("AI Usage Menu Bar failed: {error}"));
+                }
+            }
+        }
+    }
+
     fn return_to_search(&mut self, cx: &mut Context<Self>) {
         let (query, selected) = self.search_parent.take().unwrap_or_default();
         self.set_mode(Mode::Search, &query, "Search apps and commands", cx);
@@ -9381,7 +9613,11 @@ impl Launcher {
         if matches!(self.mode, Mode::EmojiSearch) { self.emoji_generation = self.emoji_generation.wrapping_add(1); self.emoji_ai.clear(); self.emoji_ai_mode = false; self.emoji_ai_displayed = false; }
         self.ai_generation.fetch_add(1, Ordering::Relaxed);
         if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAi"].is_string()) {
-            if let Err(error) = self.ai_history.save(&ai_history::path()) { self.status = Some(error.to_string()); }
+            if let Err(error) = self.ai_history.save(&ai_history::path()) {
+                self.status = Some(error.to_string());
+            } else {
+                self.sync_ai_usage_menubar();
+            }
         }
         if matches!(self.mode, Mode::Search) && !matches!(mode, Mode::Search) {
             self.search_parent = Some((self.input.read(cx).text().to_owned(), self.entries.get(self.selected).map(|entry| entry.id.clone())));
@@ -13092,7 +13328,8 @@ impl Launcher {
                         builtin: false,
                         updated_at_unix: xcast_core::ai_history::unix_now(),
                     };
-                    xcast_core::ai_commands::upsert_command(cmd)?;
+                    let updated = xcast_core::ai_commands::upsert_command(cmd)?;
+                    self.ai_commands_cache = updated;
                     self.open_ai_library_view("", cx);
                     self.status = Some(i18n::text("Saved AI command"));
                     return Ok(());
@@ -14269,22 +14506,15 @@ impl Launcher {
                             self.open_ai_command_editor(Some(cmd), cx);
                         }
                         "delete-ai-cmd" => {
-                            xcast_core::ai_commands::delete_command(&selected_id)?;
+                            let updated = xcast_core::ai_commands::delete_command(&selected_id)?;
+                            self.ai_commands_cache = updated;
                             self.open_ai_library_view("", cx);
                             self.status = Some(i18n::text("Deleted saved AI command"));
                         }
                         "open-floating-chat" => self.open_ai_chat_window(None, None, None, cx),
                         _ => {
                             let cmd = commands.iter().find(|c| c.id == selected_id).context("Select an AI command")?;
-                            let settings = core_ai::resolve_active_settings().map(|(s, _)| s).unwrap_or_default();
-                            let mut form = ai_views::form(&settings);
-                            ai_views::set_field(&mut form, "prompt", cmd.prompt.clone().into());
-                            ai_views::set_field(&mut form, "reasoning", cmd.reasoning_effort.as_str().into());
-                            ai_views::set_field(&mut form, "tools", cmd.allow_tools.into());
-                            if let Some(selected_text) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
-                                ai_views::set_field(&mut form, "input", selected_text.into());
-                            }
-                            self.set_mode(Mode::ExtensionView { title: cmd.title.clone(), view: form }, "", "", cx);
+                            self.open_saved_ai_command(cmd, cx);
                         }
                     }
                     return Ok(());
@@ -17679,7 +17909,7 @@ impl Launcher {
                                         };
                                         let outcome: Result<String> = match kind {
                                             "ai_command" => {
-                                                xcast_core::ai_commands::upsert_command(
+                                                match xcast_core::ai_commands::upsert_command(
                                                     xcast_core::ai_commands::AiCommand {
                                                         id: format!("team:{aid}"),
                                                         title: payload["title"].as_str().unwrap_or("Shared Command").to_owned(),
@@ -17691,8 +17921,13 @@ impl Launcher {
                                                         builtin: false,
                                                         updated_at_unix: xcast_core::ai_history::unix_now(),
                                                     },
-                                                )
-                                                .map(|_| crate::i18n::text("Imported AI Command locally"))
+                                                ) {
+                                                    Ok(updated) => {
+                                                        l.ai_commands_cache = updated;
+                                                        Ok(crate::i18n::text("Imported AI Command locally"))
+                                                    }
+                                                    Err(error) => Err(error),
+                                                }
                                             }
                                             "ai_agent" => {
                                                 let servers = payload["mcp_servers"]
@@ -19124,6 +19359,7 @@ impl Launcher {
             ("xcast:ai-chat", "AI Chat", "Floating AI Chat · streaming, reasoning, compaction and history"),
             ("xcast:quick-ai", "Quick AI", "Ask AI inline and hand off to Floating AI Chat"),
             ("xcast:ai-library", "Saved AI Commands", "Reusable custom and preset AI commands with placeholders"),
+            ("xcast:ai-menubar-usage", "AI Usage Menu Bar", "Show or hide local AI usage & quick actions in the macOS menu bar"),
             ("xcast:ai-profiles", "AI Providers & Models", "Local and cloud AI profiles, reasoning effort and auto routing"),
             ("xcast:ai-agents", "AI Agents", "Custom agent personas, instructions, tool scopes and reasoning"),
             ("xcast:ai-projects", "AI Projects", "Scoped AI workspaces with project instructions and files"),
@@ -19206,18 +19442,27 @@ impl Launcher {
             ("xcast:oauth-accounts", "Extension Authorizations", "Connections · disconnect · retry revocation"),
         ];
         for (id, title, subtitle) in saas_entries.into_iter().rev() {
-            {
-                self.entries.insert(
-                    0,
-                    Entry {
-                        id: id.into(),
-                        kind: EntryKind::Command,
-                        title: title.into(),
-                        subtitle: subtitle.into(),
-                        target: String::new(),
-                    },
-                );
-            }
+            let subtitle_owned = if id == "xcast:ai-menubar-usage" {
+                format!(
+                    "{subtitle} ({})",
+                    if self.ai_usage_menubar_enabled { "On" } else { "Off" }
+                )
+            } else {
+                subtitle.into()
+            };
+            self.entries.insert(
+                0,
+                Entry {
+                    id: id.into(),
+                    kind: EntryKind::Command,
+                    title: title.into(),
+                    subtitle: subtitle_owned,
+                    target: String::new(),
+                },
+            );
+        }
+        for cmd in &self.ai_commands_cache {
+            self.entries.push(cmd.root_entry());
         }
         self.search_index.update(std::mem::take(&mut self.entries));
         self.entries = self.search_index.search(&self.query, usize::MAX, &self.launcher_usage, &self.launcher_preferences);
@@ -19909,6 +20154,33 @@ impl Launcher {
         }
         if entry.id == "xcast:ai-library" {
             self.open_ai_library_view("", cx);
+            return Ok(());
+        }
+        if let Some(cmd_id) = entry.id.strip_prefix("xcast:ai-cmd:") {
+            self.ai_commands_cache = xcast_core::ai_commands::load_all_commands()
+                .unwrap_or_else(|_| xcast_core::ai_commands::builtin_commands());
+            let cmd = self
+                .ai_commands_cache
+                .iter()
+                .find(|c| c.id == cmd_id)
+                .cloned()
+                .context("Saved AI command not found")?;
+            self.open_saved_ai_command(&cmd, cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:ai-menubar-usage" {
+            let next_enabled = !self.ai_usage_menubar_enabled;
+            save_ai_usage_menubar_enabled_to(&ai_usage_menubar_settings_path(), next_enabled)?;
+            self.ai_usage_menubar_enabled = next_enabled;
+            self.sync_ai_usage_menubar();
+            let msg = i18n::text(if next_enabled {
+                "AI Usage Menu Bar enabled"
+            } else {
+                "AI Usage Menu Bar hidden"
+            });
+            self.status = Some(msg.clone());
+            self.show_notification(serde_json::json!({"type": "hud", "title": msg}), cx);
+            self.refresh();
             return Ok(());
         }
         if entry.id == "xcast:ai-profiles" {
@@ -24216,6 +24488,12 @@ fn main() -> Result<()> {
                             dictation_preview: String::new(),
                             last_generated_image_path: None,
                             clipboard_ocr_pending: false,
+                            ai_commands_cache: xcast_core::ai_commands::load_all_commands()
+                                .unwrap_or_else(|_| xcast_core::ai_commands::builtin_commands()),
+                            ai_usage_menubar_enabled: load_ai_usage_menubar_enabled_from(
+                                &ai_usage_menubar_settings_path(),
+                            ),
+                            ai_usage_tray: None,
                         };
                         if let Err(error) = launcher.start_clipboard() { launcher.status = Some(error.to_string()); }
                         if let Err(error) = launcher.text_expander.sync(&launcher.store, &Launcher::expansion_data()) { launcher.status = Some(error.to_string()); }
@@ -24807,6 +25085,7 @@ fn main() -> Result<()> {
                     launcher.status = Some(crate::i18n::text(&format!("Menu bar failed: {error}")));
                 }
             }
+            launcher.sync_ai_usage_menubar();
             let menu_controls = launcher.menu_controls.clone();
             window.spawn(cx, async move |cx| loop {
                 while let Ok(request) = oauth_wake_rx.try_recv() {
@@ -24853,6 +25132,67 @@ fn main() -> Result<()> {
                     });
                 }
                 while let Ok(event) = MenuEvent::receiver().try_recv() {
+                    if let Some(action) = event.id().as_ref().strip_prefix("xcast-ai-usage:") {
+                        let action = action.to_owned();
+                        let _ = cx.update(|window, cx| {
+                            let should_activate = window
+                                .root::<Launcher>()
+                                .flatten()
+                                .map(|view| {
+                                    view.update(cx, |launcher, cx| {
+                                        let activate = match action.as_str() {
+                                            "open-chat" => {
+                                                launcher.open_ai_chat_window(None, None, None, cx);
+                                                false
+                                            }
+                                            "quick-ai" => {
+                                                launcher.open_quick_ai_with_query("", cx);
+                                                true
+                                            }
+                                            "commands" => {
+                                                launcher.open_ai_library_view("", cx);
+                                                true
+                                            }
+                                            "refresh" => {
+                                                launcher.ai_history =
+                                                    ai_views::load_history_preserving_errors(
+                                                        &ai_history::path(),
+                                                    );
+                                                launcher.sync_ai_usage_menubar();
+                                                false
+                                            }
+                                            "hide" => {
+                                                launcher.ai_usage_menubar_enabled = false;
+                                                if let Err(error) =
+                                                    save_ai_usage_menubar_enabled_to(
+                                                        &ai_usage_menubar_settings_path(),
+                                                        false,
+                                                    )
+                                                {
+                                                    launcher.status = Some(error.to_string());
+                                                } else {
+                                                    launcher.status = Some(crate::i18n::text(
+                                                        "AI Usage Menu Bar hidden",
+                                                    ));
+                                                }
+                                                launcher.sync_ai_usage_menubar();
+                                                launcher.refresh();
+                                                false
+                                            }
+                                            _ => false,
+                                        };
+                                        cx.notify();
+                                        activate
+                                    })
+                                })
+                                .unwrap_or(false);
+                            if should_activate {
+                                cx.activate(true);
+                                window.activate_window();
+                            }
+                        });
+                        continue;
+                    }
                     if let Some((id, action_id)) = event.id().as_ref()
                         .strip_prefix("xcast:")
                         .and_then(|value| value.split_once(':'))

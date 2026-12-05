@@ -1533,6 +1533,9 @@ fn action(
     }
     if leave {
         launcher.ai = None;
+        launcher.ai_commands_cache = ai_commands::load_all_commands()
+            .unwrap_or_else(|_| ai_commands::builtin_commands());
+        launcher.refresh(cx);
         window.focus(&launcher.input.focus_handle(cx));
     } else if let Some(state) = launcher.ai.as_ref() {
         if std::mem::discriminant(&state.mode) != prev_mode

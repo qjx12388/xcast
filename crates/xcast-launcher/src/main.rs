@@ -534,6 +534,7 @@ struct Launcher {
     store_safety_error: Option<String>,
     store_publishers: HashMap<uuid::Uuid, xcast_core::cloud_sync::StorePublisherProfile>,
     ai: Option<ai::AiState>,
+    ai_commands_cache: Vec<xcast_core::ai_commands::AiCommand>,
     emoji_picker: bool,
     emoji_category: Option<String>,
     emoji_preferences: xcast_core::emoji_symbols::EmojiPreferences,
@@ -1370,6 +1371,8 @@ impl Launcher {
             store_safety_error: None,
             store_publishers: HashMap::new(),
             ai: None,
+            ai_commands_cache: xcast_core::ai_commands::load_all_commands()
+                .unwrap_or_else(|_| xcast_core::ai_commands::builtin_commands()),
             emoji_picker: false,
             emoji_category: None,
             emoji_preferences: Default::default(),
@@ -3406,6 +3409,9 @@ impl Launcher {
                     .into(),
                 target: String::new(),
             });
+            for cmd in &self.ai_commands_cache {
+                entries.push(cmd.root_entry());
+            }
             entries.extend(self.store.list()?.into_iter().filter(|e| {
                 matches!(
                     e.kind,
@@ -4128,6 +4134,35 @@ impl Launcher {
         if entry.id == "xcast:popout-ai-chat" {
             self.open_popout_ai_window(cx);
             cx.notify();
+            return;
+        }
+        if let Some(cmd_id) = entry.id.strip_prefix("xcast:ai-cmd:") {
+            self.ai_commands_cache = xcast_core::ai_commands::load_all_commands()
+                .unwrap_or_else(|_| xcast_core::ai_commands::builtin_commands());
+            if let Some(cmd) = self
+                .ai_commands_cache
+                .iter()
+                .find(|c| c.id == cmd_id)
+                .cloned()
+            {
+                let mut state = ai::AiState::new(cx);
+                state.tools = cmd.allow_tools;
+                state.reasoning_effort = cmd.reasoning_effort;
+                state
+                    .prompt
+                    .update(cx, |input, cx| input.set_text(&cmd.prompt, cx));
+                state.status = format!("{} · {}", i18n::text("AI Command"), cmd.title);
+                let prompt = state.prompt.clone();
+                self.ai = Some(state);
+                self.enable_inline_emoji(&prompt, cx);
+                if let Some(state) = &self.ai {
+                    ai::focus_active(state, window, cx);
+                }
+                cx.notify();
+            } else {
+                self.status = i18n::text("Saved AI command not found");
+                cx.notify();
+            }
             return;
         }
         if entry.id == "xcast:backup-export" {
@@ -12224,5 +12259,30 @@ mod ai_cli_tests {
 
         let fallback_actions = actions::fallback_commands_actions(true);
         assert_eq!(fallback_actions[0].action, actions::PanelAction::FallbackToggle);
+    }
+
+    #[test]
+    fn root_search_ai_command_entries_map_builtin_and_custom_commands() {
+        let builtins = xcast_core::ai_commands::builtin_commands();
+        assert!(!builtins.is_empty());
+        let first_entry = builtins[0].root_entry();
+        assert_eq!(first_entry.id, format!("xcast:ai-cmd:{}", builtins[0].id));
+        assert_eq!(first_entry.kind, EntryKind::Command);
+        assert_eq!(first_entry.target, builtins[0].id);
+
+        let custom = xcast_core::ai_commands::AiCommand {
+            id: "explain-diff".into(),
+            title: "Explain Diff".into(),
+            subtitle: String::new(),
+            prompt: "Summarize diff:\n{selection}".into(),
+            model_override: None,
+            reasoning_effort: xcast_core::ai::ReasoningEffort::Medium,
+            allow_tools: true,
+            builtin: false,
+            updated_at_unix: 0,
+        };
+        let custom_entry = custom.root_entry();
+        assert_eq!(custom_entry.id, "xcast:ai-cmd:explain-diff");
+        assert_eq!(custom_entry.subtitle, "AI Command");
     }
 }

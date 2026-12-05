@@ -31,6 +31,22 @@ pub struct AiCommand {
     pub updated_at_unix: i64,
 }
 
+impl AiCommand {
+    pub fn root_entry(&self) -> crate::Entry {
+        crate::Entry {
+            id: format!("xcast:ai-cmd:{}", self.id),
+            kind: crate::EntryKind::Command,
+            title: self.title.clone(),
+            subtitle: if self.subtitle.trim().is_empty() {
+                "AI Command".into()
+            } else {
+                format!("AI Command · {}", self.subtitle)
+            },
+            target: self.id.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct StoredCommands {
     #[serde(default)]
@@ -330,6 +346,17 @@ mod tests {
         assert_eq!(matches[0].id, "commit-message");
 
         assert!(delete_command_at(&path, "builtin:summarize").is_err());
+        let root_entry = custom.root_entry();
+        assert_eq!(root_entry.id, "xcast:ai-cmd:commit-message");
+        assert_eq!(root_entry.kind, crate::EntryKind::Command);
+        assert_eq!(root_entry.title, "Draft Commit Message");
+        assert!(root_entry.subtitle.starts_with("AI Command · "));
+        let blank_sub = AiCommand {
+            subtitle: "   ".into(),
+            ..custom.clone()
+        };
+        assert_eq!(blank_sub.root_entry().subtitle, "AI Command");
+
         let remaining = delete_command_at(&path, "commit-message").unwrap();
         assert!(!remaining.iter().any(|c| c.id == "commit-message"));
     }
