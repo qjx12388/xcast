@@ -4,7 +4,13 @@ use crate::{
 };
 #[cfg(target_os = "macos")]
 use cocoa::{
-    appkit::{NSApplication, NSWindow, NSWindowButton, NSWindowStyleMask},
+    appkit::{
+        NSApplication,
+        NSApplicationActivationPolicy::{
+            NSApplicationActivationPolicyAccessory, NSApplicationActivationPolicyRegular,
+        },
+        NSWindow, NSWindowButton, NSWindowStyleMask,
+    },
     base::{id, nil},
 };
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
@@ -51,6 +57,23 @@ pub fn menus(cx: &mut App) {
             ],
         },
     ]);
+}
+
+pub fn apply_dock_visibility(show_in_dock: bool) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let app = NSApplication::sharedApplication(nil);
+        let policy = if show_in_dock {
+            NSApplicationActivationPolicyRegular
+        } else {
+            NSApplicationActivationPolicyAccessory
+        };
+        let _ = app.setActivationPolicy_(policy);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = show_in_dock;
+    }
 }
 
 pub fn show(view: WindowHandle<Launcher>, cx: &mut App) {
@@ -140,6 +163,7 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
                 let _ = control.send(serde_json::json!({"type":"close"}));
             }
             launcher.menu_sessions.clear();
+            launcher.ai_usage_tray = None;
             launcher.clipboard_watcher.take();
             launcher.text_expander = Default::default();
             launcher.keep_awake.stop();

@@ -96,6 +96,7 @@ def main():
         data = temp / 'data'; data.mkdir()
         (data / 'language.json').write_text('"en"')
         (data / 'launcher-settings.json').write_text(json.dumps({'hotkey': 'ctrl+alt+meta+F16'}))
+        (data / 'window-settings.json').write_text(json.dumps({'showInDock': True}))
         env = {'XCAST_DATA_DIR': str(data), 'XCAST_AI_AVAILABLE': '0',
                'XCAST_SAAS_KEYCHAIN_SERVICE': 'dev.xcast.acceptance.' + uuid.uuid4().hex}
         pid = finder_window = None

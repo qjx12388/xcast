@@ -2,6 +2,12 @@
 
 ## Current feature audit — 2026-11-14
 
+### 2026-12-05 — macOS Background / Accessory Mode
+
+- **Dock-Free & Menu-Bar-Free Background Operation (`packaging/macos/Info.plist`, `crates/xcast-desktop/src/{main,window_lifecycle}.rs`):**
+  - Added `LSUIElement = true` in `Info.plist` and synchronous `NSApplicationActivationPolicyAccessory` startup application in `xcast-desktop` (overriding GPUI's `did_finish_launching` regular-policy default) so XCast runs in the background without appearing in the macOS Dock or persistent menu bar by default (open via global shortcut or launching the app, quit via `⌘Q`; `AI Usage Menu Bar` remains opt-in).
+  - Added persistent `showInDock` (default `false`) in `window-settings.json`, a **Show XCast in Dock** checkbox in **General Settings**, a Root Search / Settings command (`xcast:dock-visibility`), `[zh-CN, zh-TW, ja]` localization keys, and `window-settings.json` Dock opt-in in `scripts/acceptance/system-window.py`.
+
 ### 2026-12-05 — Milestone 7: Full Localization Audit, Cross-Stack Verification, Live macOS GUI Sweep & Standalone Release `XCast.app` Rebuild
 
 - **Localization Audit (`crates/xcast-desktop/locales/messages.json`):**

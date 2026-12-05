@@ -361,6 +361,7 @@ fn settings_view() -> serde_json::Value {
         ("xcast:text-expansion", "Text Expansion", "Permissions · application exclusions", "text-16"),
         ("xcast:fallback-commands", "Fallback Commands", "Configure Root Search fallback web searches", "magnifying-glass-16"),
         ("xcast:launch-at-login", "Start at Login", "Automatically launch XCast when you log in to macOS", "cog-16"),
+        ("xcast:dock-visibility", "Show XCast in Dock", "Run in background without a Dock icon, or show XCast in the Dock", "app-window-16"),
         ("xcast:docker-extensions", "Docker Extensions", "Connections · containers · permissions", "box-16"),
         ("xcast:automatic-updates", "Automatic Updates", "Signed updates · installation preferences", "arrow-clockwise-16"),
         ("xcast:private-sync", "Private Sync", "Optional account sync · local features work offline", "cloud-16"),
@@ -413,6 +414,7 @@ fn settings_view() -> serde_json::Value {
             "xcast:text-expansion" => "snippet abbreviation 片段 缩写 短语 縮寫 スニペット 略語",
             "xcast:fallback-commands" => "fallback web search google github wikipedia duckduckgo youtube 回退 搜索 後備 搜尋 フォールバック",
             "xcast:launch-at-login" => "login startup autostart launch agent 开机 启动 登录 開機 啟動 自動起動 ログイン",
+            "xcast:dock-visibility" => "dock background menu bar tray accessory 程序坞 后台 菜单栏 背景 選單列 バックグラウンド メニューバー",
             "xcast:docker-extensions" => "docker container extension 容器 扩展 容器 擴展 コンテナ 拡張",
             "xcast:automatic-updates" => "version update 版本 更新 アップデート",
             "xcast:private-sync" => "sync backup 同步 备份 備份 同期 バックアップ",
@@ -1164,26 +1166,56 @@ impl PopToRootPolicy {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct WindowSettings {
+    pop_to_root_policy: PopToRootPolicy,
+    show_in_dock: bool,
+}
+
 fn pop_to_root_settings_path() -> PathBuf {
     default_db_path().with_file_name("window-settings.json")
 }
 
-fn load_pop_to_root_policy(path: &Path) -> PopToRootPolicy {
-    std::fs::read(path)
+fn load_window_settings(path: &Path) -> WindowSettings {
+    let Some(value) = std::fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .and_then(|value| value["popToRootType"].as_str().map(PopToRootPolicy::from_str_value))
-        .unwrap_or_default()
+    else {
+        return WindowSettings::default();
+    };
+    let pop_to_root_policy = value["popToRootType"]
+        .as_str()
+        .map(PopToRootPolicy::from_str_value)
+        .unwrap_or_default();
+    let show_in_dock = value["showInDock"].as_bool().unwrap_or(false);
+    WindowSettings {
+        pop_to_root_policy,
+        show_in_dock,
+    }
 }
 
-fn save_pop_to_root_policy(path: &Path, policy: PopToRootPolicy) -> Result<()> {
+fn save_window_settings(path: &Path, settings: WindowSettings) -> Result<()> {
     let parent = path.parent().context("window settings directory")?;
     std::fs::create_dir_all(parent)?;
     let temporary = parent.join(format!("window-settings-{}.tmp", std::process::id()));
-    let value = serde_json::json!({"popToRootType": policy.as_str()});
+    let value = serde_json::json!({
+        "popToRootType": settings.pop_to_root_policy.as_str(),
+        "showInDock": settings.show_in_dock,
+    });
     std::fs::write(&temporary, serde_json::to_vec_pretty(&value)?)?;
     std::fs::rename(temporary, path)?;
     Ok(())
+}
+
+#[cfg(test)]
+fn load_pop_to_root_policy(path: &Path) -> PopToRootPolicy {
+    load_window_settings(path).pop_to_root_policy
+}
+
+fn save_pop_to_root_policy(path: &Path, policy: PopToRootPolicy) -> Result<()> {
+    let mut settings = load_window_settings(path);
+    settings.pop_to_root_policy = policy;
+    save_window_settings(path, settings)
 }
 
 #[cfg(test)]
@@ -3823,6 +3855,49 @@ mod action_tests {
     }
 
     #[test]
+    fn window_settings_default_hides_dock_and_preserves_fields() {
+        use super::{
+            load_window_settings, save_pop_to_root_policy, save_window_settings, PopToRootPolicy,
+            WindowSettings,
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("window-settings.json");
+
+        assert_eq!(
+            load_window_settings(&path),
+            WindowSettings {
+                pop_to_root_policy: PopToRootPolicy::After5Minutes,
+                show_in_dock: false,
+            }
+        );
+
+        let updated = WindowSettings {
+            pop_to_root_policy: PopToRootPolicy::After1Minute,
+            show_in_dock: true,
+        };
+        save_window_settings(&path, updated).unwrap();
+        assert_eq!(load_window_settings(&path), updated);
+
+        save_pop_to_root_policy(&path, PopToRootPolicy::Immediate).unwrap();
+        assert_eq!(
+            load_window_settings(&path),
+            WindowSettings {
+                pop_to_root_policy: PopToRootPolicy::Immediate,
+                show_in_dock: true,
+            }
+        );
+
+        std::fs::write(&path, b"not json").unwrap();
+        assert_eq!(
+            load_window_settings(&path),
+            WindowSettings {
+                pop_to_root_policy: PopToRootPolicy::After5Minutes,
+                show_in_dock: false,
+            }
+        );
+    }
+
+    #[test]
     fn macos_launch_agent_plist_escapes_and_toggles_cleanly() {
         use super::{launch_agent_status, macos_launch_agent_plist, set_launch_agent};
         use std::os::unix::fs::PermissionsExt;
@@ -4448,6 +4523,7 @@ struct Launcher {
     expansion_result: Option<String>,
     pop_to_root_policy: PopToRootPolicy,
     pop_to_root_suspended: bool,
+    show_in_dock: bool,
     window_was_active: bool,
     inactive_since: Option<std::time::Instant>,
     launch_at_login: bool,
@@ -9211,6 +9287,22 @@ impl Launcher {
         self.notify_form_focus();
     }
 
+    pub(crate) fn set_dock_visibility(&mut self, show_in_dock: bool, cx: &mut Context<Self>) -> Result<()> {
+        save_window_settings(
+            &pop_to_root_settings_path(),
+            WindowSettings {
+                pop_to_root_policy: self.pop_to_root_policy,
+                show_in_dock,
+            },
+        )?;
+        self.show_in_dock = show_in_dock;
+        window_lifecycle::apply_dock_visibility(show_in_dock);
+        if show_in_dock {
+            window_lifecycle::menus(cx);
+        }
+        Ok(())
+    }
+
     fn sync_ai_usage_menubar(&mut self) {
         if !self.ai_usage_menubar_enabled {
             self.ai_usage_tray = None;
@@ -9537,6 +9629,7 @@ impl Launcher {
                      {"value":"zh-CN","title":"简体中文"},{"value":"zh-TW","title":"繁體中文"},{"value":"ja","title":"日本語"}]},
                     {"id":"layout","kind":"dropdown","title":i18n::text("Window Size"),"value":theme::Layout::load(),
                      "options":[{"value":"compact","title":i18n::text("Compact")},{"value":"standard","title":i18n::text("Standard")},{"value":"spacious","title":i18n::text("Spacious")}]},
+                    {"id":"show_in_dock", "kind":"checkbox", "title":crate::i18n::text("Dock Icon"), "label":crate::i18n::text("Show XCast in Dock"), "value":self.show_in_dock},
                     {"kind":"description", "title":crate::i18n::text("Make it yours"), "text":crate::i18n::text("Appearance applies immediately after saving. System follows macOS. Animations respect Reduce Motion in System Settings.")},
                     {"kind":"description", "title":crate::i18n::text("Local by default"), "text":crate::i18n::text("These preferences stay on this Mac. No account is required.")}
                 ], "actions":[{"id":"save","title":crate::i18n::text("Save Preferences")}]})
@@ -13438,14 +13531,25 @@ impl Launcher {
                     let policy = PopToRootPolicy::from_str_value(behavior_raw);
                     let language = view["fields"][2]["value"].as_str().context("Invalid language")?.to_owned();
                     let layout: theme::Layout = serde_json::from_value(view["fields"][3]["value"].clone()).context("Invalid window size")?;
+                    let show_in_dock = view["fields"][4]["value"] == true;
                     layout.save()?;
                     self.pending_layout = Some(layout);
                     i18n::save(&language)?;
                     window_lifecycle::menus(cx);
-                    save_pop_to_root_policy(&pop_to_root_settings_path(), policy)?;
+                    save_window_settings(
+                        &pop_to_root_settings_path(),
+                        WindowSettings {
+                            pop_to_root_policy: policy,
+                            show_in_dock,
+                        },
+                    )?;
                     appearance.save(&appearance_settings_path())?;
                     self.pop_to_root_policy = policy;
                     self.pop_to_root_suspended = matches!(policy, PopToRootPolicy::Never);
+                    if self.show_in_dock != show_in_dock {
+                        self.show_in_dock = show_in_dock;
+                        window_lifecycle::apply_dock_visibility(show_in_dock);
+                    }
                     cx.global_mut::<theme::Theme>().appearance = appearance;
                     self.return_to_settings(cx);
                     self.status = Some(crate::i18n::text("Preferences saved on this Mac"));
@@ -19337,6 +19441,22 @@ impl Launcher {
             self.entries.insert(
                 0,
                 Entry {
+                    id: "xcast:dock-visibility".into(),
+                    kind: EntryKind::Command,
+                    title: "Show XCast in Dock".into(),
+                    subtitle: if self.show_in_dock {
+                        "Visible · shown in Dock and Application Switcher".into()
+                    } else {
+                        "Hidden · running in background (open via shortcut)".into()
+                    },
+                    target: String::new(),
+                },
+            );
+        }
+        {
+            self.entries.insert(
+                0,
+                Entry {
                     id: "xcast:fallback-commands".into(),
                     kind: EntryKind::Command,
                     title: "Fallback Commands".into(),
@@ -20899,6 +21019,20 @@ impl Launcher {
                 "Start at Login enabled"
             } else {
                 "Start at Login disabled"
+            });
+            self.status = Some(msg.clone());
+            self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
+            self.refresh();
+            cx.notify();
+            return Ok(());
+        }
+        if entry.id == "xcast:dock-visibility" {
+            let next = !self.show_in_dock;
+            self.set_dock_visibility(next, cx)?;
+            let msg = crate::i18n::text(if self.show_in_dock {
+                "XCast shown in Dock"
+            } else {
+                "XCast hidden from Dock"
             });
             self.status = Some(msg.clone());
             self.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
@@ -24449,6 +24583,8 @@ fn main() -> Result<()> {
         }
     });
     application.run(move |cx: &mut App| {
+        let initial_window_settings = load_window_settings(&pop_to_root_settings_path());
+        window_lifecycle::apply_dock_visibility(initial_window_settings.show_in_dock);
         input::bind_keys(cx);
         #[cfg(target_os = "macos")]
         input::bind_macos_emacs_keys(cx);
@@ -24506,7 +24642,7 @@ fn main() -> Result<()> {
                         cx.observe_window_activation(window, |launcher: &mut Launcher, window, cx| {
                             launcher.handle_window_activation(window.is_window_active(), cx);
                         }).detach();
-                        let initial_pop_policy = load_pop_to_root_policy(&pop_to_root_settings_path());
+                        let initial_pop_policy = initial_window_settings.pop_to_root_policy;
                         let (initial_focus_session, expired_focus_entry) =
                             xcast_core::focus::FocusSession::load_active(
                                 &xcast_core::focus::session_path(),
@@ -24641,6 +24777,7 @@ fn main() -> Result<()> {
                             expansion_result: None,
                             pop_to_root_policy: initial_pop_policy,
                             pop_to_root_suspended: matches!(initial_pop_policy, PopToRootPolicy::Never),
+                            show_in_dock: initial_window_settings.show_in_dock,
                             window_was_active: false,
                             inactive_since: None,
                             launch_at_login: macos_launch_agent_path()
