@@ -19,7 +19,7 @@ struct XCastMobileApp: App {
                 kind: .note,
                 title: "Offline Checklist",
                 subtitle: "Account-free local note",
-                target: "Pack charger and verify offline mode"
+                target: "- [ ] Pack charger\n- [x] Verify offline mode"
             ))
             try? seeded.upsertEntry(XCastEntry(
                 id: "snippet:standup",

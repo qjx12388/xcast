@@ -1197,20 +1197,37 @@ public actor XCastSyncClient {
             decodedPerCollection.append((collection, cursor, parsedEntries))
         }
 
-        // Apply decoded changes and upload dirty local records.
+        // Apply decoded changes while keeping dirty local edits pending against stale echoes/tombstones.
+        let localEntriesByID = Dictionary(
+            (try store.loadState().entries).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         for item in decodedPerCollection {
             for rec in item.entries {
+                let trackingKey = "\(item.collection)/\(rec.localID)"
+                let prevHash = config.syncedHashes[trackingKey]
+                let localEntry = localEntriesByID[rec.localID]
+                let localHash = try localEntry.map { try entryContentHash($0) }
+                let localDirty = localEntry != nil && localHash != prevHash
+
                 if let remoteEntry = rec.entry {
-                    try store.upsertEntry(remoteEntry)
-                    let hash = try entryContentHash(remoteEntry)
-                    config.syncedHashes["\(item.collection)/\(remoteEntry.id)"] = hash
-                    config.syncedRevisions["\(item.collection)/\(remoteEntry.id)"] = rec.revision
+                    let remoteHash = try entryContentHash(remoteEntry)
+                    if localDirty && (remoteHash == prevHash || prevHash == nil) {
+                        config.syncedRevisions[trackingKey] = rec.revision
+                    } else {
+                        try store.upsertEntry(remoteEntry)
+                        config.syncedHashes[trackingKey] = remoteHash
+                        config.syncedRevisions[trackingKey] = rec.revision
+                        downloadedCount += 1
+                    }
+                } else if localDirty {
+                    config.syncedRevisions[trackingKey] = rec.revision
                 } else {
                     try store.deleteEntry(id: rec.localID)
-                    config.syncedHashes.removeValue(forKey: "\(item.collection)/\(rec.localID)")
-                    config.syncedRevisions.removeValue(forKey: "\(item.collection)/\(rec.localID)")
+                    config.syncedHashes.removeValue(forKey: trackingKey)
+                    config.syncedRevisions.removeValue(forKey: trackingKey)
+                    downloadedCount += 1
                 }
-                downloadedCount += 1
             }
             config.cursors[item.collection] = item.nextCursor
             appliedCollections.append(item.collection)

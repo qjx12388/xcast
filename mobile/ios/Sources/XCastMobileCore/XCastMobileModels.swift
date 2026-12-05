@@ -557,6 +557,71 @@ public final class XCastMobileStore: @unchecked Sendable {
         try writeUnlocked(state)
     }
 
+    @discardableResult
+    public func createNote(title: String, body: String) throws -> XCastEntry {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty,
+              cleanTitle.count <= 200,
+              !cleanTitle.contains("\0"),
+              !body.contains("\0"),
+              body.utf8.count <= XCastMobileConstants.maxNoteBodyBytes else {
+            throw XCastMobileValidationError.invalidNoteBody
+        }
+        let now = Int64(Date().timeIntervalSince1970)
+        let entry = XCastEntry(
+            id: "note:local:\(UUID().uuidString.lowercased())",
+            kind: .note,
+            title: cleanTitle,
+            subtitle: XCastMobileMarkdown.previewSummary(for: body),
+            target: body,
+            updatedAtUnix: now
+        )
+        try upsertEntry(entry)
+        _ = try? refreshWidgetSnapshot(maxItems: 8)
+        return entry
+    }
+
+    @discardableResult
+    public func updateNoteBody(id: String, body: String) throws -> XCastEntry {
+        guard !body.contains("\0"),
+              body.utf8.count <= XCastMobileConstants.maxNoteBodyBytes else {
+            throw XCastMobileValidationError.invalidNoteBody
+        }
+        let updatedEntry: XCastEntry = try {
+            lock.lock()
+            defer { lock.unlock() }
+            var state = try readUnlocked()
+            guard let idx = state.entries.firstIndex(where: { $0.id == id && $0.kind == .note }) else {
+                throw XCastMobileValidationError.invalidNoteBody
+            }
+            let prev = state.entries[idx]
+            let now = Int64(Date().timeIntervalSince1970)
+            let next = XCastEntry(
+                id: prev.id,
+                kind: .note,
+                title: prev.title,
+                subtitle: XCastMobileMarkdown.previewSummary(for: body),
+                target: body,
+                updatedAtUnix: max(now, prev.updatedAtUnix + 1)
+            )
+            state.entries[idx] = next
+            try writeUnlocked(state)
+            return next
+        }()
+        _ = try? refreshWidgetSnapshot(maxItems: 8)
+        return updatedEntry
+    }
+
+    @discardableResult
+    public func toggleNoteChecklist(noteID: String, lineIndex: Int) throws -> XCastEntry {
+        let state = try loadState()
+        guard let existing = state.entries.first(where: { $0.id == noteID && $0.kind == .note }) else {
+            throw XCastMobileValidationError.invalidNoteBody
+        }
+        let toggled = XCastMobileMarkdown.toggleChecklistItem(in: existing.target, lineIndex: lineIndex)
+        return try updateNoteBody(id: noteID, body: toggled)
+    }
+
     public func updateHomeConfig(_ config: MobileHomeConfig) throws {
         lock.lock()
         defer { lock.unlock() }

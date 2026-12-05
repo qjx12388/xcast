@@ -1268,6 +1268,127 @@ final class XCastMobileCoreTests: XCTestCase {
         }
     }
 
+    func testNoteMarkdownChecklistToggleStatsAndE2EESyncDirtyUpload() async throws {
+        actor NoteSyncMockTransport: XCastHTTPTransport {
+            let accountID = "11111111-1111-1111-1111-111111111111"
+            var keyID: String?
+            var verifier: XCastSyncEnvelope?
+            var revisionSeq: Int64 = 0
+            var itemsByCollection: [String: [[String: Any]]] = [:]
+
+            func dumpItemsText() throws -> String {
+                let data = try JSONSerialization.data(withJSONObject: itemsByCollection)
+                return String(decoding: data, as: UTF8.self)
+            }
+
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                let url = request.url!
+                let method = request.httpMethod ?? "GET"
+                let path = url.path
+                let bodyObj: [String: Any] = request.httpBody
+                    .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+
+                func reply(_ status: Int, _ json: Any) -> (Data, HTTPURLResponse) {
+                    let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data("{}".utf8)
+                    return (data, HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+
+                if method == "POST", path == "/v1/login" { return reply(200, ["token": "tok-note-1"]) }
+                if method == "GET", path == "/v1/enterprise/policy" { return reply(200, ["managed": false]) }
+                if method == "GET", path == "/v1/account" { return reply(200, ["id": accountID, "email": "notes@acme.example"]) }
+                if method == "GET", path == "/v1/sync-encryption" {
+                    var payload: [String: Any] = [:]
+                    if let keyID { payload["key_id"] = keyID }
+                    if let verifier, let vData = try? JSONEncoder().encode(verifier),
+                       let vObj = try? JSONSerialization.jsonObject(with: vData) {
+                        payload["verifier"] = vObj
+                    }
+                    return reply(200, payload)
+                }
+                if method == "PUT", path == "/v1/sync-encryption" {
+                    keyID = bodyObj["key_id"] as? String
+                    if let vObj = bodyObj["verifier"],
+                       let vData = try? JSONSerialization.data(withJSONObject: vObj),
+                       let decoded = try? JSONDecoder().decode(XCastSyncEnvelope.self, from: vData) {
+                        verifier = decoded
+                    }
+                    return (Data(), HTTPURLResponse(url: url, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!)
+                }
+                if method == "GET", path.hasPrefix("/v1/sync/") {
+                    let col = String(path.dropFirst("/v1/sync/".count))
+                    let afterStr = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                        .queryItems?.first(where: { $0.name == "after" })?.value ?? "0"
+                    let after = Int64(afterStr) ?? 0
+                    let items = (itemsByCollection[col] ?? []).filter { ($0["revision"] as? Int64 ?? 0) > after }
+                    let nextCursor = items.last?["revision"] as? Int64 ?? after
+                    return reply(200, ["items": items, "next_cursor": nextCursor])
+                }
+                if method == "PUT", path.hasPrefix("/v1/sync/") {
+                    let rest = String(path.dropFirst("/v1/sync/".count))
+                    let parts = rest.split(separator: "/", maxSplits: 1).map(String.init)
+                    let col = parts[0]
+                    let itemID = parts[1]
+                    revisionSeq += 1
+                    var row: [String: Any] = [
+                        "item_id": itemID,
+                        "deleted": (bodyObj["deleted"] as? Bool) ?? false,
+                        "revision": revisionSeq,
+                    ]
+                    if let payload = bodyObj["payload"] { row["payload"] = payload }
+                    var list = itemsByCollection[col] ?? []
+                    list.removeAll(where: { ($0["item_id"] as? String) == itemID })
+                    list.append(row)
+                    itemsByCollection[col] = list
+                    return reply(200, row)
+                }
+                return reply(404, ["error": "not found"])
+            }
+        }
+
+        let (dirA, storeA) = try makeTempStore()
+        let (dirB, storeB) = try makeTempStore()
+        defer {
+            try? FileManager.default.removeItem(at: dirA)
+            try? FileManager.default.removeItem(at: dirB)
+        }
+
+        let note = try storeA.createNote(
+            title: "Trip",
+            body: "# Prep\n- [ ] Pack charger\n  * [x] Charge iPad"
+        )
+        let initialStats = XCastMobileMarkdown.stats(for: note.target)
+        XCTAssertEqual(initialStats.checklistTotal, 2)
+        XCTAssertEqual(initialStats.checklistDone, 1)
+
+        let transport = NoteSyncMockTransport()
+        let clientA = XCastSyncClient(store: storeA, baseDirectory: dirA, secrets: InMemorySecretStore(), transport: transport)
+        let clientB = XCastSyncClient(store: storeB, baseDirectory: dirB, secrets: InMemorySecretStore(), transport: transport)
+        _ = try await clientA.setServerURL("https://sync.acme.example")
+        _ = try await clientB.setServerURL("https://sync.acme.example")
+        try await clientA.loginWithPassword(email: "notes@acme.example", password: "secret")
+        try await clientB.loginWithPassword(email: "notes@acme.example", password: "secret")
+        let recoveryKey = try await clientA.enableEncryption()
+        let firstSync = try await clientA.syncNow()
+        XCTAssertEqual(firstSync.uploaded, 1)
+
+        // Toggle interactive checklist line on Device A and verify E2EE re-upload + Device B convergence
+        let toggled = try storeA.toggleNoteChecklist(noteID: note.id, lineIndex: 1)
+        XCTAssertEqual(toggled.target, "# Prep\n- [x] Pack charger\n  * [x] Charge iPad")
+        XCTAssertEqual(XCastMobileMarkdown.stats(for: toggled.target).checklistDone, 2)
+
+        let secondSync = try await clientA.syncNow()
+        XCTAssertEqual(secondSync.uploaded, 1)
+        let wireDump = try await transport.dumpItemsText()
+        XCTAssertFalse(wireDump.contains("Pack charger"))
+        XCTAssertTrue(wireDump.contains("enc:"))
+
+        try await clientB.importRecoveryKey(recoveryKey)
+        let pullB = try await clientB.syncNow()
+        XCTAssertGreaterThanOrEqual(pullB.downloaded, 1)
+        let syncedNote = try XCTUnwrap(storeB.search(query: "Trip", limit: 5).first(where: { $0.id == note.id }))
+        XCTAssertEqual(syncedNote.target, "# Prep\n- [x] Pack charger\n  * [x] Charge iPad")
+    }
+
     private func computeTestTOTP(base32Secret: String, unixSeconds: UInt64 = UInt64(Date().timeIntervalSince1970)) throws -> String {
         var bytes: [UInt8] = []
         var buffer: UInt32 = 0

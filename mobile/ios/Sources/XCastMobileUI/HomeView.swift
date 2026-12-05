@@ -232,6 +232,40 @@ public final class XCastMobileHomeViewModel: ObservableObject {
         try? store.updateHomeConfig(config)
         reload()
     }
+
+    @discardableResult
+    public func createNote(title: String, body: String) -> XCastEntry? {
+        do {
+            let entry = try store.createNote(title: title, body: body)
+            selectedEntryID = entry.id
+            activeHandoffStatus = nil
+            reload()
+            statusMessage = "Saved note '\(entry.title)' offline"
+            return entry
+        } catch {
+            statusMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    @discardableResult
+    public func updateNoteBody(id: String, body: String) -> XCastEntry? {
+        do {
+            let entry = try store.updateNoteBody(id: id, body: body)
+            activeHandoffStatus = nil
+            reload()
+            statusMessage = "Updated note '\(entry.title)'"
+            return entry
+        } catch {
+            statusMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func toggleNoteChecklist(noteID: String, lineIndex: Int) {
+        _ = try? store.toggleNoteChecklist(noteID: noteID, lineIndex: lineIndex)
+        reload()
+    }
 }
 
 public struct XCastMobileHomeView: View {
@@ -239,6 +273,7 @@ public struct XCastMobileHomeView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var showingCloudSync = false
     @State private var showingAITools = false
+    @State private var showingNewNote = false
     @StateObject private var cloudSyncViewModel: CloudSyncSettingsViewModel
 
     public init(viewModel: XCastMobileHomeViewModel) {
@@ -272,6 +307,9 @@ public struct XCastMobileHomeView: View {
         }
         .sheet(isPresented: $showingAITools) {
             MobileAIToolsView(viewModel: viewModel)
+        }
+        .sheet(isPresented: $showingNewNote) {
+            MobileNewNoteSheet(viewModel: viewModel)
         }
     }
 
@@ -387,6 +425,15 @@ public struct XCastMobileHomeView: View {
         .toolbar {
             ToolbarItem(placement: .automatic) {
                 Button {
+                    showingNewNote = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                }
+                .accessibilityLabel("New Note")
+                .accessibilityIdentifier("xcast.newNoteButton")
+            }
+            ToolbarItem(placement: .automatic) {
+                Button {
                     showingAITools = true
                 } label: {
                     Image(systemName: "sparkles")
@@ -433,7 +480,11 @@ public struct XCastMobileHomeView: View {
                             .keyboardShortcut("p", modifiers: [.command, .shift])
                             .accessibilityIdentifier("xcast.pinButton")
                         }
-                        Text(entry.target).textSelection(.enabled)
+                        if entry.kind == .note {
+                            MobileNoteDetailView(entry: entry, viewModel: viewModel)
+                        } else {
+                            Text(entry.target).textSelection(.enabled)
+                        }
                     }
                     .padding()
                 }
@@ -443,6 +494,165 @@ public struct XCastMobileHomeView: View {
                     systemImage: "sparkles.rectangle.stack",
                     description: Text("Use ⌘F to search offline or configure E2EE Cloud Sync & HTTPS MCP in Settings.")
                 )
+            }
+        }
+    }
+}
+
+private enum NoteDetailMode: String, CaseIterable {
+    case preview = "Preview"
+    case edit = "Edit"
+}
+
+private struct MobileNoteDetailView: View {
+    let entry: XCastEntry
+    @ObservedObject var viewModel: XCastMobileHomeViewModel
+    @State private var mode: NoteDetailMode = .preview
+    @State private var draftBody: String
+
+    init(entry: XCastEntry, viewModel: XCastMobileHomeViewModel) {
+        self.entry = entry
+        self.viewModel = viewModel
+        self._draftBody = State(initialValue: entry.target)
+    }
+
+    var body: some View {
+        let stats = XCastMobileMarkdown.stats(for: entry.target)
+        let checklist = XCastMobileMarkdown.parseChecklist(entry.target)
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text("\(stats.words) words · \(stats.characters) chars")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if stats.checklistTotal > 0 {
+                    Text("· \(stats.checklistDone)/\(stats.checklistTotal) done")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Picker("Note Mode", selection: $mode) {
+                ForEach(NoteDetailMode.allCases, id: \.self) { m in
+                    Text(m.rawValue).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("xcast.noteModePicker")
+
+            if mode == .preview {
+                if !checklist.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(checklist) { item in
+                            Button {
+                                viewModel.toggleNoteChecklist(noteID: entry.id, lineIndex: item.lineIndex)
+                            } label: {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: item.checked ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(item.checked ? Color.accentColor : .secondary)
+                                    Text(item.text)
+                                        .strikethrough(item.checked)
+                                        .foregroundStyle(item.checked ? .secondary : .primary)
+                                        .multilineTextAlignment(.leading)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("xcast.noteChecklist.\(item.lineIndex)")
+                        }
+                    }
+                    .padding(.vertical, 4)
+                    Divider()
+                }
+                renderedMarkdownText(entry.target)
+                    .textSelection(.enabled)
+            } else {
+                TextEditor(text: $draftBody)
+                    .frame(minHeight: 180)
+                    .padding(6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.secondary.opacity(0.3))
+                    )
+                Button("Save Note") {
+                    if let updated = viewModel.updateNoteBody(id: entry.id, body: draftBody) {
+                        draftBody = updated.target
+                        mode = .preview
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("xcast.noteSaveButton")
+            }
+        }
+        .onChange(of: entry.id) { _, _ in
+            draftBody = entry.target
+        }
+        .onChange(of: entry.target) { _, newValue in
+            draftBody = newValue
+        }
+    }
+
+    @ViewBuilder
+    private func renderedMarkdownText(_ markdown: String) -> some View {
+        if let attr = try? AttributedString(
+            markdown: markdown,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) {
+            Text(attr)
+        } else {
+            Text(markdown)
+        }
+    }
+}
+
+private struct MobileNewNoteSheet: View {
+    @ObservedObject var viewModel: XCastMobileHomeViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var bodyText = ""
+    @State private var errorText: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Title") {
+                    TextField("Note Title", text: $title)
+                        .accessibilityIdentifier("xcast.newNoteTitleField")
+                }
+                Section("Markdown & Checklists") {
+                    TextField("- [ ] First task", text: $bodyText, axis: .vertical)
+                        .lineLimit(5...12)
+                        .accessibilityIdentifier("xcast.newNoteBodyField")
+                }
+                if let errorText {
+                    Section {
+                        Text(errorText)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("New Note")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !cleanTitle.isEmpty else {
+                            errorText = "Title is required."
+                            return
+                        }
+                        if viewModel.createNote(title: cleanTitle, body: bodyText) != nil {
+                            dismiss()
+                        } else {
+                            errorText = viewModel.statusMessage
+                        }
+                    }
+                    .accessibilityIdentifier("xcast.newNoteSaveButton")
+                }
             }
         }
     }
