@@ -465,6 +465,7 @@ impl AiChatWindow {
                     cx,
                 ))),
                 window_min_size: Some(size(px(720.), px(480.))),
+                window_background: gpui::WindowBackgroundAppearance::Blurred,
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("XCast AI Chat".into()),
                     ..Default::default()
@@ -1600,16 +1601,17 @@ impl AiChatWindow {
     ) -> gpui::Stateful<gpui::Div> {
         div()
             .id(id)
-            .px_2()
+            .px_2p5()
             .py(px(4.))
-            .rounded(px(6.))
+            .rounded(px(7.))
             .text_xs()
+            .font_weight(gpui::FontWeight::MEDIUM)
             .cursor_pointer()
             .border_1()
-            .border_color(if active { colors.focus } else { colors.border })
+            .border_color(if active { colors.focus } else { colors.divider })
             .bg(if active { colors.selected } else { colors.surface })
             .text_color(colors.text)
-            .hover(|s| s.bg(colors.hover))
+            .when(!active, |s| s.hover(|h| h.bg(colors.hover)))
             .child(label)
     }
 
@@ -1774,12 +1776,14 @@ impl Render for AiChatWindow {
                     .flex()
                     .flex_col()
                     .gap(px(2.))
-                    .px_2()
-                    .py(px(6.))
-                    .rounded(px(6.))
+                    .px_2p5()
+                    .py(px(7.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if is_selected { colors.border } else { gpui::rgba(0x00000000) })
                     .cursor_pointer()
-                    .bg(if is_selected { colors.selected } else { colors.window })
-                    .hover(|s| s.bg(colors.hover))
+                    .when(is_selected, |el| el.bg(colors.selected))
+                    .when(!is_selected, |el| el.hover(|s| s.bg(colors.hover)))
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -2172,8 +2176,9 @@ impl Render for AiChatWindow {
                     .gap_2()
                     .px_3()
                     .py_2()
+                    .bg(colors.wash)
                     .border_b_1()
-                    .border_color(colors.border)
+                    .border_color(colors.divider)
                     .child(
                         div()
                             .flex()
@@ -2466,8 +2471,9 @@ impl Render for AiChatWindow {
                             .w(px(250.))
                             .flex_shrink_0()
                             .h_full()
+                            .bg(colors.wash)
                             .border_r_1()
-                            .border_color(colors.border)
+                            .border_color(colors.divider)
                             .child(
                                 div()
                                     .p_2()

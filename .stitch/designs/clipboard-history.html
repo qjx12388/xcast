@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast — Clipboard History</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-container": "#ffcd6c",
+            "on-surface-variant": "#bbcac5",
+            "outline": "#859490",
+            "surface": "#101319",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "surface-container-highest": "#32353b",
+            "on-error-container": "#ffdad6",
+            "on-tertiary-container": "#775600",
+            "on-tertiary-fixed": "#261900",
+            "error": "#ffb4ab",
+            "on-tertiary": "#412d00",
+            "secondary-container": "#215149",
+            "on-tertiary-fixed-variant": "#5d4200",
+            "outline-variant": "#3c4946",
+            "surface-variant": "#32353b",
+            "background": "#101319",
+            "surface-dim": "#101319",
+            "on-secondary-container": "#91c2b8",
+            "on-secondary-fixed": "#00201b",
+            "on-primary-fixed": "#00201b",
+            "surface-bright": "#363940",
+            "surface-container": "#1d2026",
+            "secondary-fixed": "#bbede1",
+            "on-secondary": "#003730",
+            "tertiary-fixed": "#ffdea5",
+            "tertiary": "#ffefd7",
+            "on-surface": "#e1e2eb",
+            "on-error": "#690005",
+            "on-background": "#e1e2eb",
+            "surface-container-lowest": "#0b0e14",
+            "on-primary-container": "#00675b",
+            "primary-fixed-dim": "#4ddcc6",
+            "on-primary-fixed-variant": "#005047",
+            "surface-container-low": "#191c22",
+            "secondary": "#9fd0c6",
+            "error-container": "#93000a",
+            "inverse-primary": "#006b5e",
+            "secondary-fixed-dim": "#9fd0c6",
+            "surface-tint": "#4ddcc6",
+            "inverse-on-surface": "#2d3037",
+            "on-primary": "#003730",
+            "surface-container-high": "#272a30",
+            "primary-fixed": "#6ef9e2",
+            "tertiary-fixed-dim": "#f0bf60",
+            "primary": "#b5fff0",
+            "primary-container": "#5eead4",
+            "inverse-surface": "#e1e2eb"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": ["Inter"],
+            "display": ["Inter"],
+            "body": ["Inter"],
+            "label": ["Inter"],
+            "mono": ["JetBrains Mono", "monospace"]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    /* Custom subtle macOS scrollbar */
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(133, 148, 144, 0.25);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(133, 148, 144, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen flex items-center justify-center p-4 sm:p-8 relative overflow-hidden">
+<!-- Ambient macOS Desktop Backdrop -->
+<div class="fixed inset-0 pointer-events-none overflow-hidden">
+<div class="absolute -top-32 left-1/4 w-96 h-96 bg-secondary-container/25 rounded-full blur-3xl"></div>
+<div class="absolute -bottom-32 right-1/4 w-[28rem] h-[28rem] bg-primary-container/10 rounded-full blur-3xl"></div>
+</div>
+<!-- Centered Floating macOS Command Launcher Window -->
+<main class="relative z-10 w-full max-w-[820px] h-[540px] flex flex-col bg-surface/90 backdrop-blur-xl rounded-xl border border-outline-variant shadow-2xl overflow-hidden">
+<!-- 1. Search Header -->
+<header class="flex items-center justify-between w-full h-16 px-4 bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-b border-outline-variant dark:border-outline-variant rounded-t-xl shrink-0">
+<div class="flex items-center gap-2.5 flex-1 min-w-0">
+<button aria-label="Back to Launcher" class="w-7 h-7 flex items-center justify-center rounded-lg bg-surface-container-high/70 hover:bg-surface-container-highest text-on-surface-variant hover:text-on-surface border border-outline-variant/60 transition-colors duration-150 shrink-0" type="button">
+<span class="material-symbols-outlined text-[18px]">chevron_left</span>
+</button>
+<div class="relative flex-1 flex items-center">
+<input autocomplete="off" class="w-full bg-transparent border-0 focus:ring-0 text-sm font-body text-on-surface placeholder:text-outline px-1 py-1.5" id="searchInput" placeholder="Search clipboard history…" type="text"/>
+</div>
+</div>
+<!-- Capture Status Pill -->
+<div class="flex items-center gap-2 px-2.5 py-1 rounded-full bg-surface-container-high/80 border border-outline-variant/70 shrink-0 ml-3" id="captureStatusPill">
+<span class="w-2 h-2 rounded-full bg-primary-container animate-pulse" id="captureDot"></span>
+<span class="text-[11px] font-medium text-on-surface-variant" id="captureText">Capture On</span>
+</div>
+</header>
+<!-- 2. Compact Filter & Action Strip -->
+<div class="flex items-center justify-between gap-3 px-4 py-2 bg-surface-container-low/80 border-b border-outline-variant/70 shrink-0 overflow-x-auto custom-scrollbar">
+<!-- Filter Chips -->
+<div class="flex items-center gap-1.5 shrink-0" id="filterChips">
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-primary-container/15 text-primary-container border border-primary-container/30 transition-colors duration-150" data-filter="All">All</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent transition-colors duration-150" data-filter="Text">Text</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent transition-colors duration-150" data-filter="Images">Images</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent transition-colors duration-150" data-filter="Links">Links</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent transition-colors duration-150" data-filter="Files">Files</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high border border-transparent transition-colors duration-150 flex items-center gap-1" data-filter="Pinned">
+<span class="material-symbols-outlined text-[13px]">push_pin</span>
+          Pinned
+        </button>
+</div>
+<!-- Compact Utility Action Pills -->
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium text-on-surface-variant hover:text-on-surface bg-surface-container-high/60 hover:bg-surface-container-high border border-outline-variant/60 transition-colors duration-150" id="pauseBtn" type="button">
+<span id="pauseLabel">Pause</span>
+<kbd class="font-mono text-[10px] px-1 py-0.5 rounded bg-surface-container-highest text-on-surface-variant">⌘E</kbd>
+</button>
+<button class="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-medium text-on-surface-variant hover:text-on-surface bg-surface-container-high/60 hover:bg-surface-container-high border border-outline-variant/60 transition-colors duration-150" type="button">
+<span>Retention</span>
+<kbd class="font-mono text-[10px] px-1 py-0.5 rounded bg-surface-container-highest text-on-surface-variant">⌘R</kbd>
+</button>
+<button class="flex items-center px-2 py-1 rounded-md text-[11px] font-medium text-on-surface-variant hover:text-on-surface bg-surface-container-high/60 hover:bg-surface-container-high border border-outline-variant/60 transition-colors duration-150" type="button">
+          Exclusions…
+        </button>
+</div>
+</div>
+<!-- 3. Split-Pane Content Area (38% / 62%) -->
+<div class="flex flex-1 min-h-0 overflow-hidden">
+<!-- Left History List (38%) -->
+<section aria-label="Clipboard Entries" class="w-[38%] border-r border-outline-variant/70 bg-surface-container-low/40 overflow-y-auto custom-scrollbar p-2 space-y-1" id="historyList">
+<!-- Rows populated by JS -->
+</section>
+<!-- Right Detail Preview Pane (62%) -->
+<section aria-label="Clipboard Preview" class="w-[62%] flex flex-col justify-between p-4 bg-surface/50 overflow-hidden">
+<!-- Elevated Recessed Preview Card -->
+<div class="flex-1 min-h-0 flex flex-col bg-surface-container-lowest rounded-xl border border-outline-variant/80 overflow-hidden shadow-inner">
+<div class="flex items-center justify-between px-3.5 py-2 border-b border-outline-variant/50 bg-surface-container-low/60 shrink-0">
+<span class="text-[11px] font-semibold tracking-wider uppercase text-outline" id="previewHeaderLabel">Preview</span>
+<span class="text-[10px] font-medium px-2 py-0.5 rounded bg-surface-container-high text-on-surface-variant border border-outline-variant/50" id="previewBadge">Code</span>
+</div>
+<div class="flex-1 p-3.5 overflow-y-auto custom-scrollbar font-mono text-[12px] leading-relaxed text-on-surface" id="previewContent">
+<!-- Dynamic preview content -->
+</div>
+</div>
+<!-- Structured Metadata Footer -->
+<div class="mt-3 pt-3 border-t border-outline-variant/60 grid grid-cols-4 gap-3 shrink-0">
+<div>
+<div class="text-[10px] font-medium text-outline mb-0.5">Type</div>
+<div class="text-xs font-medium text-on-surface truncate" id="metaType">Code</div>
+</div>
+<div>
+<div class="text-[10px] font-medium text-outline mb-0.5">Source</div>
+<div class="text-xs font-medium text-on-surface truncate" id="metaSource">VS Code</div>
+</div>
+<div>
+<div class="text-[10px] font-medium text-outline mb-0.5">Characters / Words</div>
+<div class="text-xs font-medium text-on-surface truncate" id="metaStats">342 / 48</div>
+</div>
+<div>
+<div class="text-[10px] font-medium text-outline mb-0.5">Captured</div>
+<div class="text-xs font-medium text-on-surface truncate" id="metaCaptured">Just now</div>
+</div>
+</div>
+</section>
+</div>
+<!-- 4. Footer Bar -->
+<footer class="flex items-center justify-between w-full h-11 px-4 bg-surface/90 dark:bg-surface/90 backdrop-blur-xl border-t border-outline-variant dark:border-outline-variant rounded-b-xl shrink-0">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary-container">content_paste</span>
+<span class="text-xs font-medium text-on-surface-variant">Clipboard History</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-primary-container text-on-primary-container hover:bg-primary-fixed-dim transition-colors duration-150 shadow-sm" type="button">
+<span>Paste</span>
+<kbd class="font-mono text-[10px] px-1 py-0.2 rounded bg-on-primary-container/15 text-on-primary-container">↵</kbd>
+</button>
+<button class="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-150" type="button">
+<span>Actions</span>
+<kbd class="font-mono text-[10px] px-1 py-0.5 rounded bg-surface-container-highest text-on-surface-variant border border-outline-variant/50">⌘</kbd>
+<kbd class="font-mono text-[10px] px-1 py-0.5 rounded bg-surface-container-highest text-on-surface-variant border border-outline-variant/50">K</kbd>
+</button>
+</div>
+</footer>
+</main>
+<script>
+    const clipboardEntries = [
+      {
+        id: 1,
+        pinned: true,
+        title: "export async function fetchLauncherConfig(id: string)",
+        source: "VS Code",
+        type: "Code",
+        category: "Text",
+        stats: "342 / 48",
+        captured: "2m ago",
+        previewHtml: `<pre class="whitespace-pre-wrap break-words"><span class="text-primary-container">export async function</span> <span class="text-tertiary-container">fetchLauncherConfig</span>(id: <span class="text-secondary">string</span>) {\n  <span class="text-primary-container">const</span> response = <span class="text-primary-container">await</span> fetch(<span class="text-secondary">\`/api/v1/xcast/\${id}\`</span>, {\n    headers: { <span class="text-secondary">'X-Client'</span>: <span class="text-secondary">'macOS-Obsidian'</span> }\n  });\n  <span class="text-primary-container">if</span> (!response.ok) <span class="text-primary-container">throw new</span> Error(<span class="text-secondary">'Config sync failed'</span>);\n  <span class="text-primary-container">return</span> response.json();\n}</pre>`
+      },
+      {
+        id: 2,
+        pinned: true,
+        title: "https://developer.apple.com/design/human-interface-guidelines/macos",
+        source: "Safari",
+        type: "Link",
+        category: "Links",
+        stats: "68 / 1",
+        captured: "14m ago",
+        previewHtml: `<div class="space-y-3 font-body">\n  <div class="p-3 rounded-lg bg-surface-container-low border border-outline-variant/60">\n    <div class="text-xs font-semibold text-primary-container mb-1">Apple Developer Documentation</div>\n    <div class="text-xs text-on-surface break-all font-mono">https://developer.apple.com/design/human-interface-guidelines/macos</div>\n  </div>\n  <p class="text-xs text-on-surface-variant leading-relaxed">Human Interface Guidelines for macOS: Vibrancy, translucent window materials, keyboard-first navigation, and native command palettes.</p>\n</div>`
+      },
+      {
+        id: 3,
+        pinned: false,
+        title: "Shipped the Obsidian Mint token update to #design-systems",
+        source: "Slack",
+        type: "Text",
+        category: "Text",
+        stats: "128 / 21",
+        captured: "28m ago",
+        previewHtml: `<div class="font-body text-[13px] text-on-surface leading-relaxed">Shipped the Obsidian Mint token update to <span class="text-primary-container font-medium">#design-systems</span>. All floating command palettes now use <code class="font-mono text-xs px-1 py-0.5 rounded bg-surface-container-high text-secondary">surface/90</code> with hairline <code class="font-mono text-xs px-1 py-0.5 rounded bg-surface-container-high text-secondary">outline-variant</code> borders.</div>`
+      },
+      {
+        id: 4,
+        pinned: false,
+        title: "xcast-launcher-hero-dark.png (1500 × 950)",
+        source: "Figma",
+        type: "Image",
+        category: "Images",
+        stats: "1.4 MB / PNG",
+        captured: "1h ago",
+        previewHtml: `<div class="flex flex-col items-center justify-center h-full text-center space-y-2 py-6 font-body">\n  <div class="w-12 h-12 rounded-xl bg-surface-container-high border border-outline-variant/60 flex items-center justify-center text-primary-container">\n    <span class="material-symbols-outlined text-[24px]">image</span>\n  </div>\n  <div class="text-xs font-medium text-on-surface">xcast-launcher-hero-dark.png</div>\n  <div class="text-[11px] text-on-surface-variant">1500 × 950 px • sRGB IEC61966-2.1</div>\n</div>`
+      },
+      {
+        id: 5,
+        pinned: false,
+        title: "git rebase -i HEAD~4 --autosquash",
+        source: "Terminal",
+        type: "Code",
+        category: "Text",
+        stats: "31 / 4",
+        captured: "2h ago",
+        previewHtml: `<pre class="whitespace-pre-wrap"><span class="text-primary-container">$</span> git rebase -i HEAD~4 --autosquash</pre>`
+      },
+      {
+        id: 6,
+        pinned: false,
+        title: "XCast_Release_Notes_v2.4.pdf",
+        source: "Finder",
+        type: "File",
+        category: "Files",
+        stats: "412 KB / PDF",
+        captured: "Yesterday",
+        previewHtml: `<div class="flex items-center gap-3 p-3 rounded-lg bg-surface-container-low border border-outline-variant/60 font-body">\n  <span class="material-symbols-outlined text-[28px] text-tertiary-container">description</span>\n  <div>\n    <div class="text-xs font-medium text-on-surface">XCast_Release_Notes_v2.4.pdf</div>\n    <div class="text-[11px] text-on-surface-variant">~/Documents/Releases/XCast_Release_Notes_v2.4.pdf</div>\n  </div>\n</div>`
+      }
+    ];
+
+    let activeFilter = "All";
+    let activeId = 1;
+    let searchQuery = "";
+    let isPaused = false;
+
+    const historyListEl = document.getElementById("historyList");
+    const previewContentEl = document.getElementById("previewContent");
+    const previewBadgeEl = document.getElementById("previewBadge");
+    const metaTypeEl = document.getElementById("metaType");
+    const metaSourceEl = document.getElementById("metaSource");
+    const metaStatsEl = document.getElementById("metaStats");
+    const metaCapturedEl = document.getElementById("metaCaptured");
+    const searchInputEl = document.getElementById("searchInput");
+
+    function getFilteredEntries() {
+      return clipboardEntries.filter(item => {
+        const matchesFilter =
+          activeFilter === "All" ||
+          (activeFilter === "Pinned" && item.pinned) ||
+          item.category === activeFilter;
+        const matchesSearch =
+          !searchQuery ||
+          item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          item.source.toLowerCase().includes(searchQuery.toLowerCase()) ||
+          item.type.toLowerCase().includes(searchQuery.toLowerCase());
+        return matchesFilter && matchesSearch;
+      });
+    }
+
+    function renderList() {
+      const filtered = getFilteredEntries();
+      if (filtered.length === 0) {
+        historyListEl.innerHTML = `<div class="p-6 text-center text-xs text-outline">No matching clipboard entries</div>`;
+        return;
+      }
+
+      if (!filtered.some(e => e.id === activeId)) {
+        activeId = filtered[0].id;
+      }
+
+      historyListEl.innerHTML = filtered.map(item => {
+        const isActive = item.id === activeId;
+        const rowClasses = isActive
+          ? "bg-secondary-container/40 border border-primary-container/30 text-on-surface"
+          : "border border-transparent hover:bg-surface-container-high/60 text-on-surface-variant hover:text-on-surface";
+
+        return `
+          <button
+            type="button"
+            data-id="${item.id}"
+            class="history-row w-full text-left px-2.5 py-2 rounded-lg transition-colors duration-150 flex flex-col gap-1 ${rowClasses}"
+          >
+            <div class="flex items-center gap-1.5 min-w-0">
+              ${item.pinned ? `<span class="material-symbols-outlined text-[13px] text-primary-container shrink-0" style="font-variation-settings: 'FILL' 1;">push_pin</span>` : ""}
+              <span class="text-[12.5px] font-medium truncate ${isActive ? "text-on-surface" : ""}">${item.title}</span>
+            </div>
+            <div class="flex items-center justify-between text-[10.5px] text-outline">
+              <span class="truncate">${item.source}</span>
+              <span class="px-1.5 py-0.2 rounded bg-surface-container-high/80 text-on-surface-variant border border-outline-variant/40 shrink-0">${item.type}</span>
+            </div>
+          </button>
+        `;
+      }).join("");
+
+      document.querySelectorAll(".history-row").forEach(btn => {
+        btn.addEventListener("click", () => {
+          activeId = Number(btn.dataset.id);
+          renderList();
+          renderPreview();
+        });
+      });
+    }
+
+    function renderPreview() {
+      const item = clipboardEntries.find(e => e.id === activeId) || clipboardEntries[0];
+      if (!item) return;
+      previewContentEl.innerHTML = item.previewHtml;
+      previewBadgeEl.textContent = item.type;
+      metaTypeEl.textContent = item.type;
+      metaSourceEl.textContent = item.source;
+      metaStatsEl.textContent = item.stats;
+      metaCapturedEl.textContent = item.captured;
+    }
+
+    document.querySelectorAll(".filter-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        activeFilter = chip.dataset.filter;
+        document.querySelectorAll(".filter-chip").forEach(c => {
+          c.classList.remove("bg-primary-container/15", "text-primary-container", "border-primary-container/30");
+          c.classList.add("text-on-surface-variant", "border-transparent");
+        });
+        chip.classList.add("bg-primary-container/15", "text-primary-container", "border-primary-container/30");
+        chip.classList.remove("text-on-surface-variant", "border-transparent");
+        renderList();
+        renderPreview();
+      });
+    });
+
+    searchInputEl.addEventListener("input", (e) => {
+      searchQuery = e.target.value;
+      renderList();
+      renderPreview();
+    });
+
+    const pauseBtn = document.getElementById("pauseBtn");
+    const pauseLabel = document.getElementById("pauseLabel");
+    const captureDot = document.getElementById("captureDot");
+    const captureText = document.getElementById("captureText");
+
+    pauseBtn.addEventListener("click", () => {
+      isPaused = !isPaused;
+      if (isPaused) {
+        pauseLabel.textContent = "Resume";
+        captureDot.classList.remove("bg-primary-container", "animate-pulse");
+        captureDot.classList.add("bg-outline");
+        captureText.textContent = "Capture Paused";
+      } else {
+        pauseLabel.textContent = "Pause";
+        captureDot.classList.add("bg-primary-container", "animate-pulse");
+        captureDot.classList.remove("bg-outline");
+        captureText.textContent = "Capture On";
+      }
+    });
+
+    renderList();
+    renderPreview();
+  </script>
+</body></html>

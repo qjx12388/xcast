@@ -1769,16 +1769,18 @@ fn shortcut_badges(label: &str, colors: theme::Palette) -> gpui::Div {
         .items_center()
         .children(shortcut_keycaps(label).into_iter().map(|key| {
             div()
-                .min_w(px(16.))
-                .h(px(18.))
-                .px(px(2.))
+                .min_w(px(20.))
+                .h(px(20.))
+                .px(px(5.))
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(4.))
+                .rounded(px(5.))
+                .bg(colors.badge)
                 .border_1()
                 .border_color(colors.keycap)
-                .text_size(px(12.))
+                .text_size(px(11.))
+                .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(colors.secondary)
                 .child(key)
         }))
@@ -21948,7 +21950,7 @@ impl Render for Launcher {
                         return div()
                             .flex_shrink_0()
                             .when(show_section || fallback_header, |row| row.child(
-                                div().px_4().pt_3().pb_1().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM)
+                                div().px_4().pt_3().pb_1p5().text_size(px(11.)).font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(colors.muted).child(header_text.clone())))
                             .child(
                                 div()
@@ -21957,12 +21959,12 @@ impl Render for Launcher {
                                     .child(accessibility::frame(format!("entry:{}", entry.id)))
                                     .mx_3()
                                     .my_2()
-                                    .h(px(96.))
-                                    .px_4()
-                                    .rounded(px(10.))
+                                    .h(px(104.))
+                                    .px_5()
+                                    .rounded(px(12.))
                                     .border_1()
                                     .border_color(if selected { colors.focus } else { colors.border })
-                                    .bg(if selected { colors.surface } else { colors.wash })
+                                    .bg(if selected { colors.card } else { colors.wash })
                                     .hover(|row| row.bg(colors.hover))
                                     .cursor_pointer()
                                     .tooltip({ let label = format!("{expression}\n{}\n{}", i18n::entry_title(entry), i18n::entry_subtitle(entry)); move |_, cx| cx.new(|_| ExtensionTooltip(label.clone())).into() })
@@ -21981,7 +21983,7 @@ impl Render for Launcher {
                                             .flex_col()
                                             .items_center()
                                             .justify_center()
-                                            .gap_1()
+                                            .gap_1p5()
                                             .child(
                                                 div()
                                                     .max_w_full()
@@ -21994,7 +21996,11 @@ impl Render for Launcher {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(px(11.))
+                                                    .px_2()
+                                                    .py_0p5()
+                                                    .rounded_full()
+                                                    .bg(colors.badge)
+                                                    .text_size(px(10.))
                                                     .text_color(colors.muted)
                                                     .child(i18n::text("Expression")),
                                             ),
@@ -22002,12 +22008,15 @@ impl Render for Launcher {
                                     .child(
                                         div()
                                             .flex_shrink_0()
-                                            .px_2()
+                                            .px_2p5()
                                             .py_1()
-                                            .rounded(px(6.))
-                                            .bg(colors.badge)
+                                            .rounded(px(7.))
+                                            .bg(colors.surface)
+                                            .border_1()
+                                            .border_color(colors.divider)
                                             .text_size(px(13.))
-                                            .text_color(colors.muted)
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(colors.focus)
                                             .child("→"),
                                     )
                                     .child(
@@ -22018,13 +22027,13 @@ impl Render for Launcher {
                                             .flex_col()
                                             .items_center()
                                             .justify_center()
-                                            .gap_1()
+                                            .gap_1p5()
                                             .child(
                                                 div()
                                                     .max_w_full()
                                                     .overflow_hidden()
                                                     .text_ellipsis()
-                                                    .text_size(px(22.))
+                                                    .text_size(px(24.))
                                                     .font_weight(gpui::FontWeight::BOLD)
                                                     .text_color(colors.text)
                                                     .child(i18n::entry_title(entry)),
@@ -22034,29 +22043,55 @@ impl Render for Launcher {
                                                     .max_w_full()
                                                     .overflow_hidden()
                                                     .text_ellipsis()
-                                                    .text_size(px(11.))
+                                                    .px_2()
+                                                    .py_0p5()
+                                                    .rounded_full()
+                                                    .bg(colors.badge)
+                                                    .text_size(px(10.))
                                                     .text_color(colors.muted)
                                                     .child(i18n::entry_subtitle(entry)),
                                             ),
                                     ),
                             );
                     }
+                    let is_app_icon = entry.kind == EntryKind::Application
+                        && self.entry_icons.get(&entry.target).is_some_and(Option::is_some);
                     div().flex_shrink_0().when(show_section || fallback_header, |row| row.child(
-                        div().px_4().pt_3().pb_1().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM)
+                        div().px_4().pt_3().pb_1p5().text_size(px(11.)).font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(colors.muted).child(header_text)))
                     .child(div().id(("launcher-entry", index)).relative()
                         .child(accessibility::frame(format!("entry:{}", entry.id)))
-                        .flex().items_center().gap_3().mx_2().px_3().h(px(40.)).flex_shrink_0()
-                        .rounded(px(9.)).text_size(px(13.))
+                        .flex().items_center().gap_3().mx_2().px_2p5().h(px(42.)).flex_shrink_0()
+                        .rounded(px(8.)).border_1()
+                        .border_color(if selected { colors.border } else { gpui::rgba(0x00000000) })
+                        .text_size(px(13.))
                         .tooltip({ let label = format!("{}\n{}", i18n::entry_title(entry), i18n::entry_subtitle(entry)); move |_, cx| cx.new(|_| ExtensionTooltip(label.clone())).into() })
-                        .when(selected, |row| row.bg(colors.surface))
-                        .hover(|row| row.bg(colors.hover))
+                        .when(selected, |row| row.bg(colors.selected))
+                        .when(!selected, |row| row.hover(|row| row.bg(colors.hover)))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
                             this.selected = index;
                             this.refresh_file_inspector(cx);
                             cx.notify();
                         }))
-                        .when_some(icon, |row, path| row.child(themed_icon(path, colors).size(px(22.)).flex_shrink_0()))
+                        .when_some(icon, |row, path| {
+                            if is_app_icon {
+                                row.child(themed_icon(path, colors).size(px(24.)).rounded(px(5.)).flex_shrink_0())
+                            } else {
+                                row.child(
+                                    div()
+                                        .size(px(26.))
+                                        .rounded(px(6.))
+                                        .bg(colors.badge)
+                                        .border_1()
+                                        .border_color(colors.subtle_divider)
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .flex_shrink_0()
+                                        .child(themed_icon(path, colors).size(px(16.))),
+                                )
+                            }
+                        })
                         .child(div().min_w_0().flex_1().flex().items_center().gap_2()
                             .child(div().min_w_0().overflow_hidden().text_ellipsis()
                                 .font_weight(gpui::FontWeight::MEDIUM).child(i18n::entry_title(entry)))
@@ -22067,14 +22102,14 @@ impl Render for Launcher {
                             let summary = tags.iter().take(3).map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" ");
                             let extra = tags.len().saturating_sub(3);
                             let label = if extra > 0 { format!("{summary} +{extra}") } else { summary };
-                            row.child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().px_1().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
+                            row.child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
                         })
                         .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.alias.is_empty()), |row, pref| row.child(
-                            div().max_w(px(88.)).overflow_hidden().text_ellipsis().text_size(px(12.)).text_color(colors.muted).child(pref.alias.clone())))
+                            div().max_w(px(88.)).overflow_hidden().text_ellipsis().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.secondary).child(pref.alias.clone())))
                         .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
-                            div().max_w(px(150.)).overflow_hidden().text_ellipsis().text_size(px(11.)).text_color(colors.muted).child(pref.hotkey.clone())))
+                            div().max_w(px(150.)).overflow_hidden().text_ellipsis().px_1p5().py_0p5().rounded(px(5.)).bg(colors.badge).border_1().border_color(colors.keycap).text_size(px(11.)).text_color(colors.secondary).child(settings_window::format_hotkey_display(&pref.hotkey))))
                         .when(self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
-                            div().text_color(colors.muted).text_size(px(12.)).child("★")))
+                            div().text_color(colors.focus).text_size(px(12.)).child("★")))
                         .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
                 })
                 .collect::<Vec<_>>()
@@ -22233,88 +22268,131 @@ impl Render for Launcher {
                 .flex()
                 .flex_col()
                 .px_4()
-                .pb_2()
-                .gap_1()
-                .child(div().flex().flex_wrap().gap_1().children(filters.into_iter().map(
-                    |(label, filter, id)| {
-                        let active = self.clipboard_filter == filter;
-                        div()
-                            .relative()
-                            .child(accessibility::frame(format!("clipboard-filter:{id}")))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .bg(if active { colors.selected } else { colors.surface })
-                            .text_xs()
-                            .text_color(if active { colors.text } else { colors.muted })
-                            .cursor_pointer()
-                            .child(i18n::text(label))
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.clipboard_filter = filter;
-                                    this.selected = 0;
-                                    let query = this.clipboard_query.clone();
-                                    if let Err(error) = this.refresh_clipboard(&query) {
-                                        this.status = Some(error.to_string());
-                                    }
-                                    cx.notify();
-                                }),
-                            )
-                    },
-                )))
+                .py_2()
+                .gap_1p5()
+                .border_b_1()
+                .border_color(colors.subtle_divider)
                 .child(
                     div()
-                        .relative()
-                        .child(accessibility::frame("clipboard-action:exclusions"))
-                        .px_3()
-                        .py_2()
-                        .rounded_md()
-                        .bg(colors.surface)
-                        .text_sm()
-                        .cursor_pointer()
-                        .child(crate::i18n::text("Application exclusions…"))
-                        .on_mouse_down(
-                            gpui::MouseButton::Left,
-                            cx.listener(|this, _, _, cx| this.edit_clipboard_exclusions(cx)),
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(div().flex().flex_wrap().gap_1().children(filters.into_iter().map(
+                            |(label, filter, id)| {
+                                let active = self.clipboard_filter == filter;
+                                div()
+                                    .relative()
+                                    .child(accessibility::frame(format!("clipboard-filter:{id}")))
+                                    .h(px(24.))
+                                    .px_2p5()
+                                    .rounded_full()
+                                    .border_1()
+                                    .border_color(if active { colors.focus } else { colors.subtle_divider })
+                                    .bg(if active { colors.selected } else { colors.badge })
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.))
+                                    .font_weight(if active {
+                                        gpui::FontWeight::SEMIBOLD
+                                    } else {
+                                        gpui::FontWeight::MEDIUM
+                                    })
+                                    .text_color(if active { colors.text } else { colors.muted })
+                                    .hover(|h| h.bg(colors.surface))
+                                    .cursor_pointer()
+                                    .child(i18n::text(label))
+                                    .on_mouse_down(
+                                        gpui::MouseButton::Left,
+                                        cx.listener(move |this, _, _, cx| {
+                                            this.clipboard_filter = filter;
+                                            this.selected = 0;
+                                            let query = this.clipboard_query.clone();
+                                            if let Err(error) = this.refresh_clipboard(&query) {
+                                                this.status = Some(error.to_string());
+                                            }
+                                            cx.notify();
+                                        }),
+                                    )
+                            },
+                        )))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .items_center()
+                                .gap_1()
+                                .child(
+                                    div()
+                                        .relative()
+                                        .child(accessibility::frame("clipboard-action:exclusions"))
+                                        .h(px(24.))
+                                        .px_2()
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(colors.subtle_divider)
+                                        .bg(colors.surface)
+                                        .hover(|b| b.bg(colors.selected))
+                                        .flex()
+                                        .items_center()
+                                        .text_size(px(11.))
+                                        .text_color(colors.secondary)
+                                        .cursor_pointer()
+                                        .child(crate::i18n::text("Application exclusions…"))
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(|this, _, _, cx| this.edit_clipboard_exclusions(cx)),
+                                        ),
+                                )
+                                .children(actions.into_iter().map(|(label, action, id)| {
+                                    div()
+                                        .relative()
+                                        .child(accessibility::frame(format!("clipboard-action:{id}")))
+                                        .h(px(24.))
+                                        .px_2()
+                                        .rounded(px(6.))
+                                        .border_1()
+                                        .border_color(colors.subtle_divider)
+                                        .bg(colors.surface)
+                                        .hover(|b| b.bg(colors.selected))
+                                        .flex()
+                                        .items_center()
+                                        .text_size(px(11.))
+                                        .text_color(colors.secondary)
+                                        .cursor_pointer()
+                                        .child(i18n::text(&label))
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(move |this, _, _, cx| {
+                                                if let Err(error) = this.clipboard_action(action, cx) {
+                                                    this.status = Some(error.to_string());
+                                                }
+                                                cx.notify();
+                                            }),
+                                        )
+                                })),
                         ),
                 )
-                .child(div().flex().gap_2().children(actions.into_iter().map(
-                    |(label, action, id)| {
-                        div()
-                            .relative()
-                            .child(accessibility::frame(format!("clipboard-action:{id}")))
-                            .px_3()
-                            .py_2()
-                            .rounded_md()
-                            .bg(colors.surface)
-                            .text_sm()
-                            .cursor_pointer()
-                            .child(i18n::text(&label))
-                            .on_mouse_down(
-                                gpui::MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    if let Err(error) = this.clipboard_action(action, cx) {
-                                        this.status = Some(error.to_string());
-                                    }
-                                    cx.notify();
-                                }),
-                            )
-                    },
-                )))
                 .child(
-                    div().flex().flex_wrap().gap_2().children(
+                    div().flex().flex_wrap().gap_1().children(
                         item_actions
                         .into_iter()
                         .map(|(label, action, id)| {
                             div()
                                 .relative()
                                 .child(accessibility::frame(format!("clipboard-action:{id}")))
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
+                                .h(px(24.))
+                                .px_2()
+                                .rounded(px(6.))
+                                .border_1()
+                                .border_color(colors.subtle_divider)
                                 .bg(colors.surface)
-                                .text_sm()
+                                .hover(|b| b.bg(colors.selected))
+                                .flex()
+                                .items_center()
+                                .text_size(px(11.))
+                                .text_color(colors.text)
                                 .cursor_pointer()
                                 .child(label)
                                 .on_mouse_down(
@@ -22427,18 +22505,23 @@ impl Render for Launcher {
                         String::new()
                     }
                 );
+                let selected = index == self.selected;
                 div()
                     .relative()
                     .child(accessibility::frame(format!("clipboard:{index}")))
                     .flex()
                     .flex_col()
-                    .px_4()
+                    .gap_0p5()
+                    .mx_2()
+                    .my_0p5()
+                    .px_3()
                     .py_2()
-                    .bg(if index == self.selected {
-                        colors.surface
-                    } else {
-                        colors.background
-                    })
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(if selected { colors.border } else { gpui::rgba(0x00000000) })
+                    .cursor_pointer()
+                    .when(selected, |row| row.bg(colors.selected))
+                    .when(!selected, |row| row.hover(|h| h.bg(colors.hover)))
                     .on_mouse_down(
                         gpui::MouseButton::Left,
                         cx.listener(move |this, _, _, cx| {
@@ -22446,8 +22529,23 @@ impl Render for Launcher {
                             cx.notify();
                         }),
                     )
-                    .child(div().text_base().text_color(colors.text).child(title))
-                    .child(div().text_sm().text_color(colors.muted).child(subtitle))
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(13.))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(colors.text)
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_size(px(11.))
+                            .text_color(colors.muted)
+                            .child(subtitle),
+                    )
             })
             .collect::<Vec<_>>();
         let note_rows = if let Mode::Note {
@@ -22652,7 +22750,12 @@ impl Render for Launcher {
                     .child(
                         div()
                             .flex_1()
-                            .text_sm()
+                            .p_3()
+                            .rounded(px(10.))
+                            .bg(colors.card)
+                            .border_1()
+                            .border_color(colors.subtle_divider)
+                            .text_size(px(13.))
                             .text_color(colors.text)
                             .child(body),
                     )
@@ -22736,9 +22839,11 @@ impl Render for Launcher {
                         let clipped: String = text.chars().take(4000).collect();
                         pane.child(
                             div()
-                                .p_2()
-                                .rounded_md()
+                                .p_3()
+                                .rounded(px(10.))
                                 .bg(colors.card)
+                                .border_1()
+                                .border_color(colors.subtle_divider)
                                 .text_xs()
                                 .text_color(colors.text)
                                 .child(clipped),
@@ -23821,15 +23926,15 @@ impl Render for Launcher {
                                 div()
                                     .relative()
                                     .child(accessibility::frame(format!("action:{index}")))
-                                    .px_2()
-                                    .h(px(36.))
+                                    .px_2p5()
+                                    .h(px(34.))
                                     .rounded(px(7.))
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .bg(if selected { colors.selected } else { colors.surface })
-                                    .hover(|row| row.bg(colors.selected))
+                                    .when(selected, |row| row.bg(colors.selected))
+                                    .when(!selected, |row| row.hover(|row| row.bg(colors.hover)))
                                     .text_color(if destructive { colors.danger } else { colors.text })
                                     .when_some(icon, |row, path| row.child(themed_icon(path, colors).size(px(16.))))
                                     .child(
@@ -23892,7 +23997,7 @@ impl Render for Launcher {
                             this.action_panel_open = false;
                             cx.notify();
                         }))
-                        .bg(colors.surface)
+                        .bg(colors.card)
                         .child(
                             div()
                                 .id("action-panel-scroll")
@@ -23934,9 +24039,13 @@ impl Render for Launcher {
                         .child(
                             div()
                                 .flex_shrink_0()
-                                .mt_1()
-                                .border_t_1()
-                                .border_color(colors.border)
+                                .mt_1p5()
+                                .mx_0p5()
+                                .px_2()
+                                .rounded(px(7.))
+                                .bg(colors.input)
+                                .border_1()
+                                .border_color(colors.subtle_divider)
                                 .relative()
                                 .child(accessibility::frame("input"))
                                 .child(self.action_input.clone()),
@@ -23988,7 +24097,7 @@ impl Render for Launcher {
             .relative()
             .size_full()
             .bg(colors.window)
-            .border_1().border_color(colors.divider).rounded(px(14.)).overflow_hidden()
+            .border_1().border_color(colors.border).rounded(px(14.)).overflow_hidden()
             .text_color(colors.text)
             .when(list_detail.is_some(), |root| root.child(
                 div().absolute().left(gpui::relative(0.38)).top(px(64.)).bottom(px(45.))
@@ -24010,6 +24119,11 @@ impl Render for Launcher {
             .child(div().relative().flex_shrink_0().flex().items_center().px_4()
                 .border_b_1().border_color(colors.subtle_divider)
                 .when(matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch), |header| header.child(accessibility::frame("heading")))
+                .when(matches!(self.mode, Mode::Search), |header| {
+                    header.when_some(resolve_quicklink_icon(Some("magnifying-glass-16")), |row, path| {
+                        row.child(themed_icon(path, colors).size(px(16.)).mr_2().opacity(0.65).flex_shrink_0())
+                    })
+                })
                 .when(!matches!(&self.mode, Mode::Search), |header| header.child(
                     div().id("launcher-back").relative().child(accessibility::frame("back")).w(px(30.)).h(px(30.)).flex().items_center().rounded_md().cursor_pointer()
                         .hover(|button| button.bg(colors.surface))
@@ -24025,9 +24139,14 @@ impl Render for Launcher {
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.h(px(45.)).py_0())
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.child(div().relative().child(accessibility::frame("input")).flex_1().child(self.input.clone())))
                 .when(matches!(self.mode, Mode::Search) && !self.query.trim().is_empty(), |header| header.child(
-                    div().id("quick-ai-tab").flex_shrink_0().flex().items_center().gap_2().px_2().py_1().rounded_md().cursor_pointer()
-                        .hover(|button| button.bg(colors.surface))
-                        .text_xs().text_color(colors.muted)
+                    div().id("quick-ai-tab").flex_shrink_0().flex().items_center().gap_1p5().h(px(28.)).px_2p5().rounded(px(7.)).cursor_pointer()
+                        .bg(colors.badge)
+                        .border_1().border_color(colors.subtle_divider)
+                        .hover(|button| button.bg(colors.surface).border_color(colors.border))
+                        .text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary)
+                        .when_some(resolve_quicklink_icon(Some("stars-16")), |chip, path| {
+                            chip.child(themed_icon(path, colors).size(px(13.)).flex_shrink_0())
+                        })
                         .child(i18n::text("Ask AI"))
                         .child(shortcut_badges("⇥", colors))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -24186,7 +24305,7 @@ impl Render for Launcher {
             .child(
                 div()
                     .mt_auto().flex_shrink_0().h(px(44.))
-                    .border_t_1().border_color(colors.subtle_divider)
+                    .border_t_1().border_color(colors.divider)
                     .bg(colors.wash)
                     .px_3()
                     .text_color(colors.muted)
@@ -24211,17 +24330,18 @@ impl Render for Launcher {
                             .tooltip({let hint = action_hint.clone(); move |_, cx| cx.new(|_| ExtensionTooltip(hint.clone())).into()})
                             .when(matches!(self.mode, Mode::Search), |label| label.child(
                                 div().id("settings-button").relative().child(accessibility::frame("settings"))
-                                    .flex().items_center().gap_2().h(px(28.)).px_2().rounded_md().cursor_pointer()
+                                    .flex().items_center().gap_2().h(px(28.)).px_2().rounded(px(6.)).cursor_pointer()
                                     .hover(|button| button.bg(colors.surface))
-                                    .when_some(resolve_quicklink_icon(Some("cog-16")), |button, path| button.child(themed_icon(path, colors).size(px(14.))))
-                                    .child("XCast")
+                                    .child(div().size(px(8.)).rounded_full().bg(colors.focus))
+                                    .child(div().font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary).child("XCast"))
+                                    .child(shortcut_badges("⌘,", colors))
                                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.open_settings_window(None, cx)))
                             ))
                             .when(!matches!(self.mode, Mode::Search), |label| label.child(mode_label.clone())))
                         .when((!matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) || (matches!(self.mode, Mode::ClipboardHistory) && !self.clipboard_items.is_empty()) || !self.entries.is_empty()) && !(matches!(self.mode, Mode::EmojiSearch) && self.emoji_loading_selected()), |row| row.child(div().id("launcher-submit").relative().child(accessibility::frame("submit"))
-                            .flex().items_center().gap_2().h(px(30.)).px_2().rounded_md().cursor_pointer()
+                            .flex().items_center().gap_2().h(px(28.)).px_2().rounded(px(6.)).cursor_pointer()
                             .hover(|button| button.bg(colors.surface))
-                            .text_size(px(12.)).text_color(colors.text)
+                            .text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.text)
                             .child(i18n::text(match &self.mode {
                                 Mode::Search => {
                                     if self
@@ -24256,8 +24376,8 @@ impl Render for Launcher {
                             })))))
                     .when((matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) && !self.entries.is_empty()) || matches!(self.mode, Mode::ClipboardHistory), |row| row.child(
                         div().id("launcher-actions").relative().child(accessibility::frame("actions"))
-                            .border_l_1().border_color(colors.divider).pl_3().flex().items_center().gap_2()
-                            .h(px(28.)).cursor_pointer().text_size(px(12.)).child(crate::i18n::text("Actions")).child(shortcut_badges("⌘K", colors))
+                            .border_l_1().border_color(colors.divider).pl_2p5().pr_2().flex().items_center().gap_2()
+                            .h(px(28.)).rounded(px(6.)).hover(|button| button.bg(colors.surface)).cursor_pointer().text_size(px(12.)).font_weight(gpui::FontWeight::MEDIUM).text_color(colors.secondary).child(crate::i18n::text("Actions")).child(shortcut_badges("⌘K", colors))
                             .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.toggle_action_panel(cx)))
                     ))
                     .when(matches!(&self.mode, Mode::ExtensionView { .. }), |row| row.child(

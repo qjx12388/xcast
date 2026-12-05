@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast AI Chat</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-surface": "#e1e2eb",
+            "secondary": "#9fd0c6",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "on-primary": "#003730",
+            "surface-tint": "#4ddcc6",
+            "primary-fixed": "#6ef9e2",
+            "on-error-container": "#ffdad6",
+            "tertiary": "#ffefd7",
+            "surface-container-lowest": "#0b0e14",
+            "tertiary-container": "#ffcd6c",
+            "outline-variant": "#3c4946",
+            "on-tertiary-container": "#775600",
+            "on-primary-fixed-variant": "#005047",
+            "on-surface": "#e1e2eb",
+            "on-error": "#690005",
+            "on-tertiary-fixed-variant": "#5d4200",
+            "on-background": "#e1e2eb",
+            "secondary-container": "#215149",
+            "on-primary-fixed": "#00201b",
+            "background": "#101319",
+            "inverse-primary": "#006b5e",
+            "error": "#ffb4ab",
+            "on-primary-container": "#00675b",
+            "surface-bright": "#363940",
+            "on-tertiary": "#412d00",
+            "on-surface-variant": "#bbcac5",
+            "error-container": "#93000a",
+            "tertiary-fixed": "#ffdea5",
+            "on-tertiary-fixed": "#261900",
+            "tertiary-fixed-dim": "#f0bf60",
+            "outline": "#859490",
+            "surface-container-highest": "#32353b",
+            "surface-container-low": "#191c22",
+            "surface": "#101319",
+            "primary-container": "#5eead4",
+            "surface-variant": "#32353b",
+            "primary": "#b5fff0",
+            "surface-container": "#1d2026",
+            "surface-container-high": "#272a30",
+            "on-secondary-container": "#91c2b8",
+            "surface-dim": "#101319",
+            "secondary-fixed": "#bbede1",
+            "inverse-on-surface": "#2d3037",
+            "primary-fixed-dim": "#4ddcc6",
+            "on-secondary-fixed": "#00201b",
+            "secondary-fixed-dim": "#9fd0c6",
+            "on-secondary": "#003730"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": ["Inter"],
+            "display": ["Inter"],
+            "body": ["Inter"],
+            "label": ["Inter"],
+            "mono": ["JetBrains Mono", "monospace"]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .scrollbar-thin::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb {
+      background: rgba(133, 148, 144, 0.25);
+      border-radius: 9999px;
+    }
+    .scrollbar-thin::-webkit-scrollbar-thumb:hover {
+      background: rgba(133, 148, 144, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body antialiased min-h-screen flex items-center justify-center p-4 md:p-6 selection:bg-primary-container/30 selection:text-primary">
+<div class="fixed inset-0 pointer-events-none overflow-hidden">
+<div class="absolute -top-32 left-1/4 w-96 h-96 bg-primary-container/10 rounded-full blur-3xl"></div>
+<div class="absolute -bottom-32 right-1/4 w-96 h-96 bg-secondary-container/20 rounded-full blur-3xl"></div>
+</div>
+<main class="relative z-10 w-full max-w-[1140px] h-[780px] max-h-[942px] bg-surface/95 backdrop-blur-2xl rounded-xl border border-outline-variant shadow-2xl flex flex-col overflow-hidden">
+<header class="shrink-0 bg-surface-container-low/90 border-b border-outline-variant select-none">
+<div class="flex items-center justify-between px-4 h-10 border-b border-outline-variant/60">
+<div class="flex items-center gap-2 w-24">
+<button aria-label="Close window" class="w-3 h-3 rounded-full bg-error hover:opacity-80 transition-opacity"></button>
+<button aria-label="Minimize window" class="w-3 h-3 rounded-full bg-tertiary-container hover:opacity-80 transition-opacity"></button>
+<button aria-label="Zoom window" class="w-3 h-3 rounded-full bg-primary-container hover:opacity-80 transition-opacity"></button>
+</div>
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary-container text-[16px]" data-icon="auto_awesome">auto_awesome</span>
+<span class="text-xs font-semibold tracking-tight text-on-surface">XCast AI Chat</span>
+</div>
+<div class="w-24 flex justify-end">
+<span class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant border border-outline-variant/60">⌘J</span>
+</div>
+</div>
+<div class="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+<div class="flex items-center gap-2">
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary-fixed-dim transition-colors shadow-sm" id="new-chat-btn">
+<span class="material-symbols-outlined text-[15px]" data-icon="add">add</span>
+<span>New Chat</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-high text-on-surface-variant border border-outline-variant/70 text-xs font-medium hover:text-on-surface hover:bg-surface-container-highest transition-colors" id="pin-window-btn">
+<span class="material-symbols-outlined text-[15px]" data-icon="keep">keep</span>
+<span>Pin Window</span>
+</button>
+<button class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container text-on-surface border border-outline-variant/70 text-xs font-medium hover:bg-surface-container-high transition-colors">
+<span class="w-2 h-2 rounded-full bg-primary-container"></span>
+<span>Claude / Local Model</span>
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant" data-icon="expand_more">expand_more</span>
+</button>
+</div>
+<div class="flex items-center gap-3">
+<div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/50">
+<span class="material-symbols-outlined text-[14px] text-primary-container" data-icon="data_usage">data_usage</span>
+<span class="font-mono text-[11px] text-on-surface-variant">1,420 / 8,192 tokens</span>
+</div>
+<div class="flex items-center p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/70" id="filter-pills">
+<button class="filter-pill px-2.5 py-1 rounded text-xs font-medium bg-secondary-container text-primary-container transition-colors" data-filter="Active">Active</button>
+<button class="filter-pill px-2.5 py-1 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Pinned">Pinned</button>
+<button class="filter-pill px-2.5 py-1 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Archived">Archived</button>
+<button class="filter-pill px-2.5 py-1 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Trash">Trash</button>
+</div>
+</div>
+</div>
+</header>
+<div class="flex flex-1 min-h-0">
+<aside class="w-[260px] shrink-0 bg-surface-container-low/70 border-r border-outline-variant flex flex-col">
+<div class="p-3 border-b border-outline-variant/50">
+<div class="relative flex items-center">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant absolute left-2.5 pointer-events-none" data-icon="search">search</span>
+<input class="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/70 text-xs text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary-container transition-colors" id="search-conversations" placeholder="Search conversations..." type="text"/>
+</div>
+</div>
+<div class="flex-1 overflow-y-auto scrollbar-thin p-2 space-y-1" id="conversation-list">
+<div class="conversation-item group relative flex flex-col gap-1 p-2.5 rounded-lg bg-secondary-container/40 border border-primary-container/40 cursor-pointer transition-colors">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[14px] text-primary-container shrink-0" data-icon="star" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="text-[13px] font-medium text-on-surface truncate">Refactoring SwiftUI Window Manager</span>
+</div>
+<div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+<button aria-label="Pin thread" class="p-0.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-primary-container">
+<span class="material-symbols-outlined text-[14px]" data-icon="keep">keep</span>
+</button>
+<button aria-label="Delete thread" class="p-0.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-error">
+<span class="material-symbols-outlined text-[14px]" data-icon="delete">delete</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between text-[11px] text-on-surface-variant pl-5">
+<span>12 msgs · 2.4k tokens</span>
+<span class="font-mono text-[10px]">2m ago</span>
+</div>
+</div>
+<div class="conversation-item group relative flex flex-col gap-1 p-2.5 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[14px] text-primary-container shrink-0" data-icon="star" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="text-[13px] font-medium text-on-surface truncate">Raycast Extension API Notes</span>
+</div>
+<div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+<button aria-label="Pin thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-primary-container">
+<span class="material-symbols-outlined text-[14px]" data-icon="keep">keep</span>
+</button>
+<button aria-label="Delete thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-error">
+<span class="material-symbols-outlined text-[14px]" data-icon="delete">delete</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between text-[11px] text-on-surface-variant pl-5">
+<span>8 msgs · 1.6k tokens</span>
+<span class="font-mono text-[10px]">1h ago</span>
+</div>
+</div>
+<div class="conversation-item group relative flex flex-col gap-1 p-2.5 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant/50 shrink-0" data-icon="chat_bubble">chat_bubble</span>
+<span class="text-[13px] font-medium text-on-surface truncate">SQLite FTS5 Query Optimization</span>
+</div>
+<div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+<button aria-label="Pin thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-primary-container">
+<span class="material-symbols-outlined text-[14px]" data-icon="keep">keep</span>
+</button>
+<button aria-label="Delete thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-error">
+<span class="material-symbols-outlined text-[14px]" data-icon="delete">delete</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between text-[11px] text-on-surface-variant pl-5">
+<span>19 msgs · 4.1k tokens</span>
+<span class="font-mono text-[10px]">Yesterday</span>
+</div>
+</div>
+<div class="conversation-item group relative flex flex-col gap-1 p-2.5 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant/50 shrink-0" data-icon="chat_bubble">chat_bubble</span>
+<span class="text-[13px] font-medium text-on-surface truncate">Release Notes v2.4 Draft</span>
+</div>
+<div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+<button aria-label="Pin thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-primary-container">
+<span class="material-symbols-outlined text-[14px]" data-icon="keep">keep</span>
+</button>
+<button aria-label="Delete thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-error">
+<span class="material-symbols-outlined text-[14px]" data-icon="delete">delete</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between text-[11px] text-on-surface-variant pl-5">
+<span>5 msgs · 920 tokens</span>
+<span class="font-mono text-[10px]">Mar 18</span>
+</div>
+</div>
+<div class="conversation-item group relative flex flex-col gap-1 p-2.5 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors">
+<div class="flex items-start justify-between gap-2">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="material-symbols-outlined text-[14px] text-on-surface-variant/50 shrink-0" data-icon="chat_bubble">chat_bubble</span>
+<span class="text-[13px] font-medium text-on-surface truncate">macOS Vibrancy &amp; Blur Masks</span>
+</div>
+<div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
+<button aria-label="Pin thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-primary-container">
+<span class="material-symbols-outlined text-[14px]" data-icon="keep">keep</span>
+</button>
+<button aria-label="Delete thread" class="p-0.5 rounded hover:bg-surface-container-highest text-on-surface-variant hover:text-error">
+<span class="material-symbols-outlined text-[14px]" data-icon="delete">delete</span>
+</button>
+</div>
+</div>
+<div class="flex items-center justify-between text-[11px] text-on-surface-variant pl-5">
+<span>7 msgs · 1.3k tokens</span>
+<span class="font-mono text-[10px]">Mar 15</span>
+</div>
+</div>
+</div>
+</aside>
+<section class="flex-1 flex flex-col min-w-0 bg-surface/60">
+<div class="flex-1 overflow-y-auto scrollbar-thin px-6 py-5 space-y-6" id="transcript-area">
+<div class="flex justify-end">
+<div class="max-w-[78%] rounded-xl rounded-tr-sm bg-secondary-container/60 border border-primary-container/30 px-4 py-3 text-[13px] leading-relaxed text-on-surface">
+              How should I configure a floating <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-surface-container-lowest text-primary-container">NSPanel</code> in SwiftUI so it stays above full-screen apps without stealing focus from the active editor?
+            </div>
+</div>
+<div class="flex items-start gap-3.5">
+<div class="w-7 h-7 rounded-lg bg-primary-container/15 border border-primary-container/40 flex items-center justify-center shrink-0 mt-0.5">
+<span class="material-symbols-outlined text-[16px] text-primary-container" data-icon="auto_awesome">auto_awesome</span>
+</div>
+<div class="flex-1 min-w-0 space-y-4">
+<div class="text-[13px] leading-relaxed text-on-surface space-y-2.5">
+<p>
+                  To keep a floating command or AI chat window above full-screen spaces without stealing key focus, subclass <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-surface-container-high text-primary-container">NSPanel</code> with <code class="font-mono text-xs px-1.5 py-0.5 rounded bg-surface-container-high text-primary-container">.nonactivatingPanel</code> and configure its collection behavior:
+                </p>
+<ul class="list-disc pl-5 space-y-1.5 text-on-surface-variant">
+<li><span class="text-on-surface font-medium">Non-activating style mask:</span> Prevents macOS from switching the active application menu bar.</li>
+<li><span class="text-on-surface font-medium">Floating window level:</span> Use <code class="font-mono text-xs text-primary-container">.floating</code> or <code class="font-mono text-xs text-primary-container">.statusBar</code> so it overlays full-screen spaces.</li>
+<li><span class="text-on-surface font-medium">Collection behavior:</span> Combine <code class="font-mono text-xs text-primary-container">.canJoinAllSpaces</code> and <code class="font-mono text-xs text-primary-container">.fullScreenAuxiliary</code>.</li>
+</ul>
+</div>
+<div class="rounded-xl bg-surface-container border border-outline-variant overflow-hidden">
+<div class="flex items-center justify-between px-3.5 py-2 bg-surface-container-high/80 border-b border-outline-variant/70">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-primary-container" data-icon="code">code</span>
+<span class="font-mono text-[11px] font-medium text-on-surface-variant">swift</span>
+</div>
+<button class="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface-container text-[11px] font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest border border-outline-variant/60 transition-colors" id="copy-code-btn">
+<span class="material-symbols-outlined text-[13px]" data-icon="content_copy">content_copy</span>
+<span>Copy</span>
+</button>
+</div>
+<pre class="p-4 overflow-x-auto font-mono text-xs leading-relaxed text-on-surface"><code><span class="text-primary-container">final class</span> <span class="text-tertiary-container">FloatingChatPanel</span>: <span class="text-secondary">NSPanel</span> {
+  <span class="text-primary-container">init</span>(contentRect: <span class="text-secondary">NSRect</span>) {
+    <span class="text-primary-container">super</span>.<span class="text-primary-container">init</span>(
+      contentRect: contentRect,
+      styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
+      backing: .buffered,
+      defer: <span class="text-tertiary-container">false</span>
+    )
+    level = .floating
+    collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+    isMovableByWindowBackground = <span class="text-tertiary-container">true</span>
+    titleVisibility = .hidden
+    titlebarAppearsTransparent = <span class="text-tertiary-container">true</span>
+  }
+}</code></pre>
+</div>
+<div class="rounded-xl bg-surface-container-low border border-outline-variant/80 p-3.5 space-y-2">
+<div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+<span class="material-symbols-outlined text-[14px] text-primary-container" data-icon="menu_book">menu_book</span>
+<span>Source Citations</span>
+</div>
+<div class="flex flex-wrap gap-2">
+<a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant/70 text-xs text-on-surface hover:border-primary-container/60 hover:text-primary-container transition-colors" href="#nspanel-docs">
+<span class="material-symbols-outlined text-[14px] text-primary-container" data-icon="article">article</span>
+<span>Apple Developer Docs — NSWindow</span>
+<span class="material-symbols-outlined text-[12px] text-on-surface-variant" data-icon="open_in_new">open_in_new</span>
+</a>
+<a class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant/70 text-xs text-on-surface hover:border-primary-container/60 hover:text-primary-container transition-colors" href="#swiftui-lifecycle">
+<span class="material-symbols-outlined text-[14px] text-primary-container" data-icon="article">article</span>
+<span>SwiftUI Lifecycle Guide</span>
+<span class="material-symbols-outlined text-[12px] text-on-surface-variant" data-icon="open_in_new">open_in_new</span>
+</a>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="shrink-0 px-6 pb-4 pt-2 space-y-2.5 bg-gradient-to-t from-surface via-surface/95 to-transparent">
+<div class="flex items-center gap-2 overflow-x-auto scrollbar-thin pb-0.5">
+<span class="text-[11px] font-medium text-on-surface-variant shrink-0">Quick:</span>
+<button class="quick-cmd-chip shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/70 text-xs text-on-surface-variant hover:text-on-surface hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-[13px] text-primary-container" data-icon="summarize">summarize</span>
+<span>Summarize</span>
+</button>
+<button class="quick-cmd-chip shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/70 text-xs text-on-surface-variant hover:text-on-surface hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-[13px] text-primary-container" data-icon="spellcheck">spellcheck</span>
+<span>Fix Grammar</span>
+</button>
+<button class="quick-cmd-chip shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/70 text-xs text-on-surface-variant hover:text-on-surface hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-[13px] text-primary-container" data-icon="terminal">terminal</span>
+<span>Explain Code</span>
+</button>
+<button class="quick-cmd-chip shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant/70 text-xs text-on-surface-variant hover:text-on-surface hover:border-primary-container/50 transition-colors">
+<span class="material-symbols-outlined text-[13px] text-primary-container" data-icon="translate">translate</span>
+<span>Translate</span>
+</button>
+</div>
+<div class="rounded-xl bg-surface-container-lowest border border-outline-variant focus-within:border-primary-container transition-colors p-3 shadow-inner">
+<textarea class="w-full bg-transparent border-0 p-0 text-[13px] text-on-surface placeholder:text-on-surface-variant/70 focus:ring-0 resize-none leading-relaxed" id="chat-composer" placeholder="Ask anything or type / for commands..." rows="2"></textarea>
+<div class="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/40">
+<div class="flex items-center gap-2">
+<button aria-label="Attach file" class="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors">
+<span class="material-symbols-outlined text-[16px]" data-icon="attach_file">attach_file</span>
+</button>
+<span class="text-[11px] text-on-surface-variant flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface-container border border-outline-variant/50">
+<span class="w-1.5 h-1.5 rounded-full bg-primary-container"></span>
+<span>Claude 3.5 Sonnet</span>
+</span>
+</div>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary text-xs font-semibold hover:bg-primary-fixed-dim transition-colors shadow-sm" id="send-btn">
+<span>Send</span>
+<span class="font-mono text-[11px] opacity-80">↵</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+<script>
+    document.querySelectorAll('.filter-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.filter-pill').forEach(p => {
+          p.classList.remove('bg-secondary-container', 'text-primary-container');
+          p.classList.add('text-on-surface-variant');
+        });
+        pill.classList.add('bg-secondary-container', 'text-primary-container');
+        pill.classList.remove('text-on-surface-variant');
+      });
+    });
+
+    document.querySelectorAll('.conversation-item').forEach(item => {
+      item.addEventListener('click', () => {
+        document.querySelectorAll('.conversation-item').forEach(i => {
+          i.classList.remove('bg-secondary-container/40', 'border-primary-container/40');
+          i.classList.add('border-transparent');
+        });
+        item.classList.add('bg-secondary-container/40', 'border-primary-container/40');
+        item.classList.remove('border-transparent');
+      });
+    });
+
+    const pinBtn = document.getElementById('pin-window-btn');
+    pinBtn.addEventListener('click', () => {
+      pinBtn.classList.toggle('bg-secondary-container');
+      pinBtn.classList.toggle('text-primary-container');
+      pinBtn.classList.toggle('border-primary-container/50');
+    });
+
+    const copyBtn = document.getElementById('copy-code-btn');
+    copyBtn.addEventListener('click', () => {
+      const label = copyBtn.querySelector('span:last-child');
+      label.textContent = 'Copied';
+      setTimeout(() => {
+        label.textContent = 'Copy';
+      }, 1500);
+    });
+
+    const composer = document.getElementById('chat-composer');
+    document.querySelectorAll('.quick-cmd-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const cmd = chip.querySelector('span:last-child').textContent;
+        composer.value = `/${cmd.toLowerCase().replace(/\s+/g, '-')} `;
+        composer.focus();
+      });
+    });
+  </script>
+</body></html>

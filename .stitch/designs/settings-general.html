@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast — General Settings</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "inverse-on-surface": "#2d3037",
+            "inverse-surface": "#e1e2eb",
+            "error": "#ffb4ab",
+            "on-primary-fixed": "#00201b",
+            "on-tertiary": "#412d00",
+            "surface-container-low": "#191c22",
+            "outline-variant": "#3c4946",
+            "surface-tint": "#4ddcc6",
+            "inverse-primary": "#006b5e",
+            "surface-container-highest": "#32353b",
+            "on-tertiary-fixed-variant": "#5d4200",
+            "tertiary-fixed": "#ffdea5",
+            "on-primary-fixed-variant": "#005047",
+            "surface-bright": "#363940",
+            "primary-container": "#5eead4",
+            "tertiary-container": "#ffcd6c",
+            "secondary": "#9fd0c6",
+            "on-primary": "#003730",
+            "on-surface": "#e1e2eb",
+            "tertiary": "#ffefd7",
+            "on-tertiary-container": "#775600",
+            "secondary-fixed-dim": "#9fd0c6",
+            "surface-dim": "#101319",
+            "primary": "#b5fff0",
+            "on-secondary": "#003730",
+            "on-background": "#e1e2eb",
+            "secondary-container": "#215149",
+            "background": "#101319",
+            "on-surface-variant": "#bbcac5",
+            "primary-fixed": "#6ef9e2",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "on-secondary-fixed": "#00201b",
+            "on-primary-container": "#00675b",
+            "error-container": "#93000a",
+            "secondary-fixed": "#bbede1",
+            "primary-fixed-dim": "#4ddcc6",
+            "tertiary-fixed-dim": "#f0bf60",
+            "surface-container-high": "#272a30",
+            "outline": "#859490",
+            "on-error": "#690005",
+            "surface-variant": "#32353b",
+            "surface": "#101319",
+            "surface-container": "#1d2026",
+            "on-tertiary-fixed": "#261900",
+            "on-error-container": "#ffdad6",
+            "surface-container-lowest": "#0b0e14",
+            "on-secondary-container": "#91c2b8"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Inter"
+            ],
+            "display": [
+              "Inter"
+            ],
+            "body": [
+              "Inter"
+            ],
+            "label": [
+              "Inter"
+            ],
+            "mono": [
+              "JetBrains Mono",
+              "monospace"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(187, 202, 197, 0.16);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(187, 202, 197, 0.28);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen flex items-center justify-center p-4 md:p-8 relative overflow-hidden">
+<!-- Ambient Obsidian-Teal Desktop Backdrop -->
+<div class="fixed inset-0 pointer-events-none">
+<div class="absolute -top-32 left-1/4 w-[640px] h-[640px] rounded-full bg-secondary-container/25 blur-3xl"></div>
+<div class="absolute -bottom-40 right-1/4 w-[540px] h-[540px] rounded-full bg-primary-container/10 blur-3xl"></div>
+</div>
+<!-- macOS Preferences Window Shell (920x640) -->
+<main class="relative z-10 w-full max-w-[920px] h-[640px] bg-surface/90 backdrop-blur-xl border border-outline-variant/60 rounded-xl shadow-2xl flex flex-col overflow-hidden">
+<!-- macOS Window Chrome & Top Toolbar -->
+<header class="shrink-0 bg-surface-container-low/80 border-b border-outline-variant/50 select-none">
+<!-- Titlebar Row -->
+<div class="relative flex items-center justify-center h-9 px-4">
+<!-- macOS Traffic Lights -->
+<div class="absolute left-4 flex items-center gap-2">
+<button aria-label="Close" class="w-3 h-3 rounded-full bg-error hover:brightness-110 transition-all" type="button"></button>
+<button aria-label="Minimize" class="w-3 h-3 rounded-full bg-tertiary-container hover:brightness-110 transition-all" type="button"></button>
+<button aria-label="Zoom" class="w-3 h-3 rounded-full bg-primary-container hover:brightness-110 transition-all" type="button"></button>
+</div>
+<span class="text-xs font-medium text-on-surface-variant tracking-tight">XCast Settings</span>
+</div>
+<!-- 7-Tab Centered Icon-Over-Label Toolbar -->
+<nav aria-label="Settings sections" class="flex items-center justify-center gap-1.5 px-4 pb-2.5 pt-0.5">
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg bg-secondary-container/70 border border-primary-container/30 text-primary-container transition-all duration-150" data-tab="general" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5" style="font-variation-settings: 'FILL' 1;">tune</span>
+<span class="text-[11px] font-medium tracking-tight">General</span>
+</button>
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface border border-transparent transition-all duration-150" data-tab="extensions" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5">extension</span>
+<span class="text-[11px] font-medium tracking-tight">Extensions</span>
+</button>
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface border border-transparent transition-all duration-150" data-tab="ai" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5">auto_awesome</span>
+<span class="text-[11px] font-medium tracking-tight">AI</span>
+</button>
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface border border-transparent transition-all duration-150" data-tab="cloud" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5">cloud_sync</span>
+<span class="text-[11px] font-medium tracking-tight">Cloud Sync</span>
+</button>
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface border border-transparent transition-all duration-150" data-tab="account" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5">account_circle</span>
+<span class="text-[11px] font-medium tracking-tight">Account</span>
+</button>
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface border border-transparent transition-all duration-150" data-tab="advanced" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5">terminal</span>
+<span class="text-[11px] font-medium tracking-tight">Advanced</span>
+</button>
+<button class="pref-tab group flex flex-col items-center justify-center w-[76px] h-[52px] rounded-lg text-on-surface-variant hover:bg-surface-container-high/60 hover:text-on-surface border border-transparent transition-all duration-150" data-tab="about" type="button">
+<span class="material-symbols-outlined text-[20px] mb-0.5">info</span>
+<span class="text-[11px] font-medium tracking-tight">About</span>
+</button>
+</nav>
+</header>
+<!-- Scrollable Centered Preference Groups -->
+<div class="flex-1 overflow-y-auto custom-scrollbar px-6 py-6">
+<div class="max-w-[720px] mx-auto space-y-6 pb-4">
+<!-- SECTION: STARTUP -->
+<section>
+<h2 class="text-[11px] font-semibold tracking-wider uppercase text-on-surface-variant/80 px-1 mb-2">Startup</h2>
+<div class="bg-surface-container border border-outline-variant/50 rounded-xl divide-y divide-outline-variant/40 overflow-hidden">
+<!-- Launch at Login -->
+<div class="flex items-center justify-between px-4 py-3.5">
+<div class="pr-4">
+<div class="text-[13px] font-medium text-on-surface">Launch at Login</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Automatically open XCast when you log in to your Mac</p>
+</div>
+<button aria-checked="true" class="toggle-switch relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-primary-container/50" data-toggle="launch-login" role="switch" type="button">
+<span class="toggle-thumb pointer-events-none inline-block h-[18px] w-[18px] translate-x-[17px] translate-y-[1px] transform rounded-full bg-on-primary shadow-sm transition duration-200"></span>
+</button>
+</div>
+<!-- Show XCast in Dock -->
+<div class="flex items-center justify-between px-4 py-3.5">
+<div class="pr-4">
+<div class="text-[13px] font-medium text-on-surface">Show XCast in Dock</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Display the XCast app icon in your macOS Dock</p>
+</div>
+<button aria-checked="false" class="toggle-switch relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-outline-variant/60 bg-surface-container-highest transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-primary-container/50" data-toggle="show-dock" role="switch" type="button">
+<span class="toggle-thumb pointer-events-none inline-block h-[18px] w-[18px] translate-x-[1px] translate-y-[1px] transform rounded-full bg-on-surface-variant shadow-sm transition duration-200"></span>
+</button>
+</div>
+</div>
+</section>
+<!-- SECTION: XCAST HOTKEY -->
+<section>
+<h2 class="text-[11px] font-semibold tracking-wider uppercase text-on-surface-variant/80 px-1 mb-2">XCast Hotkey</h2>
+<div class="bg-surface-container border border-outline-variant/50 rounded-xl overflow-hidden">
+<div class="flex items-center justify-between px-4 py-3.5">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Launcher Shortcut</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Global keyboard shortcut to summon XCast from anywhere</p>
+</div>
+<div class="flex items-center gap-2">
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/70 hover:border-primary-container/60 focus:border-primary-container focus:outline-none transition-colors" id="shortcut-recorder" type="button">
+<kbd class="inline-flex items-center justify-center min-w-[22px] h-[22px] px-1.5 rounded bg-surface-container-high border border-outline-variant/50 font-mono text-[11px] font-medium text-on-surface">⌥</kbd>
+<kbd class="inline-flex items-center justify-center min-w-[44px] h-[22px] px-2 rounded bg-surface-container-high border border-outline-variant/50 font-mono text-[11px] font-medium text-on-surface">Space</kbd>
+</button>
+<button class="px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/50 text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-colors" id="shortcut-reset" type="button">
+                  Reset
+                </button>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION: APPEARANCE -->
+<section>
+<h2 class="text-[11px] font-semibold tracking-wider uppercase text-on-surface-variant/80 px-1 mb-2">Appearance</h2>
+<div class="bg-surface-container border border-outline-variant/50 rounded-xl divide-y divide-outline-variant/40 overflow-hidden">
+<!-- Appearance Mode -->
+<div class="flex items-center justify-between px-4 py-3.5">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Appearance</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Choose how XCast adapts to your macOS display mode</p>
+</div>
+<div class="segmented-control inline-flex p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50" data-group="appearance">
+<button class="seg-btn px-3 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">System</button>
+<button class="seg-btn px-3 py-1 rounded-[6px] text-[12px] font-medium bg-secondary-container text-primary-container border border-primary-container/30 shadow-sm transition-all" type="button">Dark</button>
+<button class="seg-btn px-3 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Light</button>
+</div>
+</div>
+<!-- Theme Swatches -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Theme</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Select a color palette for launcher surfaces and accents</p>
+</div>
+<div class="flex flex-wrap items-center gap-1.5" data-group="theme">
+<button class="theme-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-secondary-container/80 border border-primary-container/50 text-[11px] font-medium text-primary-container transition-all" type="button">
+<span class="w-2.5 h-2.5 rounded-full bg-primary-container border border-on-primary/30"></span>
+                  Default
+                </button>
+<button class="theme-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/50 text-[11px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">
+<span class="w-2.5 h-2.5 rounded-full bg-inverse-primary border border-outline/40"></span>
+                  Midnight Indigo
+                </button>
+<button class="theme-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/50 text-[11px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">
+<span class="w-2.5 h-2.5 rounded-full bg-secondary border border-outline/40"></span>
+                  Nord Frost
+                </button>
+<button class="theme-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/50 text-[11px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">
+<span class="w-2.5 h-2.5 rounded-full bg-tertiary-fixed border border-outline/40"></span>
+                  Warm Paper
+                </button>
+<button class="theme-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high/70 border border-outline-variant/50 text-[11px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">
+<span class="w-2.5 h-2.5 rounded-full bg-tertiary-container border border-outline/40"></span>
+                  Solarized Dark
+                </button>
+<button class="ml-1 px-2.5 py-1 rounded-lg bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/50 text-[11px] font-medium text-on-surface-variant hover:text-on-surface transition-colors" type="button">
+                  Customize…
+                </button>
+</div>
+</div>
+</div>
+</section>
+<!-- SECTION: WINDOW & SEARCH -->
+<section>
+<h2 class="text-[11px] font-semibold tracking-wider uppercase text-on-surface-variant/80 px-1 mb-2">Window &amp; Search</h2>
+<div class="bg-surface-container border border-outline-variant/50 rounded-xl divide-y divide-outline-variant/40 overflow-hidden">
+<!-- Window Size -->
+<div class="flex items-center justify-between px-4 py-3.5">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Window Size</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Adjust the default width and height of the launcher palette</p>
+</div>
+<div class="segmented-control inline-flex p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50" data-group="window-size">
+<button class="seg-btn px-3 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Compact</button>
+<button class="seg-btn px-3 py-1 rounded-[6px] text-[12px] font-medium bg-secondary-container text-primary-container border border-primary-container/30 shadow-sm transition-all" type="button">Standard</button>
+<button class="seg-btn px-3 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Spacious</button>
+</div>
+</div>
+<!-- Pop to Root Search -->
+<div class="flex items-center justify-between px-4 py-3.5">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Pop to Root Search</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Reset to the main search bar after closing the launcher</p>
+</div>
+<div class="segmented-control inline-flex p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50" data-group="pop-root">
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Immediately</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">30s</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-secondary-container text-primary-container border border-primary-container/30 shadow-sm transition-all" type="button">1m</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">5m</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Never</button>
+</div>
+</div>
+<!-- Language -->
+<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Language</div>
+<p class="text-[11px] text-on-surface-variant/80 mt-0.5">Interface language for XCast menus and built-in commands</p>
+</div>
+<div class="segmented-control inline-flex flex-wrap p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/50" data-group="language">
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium bg-secondary-container text-primary-container border border-primary-container/30 shadow-sm transition-all" type="button">Follow System</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">English</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">简体中文</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">繁體中文</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">日本語</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</div>
+</main>
+<script>
+    // Toggle switches
+    document.querySelectorAll('.toggle-switch').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isChecked = btn.getAttribute('aria-checked') === 'true';
+        const nextState = !isChecked;
+        btn.setAttribute('aria-checked', String(nextState));
+        const thumb = btn.querySelector('.toggle-thumb');
+        if (nextState) {
+          btn.classList.remove('bg-surface-container-highest', 'border-outline-variant/60');
+          btn.classList.add('bg-primary-container', 'border-transparent');
+          thumb.classList.remove('translate-x-[1px]', 'bg-on-surface-variant');
+          thumb.classList.add('translate-x-[17px]', 'bg-on-primary');
+        } else {
+          btn.classList.remove('bg-primary-container', 'border-transparent');
+          btn.classList.add('bg-surface-container-highest', 'border-outline-variant/60');
+          thumb.classList.remove('translate-x-[17px]', 'bg-on-primary');
+          thumb.classList.add('translate-x-[1px]', 'bg-on-surface-variant');
+        }
+      });
+    });
+
+    // Segmented controls
+    document.querySelectorAll('.segmented-control').forEach(group => {
+      const buttons = group.querySelectorAll('.seg-btn');
+      buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          buttons.forEach(b => {
+            b.classList.remove('bg-secondary-container', 'text-primary-container', 'border', 'border-primary-container/30', 'shadow-sm');
+            b.classList.add('text-on-surface-variant');
+          });
+          btn.classList.remove('text-on-surface-variant');
+          btn.classList.add('bg-secondary-container', 'text-primary-container', 'border', 'border-primary-container/30', 'shadow-sm');
+        });
+      });
+    });
+
+    // Theme pills
+    const themePills = document.querySelectorAll('.theme-pill');
+    themePills.forEach(pill => {
+      pill.addEventListener('click', () => {
+        themePills.forEach(p => {
+          p.classList.remove('bg-secondary-container/80', 'border-primary-container/50', 'text-primary-container');
+          p.classList.add('bg-surface-container-high/70', 'border-outline-variant/50', 'text-on-surface-variant');
+        });
+        pill.classList.remove('bg-surface-container-high/70', 'border-outline-variant/50', 'text-on-surface-variant');
+        pill.classList.add('bg-secondary-container/80', 'border-primary-container/50', 'text-primary-container');
+      });
+    });
+
+    // Shortcut recorder & reset
+    const recorder = document.getElementById('shortcut-recorder');
+    const resetBtn = document.getElementById('shortcut-reset');
+    const defaultShortcutHTML = recorder.innerHTML;
+    let recording = false;
+
+    recorder.addEventListener('click', () => {
+      recording = !recording;
+      if (recording) {
+        recorder.innerHTML = '<span class="text-[11px] font-medium text-primary-container px-2 py-0.5">Type shortcut…</span>';
+        recorder.classList.add('border-primary-container');
+      } else {
+        recorder.innerHTML = defaultShortcutHTML;
+        recorder.classList.remove('border-primary-container');
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      recording = false;
+      recorder.innerHTML = defaultShortcutHTML;
+      recorder.classList.remove('border-primary-container');
+    });
+  </script>
+</body></html>

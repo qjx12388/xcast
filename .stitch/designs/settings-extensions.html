@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast Settings — Extensions</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed": "#bbede1",
+            "primary-fixed": "#6ef9e2",
+            "on-primary-container": "#00675b",
+            "on-secondary": "#003730",
+            "on-tertiary-fixed-variant": "#5d4200",
+            "surface-container-low": "#191c22",
+            "inverse-primary": "#006b5e",
+            "tertiary-fixed-dim": "#f0bf60",
+            "inverse-on-surface": "#2d3037",
+            "outline-variant": "#3c4946",
+            "surface-container-highest": "#32353b",
+            "primary": "#b5fff0",
+            "background": "#101319",
+            "on-secondary-container": "#91c2b8",
+            "primary-container": "#5eead4",
+            "surface": "#101319",
+            "on-surface": "#e1e2eb",
+            "on-primary-fixed": "#00201b",
+            "on-primary-fixed-variant": "#005047",
+            "tertiary-container": "#ffcd6c",
+            "on-error-container": "#ffdad6",
+            "surface-bright": "#363940",
+            "error-container": "#93000a",
+            "secondary-container": "#215149",
+            "on-tertiary-fixed": "#261900",
+            "on-primary": "#003730",
+            "surface-dim": "#101319",
+            "tertiary-fixed": "#ffdea5",
+            "surface-container-lowest": "#0b0e14",
+            "surface-variant": "#32353b",
+            "on-surface-variant": "#bbcac5",
+            "secondary-fixed-dim": "#9fd0c6",
+            "on-secondary-fixed": "#00201b",
+            "on-background": "#e1e2eb",
+            "surface-container": "#1d2026",
+            "on-tertiary": "#412d00",
+            "surface-container-high": "#272a30",
+            "inverse-surface": "#e1e2eb",
+            "on-error": "#690005",
+            "surface-tint": "#4ddcc6",
+            "on-tertiary-container": "#775600",
+            "outline": "#859490",
+            "secondary": "#9fd0c6",
+            "primary-fixed-dim": "#4ddcc6",
+            "tertiary": "#ffefd7",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "error": "#ffb4ab"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Inter"
+            ],
+            "display": [
+              "Inter"
+            ],
+            "body": [
+              "Inter"
+            ],
+            "label": [
+              "Inter"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-mono-keycap {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    /* Custom subtle macOS scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(133, 148, 144, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(133, 148, 144, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen flex items-center justify-center p-4 sm:p-8 antialiased selection:bg-primary-container/30 selection:text-primary">
+<!-- Subtle desktop ambient glow -->
+<div class="fixed inset-0 pointer-events-none overflow-hidden">
+<div class="absolute -top-40 left-1/2 -translate-x-1/2 w-[720px] h-[360px] bg-primary-container/10 rounded-full blur-3xl"></div>
+<div class="absolute bottom-0 right-1/4 w-[480px] h-[300px] bg-secondary-container/20 rounded-full blur-3xl"></div>
+</div>
+<!-- macOS Preferences Window Shell (920x640) -->
+<main class="relative w-full max-w-[920px] h-[640px] bg-surface/95 backdrop-blur-xl rounded-xl border border-outline-variant shadow-2xl flex flex-col overflow-hidden">
+<!-- 1. Window Chrome & Top Toolbar -->
+<header class="shrink-0 bg-surface-container-low/80 border-b border-outline-variant/80 select-none">
+<!-- Titlebar with Traffic Lights -->
+<div class="relative flex items-center justify-center h-9 px-4">
+<div class="absolute left-4 flex items-center gap-2">
+<button aria-label="Close" class="w-3 h-3 rounded-full bg-error hover:brightness-110 transition" type="button"></button>
+<button aria-label="Minimize" class="w-3 h-3 rounded-full bg-tertiary-container hover:brightness-110 transition" type="button"></button>
+<button aria-label="Zoom" class="w-3 h-3 rounded-full bg-primary-container hover:brightness-110 transition" type="button"></button>
+</div>
+<h1 class="text-xs font-semibold tracking-tight text-on-surface-variant">XCast Settings</h1>
+</div>
+<!-- Centered 7-Tab Preferences Icon Toolbar -->
+<nav aria-label="Preferences Sections" class="flex items-center justify-center gap-1 sm:gap-2 px-4 pb-2.5 pt-0.5 overflow-x-auto">
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="General" type="button">
+<span class="material-symbols-outlined text-[20px]">tune</span>
+<span class="text-[11px] font-medium leading-none">General</span>
+</button>
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-secondary-container/60 text-primary-container border border-primary-container/30 transition-colors duration-150" data-tab="Extensions" type="button">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">extension</span>
+<span class="text-[11px] font-semibold leading-none">Extensions</span>
+</button>
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="AI" type="button">
+<span class="material-symbols-outlined text-[20px]">auto_awesome</span>
+<span class="text-[11px] font-medium leading-none">AI</span>
+</button>
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="Cloud Sync" type="button">
+<span class="material-symbols-outlined text-[20px]">cloud_sync</span>
+<span class="text-[11px] font-medium leading-none">Cloud Sync</span>
+</button>
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="Account" type="button">
+<span class="material-symbols-outlined text-[20px]">account_circle</span>
+<span class="text-[11px] font-medium leading-none">Account</span>
+</button>
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="Advanced" type="button">
+<span class="material-symbols-outlined text-[20px]">terminal</span>
+<span class="text-[11px] font-medium leading-none">Advanced</span>
+</button>
+<button class="tab-btn flex flex-col items-center justify-center gap-1 px-3 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="About" type="button">
+<span class="material-symbols-outlined text-[20px]">info</span>
+<span class="text-[11px] font-medium leading-none">About</span>
+</button>
+</nav>
+</header>
+<!-- 2. Filter & Search Bar -->
+<section class="shrink-0 px-4 py-3 bg-surface-container-low/40 border-b border-outline-variant/70 space-y-2.5">
+<div class="flex items-center justify-between gap-3">
+<!-- Category Filter Chips -->
+<div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar" id="filter-chips">
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-primary-container text-on-primary transition-colors" data-filter="All" type="button">All</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Command" type="button">Commands</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Application" type="button">Applications</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Extension" type="button">Extensions</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Script" type="button">Scripts</button>
+<button class="filter-chip px-2.5 py-1 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors" data-filter="Fallback" type="button">Fallbacks</button>
+</div>
+<!-- Right-aligned Extension Store Button -->
+<button class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium bg-surface-container-high text-on-surface border border-outline-variant hover:border-primary-container/50 hover:text-primary-container transition-colors" type="button">
+<span class="material-symbols-outlined text-[15px]">shopping_bag</span>
+<span>Extension Store</span>
+</button>
+</div>
+<!-- Full-width Command Search Bar -->
+<div class="relative">
+<span class="material-symbols-outlined text-[17px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">search</span>
+<input class="w-full h-9 pl-9 pr-3 rounded-lg bg-surface-container-lowest border border-outline-variant text-[13px] text-on-surface placeholder:text-on-surface-variant/70 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-colors" id="command-search" placeholder="Search commands, extensions, or hotkeys..." type="text"/>
+</div>
+</section>
+<!-- 3. Split-Pane Workspace -->
+<div class="flex-1 min-h-0 flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-outline-variant/70">
+<!-- Left Command Table (60%) -->
+<div class="flex-1 md:w-[58%] flex flex-col min-h-0 bg-surface">
+<!-- Table Column Header -->
+<div class="shrink-0 grid grid-cols-12 gap-2 px-4 py-2 border-b border-outline-variant/60 text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant select-none">
+<div class="col-span-5">Name</div>
+<div class="col-span-3">Type</div>
+<div class="col-span-2">Alias</div>
+<div class="col-span-2 text-right">Hotkey</div>
+</div>
+<!-- Scrollable Rows -->
+<div class="flex-1 overflow-y-auto p-2 space-y-0.5" id="command-list">
+<!-- Rows injected/managed by JS, with initial static markup for instant paint -->
+</div>
+</div>
+<!-- Right Inspector Panel (42%) -->
+<aside class="w-full md:w-[42%] shrink-0 bg-surface-container-low/50 p-4 overflow-y-auto flex flex-col justify-between">
+<div class="space-y-4">
+<!-- Selected Command Header Card -->
+<div class="p-4 rounded-xl bg-surface-container border border-outline-variant/80 space-y-2.5">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-center gap-3">
+<div class="w-9 h-9 rounded-lg bg-secondary-container/70 border border-primary-container/30 flex items-center justify-center text-primary-container shrink-0" id="inspector-icon-box">
+<span class="material-symbols-outlined text-[20px]" id="inspector-icon">content_paste_search</span>
+</div>
+<div>
+<h2 class="text-sm font-semibold text-on-surface leading-tight" id="inspector-title">Clipboard History</h2>
+<span class="inline-block mt-1 px-2 py-0.5 rounded text-[11px] font-medium bg-surface-container-high text-on-surface-variant border border-outline-variant/60" id="inspector-type">Command</span>
+</div>
+</div>
+</div>
+<p class="text-xs text-on-surface-variant leading-relaxed" id="inspector-subtitle">Search and paste from your clipboard history</p>
+</div>
+<!-- Configuration Card -->
+<div class="p-4 rounded-xl bg-surface-container border border-outline-variant/80 space-y-4">
+<!-- Alias Input Row -->
+<div class="space-y-1.5">
+<label class="block text-xs font-medium text-on-surface-variant" for="alias-input">Alias</label>
+<div class="flex items-center gap-2">
+<input class="flex-1 h-8 px-2.5 rounded-md bg-surface-container-lowest border border-outline-variant text-xs font-mono-keycap text-on-surface focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container" id="alias-input" placeholder="Add alias..." type="text" value="cb"/>
+<button class="h-8 px-2.5 rounded-md text-xs font-medium bg-primary-container text-on-primary hover:brightness-110 transition" id="alias-save-btn" type="button">Save</button>
+<button class="h-8 px-2.5 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface border border-outline-variant/70 transition" id="alias-clear-btn" type="button">Clear</button>
+</div>
+</div>
+<div class="border-t border-outline-variant/50"></div>
+<!-- Hotkey Interactive Shortcut Recorder -->
+<div class="space-y-1.5">
+<label class="block text-xs font-medium text-on-surface-variant">Hotkey</label>
+<div class="flex items-center gap-2">
+<button class="flex-1 h-8 px-2.5 rounded-md bg-surface-container-lowest border border-outline-variant hover:border-primary-container/60 flex items-center justify-between text-xs transition-colors" id="hotkey-recorder" type="button">
+<span class="flex items-center gap-1" id="inspector-hotkey-keys">
+<kbd class="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/80 font-mono-keycap text-[11px] text-on-surface">⌘</kbd>
+<kbd class="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/80 font-mono-keycap text-[11px] text-on-surface">⇧</kbd>
+<kbd class="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/80 font-mono-keycap text-[11px] text-on-surface">V</kbd>
+</span>
+<span class="text-[11px] text-on-surface-variant">Record</span>
+</button>
+<button class="h-8 px-2.5 rounded-md text-xs font-medium bg-surface-container-high text-on-surface-variant hover:text-on-surface border border-outline-variant/70 transition" id="hotkey-clear-btn" type="button">Clear</button>
+</div>
+</div>
+<div class="border-t border-outline-variant/50"></div>
+<!-- Enabled Pill Toggle Switch -->
+<div class="flex items-center justify-between">
+<div>
+<span class="block text-xs font-medium text-on-surface">Enabled</span>
+<span class="block text-[11px] text-on-surface-variant">Show this command in XCast launcher</span>
+</div>
+<button aria-checked="true" class="relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-150 focus:outline-none focus:ring-2 focus:ring-primary-container/50" id="enabled-toggle" role="switch" type="button">
+<span class="pointer-events-none inline-block h-[18px] w-[18px] translate-x-[17px] translate-y-[1px] rounded-full bg-on-primary shadow-sm transition-transform duration-150" id="enabled-thumb"></span>
+</button>
+</div>
+</div>
+</div>
+<!-- Subtle Inspector Footer Hint -->
+<div class="pt-3 flex items-center justify-between text-[11px] text-on-surface-variant/80">
+<span>Changes are saved automatically</span>
+<span class="font-mono-keycap">⌘ ,</span>
+</div>
+</aside>
+</div>
+</main>
+<script>
+    const commandsData = [
+      {
+        id: 'clipboard-history',
+        name: 'Clipboard History',
+        subtitle: 'Search and paste from your clipboard history',
+        type: 'Command',
+        icon: 'content_paste_search',
+        alias: 'cb',
+        hotkey: ['⌘', '⇧', 'V'],
+        enabled: true
+      },
+      {
+        id: 'calculator',
+        name: 'Calculator',
+        subtitle: 'Evaluate math expressions, unit conversions, and timezones',
+        type: 'Command',
+        icon: 'calculate',
+        alias: 'calc',
+        hotkey: ['⌥', 'Space'],
+        enabled: true
+      },
+      {
+        id: 'quick-notes',
+        name: 'Quick Notes',
+        subtitle: 'Jot down floating markdown notes from anywhere',
+        type: 'Extension',
+        icon: 'sticky_note_2',
+        alias: 'notes',
+        hotkey: ['⌘', '⇧', 'N'],
+        enabled: true
+      },
+      {
+        id: 'terminal',
+        name: 'Terminal',
+        subtitle: 'Launch macOS Terminal or run a quick shell command',
+        type: 'Application',
+        icon: 'terminal',
+        alias: 'term',
+        hotkey: [],
+        enabled: true
+      },
+      {
+        id: 'window-management',
+        name: 'Window Management',
+        subtitle: 'Snap, resize, and move windows across displays',
+        type: 'Command',
+        icon: 'view_quilt',
+        alias: 'win',
+        hotkey: ['⌃', '⌥', '→'],
+        enabled: true
+      },
+      {
+        id: 'color-picker',
+        name: 'Color Picker',
+        subtitle: 'Pick any pixel color on screen and copy as HEX or RGB',
+        type: 'Extension',
+        icon: 'colorize',
+        alias: 'cp',
+        hotkey: ['⌘', '⇧', 'C'],
+        enabled: true
+      },
+      {
+        id: 'clear-dns',
+        name: 'Flush DNS Cache',
+        subtitle: 'Run local script to clear macOS mDNSResponder cache',
+        type: 'Script',
+        icon: 'dns',
+        alias: 'dns',
+        hotkey: [],
+        enabled: false
+      },
+      {
+        id: 'google-fallback',
+        name: 'Search Google',
+        subtitle: 'Fallback web search when no local command matches',
+        type: 'Fallback',
+        icon: 'travel_explore',
+        alias: 'g',
+        hotkey: [],
+        enabled: true
+      }
+    ];
+
+    let selectedId = 'clipboard-history';
+    let activeFilter = 'All';
+    let searchQuery = '';
+
+    const listEl = document.getElementById('command-list');
+    const searchInput = document.getElementById('command-search');
+    const filterChips = document.querySelectorAll('.filter-chip');
+
+    const inspectorIcon = document.getElementById('inspector-icon');
+    const inspectorTitle = document.getElementById('inspector-title');
+    const inspectorType = document.getElementById('inspector-type');
+    const inspectorSubtitle = document.getElementById('inspector-subtitle');
+    const aliasInput = document.getElementById('alias-input');
+    const inspectorHotkeyKeys = document.getElementById('inspector-hotkey-keys');
+    const enabledToggle = document.getElementById('enabled-toggle');
+    const enabledThumb = document.getElementById('enabled-thumb');
+
+    function renderKeycaps(keys) {
+      if (!keys || keys.length === 0) {
+        return `<span class="text-[11px] text-on-surface-variant/50">—</span>`;
+      }
+      return keys.map(k => `<kbd class="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/80 font-mono-keycap text-[10px] text-on-surface-variant leading-none">${k}</kbd>`).join('');
+    }
+
+    function renderList() {
+      const filtered = commandsData.filter(item => {
+        const matchesFilter = activeFilter === 'All' || item.type === activeFilter;
+        const q = searchQuery.trim().toLowerCase();
+        const matchesSearch = !q ||
+          item.name.toLowerCase().includes(q) ||
+          item.type.toLowerCase().includes(q) ||
+          item.alias.toLowerCase().includes(q) ||
+          item.hotkey.join(' ').toLowerCase().includes(q);
+        return matchesFilter && matchesSearch;
+      });
+
+      listEl.innerHTML = filtered.map(item => {
+        const isSelected = item.id === selectedId;
+        const rowClasses = isSelected
+          ? 'bg-secondary-container/50 border-primary-container/40 text-on-surface'
+          : 'border-transparent hover:bg-surface-container-high/70 text-on-surface';
+
+        const iconWellClasses = isSelected
+          ? 'bg-primary-container/20 text-primary-container'
+          : 'bg-surface-container-high text-on-surface-variant';
+
+        return `
+          <button
+            type="button"
+            data-id="${item.id}"
+            class="command-row w-full grid grid-cols-12 gap-2 items-center px-2.5 py-2 rounded-lg border text-left transition-colors duration-100 ${rowClasses}"
+          >
+            <div class="col-span-5 flex items-center gap-2.5 min-w-0">
+              <div class="w-[26px] h-[26px] rounded-md flex items-center justify-center shrink-0 ${iconWellClasses}">
+                <span class="material-symbols-outlined text-[16px]">${item.icon}</span>
+              </div>
+              <span class="text-[13px] font-medium truncate ${!item.enabled ? 'opacity-50 line-through' : ''}">${item.name}</span>
+            </div>
+            <div class="col-span-3 text-xs text-on-surface-variant truncate">${item.type}</div>
+            <div class="col-span-2">
+              ${item.alias ? `<span class="inline-block px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/60 font-mono-keycap text-[11px] text-secondary">${item.alias}</span>` : `<span class="text-[11px] text-on-surface-variant/40">—</span>`}
+            </div>
+            <div class="col-span-2 flex items-center justify-end gap-1">
+              ${renderKeycaps(item.hotkey)}
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      document.querySelectorAll('.command-row').forEach(row => {
+        row.addEventListener('click', () => {
+          selectedId = row.dataset.id;
+          renderList();
+          renderInspector();
+        });
+      });
+    }
+
+    function renderInspector() {
+      const item = commandsData.find(c => c.id === selectedId);
+      if (!item) return;
+
+      inspectorIcon.textContent = item.icon;
+      inspectorTitle.textContent = item.name;
+      inspectorType.textContent = item.type;
+      inspectorSubtitle.textContent = item.subtitle;
+      aliasInput.value = item.alias;
+
+      if (item.hotkey.length > 0) {
+        inspectorHotkeyKeys.innerHTML = item.hotkey.map(k => `<kbd class="px-1.5 py-0.5 rounded bg-surface-container-high border border-outline-variant/80 font-mono-keycap text-[11px] text-on-surface">${k}</kbd>`).join('');
+      } else {
+        inspectorHotkeyKeys.innerHTML = `<span class="text-xs text-on-surface-variant/60">Click to record</span>`;
+      }
+
+      enabledToggle.setAttribute('aria-checked', item.enabled ? 'true' : 'false');
+      if (item.enabled) {
+        enabledToggle.classList.remove('bg-surface-container-highest');
+        enabledToggle.classList.add('bg-primary-container');
+        enabledThumb.classList.remove('translate-x-[2px]', 'bg-on-surface-variant');
+        enabledThumb.classList.add('translate-x-[17px]', 'bg-on-primary');
+      } else {
+        enabledToggle.classList.remove('bg-primary-container');
+        enabledToggle.classList.add('bg-surface-container-highest');
+        enabledThumb.classList.remove('translate-x-[17px]', 'bg-on-primary');
+        enabledThumb.classList.add('translate-x-[2px]', 'bg-on-surface-variant');
+      }
+    }
+
+    // Filter chips
+    filterChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        activeFilter = chip.dataset.filter;
+        filterChips.forEach(c => {
+          c.classList.remove('bg-primary-container', 'text-on-primary');
+          c.classList.add('bg-surface-container-high', 'text-on-surface-variant');
+        });
+        chip.classList.remove('bg-surface-container-high', 'text-on-surface-variant');
+        chip.classList.add('bg-primary-container', 'text-on-primary');
+        renderList();
+      });
+    });
+
+    // Search input
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      renderList();
+    });
+
+    // Alias Save & Clear
+    document.getElementById('alias-save-btn').addEventListener('click', () => {
+      const item = commandsData.find(c => c.id === selectedId);
+      if (item) {
+        item.alias = aliasInput.value.trim();
+        renderList();
+      }
+    });
+
+    document.getElementById('alias-clear-btn').addEventListener('click', () => {
+      const item = commandsData.find(c => c.id === selectedId);
+      if (item) {
+        item.alias = '';
+        aliasInput.value = '';
+        renderList();
+      }
+    });
+
+    // Hotkey Clear
+    document.getElementById('hotkey-clear-btn').addEventListener('click', () => {
+      const item = commandsData.find(c => c.id === selectedId);
+      if (item) {
+        item.hotkey = [];
+        renderList();
+        renderInspector();
+      }
+    });
+
+    // Enabled Toggle
+    enabledToggle.addEventListener('click', () => {
+      const item = commandsData.find(c => c.id === selectedId);
+      if (item) {
+        item.enabled = !item.enabled;
+        renderList();
+        renderInspector();
+      }
+    });
+
+    // Initial render
+    renderList();
+    renderInspector();
+  </script>
+</body></html>

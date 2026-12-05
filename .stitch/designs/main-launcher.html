@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast — Main Launcher</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary-fixed": "#6ef9e2",
+            "on-error-container": "#ffdad6",
+            "tertiary-container": "#ffcd6c",
+            "on-surface-variant": "#bbcac5",
+            "on-secondary-container": "#91c2b8",
+            "primary-container": "#5eead4",
+            "secondary-fixed": "#bbede1",
+            "outline": "#859490",
+            "surface": "#101319",
+            "on-secondary-fixed": "#00201b",
+            "secondary-fixed-dim": "#9fd0c6",
+            "outline-variant": "#3c4946",
+            "secondary": "#9fd0c6",
+            "surface-variant": "#32353b",
+            "error": "#ffb4ab",
+            "on-secondary": "#003730",
+            "tertiary": "#ffefd7",
+            "on-primary-fixed-variant": "#005047",
+            "primary-fixed-dim": "#4ddcc6",
+            "background": "#101319",
+            "on-background": "#e1e2eb",
+            "surface-container-low": "#191c22",
+            "surface-container-lowest": "#0b0e14",
+            "on-primary-container": "#00675b",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "surface-container-high": "#272a30",
+            "inverse-surface": "#e1e2eb",
+            "surface-dim": "#101319",
+            "on-error": "#690005",
+            "tertiary-fixed": "#ffdea5",
+            "on-primary": "#003730",
+            "surface-container": "#1d2026",
+            "secondary-container": "#215149",
+            "on-tertiary-container": "#775600",
+            "inverse-primary": "#006b5e",
+            "surface-bright": "#363940",
+            "error-container": "#93000a",
+            "primary": "#b5fff0",
+            "on-surface": "#e1e2eb",
+            "on-tertiary-fixed": "#261900",
+            "on-tertiary-fixed-variant": "#5d4200",
+            "surface-tint": "#4ddcc6",
+            "inverse-on-surface": "#2d3037",
+            "tertiary-fixed-dim": "#f0bf60",
+            "on-tertiary": "#412d00",
+            "surface-container-highest": "#32353b",
+            "on-primary-fixed": "#00201b"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Inter"
+            ],
+            "display": [
+              "Inter"
+            ],
+            "body": [
+              "Inter"
+            ],
+            "label": [
+              "Inter"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-mono-key {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(133, 148, 144, 0.25);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen w-full overflow-hidden flex items-center justify-center relative select-none antialiased">
+<div class="fixed inset-0 pointer-events-none overflow-hidden">
+<div class="absolute inset-0 bg-gradient-to-br from-surface-container-lowest via-surface to-surface-container-low"></div>
+<div class="absolute -top-32 -left-24 w-[520px] h-[520px] rounded-full bg-secondary-container/25 blur-3xl"></div>
+<div class="absolute -bottom-40 -right-20 w-[560px] h-[560px] rounded-full bg-primary-container/10 blur-3xl"></div>
+<div class="absolute top-1/3 left-1/2 -translate-x-1/2 w-[780px] h-[420px] rounded-full bg-surface-container-high/20 blur-3xl"></div>
+</div>
+<main class="relative z-10 w-full max-w-[750px] mx-4 rounded-xl border border-outline-variant/80 shadow-2xl bg-surface/90 backdrop-blur-xl flex flex-col overflow-visible">
+<header class="bg-surface/90 dark:bg-surface/90 backdrop-blur-xl rounded-t-xl border-b border-outline-variant dark:border-outline-variant shadow-none flex items-center justify-between w-full h-16 px-4 shrink-0">
+<div class="flex items-center gap-3 flex-1 min-w-0">
+<span class="material-symbols-outlined text-primary-container text-[20px] shrink-0" data-icon="search">search</span>
+<input aria-label="XCast Command Search" class="w-full bg-transparent border-none focus:ring-0 p-0 font-body text-[15px] font-medium text-on-surface placeholder:text-on-surface-variant/60 tracking-tight" id="launcher-search" placeholder="Search commands, apps, or calculate..." type="text" value="2450 USD to EUR"/>
+</div>
+<button class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-surface-container-high/80 hover:bg-surface-container-highest border border-outline-variant/60 text-on-surface-variant hover:text-on-surface transition-colors duration-150 shrink-0 ml-3" type="button">
+<span class="material-symbols-outlined text-primary-container text-[16px]" data-icon="auto_awesome" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+<span class="text-xs font-medium text-on-surface">Ask AI</span>
+<kbd class="font-mono-key text-[10px] font-medium px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">Tab</kbd>
+</button>
+</header>
+<div class="px-3 pt-3 pb-2 shrink-0">
+<div class="rounded-xl bg-surface-container border border-outline-variant/70 px-5 py-4 flex items-center justify-between gap-4 shadow-sm">
+<div class="flex flex-col items-start min-w-0 flex-1">
+<div class="text-xl font-semibold text-on-surface tracking-tight tabular-nums font-mono-key">2450 USD</div>
+<div class="mt-1 flex items-center gap-1.5">
+<span class="text-[11px] font-medium text-on-surface-variant bg-surface-container-high px-2 py-0.5 rounded border border-outline-variant/50">Expression</span>
+</div>
+</div>
+<div class="flex items-center justify-center shrink-0">
+<div class="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant/70 flex items-center justify-center text-primary-container shadow-inner">
+<span class="material-symbols-outlined text-[18px]" data-icon="arrow_forward">arrow_forward</span>
+</div>
+</div>
+<div class="flex flex-col items-end min-w-0 flex-1 text-right">
+<div class="text-2xl font-bold text-on-surface tracking-tight tabular-nums">€2,268.50</div>
+<div class="mt-1 flex items-center gap-1.5">
+<span class="text-[11px] font-normal text-on-surface-variant">Currency Conversion</span>
+</div>
+</div>
+</div>
+</div>
+<div class="px-2 pb-2 max-h-[290px] overflow-y-auto custom-scrollbar space-y-2.5">
+<div>
+<div class="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-on-surface-variant/80">Favorites</div>
+<div class="space-y-0.5">
+<div class="group flex items-center justify-between px-2.5 py-2 rounded-lg bg-secondary-container/45 border border-primary-container/30 cursor-pointer transition-colors duration-150" data-command-row="">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[6px] bg-primary-container/15 border border-primary-container/30 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-primary-container text-[16px]" data-icon="currency_exchange">currency_exchange</span>
+</div>
+<div class="flex items-baseline gap-2 min-w-0 truncate">
+<span class="text-[13px] font-medium text-on-surface truncate">Copy €2,268.50 to Clipboard</span>
+<span class="text-[11px] text-on-surface-variant truncate">EUR · European Euro</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-2">
+<span class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant border border-outline-variant/50">fx</span>
+<span class="material-symbols-outlined text-tertiary-container text-[14px]" data-icon="star" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="text-[11px] text-on-surface-variant w-16 text-right">Calculator</span>
+</div>
+</div>
+<div class="group flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors duration-150" data-command-row="">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[6px] bg-surface-container-high border border-outline-variant/60 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-secondary text-[16px]" data-icon="content_paste">content_paste</span>
+</div>
+<div class="flex items-baseline gap-2 min-w-0 truncate">
+<span class="text-[13px] font-medium text-on-surface truncate">Clipboard History</span>
+<span class="text-[11px] text-on-surface-variant truncate">Search recent copied items</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-2">
+<div class="flex items-center gap-1">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⇧</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">V</kbd>
+</div>
+<span class="material-symbols-outlined text-tertiary-container text-[14px]" data-icon="star" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="text-[11px] text-on-surface-variant w-16 text-right">System</span>
+</div>
+</div>
+</div>
+</div>
+<div>
+<div class="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-on-surface-variant/80">Suggestions</div>
+<div class="space-y-0.5">
+<div class="group flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors duration-150" data-command-row="">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[6px] bg-surface-container-high border border-outline-variant/60 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-primary-fixed-dim text-[16px]" data-icon="swap_horiz">swap_horiz</span>
+</div>
+<div class="flex items-baseline gap-2 min-w-0 truncate">
+<span class="text-[13px] font-medium text-on-surface truncate">Swap Currencies (EUR → USD)</span>
+<span class="text-[11px] text-on-surface-variant truncate">1 EUR = 1.0800 USD</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-2">
+<span class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant border border-outline-variant/50">swap</span>
+<span class="text-[11px] text-on-surface-variant w-16 text-right">Action</span>
+</div>
+</div>
+<div class="group flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors duration-150" data-command-row="">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[6px] bg-surface-container-high border border-outline-variant/60 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[16px]" data-icon="description">description</span>
+</div>
+<div class="flex items-baseline gap-2 min-w-0 truncate">
+<span class="text-[13px] font-medium text-on-surface truncate">Create Quick Note with Result</span>
+<span class="text-[11px] text-on-surface-variant truncate">Save €2,268.50 to XCast Notes</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-2">
+<div class="flex items-center gap-1">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">N</kbd>
+</div>
+<span class="text-[11px] text-on-surface-variant w-16 text-right">Notes</span>
+</div>
+</div>
+</div>
+</div>
+<div>
+<div class="px-2.5 py-1 text-[11px] font-semibold tracking-wider text-on-surface-variant/80">Commands</div>
+<div class="space-y-0.5">
+<div class="group flex items-center justify-between px-2.5 py-2 rounded-lg hover:bg-surface-container-high/70 border border-transparent cursor-pointer transition-colors duration-150" data-command-row="">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[6px] bg-surface-container-high border border-outline-variant/60 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[16px]" data-icon="tune">tune</span>
+</div>
+<div class="flex items-baseline gap-2 min-w-0 truncate">
+<span class="text-[13px] font-medium text-on-surface truncate">Open Currency &amp; Units Preferences</span>
+<span class="text-[11px] text-on-surface-variant truncate">Configure exchange rate refresh</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0 ml-2">
+<span class="text-[11px] text-on-surface-variant w-16 text-right">Settings</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="absolute right-3 bottom-12 w-[280px] rounded-xl bg-surface-container border border-outline-variant shadow-2xl overflow-hidden z-30" id="action-panel-popover">
+<div class="p-1.5 space-y-0.5">
+<div class="px-2 py-1 text-[10px] font-semibold tracking-wider text-on-surface-variant/75">Result Actions</div>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-secondary-container/50 border border-primary-container/30 text-on-surface text-left transition-colors duration-150" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-primary-container text-[15px]" data-icon="content_copy">content_copy</span>
+<span class="text-xs font-medium truncate">Copy Result</span>
+</span>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">↵</kbd>
+</button>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-container-high text-on-surface text-left transition-colors duration-150" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[15px]" data-icon="content_paste_go">content_paste_go</span>
+<span class="text-xs font-medium truncate">Paste to Active App</span>
+</span>
+<span class="flex items-center gap-1">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">↵</kbd>
+</span>
+</button>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-container-high text-on-surface text-left transition-colors duration-150" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[15px]" data-icon="keep">keep</span>
+<span class="text-xs font-medium truncate">Pin to Favorites</span>
+</span>
+<span class="flex items-center gap-1">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">P</kbd>
+</span>
+</button>
+<div class="my-1 border-t border-outline-variant/60"></div>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-surface-container-high text-on-surface text-left transition-colors duration-150" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-on-surface-variant text-[15px]" data-icon="settings">settings</span>
+<span class="text-xs font-medium truncate">Configure Command</span>
+</span>
+<span class="flex items-center gap-1">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">,</kbd>
+</span>
+</button>
+<button class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-error-container/30 text-error text-left transition-colors duration-150" type="button">
+<span class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-error text-[15px]" data-icon="delete">delete</span>
+<span class="text-xs font-medium truncate">Delete</span>
+</span>
+<span class="flex items-center gap-1">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-error/90 border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-error/90 border border-outline-variant/60">⌫</kbd>
+</span>
+</button>
+</div>
+<div class="px-2.5 py-2 bg-surface-container-low border-t border-outline-variant/70 flex items-center gap-2">
+<span class="material-symbols-outlined text-on-surface-variant text-[14px]" data-icon="filter_list">filter_list</span>
+<input class="w-full bg-transparent border-none focus:ring-0 p-0 text-xs text-on-surface placeholder:text-on-surface-variant/60" placeholder="Search for actions..." type="text"/>
+</div>
+</div>
+<footer class="bg-surface/90 dark:bg-surface/90 backdrop-blur-xl rounded-b-xl border-t border-outline-variant dark:border-outline-variant shadow-none flex items-center justify-between w-full h-11 px-4 shrink-0">
+<button class="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-surface-container-high dark:hover:bg-surface-container-high text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" type="button">
+<div class="w-4 h-4 rounded bg-secondary-container border border-primary-container/40 flex items-center justify-center">
+<span class="material-symbols-outlined text-primary-container text-[11px]" data-icon="bolt" style="font-variation-settings: 'FILL' 1;">bolt</span>
+</div>
+<span class="text-xs font-medium text-on-surface-variant">XCast</span>
+<span class="flex items-center gap-0.5 ml-0.5">
+<kbd class="font-mono-key text-[10px] px-1 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">,</kbd>
+</span>
+</button>
+<div class="flex items-center gap-3">
+<button class="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-container-high dark:hover:bg-surface-container-high text-on-surface hover:text-on-surface transition-colors duration-150" type="button">
+<span class="text-xs font-medium text-on-surface">Copy Result</span>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">↵</kbd>
+</button>
+<div class="h-4 w-px bg-outline-variant/70"></div>
+<button class="flex items-center gap-1.5 px-2 py-1 rounded hover:bg-surface-container-high dark:hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors duration-150" id="toggle-actions-btn" type="button">
+<span class="text-xs font-medium text-primary-container">Actions</span>
+<span class="flex items-center gap-0.5">
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">⌘</kbd>
+<kbd class="font-mono-key text-[10px] px-1.5 py-0.5 rounded bg-surface-container-lowest text-on-surface-variant border border-outline-variant/60">K</kbd>
+</span>
+</button>
+</div>
+</footer>
+</main>
+<script>
+    (function () {
+      const toggleBtn = document.getElementById('toggle-actions-btn');
+      const popover = document.getElementById('action-panel-popover');
+      const rows = document.querySelectorAll('[data-command-row]');
+
+      if (toggleBtn && popover) {
+        toggleBtn.addEventListener('click', () => {
+          popover.classList.toggle('hidden');
+        });
+      }
+
+      document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          if (popover) popover.classList.toggle('hidden');
+        }
+      });
+
+      rows.forEach((row) => {
+        row.addEventListener('click', () => {
+          rows.forEach((r) => {
+            r.classList.remove('bg-secondary-container/45', 'border-primary-container/30');
+            r.classList.add('hover:bg-surface-container-high/70', 'border-transparent');
+          });
+          row.classList.add('bg-secondary-container/45', 'border-primary-container/30');
+          row.classList.remove('hover:bg-surface-container-high/70', 'border-transparent');
+        });
+      });
+    })();
+  </script>
+</body></html>

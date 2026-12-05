@@ -1,0 +1,43 @@
+{
+  "projectId": "1363512807153018028",
+  "title": "XCast",
+  "screens": [
+    {
+      "screenId": "b11335a036a448e78f7b04d2207a55f0",
+      "title": "XCast Main Launcher",
+      "deviceType": "DESKTOP",
+      "slug": "main-launcher"
+    },
+    {
+      "screenId": "05a42e23b9f24b39aae8abb0b073c37f",
+      "title": "XCast Settings - General",
+      "deviceType": "DESKTOP",
+      "slug": "settings-general"
+    },
+    {
+      "screenId": "183f59bb7ef746298acd07bdf076d0e1",
+      "title": "XCast Settings - Extensions",
+      "deviceType": "DESKTOP",
+      "slug": "settings-extensions"
+    },
+    {
+      "screenId": "8e79c38fdd7b4d968f8d3fd3b740b09a",
+      "title": "XCast Clipboard History",
+      "deviceType": "DESKTOP",
+      "slug": "clipboard-history"
+    },
+    {
+      "screenId": "d953194bdd7746d193a8c565f55673e8",
+      "title": "XCast Floating AI Chat",
+      "deviceType": "DESKTOP",
+      "slug": "floating-ai-chat"
+    }
+  ],
+  "designSystem": {
+    "assetId": "14625119894478680096",
+    "displayName": "XCast Obsidian Mint",
+    "primaryColor": "#5EEAD4",
+    "backgroundColor": "#12151B",
+    "fontFamily": "INTER"
+  }
+}
