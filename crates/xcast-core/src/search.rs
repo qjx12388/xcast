@@ -223,6 +223,15 @@ pub fn calculator_entry(query: &str) -> Option<Entry> {
     let explicit = query.starts_with('=');
     let expression = query.strip_prefix('=').unwrap_or(query).trim();
     let original = expression;
+    if let Some(result) = crate::calculator_colors::calculate(original) {
+        return Some(Entry {
+            id: format!("calculator:{original}"),
+            kind: EntryKind::Calculator,
+            title: result.clone(),
+            subtitle: format!("Copy result · {original}"),
+            target: result,
+        });
+    }
     let normalized = crate::calculator_grammar::normalize_commas(expression)?;
     let expression = normalized.as_str();
     if let Some(result) = crate::calculator_dates::calculate(expression) {

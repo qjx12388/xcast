@@ -240,6 +240,39 @@ fn eval_calendar_property(lower: &str, today: NaiveDate) -> Option<String> {
         });
     }
 
+    if lower == "day of year"
+        || lower == "day of the year"
+        || lower == "current day of year"
+        || lower == "current day of the year"
+    {
+        return Some(format!("Day {} ({})", today.ordinal(), format_date(today)));
+    }
+    if let Some(rest) = lower
+        .strip_prefix("day of year ")
+        .or_else(|| lower.strip_prefix("day of the year "))
+    {
+        let target = rest.trim().strip_prefix("of ").unwrap_or(rest).trim();
+        let target = target.strip_prefix("for ").unwrap_or(target).trim();
+        let target = target.trim_end_matches('?').trim();
+        let date = parse_date_expr(target, today)?;
+        return Some(format!("Day {} ({})", date.ordinal(), format_date(date)));
+    }
+
+    if lower == "quarter" || lower == "current quarter" {
+        return Some(format!("Q{} {}", (today.month0() / 3) + 1, today.year()));
+    }
+    if let Some(rest) = lower.strip_prefix("quarter ") {
+        let target = rest.trim().strip_prefix("of ").unwrap_or(rest).trim();
+        let target = target.strip_prefix("for ").unwrap_or(target).trim();
+        let target = target.trim_end_matches('?').trim();
+        let date = parse_date_expr(target, today)?;
+        return Some(format!("Q{} {}", (date.month0() / 3) + 1, date.year()));
+    }
+
+    if let Some(date) = parse_date_anchor(lower, today) {
+        return Some(format_date(date));
+    }
+
     None
 }
 
@@ -624,6 +657,9 @@ fn parse_date_expr(raw: &str, today: NaiveDate) -> Option<NaiveDate> {
         }
         _ => {}
     }
+    if let Some(d) = parse_date_anchor(s, today) {
+        return Some(d);
+    }
     if let Some(d) = parse_iso_date(s) {
         return Some(d);
     }
@@ -651,6 +687,63 @@ fn parse_date_expr(raw: &str, today: NaiveDate) -> Option<NaiveDate> {
         }
     }
     None
+}
+
+fn parse_date_anchor(raw: &str, today: NaiveDate) -> Option<NaiveDate> {
+    let (lhs, rhs) = raw.trim().split_once(" of ")?;
+    let is_end = match lhs.trim() {
+        "start" | "beginning" | "first day" => false,
+        "end" | "last day" => true,
+        _ => return None,
+    };
+    let scope = rhs.trim().strip_prefix("the ").unwrap_or(rhs.trim()).trim();
+    let (offset, unit) = if let Some(u) = scope.strip_prefix("next ") {
+        (1, u.trim())
+    } else if let Some(u) = scope
+        .strip_prefix("last ")
+        .or_else(|| scope.strip_prefix("previous "))
+    {
+        (-1, u.trim())
+    } else if let Some(u) = scope
+        .strip_prefix("this ")
+        .or_else(|| scope.strip_prefix("current "))
+    {
+        (0, u.trim())
+    } else {
+        (0, scope)
+    };
+
+    match unit {
+        "month" => {
+            let month_idx = today.year() * 12 + (today.month0() as i32) + offset;
+            let year = month_idx.div_euclid(12);
+            let month = (month_idx.rem_euclid(12) + 1) as u32;
+            let day = if is_end { days_in_month(year, month)? } else { 1 };
+            NaiveDate::from_ymd_opt(year, month, day)
+        }
+        "quarter" => {
+            let q_idx = today.year() * 4 + ((today.month0() / 3) as i32) + offset;
+            let year = q_idx.div_euclid(4);
+            let q = q_idx.rem_euclid(4) as u32;
+            let start_month = q * 3 + 1;
+            let (month, day) = if is_end {
+                let end_month = start_month + 2;
+                (end_month, days_in_month(year, end_month)?)
+            } else {
+                (start_month, 1)
+            };
+            NaiveDate::from_ymd_opt(year, month, day)
+        }
+        "year" => {
+            let year = today.year() + offset;
+            if is_end {
+                NaiveDate::from_ymd_opt(year, 12, 31)
+            } else {
+                NaiveDate::from_ymd_opt(year, 1, 1)
+            }
+        }
+        _ => None,
+    }
 }
 
 fn parse_time_token(token: &str, require_separator: bool) -> Option<NaiveTime> {
@@ -1011,5 +1104,67 @@ mod tests {
         );
         assert!(calculate_at("5 days to hours", now, tz).is_none());
         assert!(calculate_at("2 hours + 30 minutes", now, tz).is_none());
+    }
+
+    #[test]
+    fn extended_date_anchors_day_of_year_and_quarter() {
+        let now = sample_now(); // Wed, Dec 2, 2026
+        let tz = Tz::America__Los_Angeles;
+        assert_eq!(
+            calculate_at("start of month", now, tz).as_deref(),
+            Some("Tue, Dec 1, 2026")
+        );
+        assert_eq!(
+            calculate_at("end of month", now, tz).as_deref(),
+            Some("Thu, Dec 31, 2026")
+        );
+        assert_eq!(
+            calculate_at("start of next month", now, tz).as_deref(),
+            Some("Fri, Jan 1, 2027")
+        );
+        assert_eq!(
+            calculate_at("end of next month", now, tz).as_deref(),
+            Some("Sun, Jan 31, 2027")
+        );
+        assert_eq!(
+            calculate_at("start of quarter", now, tz).as_deref(),
+            Some("Thu, Oct 1, 2026")
+        );
+        assert_eq!(
+            calculate_at("end of quarter", now, tz).as_deref(),
+            Some("Thu, Dec 31, 2026")
+        );
+        assert_eq!(
+            calculate_at("start of year", now, tz).as_deref(),
+            Some("Thu, Jan 1, 2026")
+        );
+        assert_eq!(
+            calculate_at("end of year", now, tz).as_deref(),
+            Some("Thu, Dec 31, 2026")
+        );
+        assert_eq!(
+            calculate_at("days until end of month", now, tz).as_deref(),
+            Some("29 days")
+        );
+        assert_eq!(
+            calculate_at("days until start of next month", now, tz).as_deref(),
+            Some("30 days")
+        );
+        assert_eq!(
+            calculate_at("day of year", now, tz).as_deref(),
+            Some("Day 336 (Wed, Dec 2, 2026)")
+        );
+        assert_eq!(
+            calculate_at("day of year 2028-12-31", now, tz).as_deref(),
+            Some("Day 366 (Sun, Dec 31, 2028)")
+        );
+        assert_eq!(
+            calculate_at("quarter", now, tz).as_deref(),
+            Some("Q4 2026")
+        );
+        assert_eq!(
+            calculate_at("quarter of 2026-04-15", now, tz).as_deref(),
+            Some("Q2 2026")
+        );
     }
 }

@@ -1,6 +1,7 @@
 mod date_offsets;
 mod date_formats;
 mod quarter_names;
+mod calculator_colors;
 pub use date_formats::SnippetClock;
 pub mod emoji_symbols;
 use anyhow::{bail, Context, Result};
