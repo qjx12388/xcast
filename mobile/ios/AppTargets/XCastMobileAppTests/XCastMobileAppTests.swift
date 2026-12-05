@@ -281,4 +281,46 @@ final class XCastMobileAppTests: XCTestCase {
         reloadedVM.deleteAIConversation(id: created.id)
         XCTAssertTrue(reloadedVM.aiConversations.isEmpty)
     }
+
+    func testInlineCalculatorNotesChecklistAndAICommandPresetsInHomeViewModel() throws {
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let viewModel = XCastMobileHomeViewModel(store: store)
+        viewModel.query = "100 + 25%"
+        viewModel.reload()
+        XCTAssertEqual(viewModel.calculatorResult?.result, "125")
+        XCTAssertEqual(viewModel.calculatorResult?.category, "Math")
+
+        viewModel.query = "Standup"
+        viewModel.reload()
+        XCTAssertNil(viewModel.calculatorResult)
+
+        viewModel.query = ""
+        let createdNote = try XCTUnwrap(viewModel.createNote(
+            title: "Release Check",
+            body: "- [ ] Step 1\n- [ ] Step 2"
+        ))
+        viewModel.toggleNoteChecklist(noteID: createdNote.id, lineIndex: 0)
+        let afterToggle = try XCTUnwrap(viewModel.entries.first(where: { $0.id == createdNote.id }))
+        XCTAssertEqual(afterToggle.target, "- [x] Step 1\n- [ ] Step 2")
+
+        let afterSave = try XCTUnwrap(viewModel.updateNoteBody(id: createdNote.id, body: "- [x] Step 1\n- [x] Step 2"))
+        XCTAssertEqual(XCastMobileMarkdown.stats(for: afterSave.target).checklistDone, 2)
+
+        XCTAssertGreaterThanOrEqual(viewModel.availableAICommands.count, 6)
+        let custom = try XCTUnwrap(viewModel.saveAICommand(title: "Custom", prompt: "Polish:\n{selection}"))
+        XCTAssertTrue(viewModel.availableAICommands.contains(where: { $0.id == custom.id }))
+        viewModel.deleteAICommand(id: custom.id)
+        XCTAssertFalse(viewModel.aiCommands.contains(where: { $0.id == custom.id }))
+
+        let aiURL = try XCTUnwrap(URL(string: "xcast://handoff?action=ai_rewrite&text=Check%20this"))
+        XCTAssertTrue(viewModel.handleHandoffURL(aiURL))
+        XCTAssertEqual(viewModel.pendingAIPrompt, "Check this")
+
+        let homeHost = UIHostingController(rootView: XCastMobileHomeView(viewModel: viewModel))
+        XCTAssertNotNil(homeHost.view)
+        let shareHost = UIHostingController(rootView: XCastShareExtensionView(items: [], store: store, onComplete: {}))
+        XCTAssertNotNil(shareHost.view)
+    }
 }

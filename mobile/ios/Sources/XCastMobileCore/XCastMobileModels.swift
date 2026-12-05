@@ -177,6 +177,59 @@ public struct MobileAICommandSummary: Sendable, Codable, Equatable, Identifiable
         self.model = model
         self.updatedAtUnix = updatedAtUnix
     }
+
+    public static let builtInPresets: [MobileAICommandSummary] = [
+        MobileAICommandSummary(
+            id: "builtin:summarize",
+            title: "Summarize",
+            prompt: "Summarize the following concisely:\n\n{selection}",
+            updatedAtUnix: 0
+        ),
+        MobileAICommandSummary(
+            id: "builtin:fix-grammar",
+            title: "Fix Spelling & Grammar",
+            prompt: "Fix spelling and grammar while preserving meaning and tone:\n\n{selection}",
+            updatedAtUnix: 0
+        ),
+        MobileAICommandSummary(
+            id: "builtin:improve-writing",
+            title: "Improve Writing",
+            prompt: "Rewrite the following for clarity and conciseness:\n\n{selection}",
+            updatedAtUnix: 0
+        ),
+        MobileAICommandSummary(
+            id: "builtin:explain-simply",
+            title: "Explain Simply",
+            prompt: "Explain this clearly in plain language:\n\n{selection}",
+            updatedAtUnix: 0
+        ),
+        MobileAICommandSummary(
+            id: "builtin:draft-reply",
+            title: "Draft Reply",
+            prompt: "Draft a clear, thoughtful reply to:\n\n{selection}",
+            updatedAtUnix: 0
+        ),
+        MobileAICommandSummary(
+            id: "builtin:extract-actions",
+            title: "Extract Action Items",
+            prompt: "Extract concrete action items and key takeaways from:\n\n{selection}",
+            updatedAtUnix: 0
+        ),
+    ]
+
+    public func renderPrompt(input: String) -> String {
+        let cleanInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if prompt.contains("{selection}") || prompt.contains("{input}") {
+            return prompt
+                .replacingOccurrences(of: "{selection}", with: cleanInput)
+                .replacingOccurrences(of: "{input}", with: cleanInput)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard !cleanInput.isEmpty else {
+            return prompt
+        }
+        return "\(prompt.trimmingCharacters(in: .whitespacesAndNewlines))\n\n\(cleanInput)"
+    }
 }
 
 public struct MobileSessionInfo: Sendable, Codable, Equatable, Identifiable {
@@ -784,6 +837,31 @@ public final class XCastMobileStore: @unchecked Sendable {
         try upsertEntry(entry)
         _ = try refreshWidgetSnapshot(maxItems: 8)
         return entry
+    }
+
+    @discardableResult
+    public func ingestShareToAICommand(
+        text: String,
+        command: MobileAICommandSummary
+    ) throws -> MobileAIConversation {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              !trimmed.contains("\0"),
+              trimmed.utf8.count <= 32_768 else {
+            throw XCastMobileValidationError.invalidAIMessage(
+                "Shared text is empty or exceeds the 32 KiB AI limit."
+            )
+        }
+        let rendered = command.renderPrompt(input: trimmed)
+        let model = command.model?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedModel = (model?.isEmpty == false) ? model! : "gpt-4o-mini"
+        let created = try createAIConversation(title: command.title, model: resolvedModel)
+        return try appendAIMessage(
+            conversationID: created.id,
+            role: .user,
+            content: rendered,
+            model: resolvedModel
+        )
     }
 
     public func refreshWidgetSnapshot(maxItems: Int = 8) throws -> MobileWidgetSnapshot {

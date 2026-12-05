@@ -204,6 +204,26 @@ public struct XCastQuickSearchControl: ControlWidget {
 
 public enum XCastShareExtensionProcessor {
     @MainActor
+    public static func extractFirstPayload(from items: [NSExtensionItem]) async -> SharePayload? {
+        for item in items {
+            let attachments = item.attachments ?? []
+            for provider in attachments {
+                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
+                   let url = try? await loadItemURL(provider: provider) {
+                    let title = item.attributedTitle?.string ?? item.attributedContentText?.string ?? ""
+                    return .url(title: title, url: url)
+                }
+                if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
+                   let text = try? await loadItemText(provider: provider) {
+                    let title = item.attributedTitle?.string ?? ""
+                    return .text(title: title, body: text)
+                }
+            }
+        }
+        return nil
+    }
+
+    @MainActor
     public static func ingestExtensionItems(_ items: [NSExtensionItem], store: XCastMobileStore) async -> Int {
         var savedCount = 0
         for item in items {
@@ -252,6 +272,160 @@ public enum XCastShareExtensionProcessor {
                     continuation.resume(returning: result as? String)
                 }
             }
+        }
+    }
+}
+
+public enum ShareActionMode: String, Sendable, CaseIterable, Identifiable {
+    case quicklink = "Save as Quicklink"
+    case note = "Save as Note"
+    case aiCommand = "Prepare AI Command"
+
+    public var id: String { rawValue }
+}
+
+@MainActor
+public struct XCastShareExtensionView: View {
+    private let items: [NSExtensionItem]
+    private let store: XCastMobileStore
+    private let onComplete: () -> Void
+
+    @State private var loaded = false
+    @State private var sharedURL: URL?
+    @State private var draftTitle = ""
+    @State private var draftBody = ""
+    @State private var mode: ShareActionMode = .note
+    @State private var presets: [MobileAICommandSummary] = MobileAICommandSummary.builtInPresets
+    @State private var selectedPresetID: String = MobileAICommandSummary.builtInPresets.first?.id ?? ""
+    @State private var errorMessage: String?
+
+    public init(
+        items: [NSExtensionItem],
+        store: XCastMobileStore,
+        onComplete: @escaping () -> Void
+    ) {
+        self.items = items
+        self.store = store
+        self.onComplete = onComplete
+    }
+
+    private var availableModes: [ShareActionMode] {
+        sharedURL != nil ? [.quicklink, .note, .aiCommand] : [.note, .aiCommand]
+    }
+
+    public var body: some View {
+        NavigationStack {
+            Form {
+                if !loaded {
+                    ProgressView("Loading shared content…")
+                } else {
+                    Section("Action") {
+                        Picker("Action", selection: $mode) {
+                            ForEach(availableModes) { item in
+                                Text(item.rawValue).tag(item)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .accessibilityIdentifier("xcast.shareModePicker")
+                    }
+
+                    if mode == .aiCommand {
+                        Section("AI Command Preset") {
+                            Picker("Preset", selection: $selectedPresetID) {
+                                ForEach(presets) { preset in
+                                    Text(preset.title).tag(preset.id)
+                                }
+                            }
+                            .accessibilityIdentifier("xcast.sharePresetPicker")
+                        }
+                    }
+
+                    Section("Content") {
+                        if mode != .aiCommand {
+                            TextField("Title", text: $draftTitle)
+                                .accessibilityIdentifier("xcast.shareTitleField")
+                        }
+                        TextField("Content", text: $draftBody, axis: .vertical)
+                            .lineLimit(3...10)
+                            .accessibilityIdentifier("xcast.shareBodyField")
+                    }
+
+                    if let errorMessage {
+                        Section {
+                            Text(errorMessage)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Save to XCast")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onComplete() }
+                        .accessibilityIdentifier("xcast.shareCancelButton")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { saveAndComplete() }
+                        .disabled(!loaded)
+                        .accessibilityIdentifier("xcast.shareSaveButton")
+                }
+            }
+            .task {
+                await loadInitialContent()
+            }
+        }
+    }
+
+    private func loadInitialContent() async {
+        let stateCommands = (try? store.loadState().aiCommands) ?? []
+        var seen = Set<String>()
+        presets = (stateCommands + MobileAICommandSummary.builtInPresets).filter {
+            seen.insert($0.id).inserted
+        }
+        if let first = presets.first {
+            selectedPresetID = first.id
+        }
+
+        if let payload = await XCastShareExtensionProcessor.extractFirstPayload(from: items) {
+            switch payload {
+            case let .url(title, url):
+                sharedURL = url
+                draftTitle = title.isEmpty ? (url.host ?? url.absoluteString) : title
+                draftBody = url.absoluteString
+                mode = .quicklink
+            case let .text(title, body), let .markdownNote(title, body):
+                sharedURL = nil
+                draftTitle = title
+                draftBody = body
+                mode = .note
+            }
+        }
+        loaded = true
+    }
+
+    private func saveAndComplete() {
+        do {
+            switch mode {
+            case .quicklink:
+                guard let url = URL(string: draftBody.trimmingCharacters(in: .whitespacesAndNewlines)) ?? sharedURL else {
+                    errorMessage = "Enter a valid HTTP or HTTPS URL."
+                    return
+                }
+                _ = try store.ingestSharePayload(.url(title: draftTitle, url: url))
+            case .note:
+                _ = try store.ingestSharePayload(.markdownNote(title: draftTitle, markdown: draftBody))
+            case .aiCommand:
+                guard let preset = presets.first(where: { $0.id == selectedPresetID })
+                    ?? MobileAICommandSummary.builtInPresets.first else {
+                    errorMessage = "Select an AI command preset."
+                    return
+                }
+                _ = try store.ingestShareToAICommand(text: draftBody, command: preset)
+            }
+            onComplete()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 }

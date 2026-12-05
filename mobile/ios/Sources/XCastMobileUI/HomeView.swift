@@ -20,8 +20,20 @@ public final class XCastMobileHomeViewModel: ObservableObject {
     @Published public var aiCommands: [MobileAICommandSummary] = []
     @Published public var discoveredMCPTools: [MobileMCPTool] = []
     @Published public var aiToolsStatus: String = "Account-free BYOK AI & HTTPS Remote MCP"
+    @Published public var pendingAIPrompt: String = ""
     @Published public var selectedEntryID: String?
     @Published public var statusMessage: String = "Local data works without an account"
+
+    public var availableAICommands: [MobileAICommandSummary] {
+        var seen = Set<String>()
+        var combined: [MobileAICommandSummary] = []
+        for cmd in aiCommands + MobileAICommandSummary.builtInPresets {
+            if seen.insert(cmd.id).inserted {
+                combined.append(cmd)
+            }
+        }
+        return combined
+    }
 
     public let capabilities = MobileCapabilityReport()
     public let syncClient: XCastSyncClient
@@ -204,12 +216,57 @@ public final class XCastMobileHomeViewModel: ObservableObject {
             return false
         }
         activeHandoffStatus = "Handoff: \(request.action.rawValue)"
+        if request.action == .aiRewrite,
+           !request.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            pendingAIPrompt = request.text
+        }
         if !query.isEmpty && request.text.isEmpty {
             preserveHandoffOnEmptyQuery = true
         }
         query = request.text
         reload()
         return true
+    }
+
+    @discardableResult
+    public func saveAICommand(
+        title: String,
+        prompt: String,
+        model: String? = nil
+    ) -> MobileAICommandSummary? {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty, cleanTitle.count <= 120,
+              !cleanPrompt.isEmpty, cleanPrompt.utf8.count <= 16_384 else {
+            aiToolsStatus = "AI command title and prompt are required."
+            return nil
+        }
+        let cleanModel = model?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cmd = MobileAICommandSummary(
+            id: "cmd:local:\(UUID().uuidString.lowercased())",
+            title: cleanTitle,
+            prompt: cleanPrompt,
+            model: cleanModel?.isEmpty == false ? cleanModel : nil
+        )
+        do {
+            try store.upsertAICommand(cmd)
+            aiToolsStatus = "Saved AI command '\(cmd.title)'."
+            reload()
+            return cmd
+        } catch {
+            aiToolsStatus = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func deleteAICommand(id: String) {
+        do {
+            try store.deleteAICommand(id: id)
+            aiToolsStatus = "Deleted AI command."
+            reload()
+        } catch {
+            aiToolsStatus = error.localizedDescription
+        }
     }
 
     func handleQueryChanged(to newValue: String) {
@@ -389,10 +446,16 @@ public struct XCastMobileHomeView: View {
                         }
                     }
                     ForEach(viewModel.aiCommands) { cmd in
-                        VStack(alignment: .leading) {
-                            Text("Command: \(cmd.title)").font(.subheadline)
-                            Text(cmd.prompt).font(.caption).foregroundStyle(.secondary)
+                        Button {
+                            viewModel.pendingAIPrompt = cmd.prompt
+                            showingAITools = true
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text("Command: \(cmd.title)").font(.subheadline)
+                                Text(cmd.prompt).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
+                        .buttonStyle(.plain)
                     }
                     ForEach(viewModel.aiAgents) { agent in
                         Text("Agent: \(agent.name)").font(.subheadline)
@@ -764,6 +827,30 @@ public struct MobileAIToolsView: View {
                     }
                 }
 
+                Section("AI Command Presets") {
+                    ForEach(viewModel.availableAICommands) { cmd in
+                        Button {
+                            prompt = cmd.renderPrompt(input: prompt)
+                            if let cmdModel = cmd.model, !cmdModel.isEmpty {
+                                model = cmdModel
+                            }
+                            viewModel.aiToolsStatus = "Loaded preset '\(cmd.title)'."
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(cmd.title)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                Text(cmd.prompt)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .accessibilityIdentifier("xcast.aiPreset.\(cmd.id)")
+                    }
+                }
+                .accessibilityIdentifier("xcast.aiCommandsSection")
+
                 Section("BYOK AI Chat (Account-Free)") {
                     TextField("https://api.openai.com", text: $endpointURL)
                         .autocorrectionDisabled()
@@ -837,6 +924,12 @@ public struct MobileAIToolsView: View {
                 }
             }
             .navigationTitle("AI & Remote MCP")
+            .onAppear {
+                if prompt.isEmpty && !viewModel.pendingAIPrompt.isEmpty {
+                    prompt = viewModel.pendingAIPrompt
+                    viewModel.pendingAIPrompt = ""
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }

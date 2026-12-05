@@ -1389,6 +1389,34 @@ final class XCastMobileCoreTests: XCTestCase {
         XCTAssertEqual(syncedNote.target, "# Prep\n- [x] Pack charger\n  * [x] Charge iPad")
     }
 
+    func testAICommandPresetsRenderAndShareExtensionAICommandIngestion() throws {
+        let (dir, store) = try makeTempStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let presets = MobileAICommandSummary.builtInPresets
+        XCTAssertTrue(presets.contains(where: { $0.id == "builtin:summarize" }))
+        let summarize = presets.first(where: { $0.id == "builtin:summarize" })!
+        XCTAssertEqual(
+            summarize.renderPrompt(input: "Release notes ready."),
+            "Summarize the following concisely:\n\nRelease notes ready."
+        )
+
+        let noPlaceholder = MobileAICommandSummary(id: "custom:1", title: "Review", prompt: "Review carefully")
+        XCTAssertEqual(noPlaceholder.renderPrompt(input: "fn main() {}"), "Review carefully\n\nfn main() {}")
+
+        let secret = "sk-ant-api03-secret-token-1234567890"
+        let conv = try store.ingestShareToAICommand(
+            text: "Summarize with token \(secret)",
+            command: summarize
+        )
+        XCTAssertEqual(conv.title, "Summarize")
+        XCTAssertEqual(conv.messages.count, 1)
+        XCTAssertFalse(conv.messages[0].content.contains(secret))
+        XCTAssertTrue(conv.messages[0].content.contains("[REDACTED]"))
+
+        XCTAssertThrowsError(try store.ingestShareToAICommand(text: "   ", command: summarize))
+    }
+
     private func computeTestTOTP(base32Secret: String, unixSeconds: UInt64 = UInt64(Date().timeIntervalSince1970)) throws -> String {
         var bytes: [UInt8] = []
         var buffer: UInt32 = 0
