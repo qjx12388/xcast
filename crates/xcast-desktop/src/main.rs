@@ -1167,6 +1167,17 @@ impl PopToRootPolicy {
     }
 }
 
+fn should_pop_to_root_on_activate(
+    policy: PopToRootPolicy,
+    inactive_since: Option<std::time::Instant>,
+    needs_pop: bool,
+    blocked: bool,
+) -> bool {
+    !blocked
+        && needs_pop
+        && inactive_since.is_some_and(|since| policy.should_pop(since.elapsed()))
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct WindowSettings {
     pop_to_root_policy: PopToRootPolicy,
@@ -3855,6 +3866,37 @@ mod action_tests {
         assert!(!PopToRootPolicy::After5Minutes.should_pop(std::time::Duration::from_secs(299)));
         assert!(PopToRootPolicy::After5Minutes.should_pop(std::time::Duration::from_secs(300)));
         assert!(!PopToRootPolicy::Never.should_pop(std::time::Duration::from_secs(86_400)));
+    }
+
+    #[test]
+    fn programmatic_navigation_skips_activation_pop_to_root() {
+        use super::{should_pop_to_root_on_activate, PopToRootPolicy};
+        let now = std::time::Instant::now();
+        assert!(should_pop_to_root_on_activate(
+            PopToRootPolicy::Immediate,
+            Some(now),
+            true,
+            false
+        ));
+        // Programmatic navigation clears inactive_since so window activation keeps the opened view.
+        assert!(!should_pop_to_root_on_activate(
+            PopToRootPolicy::Immediate,
+            None,
+            true,
+            false
+        ));
+        assert!(!should_pop_to_root_on_activate(
+            PopToRootPolicy::Immediate,
+            Some(now),
+            false,
+            false
+        ));
+        assert!(!should_pop_to_root_on_activate(
+            PopToRootPolicy::Immediate,
+            Some(now),
+            true,
+            true
+        ));
     }
 
     #[test]
@@ -9260,6 +9302,7 @@ impl Launcher {
     }
 
     pub(crate) fn open_from_settings(&mut self, id: &str, cx: &mut Context<Self>) -> Result<()> {
+        self.inactive_since = None;
         self.settings_parent = None;
         self.command_settings_parent = None;
         match id {
@@ -9738,17 +9781,14 @@ impl Launcher {
                 self.inactive_since = Some(std::time::Instant::now());
             }
         } else if !self.window_was_active && active {
-            if let Some(since) = self.inactive_since.take() {
-                let needs_pop = !matches!(self.mode, Mode::Search) || !self.query.is_empty();
-                if self.pop_to_root_policy.should_pop(since.elapsed())
-                    && needs_pop
-                    && self.expansion_request.is_none()
-                    && !self.file_preview.is_active()
-                    && !matches!(self.mode, Mode::Arguments { .. })
-                {
-                    self.reset_to_root_search(cx);
-                    cx.notify();
-                }
+            let since = self.inactive_since.take();
+            let needs_pop = !matches!(self.mode, Mode::Search) || !self.query.is_empty();
+            let blocked = self.expansion_request.is_some()
+                || self.file_preview.is_active()
+                || matches!(self.mode, Mode::Arguments { .. });
+            if should_pop_to_root_on_activate(self.pop_to_root_policy, since, needs_pop, blocked) {
+                self.reset_to_root_search(cx);
+                cx.notify();
             }
         }
         self.window_was_active = active;
@@ -25859,10 +25899,16 @@ fn main() -> Result<()> {
                         // root entity directly instead of borrowing the window again.
                         let activate = window.root::<Launcher>().flatten().map(|view| view.update(cx, |launcher, cx| {
                             let activate = match request {
-                                Some(request) => match launcher.launch_deeplink(request, cx) {
-                                    Ok(activate) => activate,
-                                    Err(error) => { launcher.status = Some(crate::i18n::text(&format!("Deeplink failed: {error}"))); true }
-                                },
+                                Some(request) => {
+                                    let activate = match launcher.launch_deeplink(request, cx) {
+                                        Ok(activate) => activate,
+                                        Err(error) => { launcher.status = Some(crate::i18n::text(&format!("Deeplink failed: {error}"))); true }
+                                    };
+                                    if activate {
+                                        launcher.inactive_since = None;
+                                    }
+                                    activate
+                                }
                                 None => true,
                             };
                             cx.notify();
@@ -25886,10 +25932,12 @@ fn main() -> Result<()> {
                                                 false
                                             }
                                             "quick-ai" => {
+                                                launcher.inactive_since = None;
                                                 launcher.open_quick_ai_with_query("", cx);
                                                 true
                                             }
                                             "commands" => {
+                                                launcher.inactive_since = None;
                                                 launcher.open_ai_library_view("", cx);
                                                 true
                                             }
@@ -25985,6 +26033,7 @@ fn main() -> Result<()> {
                                             Err(error) => launcher.status = Some(crate::i18n::text(&format!("Command failed: {error}"))),
                                         }
                                     } else { launcher.status = Some(crate::i18n::text("This command is no longer installed. Remove its shortcut in Command Settings.")); }
+                                    launcher.inactive_since = None;
                                 }
                                 let input = if launcher.action_panel_open { &launcher.action_input } else { &launcher.input };
                                 cx.notify();
