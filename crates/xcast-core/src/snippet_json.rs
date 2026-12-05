@@ -38,7 +38,7 @@ pub struct ImportResult {
     pub inactive_keywords: usize,
 }
 
-fn validate(items: &[SnippetJson]) -> Result<()> {
+pub(crate) fn validate(items: &[SnippetJson]) -> Result<()> {
     if items.len() > MAX_ITEMS {
         bail!("at most 1000 snippets are supported");
     }
@@ -56,7 +56,7 @@ fn validate(items: &[SnippetJson]) -> Result<()> {
     Ok(())
 }
 
-fn normalize(items: &mut [SnippetJson]) {
+pub(crate) fn normalize(items: &mut [SnippetJson]) {
     for item in items {
         if item.keyword.as_deref() == Some("") {
             item.keyword = None;

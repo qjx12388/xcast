@@ -46,7 +46,7 @@ pub struct ImportResult {
     pub skipped_duplicates: usize,
 }
 
-fn validate(items: &[QuicklinkJson]) -> Result<()> {
+pub(crate) fn validate(items: &[QuicklinkJson]) -> Result<()> {
     if items.len() > MAX_ITEMS {
         bail!("at most 1000 Quicklinks are supported");
     }
@@ -70,7 +70,7 @@ fn validate(items: &[QuicklinkJson]) -> Result<()> {
     }
     Ok(())
 }
-fn normalize(items: &mut [QuicklinkJson]) {
+pub(crate) fn normalize(items: &mut [QuicklinkJson]) {
     for item in items {
         if item.icon_name.as_deref() == Some("") {
             item.icon_name = None;

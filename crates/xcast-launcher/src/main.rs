@@ -3488,6 +3488,8 @@ impl Launcher {
                 ("xcast:browse-tags", "Filter by Tag", "Browse Quicklinks and Snippets grouped by #tag"),
                 ("xcast:backup-export", "Export Local Backup", "Export selected snippets, quicklinks, notes, and settings"),
                 ("xcast:backup-import", "Import Local Backup", "Preview and restore a local XCast backup"),
+                ("xcast:rayconfig-export", "Export Raycast Config (.rayconfig)", "Export portable JSON bundle of snippets, quicklinks, notes and aliases"),
+                ("xcast:rayconfig-import", "Import Raycast Config (.rayconfig)", "Import portable .rayconfig, Snippets or Quicklinks JSON"),
                 ("xcast:focus", "Focus Mode", "Sleep-aware Focus timer and session history"),
                 ("xcast:translate", "Translate", "Translate text with your configured AI provider and language presets"),
                 ("xcast:quicklink-library", "Quicklink Library", "Install curated Quicklink presets for dev, docs, and search"),
@@ -4329,6 +4331,14 @@ impl Launcher {
             self.begin_backup_import(window, cx);
             return;
         }
+        if entry.id == "xcast:rayconfig-export" {
+            self.begin_rayconfig_export(window, cx);
+            return;
+        }
+        if entry.id == "xcast:rayconfig-import" {
+            self.begin_rayconfig_import(window, cx);
+            return;
+        }
         if let Some(subview) = self.subview.clone() {
             match subview {
                 SubView::ClipboardHistory { .. } => {
@@ -5113,6 +5123,84 @@ impl Launcher {
                         window.focus(&this.input.focus_handle(cx));
                     }
                     Err(err) => this.status = format!("Backup export failed: {err:#}"),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn begin_rayconfig_export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let receiver = cx.prompt_for_new_path(&directory, Some("xcast.rayconfig"));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(path))) = receiver.await else {
+                return;
+            };
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let store = Store::open(&default_db_path())?;
+                    let bundle = store.export_rayconfig()?;
+                    let count = bundle.snippets.len()
+                        + bundle.quicklinks.len()
+                        + bundle.notes.len()
+                        + bundle.preferences.len();
+                    xcast_core::rayconfig::write_rayconfig_file(&bundle, &path)?;
+                    Ok::<usize, anyhow::Error>(count)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match res {
+                    Ok(count) => {
+                        this.status = format!(
+                            "{} ({count})",
+                            i18n::text("Exported .rayconfig bundle")
+                        );
+                        window.focus(&this.input.focus_handle(cx));
+                    }
+                    Err(err) => this.status = format!("{}: {err:#}", i18n::text("Export failed")),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn begin_rayconfig_import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(i18n::text("Choose .rayconfig or JSON file").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = receiver.await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let res = cx
+                .background_executor()
+                .spawn(async move {
+                    let (bundle, fmt) = xcast_core::rayconfig::read_rayconfig_file(&path)?;
+                    let store = Store::open(&default_db_path())?;
+                    store.import_rayconfig(&bundle, &fmt)
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match res {
+                    Ok(report) => {
+                        this.refresh(cx);
+                        this.status = format!(
+                            "{}: {}",
+                            i18n::text("Imported .rayconfig"),
+                            report.summary()
+                        );
+                        window.focus(&this.input.focus_handle(cx));
+                    }
+                    Err(err) => this.status = format!("{}: {err:#}", i18n::text("Import failed")),
                 }
                 cx.notify();
             });

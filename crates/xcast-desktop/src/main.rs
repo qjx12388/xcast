@@ -366,6 +366,8 @@ fn settings_view() -> serde_json::Value {
         ("xcast:private-sync", "Private Sync", "Optional account sync · local features work offline", "cloud-16"),
         ("xcast:backup-export", "Export Local Backup", "Export selected local snippets, quicklinks, notes, and settings", "save-document-16"),
         ("xcast:backup-import", "Import Local Backup", "Preview and restore a local XCast backup", "download-16"),
+        ("xcast:rayconfig-export", "Export Raycast Config (.rayconfig)", "Export portable JSON bundle of snippets, quicklinks, notes and aliases", "save-document-16"),
+        ("xcast:rayconfig-import", "Import Raycast Config (.rayconfig)", "Import portable .rayconfig, Snippets or Quicklinks JSON", "download-16"),
         ("xcast:win-gaps", "Window Gaps", "Outer screen margins and inner spacing between tiled windows", "app-window-grid-2x2-16"),
         ("xcast:window-layouts", "Window Layouts", "Capture and apply multi-app window arrangements", "app-window-list-16"),
         ("xcast:notes", "Floating Notes", "Independent pinnable Notes window with Markdown, checklists and images", "blank-document-16"),
@@ -416,6 +418,8 @@ fn settings_view() -> serde_json::Value {
             "xcast:private-sync" => "sync backup 同步 备份 備份 同期 バックアップ",
             "xcast:backup-export" => "backup export json snippet quicklink note 备份 导出 備份 匯出 バックアップ エクスポート",
             "xcast:backup-import" => "backup import restore json snippet quicklink 备份 导入 恢复 備份 匯入 還原 バックアップ インポート 復元",
+            "xcast:rayconfig-export" => "rayconfig export raycast config json snippet quicklink note alias 导出 匯出 エクスポート",
+            "xcast:rayconfig-import" => "rayconfig import raycast config json snippet quicklink note alias 导入 匯入 インポート",
             "xcast:win-gaps" => "window gap margin spacing tile 窗口 间距 边距 視窗 間距 邊距 ウィンドウ 余白",
             "xcast:window-layouts" => "window layout workspace arrange monitor 窗口 布局 多屏 視窗 佈局 ウィンドウ レイアウト",
             "xcast:notes" => "notes markdown checklist image gif float pin 笔记 便签 清单 筆記 便籤 清單 ノート メモ",
@@ -12316,6 +12320,135 @@ impl Launcher {
         );
     }
 
+    fn begin_rayconfig_export(&mut self, cx: &mut Context<Self>) {
+        let directory = std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let receiver = cx.prompt_for_new_path(&directory, Some("xcast.rayconfig"));
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(path))) => path,
+                Ok(Ok(None)) => return,
+                _ => {
+                    let _ = this.update(cx, |l, cx| {
+                        l.status = Some(i18n::text("Could not open save picker"));
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let _ = this.update(cx, |l, cx| {
+                l.status = Some(i18n::text("Exporting .rayconfig bundle…"));
+                cx.notify();
+            });
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let result = (|| -> Result<usize> {
+                    let bundle = Store::open(&default_db_path())?.export_rayconfig()?;
+                    let count = bundle.snippets.len()
+                        + bundle.quicklinks.len()
+                        + bundle.notes.len()
+                        + bundle.preferences.len();
+                    xcast_core::rayconfig::write_rayconfig_file(&bundle, &path)?;
+                    Ok(count)
+                })();
+                let _ = tx.send(result);
+            });
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        let _ = this.update(cx, |l, cx| {
+                            l.status = Some(match result {
+                                Ok(count) => format!(
+                                    "{} ({count})",
+                                    i18n::text("Exported .rayconfig bundle")
+                                ),
+                                Err(error) => {
+                                    format!("{}: {error:#}", i18n::text("Export failed"))
+                                }
+                            });
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        Timer::after(Duration::from_millis(40)).await;
+                    }
+                    Err(_) => break,
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn begin_rayconfig_import(&mut self, cx: &mut Context<Self>) {
+        let receiver = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(i18n::text("Choose .rayconfig or JSON file").into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let path = match receiver.await {
+                Ok(Ok(Some(paths))) => paths.into_iter().next(),
+                Ok(Ok(None)) => None,
+                _ => {
+                    let _ = this.update(cx, |l, cx| {
+                        l.status = Some(i18n::text("Could not open file picker"));
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let Some(path) = path else {
+                return;
+            };
+            let _ = this.update(cx, |l, cx| {
+                l.status = Some(i18n::text("Importing .rayconfig…"));
+                cx.notify();
+            });
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let result = (|| -> Result<xcast_core::rayconfig::RayconfigImportReport> {
+                    let (bundle, fmt) = xcast_core::rayconfig::read_rayconfig_file(&path)?;
+                    Store::open(&default_db_path())?.import_rayconfig(&bundle, &fmt)
+                })();
+                let _ = tx.send(result);
+            });
+            loop {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        let _ = this.update(cx, |l, cx| {
+                            match result {
+                                Ok(report) => {
+                                    l.refresh();
+                                    l.status = Some(format!(
+                                        "{}: {}",
+                                        i18n::text("Imported .rayconfig"),
+                                        report.summary()
+                                    ));
+                                }
+                                Err(error) => {
+                                    l.status = Some(format!(
+                                        "{}: {error:#}",
+                                        i18n::text("Import failed")
+                                    ));
+                                }
+                            }
+                            cx.notify();
+                        });
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        Timer::after(Duration::from_millis(40)).await;
+                    }
+                    Err(_) => break,
+                }
+            }
+        })
+        .detach();
+    }
+
     fn begin_edit(&mut self, cx: &mut Context<Self>) {
         let Some(entry) = self.entries.get(self.selected).cloned() else {
             return;
@@ -19141,6 +19274,8 @@ impl Launcher {
         self.entries.insert(0, Entry { id: "xcast:enterprise-policy".into(), kind: EntryKind::Command, title: "Enterprise Policy".into(), subtitle: "Inspect active MDM or organization policy boundaries".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:backup-export".into(), kind: EntryKind::Command, title: "Export Local Backup".into(), subtitle: "Export selected local snippets, quicklinks, notes, and settings".into(), target: String::new() });
         self.entries.insert(0, Entry { id: "xcast:backup-import".into(), kind: EntryKind::Command, title: "Import Local Backup".into(), subtitle: "Preview and restore a local XCast backup".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:rayconfig-export".into(), kind: EntryKind::Command, title: "Export Raycast Config (.rayconfig)".into(), subtitle: "Export portable JSON bundle of snippets, quicklinks, notes and aliases".into(), target: String::new() });
+        self.entries.insert(0, Entry { id: "xcast:rayconfig-import".into(), kind: EntryKind::Command, title: "Import Raycast Config (.rayconfig)".into(), subtitle: "Import portable .rayconfig, Snippets or Quicklinks JSON".into(), target: String::new() });
         {
             self.entries.insert(
                 0,
@@ -20541,6 +20676,14 @@ impl Launcher {
         }
         if entry.id == "xcast:backup-import" {
             self.open_backup_import_form(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:rayconfig-export" {
+            self.begin_rayconfig_export(cx);
+            return Ok(());
+        }
+        if entry.id == "xcast:rayconfig-import" {
+            self.begin_rayconfig_import(cx);
             return Ok(());
         }
         if let Some(preset) = window_workflows::WindowPreset::from_id(&entry.id) {
