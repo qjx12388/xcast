@@ -54,7 +54,7 @@ fn cache_path(source: &str) -> Option<PathBuf> {
     Some(
         std::env::temp_dir()
             .join("xcast-file-icons")
-            .join(format!("v2-{:016x}.png", hasher.finish())),
+            .join(format!("v3-{:016x}.png", hasher.finish())),
     )
 }
 
@@ -84,28 +84,70 @@ ObjC.import('AppKit'); ObjC.import('Foundation');
 function run(argv) {
   const input = $.NSString.stringWithString(argv[0]);
   const output = $.NSString.stringWithString(argv[1]);
+  const fm = $.NSFileManager.defaultManager;
   const workspace = $.NSWorkspace.sharedWorkspace;
   const isApp = argv[0].toLowerCase().endsWith('.app');
-  let image;
+  function hasVisiblePixels(img) {
+    if (!img || img.isNil()) return false;
+    const probe = $.NSImage.alloc.initWithSize($.NSMakeSize(16, 16));
+    probe.lockFocus;
+    img.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, 16, 16), $.NSZeroRect, $.NSCompositingOperationCopy, 1);
+    probe.unlockFocus;
+    const tiff = probe.TIFFRepresentation;
+    if (!tiff || tiff.isNil()) return false;
+    const rep = $.NSBitmapImageRep.alloc.initWithData(tiff);
+    if (!rep || rep.isNil()) return false;
+    const w = rep.pixelsWide, h = rep.pixelsHigh;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const c = rep.colorAtXY(x, y);
+        if (c && !c.isNil() && c.alphaComponent > 0) return true;
+      }
+    }
+    return false;
+  }
+  function workspaceIcon() {
+    const candidate = workspace.iconForFile(input);
+    if (!candidate || candidate.isNil()) return null;
+    if (isApp) {
+      const candidateTiff = candidate.TIFFRepresentation;
+      const genericTiff = workspace.iconForFileType('app').TIFFRepresentation;
+      if (candidateTiff && genericTiff && candidateTiff.isEqualToData(genericTiff)) return null;
+    }
+    return hasVisiblePixels(candidate) ? candidate : null;
+  }
+  let image = null;
   if (isApp) {
     const resources = input.stringByAppendingPathComponent('Contents/Resources').stringByStandardizingPath;
     const plist = $.NSDictionary.dictionaryWithContentsOfFile(input.stringByAppendingPathComponent('Contents/Info.plist'));
     const info = ObjC.deepUnwrap(plist) || {};
-    const name = info.CFBundleIconFile;
-    if (typeof name === 'string' && name.length) {
-      for (const candidate of [name, name + '.icns']) {
-        const file = resources.stringByAppendingPathComponent(candidate).stringByStandardizingPath;
-        if (ObjC.unwrap(file).startsWith(ObjC.unwrap(resources) + '/')) {
-          image = $.NSImage.alloc.initWithContentsOfFile(file);
-          if (image && !image.isNil()) break;
+    const iconName = info.CFBundleIconName;
+    if (typeof iconName === 'string' && iconName.length) {
+      const assetsCar = resources.stringByAppendingPathComponent('Assets.car').stringByStandardizingPath;
+      const iconDirName = iconName.toLowerCase().endsWith('.icon') ? iconName : iconName + '.icon';
+      const iconBundle = resources.stringByAppendingPathComponent(iconDirName).stringByStandardizingPath;
+      const hasIconBundle = ObjC.unwrap(iconBundle).startsWith(ObjC.unwrap(resources) + '/') && fm.fileExistsAtPath(iconBundle);
+      if (fm.fileExistsAtPath(assetsCar) || hasIconBundle) {
+        image = workspaceIcon();
+      }
+    }
+    if (!image) {
+      const name = info.CFBundleIconFile;
+      if (typeof name === 'string' && name.length) {
+        for (const candidate of [name, name + '.icns']) {
+          const file = resources.stringByAppendingPathComponent(candidate).stringByStandardizingPath;
+          if (ObjC.unwrap(file).startsWith(ObjC.unwrap(resources) + '/')) {
+            const candidateImage = $.NSImage.alloc.initWithContentsOfFile(file);
+            if (candidateImage && !candidateImage.isNil() && hasVisiblePixels(candidateImage)) {
+              image = candidateImage;
+              break;
+            }
+          }
         }
       }
     }
   }
-  if (!image || image.isNil()) {
-    image = workspace.iconForFile(input);
-    if (isApp && image.TIFFRepresentation.isEqualToData(workspace.iconForFileType('app').TIFFRepresentation)) return;
-  }
+  if (!image) image = workspaceIcon();
   if (!image || image.isNil()) return;
   const canvas = $.NSImage.alloc.initWithSize($.NSMakeSize(128, 128));
   canvas.lockFocus;
@@ -195,6 +237,58 @@ mod tests {
         assert_color(&with_extension, 2);
         for image in placeholder.into_iter().chain([red, blue, with_extension]) {
             let _ = fs::remove_file(image);
+        }
+    }
+
+    #[test]
+    fn transparent_bundle_icns_is_skipped_and_books_resolves_visible_icon() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = temp.path().join("Transparent Icon.app");
+        let resources = app.join("Contents/Resources");
+        fs::create_dir_all(&resources).unwrap();
+        fs::write(
+            app.join("Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>dev.xcast.transparent-icon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>Fixture</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        write_icon(&resources, [0, 0, 0, 0]);
+        if let Some(path) = resolve(app.to_str().unwrap()) {
+            let visible = image::open(&path)
+                .unwrap()
+                .to_rgba8()
+                .pixels()
+                .any(|p| p.0[3] > 0);
+            let _ = fs::remove_file(&path);
+            assert!(
+                visible,
+                "transparent CFBundleIconFile must be skipped rather than cached as blank: {path}"
+            );
+        }
+
+        let books = Path::new("/System/Applications/Books.app");
+        if books.is_dir() {
+            let path = resolve(books.to_str().unwrap())
+                .expect("Books.app should resolve via asset catalog");
+            assert!(
+                Path::new(&path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("v3-")),
+                "{path}"
+            );
+            assert!(
+                image::open(&path)
+                    .unwrap()
+                    .to_rgba8()
+                    .pixels()
+                    .any(|p| p.0[3] > 0),
+                "resolved Books.app icon should have visible pixels: {path}"
+            );
         }
     }
 }
