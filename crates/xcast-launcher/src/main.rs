@@ -53,6 +53,7 @@ enum Action {
     Alias,
     Shortcut,
     Refresh,
+    OpenPreferences,
     Language,
     Theme,
     ToggleActionPanel,
@@ -206,6 +207,14 @@ enum CloudDialogMode {
     TotpManage,
 }
 
+fn launcher_hotkey_should_hide(window_active: bool) -> bool {
+    window_active
+}
+
+fn cloud_dialog_escape_should_step_back(mode: CloudDialogMode) -> bool {
+    mode != CloudDialogMode::Overview
+}
+
 enum CloudOpOutcome {
     Status {
         message: String,
@@ -342,6 +351,7 @@ enum SubView {
     FileSearch,
     Games,
     SystemCommands,
+    Preferences,
     Themes,
     TagBrowser { selected_tag: Option<String> },
     Focus,
@@ -1466,6 +1476,7 @@ impl Launcher {
                     .is_some_and(|s| s.is_paused()),
             ),
             Some(SubView::Themes) => actions::themes_actions(),
+            Some(SubView::Preferences) => actions::preferences_actions(),
             Some(SubView::TagBrowser { selected_tag }) => {
                 actions::tag_browser_actions(selected_tag.is_some())
             }
@@ -1576,6 +1587,7 @@ impl Launcher {
             PanelAction::Snippet => self.action(Action::Snippet, window, cx),
             PanelAction::Note => self.action(Action::Note, window, cx),
             PanelAction::Refresh => self.action(Action::Refresh, window, cx),
+            PanelAction::OpenPreferences => self.action(Action::OpenPreferences, window, cx),
             PanelAction::ToggleAutostart => self.action(Action::ToggleAutostart, window, cx),
             PanelAction::ToggleBackgroundClose => {
                 self.action(Action::ToggleBackgroundClose, window, cx)
@@ -2074,6 +2086,91 @@ impl Launcher {
                                 cmd.capability_note
                             ),
                             target: cmd.id.into(),
+                        })
+                        .collect();
+                }
+                SubView::Preferences => {
+                    let autostart_state = if self.lifecycle.autostart {
+                        "Enabled"
+                    } else {
+                        "Disabled"
+                    };
+                    let close_state = if self.lifecycle.close_to_background {
+                        "Close to tray / background"
+                    } else {
+                        "Quit when closed"
+                    };
+                    let online_calc_state = if self.online_calc_settings.enabled {
+                        "Enabled (opt-in)"
+                    } else {
+                        "Off (local only)"
+                    };
+                    let rows = vec![
+                        (
+                            "pref:language",
+                            "Language",
+                            format!("Current: {} · Ctrl+Shift+L", i18n::preference()),
+                        ),
+                        (
+                            "pref:appearance",
+                            "Appearance",
+                            format!("{} · Ctrl+T", i18n::text("Cycle System / Dark / Light")),
+                        ),
+                        (
+                            "pref:themes",
+                            "Appearance & Themes",
+                            i18n::text("Apply built-in color presets and light/dark themes"),
+                        ),
+                        (
+                            "pref:autostart",
+                            "Start at Login",
+                            i18n::text(autostart_state),
+                        ),
+                        (
+                            "pref:background",
+                            "Close Window to Background",
+                            i18n::text(close_state),
+                        ),
+                        (
+                            "pref:online-calc",
+                            "Online Calculator Settings",
+                            i18n::text(online_calc_state),
+                        ),
+                        (
+                            "pref:backup-schedule",
+                            "Scheduled Local Backups",
+                            i18n::text("Configure automatic daily or weekly local JSON backups"),
+                        ),
+                        (
+                            "pref:sync-categories",
+                            "Sync Categories",
+                            i18n::text("Choose which categories participate in opt-in cloud sync"),
+                        ),
+                        (
+                            "pref:cloud-sync",
+                            "Cloud Account & Sync",
+                            i18n::text("Configure cloud URL, sign in, and manage E2EE recovery keys"),
+                        ),
+                    ];
+                    self.results = rows
+                        .into_iter()
+                        .filter_map(|(id, title, subtitle)| {
+                            let localized = i18n::text(title);
+                            if ql.is_empty()
+                                || title.to_lowercase().contains(&ql)
+                                || localized.to_lowercase().contains(&ql)
+                                || subtitle.to_lowercase().contains(&ql)
+                            {
+                                Some(Entry {
+                                    id: id.into(),
+                                    kind: EntryKind::Command,
+                                    title: localized,
+                                    subtitle,
+                                    target: String::new(),
+                                })
+                            } else {
+                                None
+                            }
                         })
                         .collect();
                 }
@@ -3186,6 +3283,7 @@ impl Launcher {
                 ("xcast:file-search", "File Search", "Search recent files across Desktop, Documents and Downloads"),
                 ("xcast:system-commands", "System Commands", "Lock, sleep, volume, trash and confirmed power actions"),
                 ("xcast:run-command", "Run Command", "Open paths/URLs or confirm bounded shell commands"),
+                ("xcast:settings", "XCast Settings", "Preferences · appearance · language · startup · Ctrl+,"),
                 ("xcast:themes", "Appearance & Themes", "Apply built-in color presets and light/dark themes"),
                 ("xcast:browse-tags", "Filter by Tag", "Browse Quicklinks and Snippets grouped by #tag"),
                 ("xcast:backup-export", "Export Local Backup", "Export selected snippets, quicklinks, notes, and settings"),
@@ -3728,6 +3826,10 @@ impl Launcher {
             cx.notify();
             return;
         }
+        if entry.id == "xcast:settings" {
+            self.action(Action::OpenPreferences, window, cx);
+            return;
+        }
         if entry.id == "xcast:themes" {
             self.enter_subview(SubView::Themes, "Search color themes", window, cx);
             return;
@@ -4018,6 +4120,46 @@ impl Launcher {
                     }
                     return;
                 }
+                SubView::Preferences => {
+                    match entry.id.as_str() {
+                        "pref:language" => self.action(Action::Language, window, cx),
+                        "pref:appearance" => self.action(Action::Theme, window, cx),
+                        "pref:themes" => {
+                            self.enter_subview(SubView::Themes, "Search color themes", window, cx);
+                        }
+                        "pref:autostart" => self.action(Action::ToggleAutostart, window, cx),
+                        "pref:background" => {
+                            self.action(Action::ToggleBackgroundClose, window, cx);
+                        }
+                        "pref:online-calc" => {
+                            self.enter_subview(
+                                SubView::OnlineCalculator,
+                                "Online calculator settings (opt-in)",
+                                window,
+                                cx,
+                            );
+                        }
+                        "pref:backup-schedule" => {
+                            self.enter_subview(
+                                SubView::BackupSchedule,
+                                "Scheduled local backups",
+                                window,
+                                cx,
+                            );
+                        }
+                        "pref:sync-categories" => {
+                            self.enter_subview(
+                                SubView::SyncCategories,
+                                "Filter sync categories",
+                                window,
+                                cx,
+                            );
+                        }
+                        "pref:cloud-sync" => self.action(Action::SyncCloudAccount, window, cx),
+                        _ => {}
+                    }
+                    return;
+                }
                 SubView::Themes => {
                     if entry.id == "theme-reset" {
                         self.action(Action::ThemeReset, window, cx);
@@ -4262,14 +4404,7 @@ impl Launcher {
             }
         }
         if entry.id == "xcast:ai-commands" {
-            self.ai = Some(ai::AiState::new(cx));
-            if let Some(state) = &self.ai {
-                let prompt = state.prompt.clone();
-                self.enable_inline_emoji(&prompt, cx);
-            }
-            if let Some(state) = &self.ai {
-                ai::focus_active(state, window, cx);
-            }
+            self.open_local_ai_with_query("", window, cx);
             cx.notify();
             return;
         }
@@ -4553,6 +4688,25 @@ impl Launcher {
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.refresh(cx);
         window.focus(&self.input.focus_handle(cx));
+    }
+
+    fn open_local_ai_with_query(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = ai::AiState::new(cx);
+        let trimmed = query.trim();
+        if !trimmed.is_empty() {
+            state.prompt.update(cx, |input, cx| input.set_text(trimmed, cx));
+        }
+        let prompt = state.prompt.clone();
+        self.ai = Some(state);
+        self.enable_inline_emoji(&prompt, cx);
+        if let Some(state) = &self.ai {
+            ai::focus_active(state, window, cx);
+        }
     }
 
     fn leave_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -6705,6 +6859,17 @@ impl Launcher {
                     }
                 }
                 Action::Refresh => self.scan(cx),
+                Action::OpenPreferences => {
+                    if !matches!(self.subview, Some(SubView::Preferences)) {
+                        self.enter_subview(
+                            SubView::Preferences,
+                            "Search preferences",
+                            window,
+                            cx,
+                        );
+                    }
+                    return Ok(());
+                }
                 Action::Language => {
                     let languages = ["system", "en", "zh-CN", "zh-TW", "ja"];
                     let position = languages
@@ -6831,12 +6996,26 @@ impl Launcher {
                 return;
             }
             let items = self.current_panel_actions();
+            if let Some(panel_action) = actions::match_shortcut(&items, key, true) {
+                self.run_panel_action(panel_action, window, cx);
+                cx.stop_propagation();
+                return;
+            }
             let filtered =
                 actions::filter_actions(&items, self.action_input.read(cx).text(), i18n::text);
-            if !key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt {
+            let macos_nav = cfg!(target_os = "macos")
+                && key.modifiers.control
+                && !key.modifiers.platform
+                && !key.modifiers.alt
+                && !key.modifiers.shift
+                && matches!(key.key.as_str(), "n" | "p");
+            if (!key.modifiers.control && !key.modifiers.platform && !key.modifiers.alt)
+                || macos_nav
+            {
                 match key.key.as_str() {
-                    "up" | "down" | "tab" => {
+                    "up" | "down" | "tab" | "n" | "p" => {
                         let backwards = key.key == "up"
+                            || key.key == "p"
                             || (key.key == "tab" && key.modifiers.shift);
                         self.action_selected =
                             actions::step_selection(&filtered, self.action_selected, backwards);
@@ -7005,7 +7184,14 @@ impl Launcher {
                 return;
             }
             if key.key == "escape" {
-                self.action(Action::Cancel, window, cx);
+                if cloud_dialog_escape_should_step_back(dlg.mode) {
+                    dlg.password_input.update(cx, |i, cx| i.set_text("", cx));
+                    dlg.totp_input.update(cx, |i, cx| i.set_text("", cx));
+                    dlg.recovery_input.update(cx, |i, cx| i.set_text("", cx));
+                    self.action(Action::CloudSetMode(CloudDialogMode::Overview), window, cx);
+                } else {
+                    self.action(Action::Cancel, window, cx);
+                }
                 cx.stop_propagation();
             } else if key.key == "tab" && dlg.mode == CloudDialogMode::PasswordLogin {
                 let fields = [
@@ -7113,6 +7299,45 @@ impl Launcher {
                 cx.stop_propagation();
                 return;
             }
+            if !key.modifiers.alt
+                && !key.modifiers.shift
+                && key.key == ","
+                && self.action_panel_allowed()
+            {
+                self.action(Action::OpenPreferences, window, cx);
+                cx.stop_propagation();
+                return;
+            }
+            if cfg!(target_os = "macos")
+                && key.modifiers.control
+                && !key.modifiers.platform
+                && !key.modifiers.alt
+                && !key.modifiers.shift
+                && matches!(key.key.as_str(), "n" | "p")
+                && self.editor.is_none()
+                && self.alias_editor.is_none()
+            {
+                let dir = if key.key == "p" { "up" } else { "down" };
+                if self.emoji_picker {
+                    self.selected = emoji_grid_move(
+                        self.selected,
+                        self.emoji_navigation_len(),
+                        self.emoji_local_count,
+                        self.emoji_ai_showing,
+                        self.emoji_preferences.grid_columns as usize,
+                        dir,
+                    );
+                } else if dir == "up" {
+                    self.selected = self.selected.saturating_sub(1);
+                } else {
+                    self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1));
+                }
+                self.scroll
+                    .scroll_to_item(self.selected_scroll_index(), ScrollStrategy::Top);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
             if matches!(self.subview, Some(SubView::CloudHostedAi))
                 && key.key == "enter"
                 && !key.modifiers.alt
@@ -7178,7 +7403,11 @@ impl Launcher {
                 "n" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Note),
                 "e" if self.subview.is_none() && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Edit),
                 "d" if key.modifiers.shift && self.in_calculator_history() && self.editor.is_none() && self.alias_editor.is_none() => Some(Action::ClearCalculatorHistory),
-                "d" if self.editor.is_none() && self.alias_editor.is_none() => Some(Action::Delete),
+                "d" if (self.subview.is_none()
+                    || self.in_calculator_history()
+                    || matches!(self.subview, Some(SubView::ClipboardHistory { .. })))
+                    && self.editor.is_none()
+                    && self.alias_editor.is_none() => Some(Action::Delete),
                 "f" if self.subview.is_none() && self.editor.is_none() && self.alias_editor.is_none() => {
                     Some(Action::Favorite)
                 }
@@ -7194,6 +7423,12 @@ impl Launcher {
             if let Some(action) = action {
                 self.action(action, window, cx);
                 cx.stop_propagation();
+            } else if self.subview.is_some() && self.editor.is_none() && self.alias_editor.is_none() {
+                let items = self.current_panel_actions();
+                if let Some(panel_action) = actions::match_shortcut(&items, key, false) {
+                    self.run_panel_action(panel_action, window, cx);
+                    cx.stop_propagation();
+                }
             }
             return;
         }
@@ -7217,6 +7452,9 @@ impl Launcher {
             } else if !self.input.read(cx).text().is_empty() {
                 self.input.update(cx, |input, cx| input.set_text("", cx));
             } else {
+                #[cfg(target_os = "macos")]
+                cx.hide();
+                #[cfg(not(target_os = "macos"))]
                 window.minimize_window();
             }
             cx.stop_propagation();
@@ -7283,6 +7521,25 @@ impl Launcher {
                 cx.stop_propagation();
             }
             return;
+        }
+        if self.subview.is_none()
+            && !self.emoji_picker
+            && self.editor.is_none()
+            && self.alias_editor.is_none()
+            && self.ai.is_none()
+            && key.key == "tab"
+            && !key.modifiers.control
+            && !key.modifiers.platform
+            && !key.modifiers.alt
+            && !key.modifiers.shift
+        {
+            let query = self.input.read(cx).text().trim().to_owned();
+            if !query.is_empty() {
+                self.open_local_ai_with_query(&query, window, cx);
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            }
         }
         match key.key.as_str() {
             "enter" => self.run_selected(window, cx),
@@ -7987,11 +8244,53 @@ impl Render for Launcher {
             content = content
                 .child(
                     div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .px_4()
                         .py_3()
                         .border_b_1()
                         .border_color(colors.divider)
-                        .child(self.input.clone()),
+                        .child(div().flex_1().min_w_0().child(self.input.clone()))
+                        .when(
+                            self.subview.is_none()
+                                && !self.emoji_picker
+                                && self.editor.is_none()
+                                && self.alias_editor.is_none()
+                                && !self.input.read(cx).text().trim().is_empty(),
+                            |row| {
+                                row.child(
+                                    div()
+                                        .id("quick-ai-tab")
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .px_2()
+                                        .py(px(2.))
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .bg(colors.surface)
+                                        .border_1()
+                                        .border_color(colors.border)
+                                        .text_xs()
+                                        .text_color(colors.muted)
+                                        .hover(move |s| s.bg(colors.selected))
+                                        .child(i18n::text("Ask AI"))
+                                        .child("· Tab")
+                                        .on_mouse_down(
+                                            gpui::MouseButton::Left,
+                                            cx.listener(|this, _, window, cx| {
+                                                let query = this.input.read(cx).text().to_owned();
+                                                if !query.trim().is_empty() {
+                                                    this.open_local_ai_with_query(&query, window, cx);
+                                                    cx.notify();
+                                                }
+                                            }),
+                                        ),
+                                )
+                            },
+                        ),
                 )
                 .when(!self.emoji_picker && self.subview.is_none(), |content| content.child(
                     div()
@@ -8525,6 +8824,7 @@ impl Render for Launcher {
                 Some(
                     SubView::Focus
                     | SubView::SystemCommands
+                    | SubView::Preferences
                     | SubView::Themes
                     | SubView::TagBrowser { .. }
                     | SubView::AutoQuit
@@ -8559,32 +8859,90 @@ impl Render for Launcher {
                             })
                             .child(div().ml_auto().flex().items_center().gap_2()
                                 .child(self.button("Actions", Action::ToggleActionPanel, cx))
-                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                                .child(shortcut_badges("Ctrl+K", colors))),
                     );
                 }
                 None if !self.emoji_picker => {
-            content = content.child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_2()
-                    .px_4()
-                    .py_2()
-                    .text_sm()
-                    .border_t_1()
-                    .border_color(colors.divider)
-                    .child(self.button("Edit", Action::Edit, cx))
-                    .child(self.button("Delete", Action::Delete, cx))
-                    .child(self.button("Favorite", Action::Favorite, cx))
-                    .child(self.button("Alias", Action::Alias, cx))
-                    .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+A"))
-                    .child(self.button("Global Shortcut", Action::Shortcut, cx))
-                    .child(div().py_2().text_color(colors.muted).child("Ctrl+Shift+H"))
-                    .child(div().ml_auto().flex().items_center().gap_2()
-                        .child(self.button("Actions", Action::ToggleActionPanel, cx))
-                        .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
-            );
+                    let primary_label = match self.results.get(self.selected).map(|entry| entry.kind) {
+                        Some(EntryKind::Calculator) => "Copy Result",
+                        Some(EntryKind::Snippet) => "Copy Snippet",
+                        Some(EntryKind::Note) => "Edit Note",
+                        Some(EntryKind::Command | EntryKind::ScriptCommand) => "Run Command",
+                        _ => "Open",
+                    };
+                    let has_selection = !self.results.is_empty();
+                    content = content.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(
+                                div()
+                                    .id("launcher-preferences-pill")
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .hover(move |style| style.bg(colors.surface))
+                                    .child(div().text_color(colors.muted).child("XCast"))
+                                    .child(shortcut_badges("Ctrl+,", colors))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.action(Action::OpenPreferences, window, cx);
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .ml_auto()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .when(has_selection, |row| {
+                                        row.child(
+                                            div()
+                                                .id("launcher-primary-action")
+                                                .flex()
+                                                .items_center()
+                                                .gap_2()
+                                                .px_2()
+                                                .py_1()
+                                                .rounded_md()
+                                                .cursor_pointer()
+                                                .hover(move |style| style.bg(colors.surface))
+                                                .child(i18n::text(primary_label))
+                                                .child(shortcut_badges("Enter", colors))
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.run_selected(window, cx);
+                                                })),
+                                        )
+                                        .child(div().w(px(1.)).h(px(16.)).bg(colors.divider))
+                                    })
+                                    .child(
+                                        div()
+                                            .id("launcher-actions-toggle")
+                                            .flex()
+                                            .items_center()
+                                            .gap_2()
+                                            .px_2()
+                                            .py_1()
+                                            .rounded_md()
+                                            .cursor_pointer()
+                                            .hover(move |style| style.bg(colors.surface))
+                                            .child(i18n::text("Actions"))
+                                            .child(shortcut_badges("Ctrl+K", colors))
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.action(Action::ToggleActionPanel, window, cx);
+                                            })),
+                                    ),
+                            ),
+                    );
                 }
                 None => {}
             }
@@ -8780,13 +9138,7 @@ impl Render for Launcher {
                                     .child(i18n::text(item.title)),
                             )
                             .when(!item.shortcut.is_empty(), |row| {
-                                row.child(
-                                    div()
-                                        .flex_shrink_0()
-                                        .text_xs()
-                                        .text_color(colors.muted)
-                                        .child(item.shortcut),
-                                )
+                                row.child(shortcut_badges(item.shortcut, colors).flex_shrink_0())
                             })
                             .on_mouse_down(
                                 gpui::MouseButton::Left,
@@ -8974,6 +9326,42 @@ fn application_marker(symbol: String, colors: theme::Palette) -> gpui::Div {
         .rounded_md()
         .bg(colors.card)
         .child(symbol)
+}
+
+fn shortcut_keycaps(label: &str) -> Vec<String> {
+    if label.is_empty() {
+        return Vec::new();
+    }
+    label
+        .split('+')
+        .filter(|part| !part.is_empty())
+        .map(|part| match part {
+            "Enter" => "↵".to_owned(),
+            other => other.to_owned(),
+        })
+        .collect()
+}
+
+fn shortcut_badges(label: &str, colors: theme::Palette) -> gpui::Div {
+    div()
+        .flex()
+        .gap(px(3.))
+        .items_center()
+        .children(shortcut_keycaps(label).into_iter().map(|key| {
+            div()
+                .min_w(px(16.))
+                .h(px(18.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(colors.keycap)
+                .text_size(px(11.))
+                .text_color(colors.muted)
+                .child(key)
+        }))
 }
 
 fn activate_launcher(this: &mut Launcher, window: &mut Window, cx: &mut Context<Launcher>) {
@@ -9936,7 +10324,17 @@ fn main() -> Result<()> {
                         while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
                             if event.state == HotKeyState::Pressed {
                                 if let Some(registry) = &this.hotkeys {
-                                    if registry.is_launcher(event.id) { activate = true; }
+                                    if registry.is_launcher(event.id) {
+                                        if launcher_hotkey_should_hide(window.is_window_active()) {
+                                            activate = false;
+                                            #[cfg(target_os = "macos")]
+                                            cx.hide();
+                                            #[cfg(not(target_os = "macos"))]
+                                            window.minimize_window();
+                                        } else {
+                                            activate = true;
+                                        }
+                                    }
                                     else if let Some(id) = registry.command(event.id) {
                                         if this.action_panel_open
                                             || this.editor.is_some()
@@ -10720,6 +11118,37 @@ fn filter_calculator_history(items: &[Entry], query: &str) -> Vec<Entry> {
 
 #[cfg(test)]
 mod ai_cli_tests {
+    #[test]
+    fn shortcut_keycaps_split_modifiers_and_normalize_enter() {
+        assert_eq!(super::shortcut_keycaps(""), Vec::<String>::new());
+        assert_eq!(super::shortcut_keycaps("Enter"), vec!["↵"]);
+        assert_eq!(super::shortcut_keycaps("Ctrl+,"), vec!["Ctrl", ","]);
+        assert_eq!(
+            super::shortcut_keycaps("Ctrl+Shift+C"),
+            vec!["Ctrl", "Shift", "C"]
+        );
+        assert_eq!(super::shortcut_keycaps("Ctrl+Enter"), vec!["Ctrl", "↵"]);
+    }
+
+    #[test]
+    fn hotkey_toggle_and_cloud_dialog_escape_layers() {
+        use super::{cloud_dialog_escape_should_step_back, launcher_hotkey_should_hide, CloudDialogMode};
+        assert!(launcher_hotkey_should_hide(true));
+        assert!(!launcher_hotkey_should_hide(false));
+        assert!(!cloud_dialog_escape_should_step_back(CloudDialogMode::Overview));
+        for submode in [
+            CloudDialogMode::Url,
+            CloudDialogMode::PasswordLogin,
+            CloudDialogMode::OidcSso,
+            CloudDialogMode::SamlSso,
+            CloudDialogMode::ImportKey,
+            CloudDialogMode::ConfirmWipe,
+            CloudDialogMode::TotpManage,
+        ] {
+            assert!(cloud_dialog_escape_should_step_back(submode));
+        }
+    }
+
     #[test]
     fn argument_option_navigation_starts_unselected_and_wraps() {
         let options = vec!["one".to_string(), "two".to_string()];

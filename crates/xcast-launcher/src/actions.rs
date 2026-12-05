@@ -1,3 +1,4 @@
+use gpui::Keystroke;
 use xcast_core::{emoji_symbols::EmojiPreferences, Entry, EntryKind};
 use xcast_launcher::lifecycle::LifecycleSettings;
 
@@ -13,6 +14,7 @@ pub(crate) enum PanelAction {
     Snippet,
     Note,
     Refresh,
+    OpenPreferences,
     ToggleAutostart,
     ToggleBackgroundClose,
     Language,
@@ -240,6 +242,12 @@ pub(crate) fn root_actions(
         "",
     ));
     items.push(item(
+        PanelAction::OpenPreferences,
+        "Settings",
+        section,
+        "Ctrl+,",
+    ));
+    items.push(item(
         PanelAction::Language,
         "Cycle Language",
         section,
@@ -292,7 +300,7 @@ pub(crate) fn clipboard_history_actions(
             PanelAction::ClipboardPin,
             if pinned { "Unpin" } else { "Pin" },
             "Selected Clip",
-            "",
+            "Ctrl+Enter",
         ));
         items.push(destructive_item(
             PanelAction::Delete,
@@ -335,13 +343,13 @@ pub(crate) fn file_search_actions(has_selection: bool) -> Vec<ActionItem> {
             PanelAction::FileReveal,
             "Reveal in File Manager",
             "Selected File",
-            "",
+            "Ctrl+Enter",
         ));
         items.push(item(
             PanelAction::FileCopyPath,
             "Copy Path",
             "Selected File",
-            "",
+            "Ctrl+Shift+C",
         ));
     }
     items
@@ -356,14 +364,14 @@ pub(crate) fn games_actions(has_selection: bool, has_install_dir: bool) -> Vec<A
                 PanelAction::GameReveal,
                 "Reveal Install Folder",
                 "Game",
-                "",
+                "Ctrl+Enter",
             ));
         }
         items.push(item(
             PanelAction::GameCopyUri,
             "Copy Launch URI",
             "Game",
-            "",
+            "Ctrl+Shift+C",
         ));
     }
     items.push(item(
@@ -373,6 +381,10 @@ pub(crate) fn games_actions(has_selection: bool, has_install_dir: bool) -> Vec<A
         "Ctrl+R",
     ));
     items
+}
+
+pub(crate) fn preferences_actions() -> Vec<ActionItem> {
+    vec![item(PanelAction::RunPrimary, "Open", "Settings", "Enter")]
 }
 
 pub(crate) fn focus_actions(active: bool, paused: bool) -> Vec<ActionItem> {
@@ -550,7 +562,7 @@ pub(crate) fn sync_categories_actions(can_toggle: bool) -> Vec<ActionItem> {
 pub(crate) fn cloud_sessions_actions(can_revoke: bool) -> Vec<ActionItem> {
     let section = "Device Sessions";
     let mut items = vec![
-        item(PanelAction::CloudSessionsRefresh, "Refresh Sessions", section, ""),
+        item(PanelAction::CloudSessionsRefresh, "Refresh Sessions", section, "Ctrl+R"),
         item(PanelAction::CloudSessionRename, "Rename This Device", section, ""),
     ];
     if can_revoke {
@@ -583,7 +595,7 @@ pub(crate) fn cloud_team_actions(
 ) -> Vec<ActionItem> {
     let section = "Team Sharing";
     let mut items = vec![
-        item(PanelAction::CloudTeamRefresh, "Refresh Team Data", section, ""),
+        item(PanelAction::CloudTeamRefresh, "Refresh Team Data", section, "Ctrl+R"),
         item(PanelAction::CloudTeamCycle, "Switch Active Team", section, ""),
         item(
             PanelAction::CloudTeamSyncTracked,
@@ -646,7 +658,7 @@ pub(crate) fn cloud_team_actions(
 pub(crate) fn cloud_audit_actions() -> Vec<ActionItem> {
     let section = "Enterprise Audit Logs";
     vec![
-        item(PanelAction::CloudAuditRefresh, "Refresh Audit Logs", section, ""),
+        item(PanelAction::CloudAuditRefresh, "Refresh Audit Logs", section, "Ctrl+R"),
         item(PanelAction::CloudAuditCycleTeam, "Switch Active Team", section, ""),
         item(
             PanelAction::SyncCloudAccount,
@@ -660,7 +672,7 @@ pub(crate) fn cloud_audit_actions() -> Vec<ActionItem> {
 pub(crate) fn cloud_enterprise_actions(selected_id: Option<&str>) -> Vec<ActionItem> {
     let section = "Enterprise Admin";
     let mut items = vec![
-        item(PanelAction::CloudEnterpriseRefresh, "Refresh Enterprise State", section, ""),
+        item(PanelAction::CloudEnterpriseRefresh, "Refresh Enterprise State", section, "Ctrl+R"),
         item(PanelAction::CloudEnterpriseCycleTeam, "Switch Active Team", section, ""),
         item(
             PanelAction::CloudEnterpriseCopySamlMetadata,
@@ -755,7 +767,7 @@ pub(crate) fn cloud_hosted_ai_actions(has_reply: bool) -> Vec<ActionItem> {
             PanelAction::CloudHostedAiRefresh,
             "Refresh Models, Billing & Ledger",
             section,
-            "",
+            "Ctrl+R",
         ),
         item(
             PanelAction::CloudHostedAiCycleTeam,
@@ -793,7 +805,7 @@ pub(crate) fn extension_store_actions(has_package: bool, has_publisher: bool) ->
         PanelAction::StoreRefresh,
         "Refresh Store Catalog & Safety",
         section,
-        "",
+        "Ctrl+R",
     )];
     if has_package {
         items.push(item(
@@ -808,7 +820,7 @@ pub(crate) fn extension_store_actions(has_package: bool, has_publisher: bool) ->
             PanelAction::StoreCopyPublisher,
             "Copy Publisher Account ID",
             section,
-            "",
+            if has_package { "Ctrl+Enter" } else { "" },
         ));
     }
     items.push(item(
@@ -1084,6 +1096,98 @@ pub(crate) fn scroll_child_index(
     0
 }
 
+fn shortcut_matches(spec: &str, keystroke: &Keystroke) -> bool {
+    if spec.is_empty() {
+        return false;
+    }
+    let mut want_ctrl = false;
+    let mut want_cmd = false;
+    let mut want_alt = false;
+    let mut want_shift = false;
+    let mut target_key: Option<&str> = None;
+    for part in spec.split('+') {
+        match part {
+            "Ctrl" => want_ctrl = true,
+            "Cmd" => want_cmd = true,
+            "Alt" => want_alt = true,
+            "Shift" => want_shift = true,
+            other => target_key = Some(other),
+        }
+    }
+    let Some(target_key) = target_key else {
+        return false;
+    };
+    let expected = match target_key {
+        "Enter" => "enter",
+        "Esc" => "escape",
+        "Left" => "left",
+        "Right" => "right",
+        other => other,
+    };
+    let key_ok = keystroke.key.eq_ignore_ascii_case(expected);
+    let mod_ok = if want_ctrl && want_cmd {
+        keystroke.modifiers.control && keystroke.modifiers.platform
+    } else if want_cmd {
+        keystroke.modifiers.platform && !keystroke.modifiers.control
+    } else if want_ctrl {
+        keystroke.modifiers.control || keystroke.modifiers.platform
+    } else {
+        !keystroke.modifiers.control && !keystroke.modifiers.platform
+    };
+    key_ok
+        && mod_ok
+        && keystroke.modifiers.alt == want_alt
+        && keystroke.modifiers.shift == want_shift
+        && !keystroke.modifiers.function
+}
+
+pub(crate) fn match_shortcut(
+    items: &[ActionItem],
+    keystroke: &Keystroke,
+    searching_actions: bool,
+) -> Option<PanelAction> {
+    if !keystroke.modifiers.control
+        && !keystroke.modifiers.platform
+        && !keystroke.modifiers.alt
+        && !keystroke.modifiers.shift
+        && matches!(keystroke.key.as_str(), "enter" | "escape")
+    {
+        return None;
+    }
+    let has_primary_mod = keystroke.modifiers.control || keystroke.modifiers.platform;
+    if searching_actions {
+        if !has_primary_mod && !keystroke.modifiers.alt {
+            return None;
+        }
+        if has_primary_mod
+            && !keystroke.modifiers.alt
+            && !keystroke.modifiers.shift
+            && matches!(
+                keystroke.key.to_ascii_lowercase().as_str(),
+                "a" | "c" | "x" | "v" | "z"
+            )
+        {
+            return None;
+        }
+    }
+    if let Some(item) = items
+        .iter()
+        .find(|item| shortcut_matches(item.shortcut, keystroke))
+    {
+        return Some(item.action);
+    }
+    if keystroke.key == "enter"
+        && has_primary_mod
+        && !keystroke.modifiers.alt
+        && !keystroke.modifiers.shift
+        && items.len() >= 2
+        && items[0].shortcut == "Enter"
+    {
+        return Some(items[1].action);
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1303,5 +1407,54 @@ mod tests {
         assert!(!extension_store_actions(false, false)
             .iter()
             .any(|i| i.action == PanelAction::StoreCopyDigest));
+    }
+
+    #[test]
+    fn shortcut_matching_supports_exact_secondary_fallback_and_search_edit_guard() {
+        let ks = |s| Keystroke::parse(s).unwrap();
+        let lifecycle = LifecycleSettings::default();
+        let snippet = sample(EntryKind::Snippet);
+        let root = root_actions(Some(&snippet), false, &lifecycle);
+        assert_eq!(
+            match_shortcut(&root, &ks("ctrl-e"), false),
+            Some(PanelAction::Edit)
+        );
+        assert_eq!(
+            match_shortcut(&root, &ks("ctrl-,"), false),
+            Some(PanelAction::OpenPreferences)
+        );
+        assert_eq!(
+            match_shortcut(&root, &ks("cmd-,"), true),
+            Some(PanelAction::OpenPreferences)
+        );
+        // Never intercept text editing in the action panel filter input.
+        for edit_key in ["ctrl-a", "ctrl-c", "ctrl-x", "ctrl-v", "ctrl-z", "a", "enter", "escape"] {
+            assert_eq!(match_shortcut(&root, &ks(edit_key), true), None, "{edit_key}");
+        }
+
+        // Ctrl+Enter maps to explicit shortcut or secondary item[1] fallback when item[0] is Enter.
+        let files = file_search_actions(true);
+        assert_eq!(
+            match_shortcut(&files, &ks("ctrl-enter"), false),
+            Some(PanelAction::FileReveal)
+        );
+        assert_eq!(
+            match_shortcut(&files, &ks("ctrl-shift-c"), true),
+            Some(PanelAction::FileCopyPath)
+        );
+        assert_eq!(match_shortcut(&files, &ks("enter"), false), None);
+
+        let calc = calculator_history_actions(Some(&snippet));
+        assert_eq!(
+            match_shortcut(&calc, &ks("ctrl-enter"), false),
+            Some(PanelAction::Delete)
+        );
+
+        let ql = vec![item(PanelAction::RunPrimary, "Open", "Preferences", "Enter")];
+        assert_eq!(match_shortcut(&ql, &ks("ctrl-enter"), false), None);
+        assert_eq!(
+            match_shortcut(&preferences_actions(), &ks("enter"), false),
+            None
+        );
     }
 }
