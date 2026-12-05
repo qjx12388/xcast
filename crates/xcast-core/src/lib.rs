@@ -51,6 +51,7 @@ mod launcher;
 mod launcher_sync;
 pub use launcher_sync::{LauncherSettings, LauncherSettingsChange};
 mod calculator_history;
+pub use calculator_history::CalculationRecord;
 mod calculator_dates;
 pub mod calculator_online;
 mod calculator_money;

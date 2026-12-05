@@ -2,32 +2,118 @@ use crate::{Entry, EntryKind, Store};
 use anyhow::Result;
 use rusqlite::params;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalculationRecord {
+    pub entry: Entry,
+    pub pinned: bool,
+}
+
 impl Store {
     pub(crate) fn init_calculator_history(&self) -> Result<()> {
-        self.db.execute_batch("CREATE TABLE IF NOT EXISTS calculator_history (
-            id TEXT PRIMARY KEY, result TEXT NOT NULL, expression TEXT NOT NULL, used INTEGER NOT NULL);")?;
+        self.db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS calculator_history (
+                id TEXT PRIMARY KEY,
+                result TEXT NOT NULL,
+                expression TEXT NOT NULL,
+                used INTEGER NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0
+            );",
+        )?;
+        let mut pragma = self.db.prepare("PRAGMA table_info(calculator_history)")?;
+        let has_pinned = pragma
+            .query_map([], |row| row.get::<_, String>(1))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .iter()
+            .any(|name| name == "pinned");
+        if !has_pinned {
+            self.db.execute_batch(
+                "ALTER TABLE calculator_history ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0;",
+            )?;
+        }
         Ok(())
     }
+
     pub fn record_calculation(&self, entry: &Entry) -> Result<()> {
-        anyhow::ensure!(entry.kind == EntryKind::Calculator && entry.id.starts_with("calculator:") && entry.id.len() <= 4096 && entry.target.len() <= 4096, "Invalid calculation");
+        anyhow::ensure!(
+            entry.kind == EntryKind::Calculator
+                && entry.id.starts_with("calculator:")
+                && entry.id.len() <= 4096
+                && entry.target.len() <= 4096,
+            "Invalid calculation"
+        );
         let tx = self.db.unchecked_transaction()?;
-        tx.execute("INSERT INTO calculator_history(id,result,expression,used) VALUES(?1,?2,?3,MAX(?4,COALESCE((SELECT MAX(used)+1 FROM calculator_history),0)))
-            ON CONFLICT(id) DO UPDATE SET result=excluded.result,expression=excluded.expression,used=excluded.used",
-            params![entry.id,entry.target,entry.id.trim_start_matches("calculator:"),crate::clipboard::current_time()])?;
-        tx.execute("DELETE FROM calculator_history WHERE id NOT IN (SELECT id FROM calculator_history ORDER BY used DESC, rowid DESC LIMIT 100)", [])?;
-        tx.commit()?; Ok(())
+        tx.execute(
+            "INSERT INTO calculator_history(id,result,expression,used,pinned)
+             VALUES(?1,?2,?3,MAX(?4,COALESCE((SELECT MAX(used)+1 FROM calculator_history),0)),0)
+             ON CONFLICT(id) DO UPDATE SET result=excluded.result,expression=excluded.expression,used=excluded.used",
+            params![
+                entry.id,
+                entry.target,
+                entry.id.trim_start_matches("calculator:"),
+                crate::clipboard::current_time()
+            ],
+        )?;
+        tx.execute(
+            "DELETE FROM calculator_history
+             WHERE pinned = 0 AND id NOT IN (
+                 SELECT id FROM calculator_history WHERE pinned = 0 ORDER BY used DESC, rowid DESC LIMIT 100
+             )",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
-    pub fn calculator_history(&self) -> Result<Vec<Entry>> {
-        let mut statement = self.db.prepare("SELECT id,result,expression FROM calculator_history ORDER BY used DESC,rowid DESC")?;
+
+    pub fn calculator_history_records(&self) -> Result<Vec<CalculationRecord>> {
+        let mut statement = self.db.prepare(
+            "SELECT id,result,expression,pinned FROM calculator_history ORDER BY pinned DESC, used DESC, rowid DESC",
+        )?;
         let rows = statement.query_map([], |row| {
             let result: String = row.get(1)?;
-            Ok(Entry {id:row.get(0)?,kind:EntryKind::Calculator,title:result.clone(),subtitle:row.get(2)?,target:result})
+            Ok(CalculationRecord {
+                entry: Entry {
+                    id: row.get(0)?,
+                    kind: EntryKind::Calculator,
+                    title: result.clone(),
+                    subtitle: row.get(2)?,
+                    target: result,
+                },
+                pinned: row.get::<_, i64>(3)? != 0,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
+
+    pub fn calculator_history(&self) -> Result<Vec<Entry>> {
+        Ok(self
+            .calculator_history_records()?
+            .into_iter()
+            .map(|rec| rec.entry)
+            .collect())
+    }
+
+    pub fn pin_calculation(&self, id: &str, pinned: bool) -> Result<()> {
+        let updated = self.db.execute(
+            "UPDATE calculator_history SET pinned = ?2 WHERE id = ?1",
+            params![id, i64::from(pinned)],
+        )?;
+        anyhow::ensure!(updated > 0, "Calculation not found");
+        Ok(())
+    }
+
+    pub fn delete_unpinned_calculations(&self) -> Result<usize> {
+        Ok(self
+            .db
+            .execute("DELETE FROM calculator_history WHERE pinned = 0", [])?)
+    }
+
     pub fn delete_calculation(&self, id: Option<&str>) -> Result<()> {
-        if let Some(id) = id { self.db.execute("DELETE FROM calculator_history WHERE id=?1", [id])?; }
-        else { self.db.execute("DELETE FROM calculator_history", [])?; }
+        if let Some(id) = id {
+            self.db
+                .execute("DELETE FROM calculator_history WHERE id=?1", [id])?;
+        } else {
+            self.db.execute("DELETE FROM calculator_history", [])?;
+        }
         Ok(())
     }
 }
@@ -83,5 +169,44 @@ mod tests {
         assert!(store.list().unwrap().is_empty());
         store.delete_calculation(Some(&last.id)).unwrap(); assert_eq!(store.calculator_history().unwrap().len(),99);
         store.delete_calculation(None).unwrap(); assert!(store.calculator_history().unwrap().is_empty());
+    }
+
+    #[test]
+    fn pinned_calculations_survive_eviction_and_unpinned_clear() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        // Simulate legacy table without `pinned` column and verify migration.
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE calculator_history (id TEXT PRIMARY KEY, result TEXT NOT NULL, expression TEXT NOT NULL, used INTEGER NOT NULL);",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let fav = crate::calculator_entry("6 * 7").unwrap();
+        store.record_calculation(&fav).unwrap();
+        store.pin_calculation(&fav.id, true).unwrap();
+        // Recopying the pinned item updates recency without dropping its pin.
+        store.record_calculation(&fav).unwrap();
+
+        for n in 0..110 {
+            let e = crate::calculator_entry(&format!("{n} + 1000")).unwrap();
+            store.record_calculation(&e).unwrap();
+        }
+        let records = store.calculator_history_records().unwrap();
+        assert_eq!(records[0].entry.id, fav.id);
+        assert!(records[0].pinned);
+        assert_eq!(records.len(), 101);
+
+        let removed = store.delete_unpinned_calculations().unwrap();
+        assert_eq!(removed, 100);
+        let after_clear = store.calculator_history_records().unwrap();
+        assert_eq!(after_clear.len(), 1);
+        assert_eq!(after_clear[0].entry.id, fav.id);
+
+        assert!(store.pin_calculation("calculator:missing", true).is_err());
+        store.delete_calculation(None).unwrap();
+        assert!(store.calculator_history_records().unwrap().is_empty());
     }
 }

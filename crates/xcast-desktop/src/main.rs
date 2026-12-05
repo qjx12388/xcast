@@ -7644,15 +7644,35 @@ impl Launcher {
     }
 
     fn open_calculator_history(&mut self, cx: &mut Context<Self>) -> Result<()> {
-        let items = self.store.calculator_history()?.into_iter().map(|entry| serde_json::json!({
-            "id":entry.id,"title":entry.title,"subtitle":entry.subtitle,"calculation":entry,
-            "actions":[{"id":"copy-calculation","title":i18n::text("Copy Result")},
-                {"id":"delete-calculation","title":i18n::text("Delete Calculation")},
-                {"id":"clear-calculations","title":i18n::text("Clear Calculation History")}]
-        })).collect::<Vec<_>>();
+        let items = self.store.calculator_history_records()?.into_iter().map(|record| {
+            let entry = record.entry;
+            let display_title = if record.pinned {
+                format!("★ {}", entry.title)
+            } else {
+                entry.title.clone()
+            };
+            serde_json::json!({
+                "id": entry.id,
+                "title": display_title,
+                "subtitle": entry.subtitle,
+                "pinned": record.pinned,
+                "calculation": entry,
+                "actions": [
+                    {"id": "copy-calculation", "title": i18n::text("Copy Result")},
+                    {"id": "copy-equation", "title": i18n::text("Copy Question & Answer")},
+                    {"id": "pin-calculation", "title": i18n::text(if record.pinned { "Unpin Calculation" } else { "Pin Calculation" })},
+                    {"id": "delete-calculation", "title": i18n::text("Delete Calculation")},
+                    {"id": "delete-unpinned-calculations", "title": i18n::text("Delete Unpinned Calculations")},
+                    {"id": "clear-calculations", "title": i18n::text("Clear Calculation History")}
+                ]
+            })
+        }).collect::<Vec<_>>();
         self.set_mode(Mode::ExtensionView {title:i18n::text("Calculator History"),view:serde_json::json!({
             "kind":"list","xcastCalculatorHistory":true,"items":items,"empty":i18n::text("Copy a calculation result to save it here. History stays on this Mac."),
-            "actions":[{"id":"clear-calculations","title":i18n::text("Clear Calculation History")}]
+            "actions":[
+                {"id":"delete-unpinned-calculations","title":i18n::text("Delete Unpinned Calculations")},
+                {"id":"clear-calculations","title":i18n::text("Clear Calculation History")}
+            ]
         })}, "", "Search calculations", cx);
         Ok(())
     }
@@ -14310,13 +14330,29 @@ impl Launcher {
                 }
                 if self.extension_control.is_none() && view["xcastCalculatorHistory"] == true {
                     let actions = extension_actions(view, self.selected);
-                    match actions[action_selection]["id"].as_str().unwrap_or("") {
+                    match actions.get(action_selection).and_then(|a| a["id"].as_str()).unwrap_or("") {
                         "copy-calculation" => {
                             let entry: Entry = serde_json::from_value(view["items"][self.selected]["calculation"].clone())?;
                             self.execute_entry_inner(entry, None, cx)?;
                             self.status = Some(i18n::text("Copied to clipboard"));
                         },
+                        "copy-equation" => {
+                            let entry: Entry = serde_json::from_value(view["items"][self.selected]["calculation"].clone())?;
+                            let equation = format!("{} = {}", entry.subtitle, entry.target);
+                            clipboard::request(&serde_json::json!({"method":"write","text":equation}))?;
+                            self.status = Some(i18n::text("Copied equation to clipboard"));
+                        },
+                        "pin-calculation" => {
+                            let id = view["items"][self.selected]["id"].as_str().context("Select a calculation")?;
+                            let next_pin = view["items"][self.selected]["pinned"] != true;
+                            self.store.pin_calculation(id, next_pin)?;
+                            self.status = Some(i18n::text(if next_pin { "Pinned calculation" } else { "Unpinned calculation" }));
+                        },
                         "delete-calculation" => self.store.delete_calculation(Some(view["items"][self.selected]["id"].as_str().context("Select a calculation")?))?,
+                        "delete-unpinned-calculations" => {
+                            let removed = self.store.delete_unpinned_calculations()?;
+                            self.status = Some(format!("{removed} {}", i18n::text("unpinned calculations removed")));
+                        },
                         "clear-calculations" => self.store.delete_calculation(None)?,
                         _ => {},
                     }

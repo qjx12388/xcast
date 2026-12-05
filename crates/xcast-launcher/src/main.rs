@@ -207,6 +207,9 @@ enum Action {
     ProcessQuit,
     ProcessForceQuit,
     ProcessRefresh,
+    CalculatorCopyEquation,
+    CalculatorPin,
+    CalculatorDeleteUnpinned,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -476,6 +479,7 @@ struct Launcher {
     clipboard_last_poll: Instant,
     clipboard_capture_enabled: bool,
     clipboard_queue: std::collections::VecDeque<String>,
+    calculator_pinned_ids: HashSet<String>,
     file_search_results: Vec<xcast_launcher::platform_ops::LocalFileEntry>,
     file_browse_dir: Option<PathBuf>,
     file_sort: xcast_launcher::platform_ops::FileSortOrder,
@@ -1309,6 +1313,7 @@ impl Launcher {
             clipboard_last_poll: Instant::now() - Duration::from_secs(5),
             clipboard_capture_enabled: initial_clipboard_enabled,
             clipboard_queue: std::collections::VecDeque::new(),
+            calculator_pinned_ids: HashSet::new(),
             file_search_results: vec![],
             file_browse_dir: None,
             file_sort: xcast_launcher::platform_ops::FileSortOrder::default(),
@@ -1483,7 +1488,11 @@ impl Launcher {
         }
         let entry = self.results.get(self.selected);
         match &self.subview {
-            Some(SubView::CalculatorHistory) => actions::calculator_history_actions(entry),
+            Some(SubView::CalculatorHistory) => {
+                let pinned = entry
+                    .is_some_and(|e| self.calculator_pinned_ids.contains(&e.id));
+                actions::calculator_history_actions(entry, pinned)
+            }
             Some(SubView::ClipboardHistory { .. }) => {
                 let selected_item = self.clipboard_cache.get(self.selected);
                 let pinned = selected_item.is_some_and(|item| item.pinned);
@@ -1845,6 +1854,13 @@ impl Launcher {
             PanelAction::ProcessQuit => self.action(Action::ProcessQuit, window, cx),
             PanelAction::ProcessForceQuit => self.action(Action::ProcessForceQuit, window, cx),
             PanelAction::ProcessRefresh => self.action(Action::ProcessRefresh, window, cx),
+            PanelAction::CalculatorCopyEquation => {
+                self.action(Action::CalculatorCopyEquation, window, cx)
+            }
+            PanelAction::CalculatorPin => self.action(Action::CalculatorPin, window, cx),
+            PanelAction::CalculatorDeleteUnpinned => {
+                self.action(Action::CalculatorDeleteUnpinned, window, cx)
+            }
         }
     }
 
@@ -2076,9 +2092,26 @@ impl Launcher {
             let ql = query.trim().to_lowercase();
             match subview {
                 SubView::CalculatorHistory => {
-                    match self.store.calculator_history() {
-                        Ok(items) => self.results = filter_calculator_history(&items, &query),
+                    match self.store.calculator_history_records() {
+                        Ok(records) => {
+                            self.calculator_pinned_ids = records
+                                .iter()
+                                .filter(|rec| rec.pinned)
+                                .map(|rec| rec.entry.id.clone())
+                                .collect();
+                            let entries: Vec<Entry> = records
+                                .into_iter()
+                                .map(|mut rec| {
+                                    if rec.pinned {
+                                        rec.entry.title = format!("★ {}", rec.entry.title);
+                                    }
+                                    rec.entry
+                                })
+                                .collect();
+                            self.results = filter_calculator_history(&entries, &query);
+                        }
                         Err(error) => {
+                            self.calculator_pinned_ids.clear();
                             self.results.clear();
                             self.status = error.to_string();
                         }
@@ -4979,6 +5012,7 @@ impl Launcher {
     fn leave_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.subview = None;
         self.clipboard_cache.clear();
+        self.calculator_pinned_ids.clear();
         self.file_search_results.clear();
         self.file_browse_dir = None;
         self.file_preview_cache = None;
@@ -5423,6 +5457,42 @@ impl Launcher {
                     if self.in_calculator_history() {
                         self.store.delete_calculation(None)?;
                         self.status = i18n::text("Calculator history cleared");
+                    }
+                }
+                Action::CalculatorCopyEquation => {
+                    if self.in_calculator_history() {
+                        if let Some(entry) = self.results.get(self.selected) {
+                            let eq = format!("{} = {}", entry.subtitle, entry.target);
+                            cx.write_to_clipboard(ClipboardItem::new_string(eq));
+                            self.status = i18n::text("Copied equation");
+                        }
+                    }
+                }
+                Action::CalculatorPin => {
+                    if self.in_calculator_history() {
+                        if let Some(entry) = self.results.get(self.selected) {
+                            let next = !self.calculator_pinned_ids.contains(&entry.id);
+                            self.store.pin_calculation(&entry.id, next)?;
+                            if next {
+                                self.calculator_pinned_ids.insert(entry.id.clone());
+                            } else {
+                                self.calculator_pinned_ids.remove(&entry.id);
+                            }
+                            self.status = i18n::text(if next {
+                                "Calculation pinned"
+                            } else {
+                                "Calculation unpinned"
+                            });
+                        }
+                    }
+                }
+                Action::CalculatorDeleteUnpinned => {
+                    if self.in_calculator_history() {
+                        let removed = self.store.delete_unpinned_calculations()?;
+                        self.status = format!(
+                            "{removed} {}",
+                            i18n::text("unpinned calculations removed")
+                        );
                     }
                 }
                 Action::PinNote => {
@@ -9220,6 +9290,10 @@ impl Render for Launcher {
             }
             match &self.subview {
                 Some(SubView::CalculatorHistory) => {
+                    let selected_pinned = self
+                        .results
+                        .get(self.selected)
+                        .is_some_and(|entry| self.calculator_pinned_ids.contains(&entry.id));
                     content = content.child(
                         div()
                             .flex()
@@ -9231,7 +9305,18 @@ impl Render for Launcher {
                             .text_sm()
                             .border_t_1()
                             .border_color(colors.divider)
+                            .child(self.button("Copy Equation", Action::CalculatorCopyEquation, cx))
+                            .child(self.button(
+                                if selected_pinned {
+                                    "Unpin Calculation"
+                                } else {
+                                    "Pin Calculation"
+                                },
+                                Action::CalculatorPin,
+                                cx,
+                            ))
                             .child(self.button("Delete Calculation", Action::Delete, cx))
+                            .child(self.button("Delete Unpinned", Action::CalculatorDeleteUnpinned, cx))
                             .child(self.button("Clear Calculator History", Action::ClearCalculatorHistory, cx))
                             .child(div().ml_auto().flex().items_center().gap_2()
                                 .child(self.button("Actions", Action::ToggleActionPanel, cx))
@@ -12231,16 +12316,25 @@ mod ai_cli_tests {
         assert_eq!(filter_calculator_history(&history, "42")[0].id, math_calc.id);
         assert!(filter_calculator_history(&history, "nonexistent").is_empty());
 
-        let with_selection = actions::calculator_history_actions(Some(&math_calc));
+        let with_selection = actions::calculator_history_actions(Some(&math_calc), false);
         assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::RunPrimary));
+        assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::CalculatorCopyEquation));
+        assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::CalculatorPin));
         assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::Delete));
+        assert!(with_selection.iter().any(|item| item.action == actions::PanelAction::CalculatorDeleteUnpinned));
         assert!(with_selection
             .iter()
             .any(|item| item.action == actions::PanelAction::ClearCalculatorHistory));
 
-        let empty_selection = actions::calculator_history_actions(None);
-        assert_eq!(empty_selection.len(), 1);
-        assert_eq!(empty_selection[0].action, actions::PanelAction::ClearCalculatorHistory);
+        let with_pinned = actions::calculator_history_actions(Some(&math_calc), true);
+        assert!(with_pinned
+            .iter()
+            .any(|item| item.action == actions::PanelAction::CalculatorPin && item.title.contains("Unpin")));
+
+        let empty_selection = actions::calculator_history_actions(None, false);
+        assert_eq!(empty_selection.len(), 2);
+        assert_eq!(empty_selection[0].action, actions::PanelAction::CalculatorDeleteUnpinned);
+        assert_eq!(empty_selection[1].action, actions::PanelAction::ClearCalculatorHistory);
 
         store.delete_calculation(Some(&math_calc.id)).unwrap();
         assert_eq!(store.calculator_history().unwrap().len(), 1);

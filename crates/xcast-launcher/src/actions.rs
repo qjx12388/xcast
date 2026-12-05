@@ -134,6 +134,9 @@ pub(crate) enum PanelAction {
     ProcessQuit,
     ProcessForceQuit,
     ProcessRefresh,
+    CalculatorCopyEquation,
+    CalculatorPin,
+    CalculatorDeleteUnpinned,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,7 +295,7 @@ pub(crate) fn root_actions(
     items
 }
 
-pub(crate) fn calculator_history_actions(entry: Option<&Entry>) -> Vec<ActionItem> {
+pub(crate) fn calculator_history_actions(entry: Option<&Entry>, pinned: bool) -> Vec<ActionItem> {
     let mut items = Vec::new();
     if entry.is_some() {
         items.push(item(
@@ -307,7 +310,29 @@ pub(crate) fn calculator_history_actions(entry: Option<&Entry>) -> Vec<ActionIte
             "Selected Calculation",
             "Ctrl+D",
         ));
+        items.push(item(
+            PanelAction::CalculatorCopyEquation,
+            "Copy Question & Answer",
+            "Selected Calculation",
+            "Ctrl+Shift+C",
+        ));
+        items.push(item(
+            PanelAction::CalculatorPin,
+            if pinned {
+                "Unpin Calculation"
+            } else {
+                "Pin Calculation"
+            },
+            "Selected Calculation",
+            "Ctrl+P",
+        ));
     }
+    items.push(item(
+        PanelAction::CalculatorDeleteUnpinned,
+        "Delete Unpinned Calculations",
+        "History",
+        "",
+    ));
     items.push(destructive_item(
         PanelAction::ClearCalculatorHistory,
         "Clear Calculator History",
@@ -1593,10 +1618,18 @@ mod tests {
             .any(|i| i.action == PanelAction::ProcessForceQuit && i.destructive));
         assert!(procs.iter().any(|i| i.action == PanelAction::ProcessRefresh));
 
-        let calc = calculator_history_actions(Some(&snippet));
+        let calc = calculator_history_actions(Some(&snippet), false);
         assert_eq!(
             match_shortcut(&calc, &ks("ctrl-enter"), false),
             Some(PanelAction::Delete)
+        );
+        assert_eq!(
+            match_shortcut(&calc, &ks("ctrl-shift-c"), false),
+            Some(PanelAction::CalculatorCopyEquation)
+        );
+        assert_eq!(
+            match_shortcut(&calc, &ks("ctrl-p"), false),
+            Some(PanelAction::CalculatorPin)
         );
 
         let ql = vec![item(PanelAction::RunPrimary, "Open", "Preferences", "Enter")];
