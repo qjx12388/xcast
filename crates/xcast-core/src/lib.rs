@@ -74,6 +74,7 @@ pub use backup::{
 };
 mod content;
 pub mod auto_quit;
+pub mod fallback_commands;
 pub mod quicklink_library;
 pub mod snippet_json;
 pub mod quicklink_json;

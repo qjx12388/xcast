@@ -239,6 +239,19 @@ impl Store {
     }
 
     pub fn capture_clipboard(&self, item: &ClipboardItem, now: i64) -> Result<bool> {
+        self.insert_clipboard_item(item, now, true)
+    }
+
+    pub fn capture_clipboard_once(&self, item: &ClipboardItem, now: i64) -> Result<bool> {
+        self.insert_clipboard_item(item, now, false)
+    }
+
+    fn insert_clipboard_item(
+        &self,
+        item: &ClipboardItem,
+        now: i64,
+        require_enabled: bool,
+    ) -> Result<bool> {
         let length = item.text.as_ref().map_or(0, String::len)
             + item.html.as_ref().map_or(0, String::len)
             + item.file_path.as_ref().map_or(0, String::len)
@@ -253,7 +266,7 @@ impl Store {
         let tx = self.db.unchecked_transaction()?;
         // Recheck inside the write transaction: disabling capture must stop in-flight records.
         let settings = self.clipboard_settings()?;
-        if !settings.enabled
+        if (require_enabled && !settings.enabled)
             || item
                 .source_app
                 .as_ref()
@@ -681,6 +694,30 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert!(remaining[0].pinned);
         assert_eq!(remaining[0].text.as_deref(), Some("https://example.com/docs"));
+        Ok(())
+    }
+
+    #[test]
+    fn capture_clipboard_once_stores_when_disabled_and_honors_exclusions() -> Result<()> {
+        let store = Store::open(Path::new(":memory:"))?;
+        let settings = ClipboardSettings {
+            enabled: false,
+            excluded_apps: vec!["com.secret.vault".into()],
+            ..Default::default()
+        };
+        store.set_clipboard_settings(&settings)?;
+        let now = current_time();
+        assert!(!store.capture_clipboard(&item("ignored while off"), now)?);
+        assert!(!store.capture_clipboard_once(&ClipboardItem::default(), now)?);
+        let mut excluded = item("secret token");
+        excluded.source_app = Some("com.secret.vault".into());
+        assert!(!store.capture_clipboard_once(&excluded, now)?);
+        let mut allowed = item("manual capture");
+        allowed.source_app = Some("com.apple.Terminal".into());
+        assert!(store.capture_clipboard_once(&allowed, now)?);
+        let history = store.clipboard_history("", 10)?;
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].text.as_deref(), Some("manual capture"));
         Ok(())
     }
     use std::path::Path;
