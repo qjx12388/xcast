@@ -61,6 +61,7 @@ pub(crate) enum PanelAction {
     WindowDeleteLayout,
     KeepAwakeToggle,
     AutoQuitToggle,
+    FallbackToggle,
     OnlineCalcToggle,
     BackupScheduleCycle,
     TranslateRun,
@@ -497,6 +498,19 @@ pub(crate) fn auto_quit_actions(has_selection: bool) -> Vec<ActionItem> {
             PanelAction::AutoQuitToggle,
             "Toggle Rule",
             "Auto Quit",
+            "Enter",
+        ));
+    }
+    items
+}
+
+pub(crate) fn fallback_commands_actions(has_selection: bool) -> Vec<ActionItem> {
+    let mut items = Vec::new();
+    if has_selection {
+        items.push(item(
+            PanelAction::FallbackToggle,
+            "Toggle Fallback Command",
+            "Fallback Commands",
             "Enter",
         ));
     }

@@ -114,6 +114,7 @@ enum Action {
     WindowDeleteLayout,
     KeepAwakeToggle,
     AutoQuitToggle,
+    FallbackToggle,
     OnlineCalcToggle,
     BackupScheduleCycle,
     CycleSnippetFormat,
@@ -359,6 +360,7 @@ enum SubView {
     WindowSwitcher,
     WindowLayouts,
     AutoQuit,
+    FallbackCommands,
     OnlineCalculator,
     BackupSchedule,
     Dictation,
@@ -501,6 +503,7 @@ struct Launcher {
     layout_cache: Vec<xcast_core::window_layouts::WindowLayout>,
     keep_awake: xcast_launcher::platform_ops::KeepAwakeGuard,
     auto_quit_config: xcast_core::auto_quit::AutoQuitConfig,
+    fallback_config: xcast_core::fallback_commands::FallbackConfig,
     auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker,
     auto_quit_last_check: Instant,
     focus_last_enforce: Instant,
@@ -1333,6 +1336,10 @@ impl Launcher {
                 &xcast_core::auto_quit::AutoQuitConfig::default_path(),
             )
             .unwrap_or_default(),
+            fallback_config: xcast_core::fallback_commands::FallbackConfig::load_from(
+                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+            )
+            .unwrap_or_default(),
             auto_quit_tracker: xcast_core::auto_quit::AutoQuitTracker::default(),
             auto_quit_last_check: Instant::now() - Duration::from_secs(30),
             focus_last_enforce: Instant::now() - Duration::from_secs(5),
@@ -1484,6 +1491,7 @@ impl Launcher {
             Some(SubView::WindowSwitcher) => actions::window_switcher_actions(entry.is_some()),
             Some(SubView::WindowLayouts) => actions::window_layouts_actions(entry.is_some()),
             Some(SubView::AutoQuit) => actions::auto_quit_actions(entry.is_some()),
+            Some(SubView::FallbackCommands) => actions::fallback_commands_actions(entry.is_some()),
             Some(SubView::OnlineCalculator) => actions::online_calculator_actions(),
             Some(SubView::BackupSchedule) => actions::backup_schedule_actions(),
             Some(SubView::Dictation) => actions::dictation_actions(),
@@ -1650,6 +1658,7 @@ impl Launcher {
             PanelAction::WindowDeleteLayout => self.action(Action::WindowDeleteLayout, window, cx),
             PanelAction::KeepAwakeToggle => self.action(Action::KeepAwakeToggle, window, cx),
             PanelAction::AutoQuitToggle => self.action(Action::AutoQuitToggle, window, cx),
+            PanelAction::FallbackToggle => self.action(Action::FallbackToggle, window, cx),
             PanelAction::OnlineCalcToggle => self.action(Action::OnlineCalcToggle, window, cx),
             PanelAction::BackupScheduleCycle => self.action(Action::BackupScheduleCycle, window, cx),
             PanelAction::TranslateRun => self.action(Action::TranslateRun, window, cx),
@@ -2137,6 +2146,15 @@ impl Launcher {
                             i18n::text(online_calc_state),
                         ),
                         (
+                            "pref:fallback-commands",
+                            "Fallback Commands",
+                            i18n::text(if self.fallback_config.enabled {
+                                "Enabled for unmatched Root Search queries"
+                            } else {
+                                "Disabled"
+                            }),
+                        ),
+                        (
                             "pref:backup-schedule",
                             "Scheduled Local Backups",
                             i18n::text("Configure automatic daily or weekly local JSON backups"),
@@ -2426,6 +2444,38 @@ impl Launcher {
                                 ),
                                 subtitle: rule.app_id.clone(),
                                 target: rule.app_id.clone(),
+                            });
+                        }
+                    }
+                    self.results = rows;
+                }
+                SubView::FallbackCommands => {
+                    let mut rows = vec![Entry {
+                        id: "fallback:__global__".into(),
+                        kind: EntryKind::Command,
+                        title: i18n::text(if self.fallback_config.enabled {
+                            "Fallback Commands: Enabled"
+                        } else {
+                            "Fallback Commands: Disabled"
+                        }),
+                        subtitle: i18n::text("Show web search fallbacks on unmatched Root Search queries"),
+                        target: String::new(),
+                    }];
+                    for cmd in &self.fallback_config.commands {
+                        if ql.is_empty()
+                            || cmd.title.to_lowercase().contains(&ql)
+                            || cmd.url_template.to_lowercase().contains(&ql)
+                        {
+                            rows.push(Entry {
+                                id: format!("fallback:cmd:{}", cmd.id),
+                                kind: EntryKind::Command,
+                                title: format!(
+                                    "[{}] {}",
+                                    if cmd.enabled { "On" } else { "Off" },
+                                    i18n::text(&cmd.title)
+                                ),
+                                subtitle: cmd.url_template.clone(),
+                                target: cmd.id.clone(),
                             });
                         }
                     }
@@ -3296,6 +3346,7 @@ impl Launcher {
                 ("xcast:win-restore", "Window: Restore Last Position", "Undo the last XCast window resize or move"),
                 ("xcast:keep-awake", "Keep Awake", "Toggle system and display sleep prevention"),
                 ("xcast:auto-quit", "Auto Quit Inactive Apps", "Automatically quit idle background applications by rule"),
+                ("xcast:fallback-commands", "Fallback Commands", "Configure Root Search fallback web searches"),
                 ("xcast:backup-schedule", "Scheduled Local Backups", "Configure automatic daily or weekly local JSON backups"),
                 ("xcast:online-calculator", "Online Calculator Settings", "Opt in to weather, distance, and flight queries (off by default)"),
                 ("xcast:dictate", "Dictate", "Format speech/text transcripts with styles, AI cleanup and 0o600 history"),
@@ -3438,6 +3489,7 @@ impl Launcher {
                         .detach();
                 }
             }
+            apply_root_fallbacks(&query, &mut self.results, &self.fallback_config);
             self.selected = self.selected.min(self.results.len().saturating_sub(1));
             Ok(())
         })();
@@ -3901,6 +3953,15 @@ impl Launcher {
             );
             return;
         }
+        if entry.id == "xcast:fallback-commands" {
+            self.enter_subview(
+                SubView::FallbackCommands,
+                "Search Fallback Commands",
+                window,
+                cx,
+            );
+            return;
+        }
         if entry.id == "xcast:online-calculator" {
             self.enter_subview(
                 SubView::OnlineCalculator,
@@ -4139,6 +4200,14 @@ impl Launcher {
                                 cx,
                             );
                         }
+                        "pref:fallback-commands" => {
+                            self.enter_subview(
+                                SubView::FallbackCommands,
+                                "Search Fallback Commands",
+                                window,
+                                cx,
+                            );
+                        }
                         "pref:backup-schedule" => {
                             self.enter_subview(
                                 SubView::BackupSchedule,
@@ -4221,6 +4290,10 @@ impl Launcher {
                 }
                 SubView::AutoQuit => {
                     self.action(Action::AutoQuitToggle, window, cx);
+                    return;
+                }
+                SubView::FallbackCommands => {
+                    self.action(Action::FallbackToggle, window, cx);
                     return;
                 }
                 SubView::OnlineCalculator => {
@@ -4414,6 +4487,21 @@ impl Launcher {
             return;
         }
         if self.launching { return; }
+        if entry.id.starts_with("xcast:fallback:") {
+            let trimmed = entry.target.trim();
+            if !(trimmed.starts_with("https://") || trimmed.starts_with("http://"))
+                || trimmed.chars().any(char::is_control)
+                || trimmed.chars().any(char::is_whitespace)
+            {
+                self.status = i18n::text("Fallback URL must be a valid http(s) URL");
+                cx.notify();
+                return;
+            }
+            let mut browser_entry = entry;
+            browser_entry.kind = EntryKind::Quicklink;
+            self.launch_entry(browser_entry, false, window, cx);
+            return;
+        }
         if entry.kind == EntryKind::ScriptCommand {
             self.activate_script_entry(&entry, window, cx);
             return;
@@ -5509,6 +5597,40 @@ impl Launcher {
                         }
                         self.auto_quit_config
                             .save_to(&xcast_core::auto_quit::AutoQuitConfig::default_path())?;
+                    }
+                }
+                Action::FallbackToggle => {
+                    if let Some((id, target)) =
+                        self.results.get(self.selected).map(|e| (e.id.clone(), e.target.clone()))
+                    {
+                        if id == "fallback:__global__" {
+                            self.fallback_config.enabled = !self.fallback_config.enabled;
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.status = i18n::text(if self.fallback_config.enabled {
+                                "Fallback Commands enabled"
+                            } else {
+                                "Fallback Commands disabled"
+                            });
+                        } else if id.starts_with("fallback:cmd:")
+                            && self.fallback_config.toggle_command(&target)
+                        {
+                            let enabled = self
+                                .fallback_config
+                                .commands
+                                .iter()
+                                .find(|c| c.id == target.trim())
+                                .is_some_and(|c| c.enabled);
+                            self.fallback_config.save_to(
+                                &xcast_core::fallback_commands::FallbackConfig::default_path(),
+                            )?;
+                            self.status = format!(
+                                "{}: {}",
+                                i18n::text("Fallback command"),
+                                if enabled { "On" } else { "Off" }
+                            );
+                        }
                     }
                 }
                 Action::OnlineCalcToggle => {
@@ -8395,55 +8517,152 @@ impl Render for Launcher {
                                         note_record,
                                     )
                                 };
-                                div()
-                                    .id(index)
-                                    .w_full()
-                                    .h(px(64.))
-                                    .px_4()
-                                    .flex()
-                                    .items_center()
-                                    .gap_3()
-                                    .cursor_pointer()
-                                    .bg(if selected {
-                                        colors.selected
-                                    } else {
-                                        colors.background
-                                    })
-                                    .hover(move |style| style.bg(colors.surface))
-                                    .child(
-                                        if let Some(Some(path)) = this.entry_icons.get(&entry.id) {
-                                            let fallback = symbol.clone();
-                                            img(path.clone())
-                                                .size_8()
-                                                .rounded_md()
-                                                .with_fallback(move || {
-                                                    application_marker(fallback.clone(), colors)
-                                                        .into_any()
-                                                })
-                                                .into_any()
+                                if this.subview.is_none()
+                                    && !this.emoji_picker
+                                    && entry.kind == EntryKind::Calculator
+                                {
+                                    let expression = {
+                                        let q = this.input.read(cx).text();
+                                        let q = q.trim().trim_start_matches('=').trim();
+                                        if q.is_empty() {
+                                            entry.subtitle.clone()
                                         } else {
-                                            application_marker(symbol, colors).into_any()
-                                        },
-                                    )
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .flex()
-                                            .flex_col()
-                                            .child(div().truncate().child(i18n::entry_title(entry)))
-                                            .child(
-                                                div()
-                                                    .text_sm()
-                                                    .text_color(colors.muted)
-                                                    .truncate()
-                                                    .child(subtitle_text),
-                                            ),
-                                    )
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.selected = index;
-                                        this.run_selected(window, cx);
-                                    }))
+                                            q.to_owned()
+                                        }
+                                    };
+                                    let result_value = i18n::entry_title(entry);
+                                    div()
+                                        .id(index)
+                                        .w_full()
+                                        .h(px(64.))
+                                        .px_4()
+                                        .py_1()
+                                        .flex()
+                                        .items_center()
+                                        .cursor_pointer()
+                                        .bg(if selected {
+                                            colors.selected
+                                        } else {
+                                            colors.background
+                                        })
+                                        .hover(move |style| style.bg(colors.surface))
+                                        .child(
+                                            div()
+                                                .w_full()
+                                                .h_full()
+                                                .rounded_md()
+                                                .border_1()
+                                                .border_color(if selected {
+                                                    colors.focus
+                                                } else {
+                                                    colors.border
+                                                })
+                                                .bg(colors.card)
+                                                .flex()
+                                                .items_center()
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .h_full()
+                                                        .px_3()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .justify_center()
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(colors.muted)
+                                                                .child(i18n::text("Expression")),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_base()
+                                                                .text_color(colors.text)
+                                                                .truncate()
+                                                                .child(expression),
+                                                        ),
+                                                )
+                                                .child(div().w(px(1.)).h_full().bg(colors.border))
+                                                .child(
+                                                    div()
+                                                        .flex_1()
+                                                        .min_w_0()
+                                                        .h_full()
+                                                        .px_3()
+                                                        .flex()
+                                                        .flex_col()
+                                                        .justify_center()
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(colors.muted)
+                                                                .child(i18n::text("Result")),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_base()
+                                                                .text_color(colors.text)
+                                                                .truncate()
+                                                                .child(result_value),
+                                                        ),
+                                                ),
+                                        )
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.selected = index;
+                                            this.run_selected(window, cx);
+                                        }))
+                                } else {
+                                    div()
+                                        .id(index)
+                                        .w_full()
+                                        .h(px(64.))
+                                        .px_4()
+                                        .flex()
+                                        .items_center()
+                                        .gap_3()
+                                        .cursor_pointer()
+                                        .bg(if selected {
+                                            colors.selected
+                                        } else {
+                                            colors.background
+                                        })
+                                        .hover(move |style| style.bg(colors.surface))
+                                        .child(
+                                            if let Some(Some(path)) = this.entry_icons.get(&entry.id) {
+                                                let fallback = symbol.clone();
+                                                img(path.clone())
+                                                    .size_8()
+                                                    .rounded_md()
+                                                    .with_fallback(move || {
+                                                        application_marker(fallback.clone(), colors)
+                                                            .into_any()
+                                                    })
+                                                    .into_any()
+                                            } else {
+                                                application_marker(symbol, colors).into_any()
+                                            },
+                                        )
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .flex_col()
+                                                .child(div().truncate().child(i18n::entry_title(entry)))
+                                                .child(
+                                                    div()
+                                                        .text_sm()
+                                                        .text_color(colors.muted)
+                                                        .truncate()
+                                                        .child(subtitle_text),
+                                                ),
+                                        )
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            this.selected = index;
+                                            this.run_selected(window, cx);
+                                        }))
+                                }
                             })
                             .collect::<Vec<_>>()
                     }),
@@ -8828,6 +9047,7 @@ impl Render for Launcher {
                     | SubView::Themes
                     | SubView::TagBrowser { .. }
                     | SubView::AutoQuit
+                    | SubView::FallbackCommands
                     | SubView::OnlineCalculator
                     | SubView::BackupSchedule
                     | SubView::Dictation
@@ -8863,12 +9083,19 @@ impl Render for Launcher {
                     );
                 }
                 None if !self.emoji_picker => {
-                    let primary_label = match self.results.get(self.selected).map(|entry| entry.kind) {
-                        Some(EntryKind::Calculator) => "Copy Result",
-                        Some(EntryKind::Snippet) => "Copy Snippet",
-                        Some(EntryKind::Note) => "Edit Note",
-                        Some(EntryKind::Command | EntryKind::ScriptCommand) => "Run Command",
-                        _ => "Open",
+                    let selected_entry = self.results.get(self.selected);
+                    let primary_label = if selected_entry
+                        .is_some_and(|entry| entry.id.starts_with("xcast:fallback:"))
+                    {
+                        "Open in Browser"
+                    } else {
+                        match selected_entry.map(|entry| entry.kind) {
+                            Some(EntryKind::Calculator) => "Copy Result",
+                            Some(EntryKind::Snippet) => "Copy Snippet",
+                            Some(EntryKind::Note) => "Edit Note",
+                            Some(EntryKind::Command | EntryKind::ScriptCommand) => "Run Command",
+                            _ => "Open",
+                        }
                     };
                     let has_selection = !self.results.is_empty();
                     content = content.child(
@@ -9309,6 +9536,18 @@ fn emoji_tone_name(tone: Option<xcast_core::emoji_symbols::SkinTone>) -> &'stati
 fn selection_after_refresh(results: &[Entry], selected_id: Option<&str>, fallback: usize) -> usize {
     selected_id.and_then(|id| results.iter().position(|entry| entry.id == id))
         .unwrap_or_else(|| fallback.min(results.len().saturating_sub(1)))
+}
+
+fn apply_root_fallbacks(
+    query: &str,
+    results: &mut Vec<Entry>,
+    config: &xcast_core::fallback_commands::FallbackConfig,
+) {
+    let trimmed = query.trim();
+    let has_calculator = results.iter().any(|entry| entry.kind == EntryKind::Calculator);
+    if !trimmed.is_empty() && !trimmed.starts_with('=') && !has_calculator {
+        results.extend(config.render_entries(trimmed));
+    }
 }
 
 fn save_alias(store: &Store, id: &str, alias: &str) -> Result<()> {
@@ -11946,5 +12185,44 @@ mod ai_cli_tests {
             build_store_catalog_entries(Some(&index), Some(&safety), &publishers, "suspended").len(),
             2
         );
+    }
+
+    #[test]
+    fn root_fallback_commands_append_suppress_equals_and_toggle_persist() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fallback-commands.json");
+        let mut cfg = xcast_core::fallback_commands::FallbackConfig::default();
+
+        let mut normal_results = vec![Entry {
+            id: "app:notes".into(),
+            kind: EntryKind::Application,
+            title: "Notes".into(),
+            subtitle: "/Applications/Notes.app".into(),
+            target: "/Applications/Notes.app".into(),
+        }];
+        apply_root_fallbacks("rust async", &mut normal_results, &cfg);
+        assert!(normal_results.iter().any(|e| e.id == "xcast:fallback:google"));
+
+        let mut eq_results = Vec::new();
+        apply_root_fallbacks("=2+2", &mut eq_results, &cfg);
+        assert!(eq_results.is_empty());
+
+        let mut calc_results = vec![Entry {
+            id: "calc:2+2".into(),
+            kind: EntryKind::Calculator,
+            title: "4".into(),
+            subtitle: "2+2".into(),
+            target: "4".into(),
+        }];
+        apply_root_fallbacks("2+2", &mut calc_results, &cfg);
+        assert_eq!(calc_results.len(), 1);
+
+        assert!(cfg.toggle_command("google"));
+        cfg.save_to(&path).unwrap();
+        let reloaded = xcast_core::fallback_commands::FallbackConfig::load_from(&path).unwrap();
+        assert!(!reloaded.commands.iter().find(|c| c.id == "google").unwrap().enabled);
+
+        let fallback_actions = actions::fallback_commands_actions(true);
+        assert_eq!(fallback_actions[0].action, actions::PanelAction::FallbackToggle);
     }
 }
