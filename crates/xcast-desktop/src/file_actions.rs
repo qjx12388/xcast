@@ -3,7 +3,10 @@ use std::{
     fs::{self, OpenOptions},
     io::{self, ErrorKind},
     path::{Path, PathBuf},
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
     time::UNIX_EPOCH,
 };
 
@@ -382,15 +385,22 @@ enum Request {
 pub struct Preview {
     tx: mpsc::SyncSender<Request>,
     generation: Arc<Mutex<u64>>,
+    active: Arc<AtomicBool>,
 }
 
 impl Preview {
     pub fn new() -> Self {
         let (tx, rx) = mpsc::sync_channel(1);
         let generation = Arc::new(Mutex::new(0));
+        let active = Arc::new(AtomicBool::new(false));
         let guard = generation.clone();
-        std::thread::spawn(move || run(rx, guard, QuickLook::default()));
-        Self { tx, generation }
+        let active_flag = active.clone();
+        std::thread::spawn(move || run(rx, guard, active_flag, QuickLook::default()));
+        Self { tx, generation, active }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.active.load(Ordering::Relaxed)
     }
 
     pub fn toggle(&self, path: PathBuf) -> Result<mpsc::Receiver<Result<(), String>>, String> {
@@ -402,12 +412,14 @@ impl Preview {
             mpsc::TrySendError::Disconnected(_) => "Quick Look worker unavailable".to_owned(),
         })?;
         *generation = expected;
+        self.active.store(true, Ordering::Relaxed);
         Ok(rx)
     }
 
     pub fn close(&self) {
         let mut generation = self.generation.lock().unwrap();
         *generation = generation.wrapping_add(1);
+        self.active.store(false, Ordering::Relaxed);
         let _ = self.tx.try_send(Request::Close);
     }
 }
@@ -428,20 +440,33 @@ impl Backend for QuickLook {
     }
 }
 
-fn run(rx: mpsc::Receiver<Request>, guard: Arc<Mutex<u64>>, mut preview: impl Backend) {
+fn run(rx: mpsc::Receiver<Request>, guard: Arc<Mutex<u64>>, active_flag: Arc<AtomicBool>, mut preview: impl Backend) {
     let mut current: Option<(u64, mpsc::Sender<Result<(), String>>)> = None;
     loop {
         match rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            Ok(Request::Close) => { current = None; preview.close(); }
+            Ok(Request::Close) => {
+                current = None;
+                active_flag.store(false, Ordering::Relaxed);
+                preview.close();
+            }
             Ok(Request::Toggle(path, expected, reply)) => {
                 current = None;
-                if *guard.lock().unwrap() != expected { preview.close(); continue; }
+                if *guard.lock().unwrap() != expected {
+                    active_flag.store(false, Ordering::Relaxed);
+                    preview.close();
+                    continue;
+                }
                 let result = preview.toggle(&path, &|| *guard.lock().unwrap() == expected);
-                if *guard.lock().unwrap() != expected { preview.close(); }
-                else if result.is_ok() {
+                if *guard.lock().unwrap() != expected {
+                    active_flag.store(false, Ordering::Relaxed);
+                    preview.close();
+                } else if result.is_ok() {
                     let _ = reply.send(Ok(()));
                     current = Some((expected, reply));
-                } else { let _ = reply.send(result); }
+                } else {
+                    active_flag.store(false, Ordering::Relaxed);
+                    let _ = reply.send(result);
+                }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -449,13 +474,16 @@ fn run(rx: mpsc::Receiver<Request>, guard: Arc<Mutex<u64>>, mut preview: impl Ba
         if let Some((expected, reply)) = current.as_ref() {
             if *guard.lock().unwrap() != *expected {
                 current = None;
+                active_flag.store(false, Ordering::Relaxed);
                 preview.close();
             } else if let Some(result) = preview.poll() {
                 if let Err(error) = result { let _ = reply.send(Err(error)); }
                 current = None;
+                active_flag.store(false, Ordering::Relaxed);
             }
         }
     }
+    active_flag.store(false, Ordering::Relaxed);
 }
 
 impl Drop for Preview {
@@ -585,12 +613,16 @@ mod tests {
         }
         let (tx, rx) = mpsc::sync_channel(1);
         let generation = Arc::new(Mutex::new(0));
+        let active = Arc::new(AtomicBool::new(false));
         let worker_generation = generation.clone();
-        let worker = std::thread::spawn(move || run(rx, worker_generation, Failing));
-        let preview = Preview { tx, generation };
+        let worker_active = active.clone();
+        let worker = std::thread::spawn(move || run(rx, worker_generation, worker_active, Failing));
+        let preview = Preview { tx, generation, active };
         let reply = preview.toggle(PathBuf::from("/fixture")).unwrap();
+        assert!(preview.is_active());
         assert!(reply.recv_timeout(Duration::from_secs(3)).unwrap().is_ok());
         assert_eq!(reply.recv_timeout(Duration::from_secs(3)).unwrap().unwrap_err(), "monitor failed");
+        assert!(!preview.is_active());
         drop(preview);
         worker.join().unwrap();
     }
@@ -610,9 +642,11 @@ mod tests {
         let (started, started_rx) = mpsc::channel();
         let (release, release_rx) = mpsc::channel();
         let generation = Arc::new(Mutex::new(0));
+        let active = Arc::new(AtomicBool::new(false));
         let worker_generation = generation.clone();
-        let worker = std::thread::spawn(move || run(rx, worker_generation, Blocking { started, release: release_rx }));
-        let preview = Preview { tx, generation };
+        let worker_active = active.clone();
+        let worker = std::thread::spawn(move || run(rx, worker_generation, worker_active, Blocking { started, release: release_rx }));
+        let preview = Preview { tx, generation, active };
         let first = preview.toggle(PathBuf::from("/first")).unwrap();
         assert_eq!(started_rx.recv_timeout(Duration::from_secs(3)).unwrap(), PathBuf::from("/first"));
         let queued = preview.toggle(PathBuf::from("/queued")).unwrap();
@@ -644,9 +678,11 @@ mod tests {
         let (release, release_rx) = mpsc::channel();
         let (closed, closed_rx) = mpsc::channel();
         let generation = Arc::new(Mutex::new(0));
+        let active = Arc::new(AtomicBool::new(false));
         let worker_generation = generation.clone();
-        let worker = std::thread::spawn(move || run(rx, worker_generation, Blocking { started, release: release_rx, closed }));
-        let preview = Preview { tx, generation };
+        let worker_active = active.clone();
+        let worker = std::thread::spawn(move || run(rx, worker_generation, worker_active, Blocking { started, release: release_rx, closed }));
+        let preview = Preview { tx, generation, active };
         let reply = preview.toggle(PathBuf::from("/fixture")).unwrap();
         started_rx.recv_timeout(Duration::from_secs(3)).unwrap();
         let pending = preview.toggle(PathBuf::from("/pending")).unwrap();

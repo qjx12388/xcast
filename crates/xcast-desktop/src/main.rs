@@ -1099,10 +1099,10 @@ const LAUNCH_AGENT_LABEL: &str = "cc.corrin.xcast.desktop";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum PopToRootPolicy {
-    #[default]
     Immediate,
     After30Seconds,
     After1Minute,
+    #[default]
     After5Minutes,
     Never,
 }
@@ -1110,11 +1110,12 @@ enum PopToRootPolicy {
 impl PopToRootPolicy {
     fn from_str_value(value: &str) -> Self {
         match value.trim() {
+            "immediate" => Self::Immediate,
             "after_30s" => Self::After30Seconds,
             "after_1m" => Self::After1Minute,
             "after_5m" => Self::After5Minutes,
             "suspended" | "never" => Self::Never,
-            _ => Self::Immediate,
+            _ => Self::After5Minutes,
         }
     }
 
@@ -3799,7 +3800,7 @@ mod action_tests {
         use super::{load_pop_to_root_policy, save_pop_to_root_policy, PopToRootPolicy};
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("window-settings.json");
-        assert_eq!(load_pop_to_root_policy(&path), PopToRootPolicy::Immediate);
+        assert_eq!(load_pop_to_root_policy(&path), PopToRootPolicy::After5Minutes);
         for (policy, raw) in [
             (PopToRootPolicy::Immediate, "immediate"),
             (PopToRootPolicy::After30Seconds, "after_30s"),
@@ -9342,7 +9343,7 @@ impl Launcher {
 
     fn handle_window_activation(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.window_was_active && !active {
-            if !has_modal_or_sheet_window() {
+            if !has_modal_or_sheet_window() && !self.file_preview.is_active() {
                 self.inactive_since = Some(std::time::Instant::now());
             }
         } else if !self.window_was_active && active {
@@ -9351,6 +9352,7 @@ impl Launcher {
                 if self.pop_to_root_policy.should_pop(since.elapsed())
                     && needs_pop
                     && self.expansion_request.is_none()
+                    && !self.file_preview.is_active()
                     && !matches!(self.mode, Mode::Arguments { .. })
                 {
                     self.reset_to_root_search(cx);
