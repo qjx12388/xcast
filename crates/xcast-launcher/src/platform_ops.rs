@@ -214,6 +214,58 @@ pub fn system_commands() -> Vec<SystemCommandSpec> {
             },
         },
         SystemCommandSpec {
+            id: "media-play-pause",
+            title: "Play / Pause Media",
+            subtitle: "Toggle media playback",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses playerctl play-pause (MPRIS)"
+            } else if cfg!(target_os = "windows") {
+                "Uses Win32 WM_APPCOMMAND_MEDIA_PLAY_PAUSE"
+            } else {
+                "Controls running Music or Spotify on macOS"
+            },
+        },
+        SystemCommandSpec {
+            id: "media-next",
+            title: "Next Track",
+            subtitle: "Skip to next media track",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses playerctl next (MPRIS)"
+            } else if cfg!(target_os = "windows") {
+                "Uses Win32 WM_APPCOMMAND_MEDIA_NEXTTRACK"
+            } else {
+                "Controls running Music or Spotify on macOS"
+            },
+        },
+        SystemCommandSpec {
+            id: "media-previous",
+            title: "Previous Track",
+            subtitle: "Return to previous media track",
+            destructive: false,
+            capability_note: if cfg!(target_os = "linux") {
+                "Uses playerctl previous (MPRIS)"
+            } else if cfg!(target_os = "windows") {
+                "Uses Win32 WM_APPCOMMAND_MEDIA_PREVIOUSTRACK"
+            } else {
+                "Controls running Music or Spotify on macOS"
+            },
+        },
+        SystemCommandSpec {
+            id: "quit-all-apps",
+            title: "Quit All Applications",
+            subtitle: "Politely quit all open applications except XCast and system apps",
+            destructive: true,
+            capability_note: if cfg!(target_os = "linux") {
+                "Politely closes open non-system X11/XWayland application windows"
+            } else if cfg!(target_os = "windows") {
+                "Politely closes open non-system Win32 application windows"
+            } else {
+                "Politely quits non-system foreground macOS apps via System Events"
+            },
+        },
+        SystemCommandSpec {
             id: "empty-trash",
             title: "Empty Trash",
             subtitle: "Permanently delete items currently in Trash",
@@ -261,6 +313,10 @@ pub fn run_system_command(id: &str) -> Result<String> {
         .into_iter()
         .find(|item| item.id == id)
         .context("Unknown system command")?;
+    if id == "quit-all-apps" {
+        let count = quit_all_applications()?;
+        return Ok(format!("Requested quit for {count} application(s)"));
+    }
     #[cfg(target_os = "macos")]
     {
         match id {
@@ -269,6 +325,9 @@ pub fn run_system_command(id: &str) -> Result<String> {
             "toggle-mute" => run_checked("osascript", &["-e", "set volume output muted (not (output muted of (get volume settings)))"])?,
             "volume-up" => run_checked("osascript", &["-e", "set volume output volume ((output volume of (get volume settings)) + 10)"])?,
             "volume-down" => run_checked("osascript", &["-e", "set volume output volume ((output volume of (get volume settings)) - 10)"])?,
+            "media-play-pause" => run_macos_media("playpause")?,
+            "media-next" => run_macos_media("next track")?,
+            "media-previous" => run_macos_media("previous track")?,
             "empty-trash" => run_checked("osascript", &["-e", r#"tell application "Finder" to empty trash"#])?,
             "log-out" => run_checked("osascript", &["-e", r#"tell application "System Events" to log out"#])?,
             "restart" => run_checked("osascript", &["-e", r#"tell application "System Events" to restart"#])?,
@@ -299,6 +358,12 @@ pub fn run_system_command(id: &str) -> Result<String> {
                 ("pactl", &["set-sink-volume", "@DEFAULT_SINK@", "-10%"]),
             ])
             .context("Volume control requires PipeWire (wpctl) or PulseAudio (pactl)")?,
+            "media-play-pause" => run_checked("playerctl", &["play-pause"])
+                .context("Media controls on Linux require playerctl (MPRIS)")?,
+            "media-next" => run_checked("playerctl", &["next"])
+                .context("Media controls on Linux require playerctl (MPRIS)")?,
+            "media-previous" => run_checked("playerctl", &["previous"])
+                .context("Media controls on Linux require playerctl (MPRIS)")?,
             "empty-trash" => clear_xdg_trash()?,
             "log-out" => run_checked("loginctl", &["terminate-user", &std::env::var("USER").unwrap_or_default()])
                 .context("Log Out requires loginctl user session management")?,
@@ -319,6 +384,9 @@ pub fn run_system_command(id: &str) -> Result<String> {
             "toggle-mute" => win32_audio_control(Win32AudioOp::ToggleMute)?,
             "volume-up" => win32_audio_control(Win32AudioOp::StepVolume(0.10))?,
             "volume-down" => win32_audio_control(Win32AudioOp::StepVolume(-0.10))?,
+            "media-play-pause" => win32_media_appcommand(14)?,
+            "media-next" => win32_media_appcommand(11)?,
+            "media-previous" => win32_media_appcommand(12)?,
             "empty-trash" => {
                 bail!("Empty Recycle Bin from launcher is disabled on Windows fallback without confirmation API; use Explorer Recycle Bin.")
             }
@@ -328,6 +396,51 @@ pub fn run_system_command(id: &str) -> Result<String> {
     }
     #[allow(unreachable_code)]
     Err(anyhow::anyhow!("Unsupported operating system for {}", spec.title))
+}
+
+#[cfg(target_os = "macos")]
+fn run_macos_media(verb: &str) -> Result<()> {
+    let script = format!(
+        "if application \"Spotify\" is running then\n\
+         \ttell application \"Spotify\" to {verb}\n\
+         else if application \"Music\" is running then\n\
+         \ttell application \"Music\" to {verb}\n\
+         else\n\
+         \terror \"Start Music or Spotify to control media on macOS\"\n\
+         end if"
+    );
+    let output = Command::new("osascript")
+        .args(["-e", &script])
+        .output()
+        .context("Run osascript media command")?;
+    if !output.status.success() {
+        let msg = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if msg.contains("Start Music or Spotify") {
+            bail!("Start Music or Spotify to control media on macOS");
+        }
+        bail!(
+            "{}",
+            if msg.is_empty() {
+                "Media command failed".to_owned()
+            } else {
+                msg
+            }
+        );
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+// shortcut: Win32 broadcast WM_APPCOMMAND is compile-checked against windows-sys and runtime-verified only on Windows.
+fn win32_media_appcommand(app_command: isize) -> Result<()> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW;
+    const HWND_BROADCAST: HWND = 0xffffusize as HWND;
+    const WM_APPCOMMAND: u32 = 0x0319;
+    let lparam = app_command << 16;
+    let ok = unsafe { PostMessageW(HWND_BROADCAST, WM_APPCOMMAND, 0, lparam) };
+    ensure!(ok != 0, "PostMessageW(WM_APPCOMMAND) failed");
+    Ok(())
 }
 
 #[allow(dead_code)]
@@ -675,32 +788,228 @@ pub fn search_files_in_roots(
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or(0);
-            matches.push(LocalFileEntry {
-                path,
-                name,
-                parent,
-                modified_unix,
-                is_dir,
-                size_bytes: meta.len(),
-            });
+            matches.push(local_file_entry_from_meta(path, name, parent, modified_unix, &meta));
         }
     }
-    matches.sort_by(|a, b| {
-        if !q.is_empty() {
-            let a_exact = a.name.to_lowercase().starts_with(&q);
-            let b_exact = b.name.to_lowercase().starts_with(&q);
-            b_exact
-                .cmp(&a_exact)
-                .then_with(|| b.modified_unix.cmp(&a.modified_unix))
-                .then_with(|| a.name.cmp(&b.name))
-        } else {
-            b.modified_unix
-                .cmp(&a.modified_unix)
-                .then_with(|| a.name.cmp(&b.name))
-        }
-    });
+    sort_file_entries(&mut matches, query, FileSortOrder::Relevance);
     matches.truncate(limit);
     matches
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FileSortOrder {
+    #[default]
+    Relevance,
+    ModifiedDesc,
+    NameAsc,
+    SizeDesc,
+}
+
+impl FileSortOrder {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Relevance => "Relevance",
+            Self::ModifiedDesc => "Modified",
+            Self::NameAsc => "Name",
+            Self::SizeDesc => "Size",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Relevance => Self::ModifiedDesc,
+            Self::ModifiedDesc => Self::NameAsc,
+            Self::NameAsc => Self::SizeDesc,
+            Self::SizeDesc => Self::Relevance,
+        }
+    }
+}
+
+fn local_file_entry_from_meta(
+    path: PathBuf,
+    name: String,
+    parent: String,
+    modified_unix: i64,
+    meta: &fs::Metadata,
+) -> LocalFileEntry {
+    LocalFileEntry {
+        path,
+        name,
+        parent,
+        modified_unix,
+        is_dir: meta.is_dir(),
+        size_bytes: meta.len(),
+    }
+}
+
+pub fn sort_file_entries(entries: &mut [LocalFileEntry], query: &str, sort: FileSortOrder) {
+    let q = query.trim().to_lowercase();
+    entries.sort_by(|a, b| match sort {
+        FileSortOrder::Relevance => {
+            if !q.is_empty() {
+                let a_exact = a.name.to_lowercase().starts_with(&q);
+                let b_exact = b.name.to_lowercase().starts_with(&q);
+                b_exact
+                    .cmp(&a_exact)
+                    .then_with(|| b.modified_unix.cmp(&a.modified_unix))
+                    .then_with(|| a.name.cmp(&b.name))
+            } else {
+                b.modified_unix
+                    .cmp(&a.modified_unix)
+                    .then_with(|| a.name.cmp(&b.name))
+            }
+        }
+        FileSortOrder::ModifiedDesc => b
+            .modified_unix
+            .cmp(&a.modified_unix)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        FileSortOrder::NameAsc => b
+            .is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+        FileSortOrder::SizeDesc => b
+            .size_bytes
+            .cmp(&a.size_bytes)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+    });
+}
+
+pub fn search_files_in_roots_sorted(
+    roots: &[PathBuf],
+    query: &str,
+    sort: FileSortOrder,
+    limit: usize,
+) -> Vec<LocalFileEntry> {
+    if sort == FileSortOrder::Relevance {
+        return search_files_in_roots(roots, query, limit);
+    }
+    let mut items = search_files_in_roots(roots, query, limit.saturating_mul(2).max(limit));
+    sort_file_entries(&mut items, query, sort);
+    items.truncate(limit);
+    items
+}
+
+pub fn list_directory_entries(
+    dir: &Path,
+    query: &str,
+    sort: FileSortOrder,
+    limit: usize,
+) -> Result<Vec<LocalFileEntry>> {
+    ensure!(dir.is_dir(), "Target folder is unavailable");
+    let q = query.trim().to_lowercase();
+    let show_dotfiles = q.starts_with('.');
+    let terms: Vec<&str> = q.split_whitespace().collect();
+    let parent = dir.to_string_lossy().into_owned();
+    let mut entries = Vec::new();
+    for item in fs::read_dir(dir)?.flatten() {
+        let path = item.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|v| v.to_str()).map(str::to_owned) else {
+            continue;
+        };
+        if !show_dotfiles && name.starts_with('.') {
+            continue;
+        }
+        let lower_name = name.to_lowercase();
+        if !terms.is_empty() && !terms.iter().all(|term| lower_name.contains(term)) {
+            continue;
+        }
+        let modified_unix = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        entries.push(local_file_entry_from_meta(
+            path,
+            name,
+            parent.clone(),
+            modified_unix,
+            &meta,
+        ));
+    }
+    sort_file_entries(&mut entries, query, sort);
+    entries.truncate(limit);
+    Ok(entries)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilePreviewInfo {
+    pub name: String,
+    pub path: String,
+    pub kind: &'static str,
+    pub size_label: String,
+    pub modified_unix: i64,
+    pub readonly: bool,
+    pub text_excerpt: Option<String>,
+}
+
+fn format_size_label(bytes: u64) -> String {
+    const KIB: f64 = 1024.0;
+    const MIB: f64 = KIB * 1024.0;
+    const GIB: f64 = MIB * 1024.0;
+    let b = bytes as f64;
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if b < MIB {
+        format!("{:.1} KB", b / KIB)
+    } else if b < GIB {
+        format!("{:.1} MB", b / MIB)
+    } else {
+        format!("{:.2} GB", b / GIB)
+    }
+}
+
+pub fn inspect_file_preview(path: &Path) -> Result<FilePreviewInfo> {
+    let meta = fs::symlink_metadata(path).with_context(|| format!("Inspect {}", path.display()))?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::to_owned)
+        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+    let modified_unix = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let (kind, text_excerpt) = if meta.file_type().is_symlink() {
+        ("Symlink", None)
+    } else if meta.is_dir() {
+        ("Folder", None)
+    } else if meta.is_file() {
+        let excerpt = fs::File::open(path).ok().and_then(|file| {
+            let mut buf = Vec::new();
+            file.take(2048).read_to_end(&mut buf).ok()?;
+            if buf.is_empty() || buf.contains(&0) {
+                return None;
+            }
+            let text = std::str::from_utf8(&buf).ok()?.replace('\r', "");
+            let trimmed: String = text.chars().take(800).collect();
+            (!trimmed.trim().is_empty()).then_some(trimmed)
+        });
+        ("File", excerpt)
+    } else {
+        ("Other", None)
+    };
+    Ok(FilePreviewInfo {
+        name,
+        path: path.to_string_lossy().into_owned(),
+        kind,
+        size_label: if meta.is_dir() {
+            "--".into()
+        } else {
+            format_size_label(meta.len())
+        },
+        modified_unix,
+        readonly: meta.permissions().readonly(),
+        text_excerpt,
+    })
 }
 
 pub fn classify_run_target(raw: &str) -> Result<RunTarget> {
@@ -1626,6 +1935,374 @@ fn win32_close_window(window_id: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessEntry {
+    pub pid: u32,
+    pub cpu_percent: f32,
+    pub rss_kib: u64,
+    pub name: String,
+    pub command: String,
+}
+
+pub fn is_protected_process(pid: u32, name: &str) -> bool {
+    if pid <= 1 || pid == std::process::id() {
+        return true;
+    }
+    let base = name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_lowercase();
+    let trimmed = base
+        .strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".app"))
+        .unwrap_or(&base);
+    matches!(
+        trimmed,
+        "kernel_task"
+            | "launchd"
+            | "windowserver"
+            | "loginwindow"
+            | "finder"
+            | "dock"
+            | "systemuiserver"
+            | "mds"
+            | "mds_stores"
+            | "coreaudiod"
+            | "configd"
+            | "opendirectoryd"
+            | "securityd"
+            | "trustd"
+            | "systemd"
+            | "init"
+            | "dbus-daemon"
+            | "xorg"
+            | "xwayland"
+            | "gnome-shell"
+            | "kwin_wayland"
+            | "kwin_x11"
+            | "sway"
+            | "hyprland"
+            | "pipewire"
+            | "pulseaudio"
+            | "system"
+            | "registry"
+            | "smss"
+            | "csrss"
+            | "wininit"
+            | "services"
+            | "lsass"
+            | "winlogon"
+            | "dwm"
+            | "explorer"
+            | "xcast"
+            | "xcast-desktop"
+            | "xcast-launcher"
+    )
+}
+
+pub fn parse_ps_output(raw: &str, max_rows: usize) -> Vec<ProcessEntry> {
+    let limit = max_rows.clamp(1, 300);
+    let mut rows = Vec::new();
+    for line in raw.lines() {
+        let rest = line.trim_start();
+        if rest.is_empty() {
+            continue;
+        }
+        let Some(p1) = rest.find(char::is_whitespace) else {
+            continue;
+        };
+        let Ok(pid) = rest[..p1].parse::<u32>() else {
+            continue;
+        };
+        if pid == 0 {
+            continue;
+        }
+        let rest = rest[p1..].trim_start();
+        let Some(p2) = rest.find(char::is_whitespace) else {
+            continue;
+        };
+        let Ok(cpu_percent) = rest[..p2].parse::<f32>() else {
+            continue;
+        };
+        let rest = rest[p2..].trim_start();
+        let Some(p3) = rest.find(char::is_whitespace) else {
+            continue;
+        };
+        let Ok(rss_kib) = rest[..p3].parse::<u64>() else {
+            continue;
+        };
+        let command = rest[p3..].trim().to_owned();
+        if command.is_empty() {
+            continue;
+        }
+        let name = command
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or(&command)
+            .to_owned();
+        rows.push(ProcessEntry {
+            pid,
+            cpu_percent: if cpu_percent.is_finite() { cpu_percent } else { 0.0 },
+            rss_kib,
+            name,
+            command,
+        });
+    }
+    rows.sort_by(|a, b| {
+        b.cpu_percent
+            .total_cmp(&a.cpu_percent)
+            .then_with(|| b.rss_kib.cmp(&a.rss_kib))
+            .then_with(|| a.pid.cmp(&b.pid))
+    });
+    rows.truncate(limit);
+    rows
+}
+
+fn parse_csv_fields(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '"' {
+            if in_quotes && chars.peek() == Some(&'"') {
+                cur.push('"');
+                chars.next();
+            } else {
+                in_quotes = !in_quotes;
+            }
+        } else if ch == ',' && !in_quotes {
+            fields.push(cur.trim().to_owned());
+            cur.clear();
+        } else {
+            cur.push(ch);
+        }
+    }
+    fields.push(cur.trim().to_owned());
+    fields
+}
+
+pub fn parse_tasklist_csv(raw: &str, max_rows: usize) -> Vec<ProcessEntry> {
+    let limit = max_rows.clamp(1, 300);
+    let mut rows = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let cols = parse_csv_fields(trimmed);
+        if cols.len() < 5 {
+            continue;
+        }
+        let Ok(pid) = cols[1].parse::<u32>() else {
+            continue;
+        };
+        if pid == 0 || cols[0].is_empty() {
+            continue;
+        }
+        let mem_digits: String = cols[4].chars().filter(|c| c.is_ascii_digit()).collect();
+        let rss_kib = mem_digits.parse::<u64>().unwrap_or(0);
+        rows.push(ProcessEntry {
+            pid,
+            cpu_percent: 0.0,
+            rss_kib,
+            name: cols[0].clone(),
+            command: cols[0].clone(),
+        });
+    }
+    rows.sort_by(|a, b| b.rss_kib.cmp(&a.rss_kib).then_with(|| a.pid.cmp(&b.pid)));
+    rows.truncate(limit);
+    rows
+}
+
+pub fn list_processes() -> Result<Vec<ProcessEntry>> {
+    #[cfg(not(target_os = "windows"))]
+    {
+        let out = Command::new("/bin/ps")
+            .args(["-axo", "pid=,pcpu=,rss=,comm="])
+            .output()
+            .context("Run /bin/ps")?;
+        ensure!(out.status.success(), "/bin/ps failed");
+        Ok(parse_ps_output(&String::from_utf8_lossy(&out.stdout), 300))
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let out = Command::new("tasklist.exe")
+            .args(["/FO", "CSV", "/NH"])
+            .output()
+            .context("Run tasklist.exe")?;
+        ensure!(out.status.success(), "tasklist.exe failed");
+        Ok(parse_tasklist_csv(&String::from_utf8_lossy(&out.stdout), 300))
+    }
+}
+
+pub fn signal_process(pid: u32, name: &str, force: bool) -> Result<()> {
+    ensure!(
+        !is_protected_process(pid, name),
+        "Protected system process cannot be terminated"
+    );
+    let pid_s = pid.to_string();
+    #[cfg(not(target_os = "windows"))]
+    {
+        // macOS BSD /bin/kill rejects `--`; pass signal flag then numeric PID directly.
+        let sig = if force { "-KILL" } else { "-TERM" };
+        let status = Command::new("/bin/kill")
+            .args([sig, &pid_s])
+            .status()
+            .with_context(|| format!("Signal PID {pid} with {sig}"))?;
+        ensure!(status.success(), "Failed to send {sig} to PID {pid}");
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut args = vec!["/PID", pid_s.as_str()];
+        if force {
+            args.push("/F");
+        }
+        let status = Command::new("taskkill.exe")
+            .args(&args)
+            .status()
+            .with_context(|| format!("Run taskkill.exe on PID {pid}"))?;
+        ensure!(status.success(), "taskkill.exe failed for PID {pid}");
+        Ok(())
+    }
+}
+
+pub fn quit_application_by_entry(title: &str, target: &str, force: bool) -> Result<String> {
+    let mut candidates = Vec::new();
+    let mut push_candidate = |raw: &str| {
+        let lower = raw.trim().to_ascii_lowercase();
+        let clean = lower
+            .strip_suffix(".exe")
+            .or_else(|| lower.strip_suffix(".app"))
+            .or_else(|| lower.strip_suffix(".desktop"))
+            .unwrap_or(&lower)
+            .to_owned();
+        for item in [lower, clean] {
+            if !item.is_empty() && !candidates.contains(&item) {
+                candidates.push(item);
+            }
+        }
+    };
+    push_candidate(title);
+    let target_path = Path::new(target);
+    if let Some(name) = target_path.file_name().and_then(|s| s.to_str()) {
+        push_candidate(name);
+    }
+    if let Some(stem) = target_path.file_stem().and_then(|s| s.to_str()) {
+        push_candidate(stem);
+    }
+    ensure!(
+        !candidates.is_empty()
+            && !candidates
+                .iter()
+                .any(|c| is_protected_app(c) || is_protected_process(2, c)),
+        "Protected or XCast application cannot be terminated"
+    );
+
+    if !force {
+        let closed = polite_quit_apps(&candidates);
+        if closed > 0 {
+            return Ok(format!("Requested quit for {title}"));
+        }
+    }
+
+    let procs = list_processes()?;
+    let matching: Vec<_> = procs
+        .into_iter()
+        .filter(|proc| {
+            let lower = proc.name.to_ascii_lowercase();
+            let clean = lower.strip_suffix(".exe").unwrap_or(&lower);
+            !is_protected_process(proc.pid, &proc.name)
+                && candidates.iter().any(|c| c == &lower || c == clean)
+        })
+        .collect();
+    ensure!(!matching.is_empty(), "{title} is not currently running");
+
+    let mut signaled = 0usize;
+    let mut last_err = None;
+    for proc in matching {
+        match signal_process(proc.pid, &proc.name, force) {
+            Ok(()) => signaled += 1,
+            Err(err) => last_err = Some(err),
+        }
+    }
+    if signaled == 0 {
+        return Err(last_err.unwrap_or_else(|| anyhow::anyhow!("Could not signal {title}")));
+    }
+    Ok(format!(
+        "{} {title} ({signaled} process{})",
+        if force { "Force-quit" } else { "Quit" },
+        if signaled == 1 { "" } else { "es" }
+    ))
+}
+
+pub fn quit_all_applications() -> Result<usize> {
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("osascript")
+            .args([
+                "-e",
+                r#"tell application "System Events" to get name of every application process whose background only is false"#,
+            ])
+            .output()
+            .context("List running macOS applications via System Events")?;
+        ensure!(
+            out.status.success(),
+            "Listing running apps requires macOS Automation permission for System Events"
+        );
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let mut quit_count = 0usize;
+        for part in raw.split(',') {
+            let name = part.trim();
+            if name.is_empty()
+                || name.contains('"')
+                || name.contains('\\')
+                || name.chars().any(char::is_control)
+                || is_protected_app(name)
+                || is_protected_process(2, name)
+            {
+                continue;
+            }
+            let script = format!("tell application \"{name}\" to quit");
+            if Command::new("osascript")
+                .args(["-e", &script])
+                .status()
+                .is_ok_and(|s| s.success())
+            {
+                quit_count += 1;
+            }
+        }
+        Ok(quit_count)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let (windows, _) = list_windows_and_desktops()?;
+        let mut ids = Vec::new();
+        for win in windows {
+            if is_xcast_window(&win)
+                || is_protected_app(&win.bundle_id)
+                || is_protected_app(&win.app_name)
+                || is_protected_process(2, &win.bundle_id)
+                || is_protected_process(2, &win.app_name)
+            {
+                continue;
+            }
+            let id = if !win.bundle_id.is_empty() {
+                win.bundle_id
+            } else {
+                win.app_name
+            };
+            if !id.is_empty() && !ids.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&id)) {
+                ids.push(id);
+            }
+        }
+        Ok(polite_quit_apps(&ids))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1636,8 +2313,104 @@ mod tests {
         assert!(open_game_uri("steam://rungameid/123;rm").is_err());
         let cmds = system_commands();
         assert!(cmds.iter().any(|c| c.id == "lock-screen" && !c.destructive));
+        assert!(cmds.iter().any(|c| c.id == "media-play-pause" && !c.destructive));
+        assert!(cmds.iter().any(|c| c.id == "media-next" && !c.destructive));
+        assert!(cmds.iter().any(|c| c.id == "media-previous" && !c.destructive));
+        assert!(cmds.iter().any(|c| c.id == "quit-all-apps" && c.destructive));
         assert!(cmds.iter().any(|c| c.id == "restart" && c.destructive));
         assert!(cmds.iter().any(|c| c.id == "empty-trash" && c.destructive));
+    }
+
+    #[test]
+    fn process_parsers_and_protection_guard_handle_unix_and_windows_output() {
+        assert!(is_protected_process(0, "anything"));
+        assert!(is_protected_process(1, "launchd"));
+        assert!(is_protected_process(std::process::id(), "custom"));
+        for sys_name in [
+            "/System/Library/CoreServices/WindowServer",
+            "/usr/lib/systemd/systemd",
+            "C:\\Windows\\explorer.exe",
+            "Finder",
+            "xcast-launcher",
+        ] {
+            assert!(is_protected_process(999, sys_name), "{sys_name}");
+        }
+        assert!(!is_protected_process(4321, "firefox"));
+
+        let ps_raw = "\
+  101  2.5  20480 /usr/bin/python3
+  202 18.0 102400 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome Helper
+    0  0.0      0 kernel
+  invalid line
+";
+        let ps_rows = parse_ps_output(ps_raw, 10);
+        assert_eq!(ps_rows.len(), 2);
+        assert_eq!(ps_rows[0].pid, 202);
+        assert_eq!(ps_rows[0].name, "Google Chrome Helper");
+        assert_eq!(ps_rows[1].pid, 101);
+        assert_eq!(ps_rows[1].name, "python3");
+
+        let csv_raw = "\
+\"System Idle Process\",\"0\",\"Services\",\"0\",\"8 K\"
+\"notepad.exe\",\"4120\",\"Console\",\"1\",\"14,200 K\"
+\"firefox.exe\",\"5100\",\"Console\",\"1\",\"420,100 K\"
+";
+        let win_rows = parse_tasklist_csv(csv_raw, 10);
+        assert_eq!(win_rows.len(), 2);
+        assert_eq!(win_rows[0].name, "firefox.exe");
+        assert_eq!(win_rows[0].rss_kib, 420_100);
+        assert_eq!(win_rows[1].pid, 4120);
+        assert_eq!(win_rows[1].rss_kib, 14_200);
+    }
+
+    #[test]
+    fn file_folder_browse_sort_and_preview_respect_symlinks_and_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("alpha-folder");
+        fs::create_dir_all(&sub).unwrap();
+        let small = dir.path().join("beta.txt");
+        let big = dir.path().join("alpha.bin");
+        fs::write(&small, "hello preview line\nsecond line").unwrap();
+        fs::write(&big, vec![0u8, 1, 2, 3, 4, 5, 6, 7, 8, 9]).unwrap();
+        fs::write(dir.path().join(".hidden"), "secret").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&small, dir.path().join("link-to-beta.txt")).unwrap();
+
+        let by_name =
+            list_directory_entries(dir.path(), "", FileSortOrder::NameAsc, 50).unwrap();
+        assert_eq!(by_name[0].name, "alpha-folder");
+        assert!(by_name[0].is_dir);
+        assert!(!by_name.iter().any(|e| e.name.starts_with('.')));
+        assert!(!by_name.iter().any(|e| e.name == "link-to-beta.txt"));
+
+        let by_size =
+            list_directory_entries(dir.path(), "", FileSortOrder::SizeDesc, 50).unwrap();
+        let small_idx = by_size.iter().position(|e| e.name == "beta.txt").unwrap();
+        assert!(small_idx < by_size.len());
+        let big_entry = by_size.iter().find(|e| e.name == "alpha.bin").unwrap();
+        assert_eq!(big_entry.size_bytes, 10);
+
+        let text_prev = inspect_file_preview(&small).unwrap();
+        assert_eq!(text_prev.kind, "File");
+        assert!(text_prev
+            .text_excerpt
+            .as_deref()
+            .is_some_and(|s| s.contains("hello preview line")));
+
+        let bin_prev = inspect_file_preview(&big).unwrap();
+        assert_eq!(bin_prev.kind, "File");
+        assert_eq!(bin_prev.text_excerpt, None);
+
+        let dir_prev = inspect_file_preview(&sub).unwrap();
+        assert_eq!(dir_prev.kind, "Folder");
+        assert_eq!(dir_prev.size_label, "--");
+
+        #[cfg(unix)]
+        {
+            let link_prev = inspect_file_preview(&dir.path().join("link-to-beta.txt")).unwrap();
+            assert_eq!(link_prev.kind, "Symlink");
+            assert_eq!(link_prev.text_excerpt, None);
+        }
     }
 
     #[test]

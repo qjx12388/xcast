@@ -194,6 +194,19 @@ enum Action {
     StoreRefresh,
     StoreCopyDigest,
     StoreCopyPublisher,
+    AppCopyPath,
+    AppQuit,
+    AppForceQuit,
+    FileBrowseFolder,
+    FileParentFolder,
+    FileCycleSort,
+    ClipboardCaptureCurrent,
+    ClipboardQueueToggle,
+    ClipboardCopyNextQueued,
+    ClipboardClearQueue,
+    ProcessQuit,
+    ProcessForceQuit,
+    ProcessRefresh,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -351,6 +364,7 @@ enum SubView {
     ClipboardHistory { filter: xcast_core::ClipboardFilter },
     FileSearch,
     Games,
+    Processes,
     SystemCommands,
     Preferences,
     Themes,
@@ -461,8 +475,14 @@ struct Launcher {
     clipboard_last_hash: Option<String>,
     clipboard_last_poll: Instant,
     clipboard_capture_enabled: bool,
+    clipboard_queue: std::collections::VecDeque<String>,
     file_search_results: Vec<xcast_launcher::platform_ops::LocalFileEntry>,
+    file_browse_dir: Option<PathBuf>,
+    file_sort: xcast_launcher::platform_ops::FileSortOrder,
+    file_preview_cache: Option<(PathBuf, xcast_launcher::platform_ops::FilePreviewInfo)>,
     games_cache: Option<xcast_core::games::GameCatalog>,
+    process_cache: Vec<xcast_launcher::platform_ops::ProcessEntry>,
+    pending_force_kill_pid: Option<(u32, String)>,
     pending_system_command: Option<xcast_launcher::platform_ops::SystemCommandSpec>,
     run_command_dialog: Option<RunCommandDialog>,
     backup_transfer: Option<BackupTransfer>,
@@ -1288,8 +1308,14 @@ impl Launcher {
             clipboard_last_hash: None,
             clipboard_last_poll: Instant::now() - Duration::from_secs(5),
             clipboard_capture_enabled: initial_clipboard_enabled,
+            clipboard_queue: std::collections::VecDeque::new(),
             file_search_results: vec![],
+            file_browse_dir: None,
+            file_sort: xcast_launcher::platform_ops::FileSortOrder::default(),
+            file_preview_cache: None,
             games_cache: None,
+            process_cache: Vec::new(),
+            pending_force_kill_pid: None,
             pending_system_command: None,
             run_command_dialog: None,
             backup_transfer: None,
@@ -1459,17 +1485,30 @@ impl Launcher {
         match &self.subview {
             Some(SubView::CalculatorHistory) => actions::calculator_history_actions(entry),
             Some(SubView::ClipboardHistory { .. }) => {
-                let pinned = self
-                    .clipboard_cache
-                    .get(self.selected)
-                    .is_some_and(|item| item.pinned);
+                let selected_item = self.clipboard_cache.get(self.selected);
+                let pinned = selected_item.is_some_and(|item| item.pinned);
+                let queued = selected_item
+                    .is_some_and(|item| self.clipboard_queue.iter().any(|id| id == &item.id));
                 actions::clipboard_history_actions(
                     entry.is_some(),
                     self.clipboard_capture_enabled,
                     pinned,
+                    queued,
+                    self.clipboard_queue.len(),
                 )
             }
-            Some(SubView::FileSearch) => actions::file_search_actions(entry.is_some()),
+            Some(SubView::FileSearch) => {
+                let selected_is_dir = self
+                    .file_search_results
+                    .get(self.selected)
+                    .is_some_and(|f| f.is_dir);
+                actions::file_search_actions(
+                    entry.is_some(),
+                    selected_is_dir,
+                    self.file_browse_dir.is_some(),
+                )
+            }
+            Some(SubView::Processes) => actions::process_manager_actions(entry.is_some()),
             Some(SubView::Games) => {
                 let has_dir = entry.is_some_and(|e| {
                     self.games_cache
@@ -1785,6 +1824,27 @@ impl Launcher {
             PanelAction::StoreRefresh => self.action(Action::StoreRefresh, window, cx),
             PanelAction::StoreCopyDigest => self.action(Action::StoreCopyDigest, window, cx),
             PanelAction::StoreCopyPublisher => self.action(Action::StoreCopyPublisher, window, cx),
+            PanelAction::AppCopyPath => self.action(Action::AppCopyPath, window, cx),
+            PanelAction::AppQuit => self.action(Action::AppQuit, window, cx),
+            PanelAction::AppForceQuit => self.action(Action::AppForceQuit, window, cx),
+            PanelAction::FileBrowseFolder => self.action(Action::FileBrowseFolder, window, cx),
+            PanelAction::FileParentFolder => self.action(Action::FileParentFolder, window, cx),
+            PanelAction::FileCycleSort => self.action(Action::FileCycleSort, window, cx),
+            PanelAction::ClipboardCaptureCurrent => {
+                self.action(Action::ClipboardCaptureCurrent, window, cx)
+            }
+            PanelAction::ClipboardQueueToggle => {
+                self.action(Action::ClipboardQueueToggle, window, cx)
+            }
+            PanelAction::ClipboardCopyNextQueued => {
+                self.action(Action::ClipboardCopyNextQueued, window, cx)
+            }
+            PanelAction::ClipboardClearQueue => {
+                self.action(Action::ClipboardClearQueue, window, cx)
+            }
+            PanelAction::ProcessQuit => self.action(Action::ProcessQuit, window, cx),
+            PanelAction::ProcessForceQuit => self.action(Action::ProcessForceQuit, window, cx),
+            PanelAction::ProcessRefresh => self.action(Action::ProcessRefresh, window, cx),
         }
     }
 
@@ -2029,7 +2089,18 @@ impl Launcher {
                     self.clipboard_capture_enabled = settings.enabled;
                     match self.store.clipboard_history_filtered(&query, filter, 150) {
                         Ok(items) => {
-                            self.results = items.iter().map(clipboard_entry_row).collect();
+                            let queue = &self.clipboard_queue;
+                            self.results = items
+                                .iter()
+                                .map(|item| {
+                                    let mut row = clipboard_entry_row(item);
+                                    if let Some(pos) = queue.iter().position(|id| id == &item.id) {
+                                        row.subtitle =
+                                            format!("[Q#{}] {}", pos + 1, row.subtitle);
+                                    }
+                                    row
+                                })
+                                .collect();
                             self.clipboard_cache = items;
                         }
                         Err(error) => {
@@ -2040,11 +2111,21 @@ impl Launcher {
                     }
                 }
                 SubView::FileSearch => {
-                    let files = xcast_launcher::platform_ops::search_files_in_roots(
-                        &xcast_launcher::platform_ops::default_file_search_roots(),
-                        &query,
-                        100,
-                    );
+                    let files = match &self.file_browse_dir {
+                        Some(dir) => xcast_launcher::platform_ops::list_directory_entries(
+                            dir,
+                            &query,
+                            self.file_sort,
+                            150,
+                        )
+                        .unwrap_or_default(),
+                        None => xcast_launcher::platform_ops::search_files_in_roots_sorted(
+                            &xcast_launcher::platform_ops::default_file_search_roots(),
+                            &query,
+                            self.file_sort,
+                            100,
+                        ),
+                    };
                     self.results = files
                         .iter()
                         .map(|f| Entry {
@@ -2060,6 +2141,38 @@ impl Launcher {
                         })
                         .collect();
                     self.file_search_results = files;
+                    self.sync_selected_file_preview();
+                }
+                SubView::Processes => {
+                    if self.process_cache.is_empty() {
+                        match xcast_launcher::platform_ops::list_processes() {
+                            Ok(procs) => self.process_cache = procs,
+                            Err(error) => self.status = error.to_string(),
+                        }
+                    }
+                    self.results = self
+                        .process_cache
+                        .iter()
+                        .filter(|proc| {
+                            ql.is_empty()
+                                || proc.name.to_lowercase().contains(&ql)
+                                || proc.command.to_lowercase().contains(&ql)
+                                || proc.pid.to_string().contains(&ql)
+                        })
+                        .map(|proc| Entry {
+                            id: format!("proc:{}", proc.pid),
+                            kind: EntryKind::Command,
+                            title: proc.name.clone(),
+                            subtitle: format!(
+                                "PID {} · CPU {:.1}% · {:.1} MB · {}",
+                                proc.pid,
+                                proc.cpu_percent,
+                                proc.rss_kib as f64 / 1024.0,
+                                proc.command
+                            ),
+                            target: proc.pid.to_string(),
+                        })
+                        .collect();
                 }
                 SubView::Games => {
                     let catalog = self
@@ -3334,6 +3447,7 @@ impl Launcher {
                 ("xcast:games", "Search Games", "Discover and launch Steam, Epic, Heroic and Lutris games"),
                 ("xcast:clipboard-history", "Clipboard History", "Browse, search, pin and copy captured text clips"),
                 ("xcast:file-search", "File Search", "Search recent files across Desktop, Documents and Downloads"),
+                ("xcast:processes", "Kill Process", "Inspect running processes and quit or force-kill safely"),
                 ("xcast:system-commands", "System Commands", "Lock, sleep, volume, trash and confirmed power actions"),
                 ("xcast:run-command", "Run Command", "Open paths/URLs or confirm bounded shell commands"),
                 ("xcast:settings", "XCast Settings", "Preferences · appearance · language · startup · Ctrl+,"),
@@ -3861,6 +3975,12 @@ impl Launcher {
             self.enter_subview(SubView::FileSearch, "Search local files", window, cx);
             return;
         }
+        if entry.id == "xcast:processes" {
+            self.process_cache.clear();
+            self.pending_force_kill_pid = None;
+            self.enter_subview(SubView::Processes, "Filter processes by name or PID", window, cx);
+            return;
+        }
         if entry.id == "xcast:games" {
             self.games_cache = None;
             self.enter_subview(SubView::Games, "Search installed games", window, cx);
@@ -4196,6 +4316,10 @@ impl Launcher {
                 }
                 SubView::Games => {
                     self.action(Action::GameLaunch, window, cx);
+                    return;
+                }
+                SubView::Processes => {
+                    self.action(Action::ProcessQuit, window, cx);
                     return;
                 }
                 SubView::SystemCommands => {
@@ -4832,10 +4956,34 @@ impl Launcher {
         }
     }
 
+    fn sync_selected_file_preview(&mut self) {
+        if !matches!(self.subview, Some(SubView::FileSearch)) {
+            return;
+        }
+        let Some(file) = self.file_search_results.get(self.selected) else {
+            self.file_preview_cache = None;
+            return;
+        };
+        if self
+            .file_preview_cache
+            .as_ref()
+            .is_some_and(|(cached_path, _)| cached_path == &file.path)
+        {
+            return;
+        }
+        self.file_preview_cache = xcast_launcher::platform_ops::inspect_file_preview(&file.path)
+            .ok()
+            .map(|info| (file.path.clone(), info));
+    }
+
     fn leave_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.subview = None;
         self.clipboard_cache.clear();
         self.file_search_results.clear();
+        self.file_browse_dir = None;
+        self.file_preview_cache = None;
+        self.process_cache.clear();
+        self.pending_force_kill_pid = None;
         let query = std::mem::take(&mut self.root_query);
         self.input.update(cx, |input, cx| {
             input.set_placeholder(&i18n::text("Search apps and commands"), cx);
@@ -5232,6 +5380,7 @@ impl Launcher {
                     self.emoji_keyword_editor = None;
                     self.pending_delete = None;
                     self.pending_system_command = None;
+                    self.pending_force_kill_pid = None;
                     self.run_command_dialog = None;
                     self.backup_transfer = None;
                     self.translator_dialog = None;
@@ -5252,7 +5401,9 @@ impl Launcher {
                         }
                     } else if matches!(self.subview, Some(SubView::ClipboardHistory { .. })) {
                         if let Some(clip) = self.clipboard_cache.get(self.selected) {
-                            self.store.delete_clipboard(&clip.id)?;
+                            let clip_id = clip.id.clone();
+                            self.store.delete_clipboard(&clip_id)?;
+                            self.clipboard_queue.retain(|id| id != &clip_id);
                             self.status = i18n::text("Clipboard item deleted");
                         }
                     } else {
@@ -5324,7 +5475,188 @@ impl Launcher {
                 }
                 Action::ClipboardClearUnpinned => {
                     let removed = self.store.delete_unpinned_clipboard_history()?;
+                    let remaining: std::collections::HashSet<String> = self
+                        .store
+                        .clipboard_history("", 500)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|item| item.id)
+                        .collect();
+                    self.clipboard_queue.retain(|id| remaining.contains(id));
                     self.status = format!("{removed} {}", i18n::text("unpinned items removed"));
+                }
+                Action::ClipboardCaptureCurrent => {
+                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                        if text.trim().is_empty() {
+                            self.status = i18n::text("Clipboard is empty");
+                        } else {
+                            let clip = xcast_core::ClipboardItem {
+                                text: Some(text),
+                                ..Default::default()
+                            };
+                            self.clipboard_last_hash = Some(clip.content_hash());
+                            let saved = self
+                                .store
+                                .capture_clipboard_once(&clip, xcast_core::focus::unix_now())?;
+                            self.status = i18n::text(if saved {
+                                "Captured current clipboard item"
+                            } else {
+                                "Current clipboard item skipped by exclusion or size limit"
+                            });
+                        }
+                    } else {
+                        self.status = i18n::text("No text on system clipboard");
+                    }
+                }
+                Action::ClipboardQueueToggle => {
+                    if let Some(clip) = self.clipboard_cache.get(self.selected) {
+                        let added = toggle_clipboard_queue(&mut self.clipboard_queue, &clip.id);
+                        self.status = if added {
+                            format!(
+                                "{} (#{})",
+                                i18n::text("Added to paste queue"),
+                                self.clipboard_queue.len()
+                            )
+                        } else {
+                            i18n::text("Removed from paste queue")
+                        };
+                    }
+                }
+                Action::ClipboardCopyNextQueued => {
+                    if let Some(id) = dequeue_clipboard_queue(&mut self.clipboard_queue) {
+                        let clip = self
+                            .clipboard_cache
+                            .iter()
+                            .find(|item| item.id == id)
+                            .cloned()
+                            .or_else(|| {
+                                self.store
+                                    .clipboard_history("", 500)
+                                    .ok()
+                                    .and_then(|all| all.into_iter().find(|item| item.id == id))
+                            });
+                        if let Some(item) = clip {
+                            if let Some(text) = &item.text {
+                                self.clipboard_last_hash = Some(item.content_hash());
+                                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                                self.status = format!(
+                                    "{} ({} {})",
+                                    i18n::text("Copied queued item"),
+                                    self.clipboard_queue.len(),
+                                    i18n::text("remaining")
+                                );
+                                window.minimize_window();
+                            } else {
+                                self.status = i18n::text("Queued clipboard item has no text payload");
+                            }
+                        } else {
+                            self.status = i18n::text("Queued clipboard item no longer exists");
+                        }
+                    } else {
+                        self.status = i18n::text("Paste queue is empty");
+                    }
+                }
+                Action::ClipboardClearQueue => {
+                    self.clipboard_queue.clear();
+                    self.status = i18n::text("Paste queue cleared");
+                }
+                Action::FileBrowseFolder => {
+                    if let Some(file) = self
+                        .file_search_results
+                        .get(self.selected)
+                        .filter(|f| f.is_dir)
+                    {
+                        let dir = file.path.clone();
+                        self.file_browse_dir = Some(dir.clone());
+                        self.selected = 0;
+                        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        self.input.update(cx, |input, cx| input.set_text("", cx));
+                        self.status = format!("{}: {}", i18n::text("Browsing"), dir.display());
+                    }
+                }
+                Action::FileParentFolder => {
+                    if let Some(current) = self.file_browse_dir.clone() {
+                        if let Some(parent) = current.parent().filter(|p| p.is_dir()) {
+                            let parent_buf = parent.to_path_buf();
+                            self.file_browse_dir = Some(parent_buf.clone());
+                            self.status =
+                                format!("{}: {}", i18n::text("Browsing"), parent_buf.display());
+                        } else {
+                            self.file_browse_dir = None;
+                            self.status = i18n::text("Global File Search");
+                        }
+                        self.selected = 0;
+                        self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                        self.input.update(cx, |input, cx| input.set_text("", cx));
+                    }
+                }
+                Action::FileCycleSort => {
+                    self.file_sort = self.file_sort.next();
+                    self.selected = 0;
+                    self.scroll.scroll_to_item(0, ScrollStrategy::Top);
+                    self.status = format!(
+                        "{}: {}",
+                        i18n::text("Sort"),
+                        i18n::text(self.file_sort.label())
+                    );
+                }
+                Action::AppCopyPath => {
+                    if let Some(entry) = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| e.kind == EntryKind::Application)
+                    {
+                        cx.write_to_clipboard(ClipboardItem::new_string(entry.target.clone()));
+                        self.status = i18n::text("Application path copied");
+                    }
+                }
+                Action::AppQuit | Action::AppForceQuit => {
+                    let force = matches!(action, Action::AppForceQuit);
+                    if let Some(entry) = self
+                        .results
+                        .get(self.selected)
+                        .filter(|e| e.kind == EntryKind::Application)
+                    {
+                        self.status = xcast_launcher::platform_ops::quit_application_by_entry(
+                            &entry.title,
+                            &entry.target,
+                            force,
+                        )?;
+                    }
+                }
+                Action::ProcessQuit | Action::ProcessForceQuit => {
+                    let force = matches!(action, Action::ProcessForceQuit);
+                    if let Some(entry) = self.results.get(self.selected) {
+                        let pid: u32 = entry.target.parse().context("Invalid process ID")?;
+                        let name = entry.title.clone();
+                        if force
+                            && self.pending_force_kill_pid.as_ref().map(|(p, _)| *p) != Some(pid)
+                        {
+                            self.pending_force_kill_pid = Some((pid, name.clone()));
+                            self.status = format!(
+                                "{} {name} (PID {pid})",
+                                i18n::text("Press Force Kill again to confirm SIGKILL for")
+                            );
+                        } else {
+                            self.pending_force_kill_pid = None;
+                            xcast_launcher::platform_ops::signal_process(pid, &name, force)?;
+                            self.process_cache =
+                                xcast_launcher::platform_ops::list_processes().unwrap_or_default();
+                            self.status = format!(
+                                "{} {name} (PID {pid})",
+                                i18n::text(if force {
+                                    "Force-killed"
+                                } else {
+                                    "Sent SIGTERM to"
+                                })
+                            );
+                        }
+                    }
+                }
+                Action::ProcessRefresh => {
+                    self.pending_force_kill_pid = None;
+                    self.process_cache = xcast_launcher::platform_ops::list_processes()?;
+                    self.status = i18n::text("Processes refreshed");
                 }
                 Action::FileOpen => {
                     if let Some(file) = self.file_search_results.get(self.selected) {
@@ -7703,8 +8035,16 @@ impl Launcher {
             "up" | "down" | "left" | "right" if self.emoji_picker => {
                 self.selected = emoji_grid_move(self.selected, self.emoji_navigation_len(), self.emoji_local_count, self.emoji_ai_showing, self.emoji_preferences.grid_columns as usize, &key.key);
             }
-            "up" => self.selected = self.selected.saturating_sub(1),
-            "down" => self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1)),
+            "up" => {
+                self.selected = self.selected.saturating_sub(1);
+                self.pending_force_kill_pid = None;
+                self.sync_selected_file_preview();
+            }
+            "down" => {
+                self.selected = (self.selected + 1).min(self.results.len().saturating_sub(1));
+                self.pending_force_kill_pid = None;
+                self.sync_selected_file_preview();
+            }
             _ => return,
         }
         self.scroll
@@ -7733,6 +8073,121 @@ impl Launcher {
             .hover(move |style| style.bg(colors.selected))
             .child(text)
             .on_click(cx.listener(move |this, _, window, cx| this.action(action, window, cx)))
+    }
+
+    fn render_subview_preview_pane(&self, colors: theme::Palette) -> Option<gpui::AnyElement> {
+        let shell = || {
+            div()
+                .w(px(300.))
+                .flex_shrink_0()
+                .h_full()
+                .border_l_1()
+                .border_color(colors.border)
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .overflow_hidden()
+        };
+        match &self.subview {
+            Some(SubView::ClipboardHistory { .. }) => {
+                let item = self.clipboard_cache.get(self.selected)?;
+                let kind_label = if item.is_file() {
+                    i18n::text("File")
+                } else if item.is_link() {
+                    i18n::text("Link")
+                } else if item.is_image() {
+                    i18n::text("Image")
+                } else {
+                    i18n::text("Text")
+                };
+                let body: String = item
+                    .text
+                    .as_deref()
+                    .or_else(|| item.display_title())
+                    .unwrap_or("")
+                    .chars()
+                    .take(1_500)
+                    .collect();
+                let chars = item.text.as_deref().map(|t| t.chars().count()).unwrap_or(0);
+                let lines = item.text.as_deref().map(|t| t.lines().count()).unwrap_or(0);
+                let queue_pos = self
+                    .clipboard_queue
+                    .iter()
+                    .position(|id| id == &item.id)
+                    .map(|idx| format!("Queue #{}", idx + 1));
+                let meta = [
+                    Some(kind_label),
+                    item.source_app.clone(),
+                    (chars > 0).then(|| format!("{chars} chars · {lines} lines")),
+                    item.pinned.then(|| i18n::text("Pinned")),
+                    queue_pos,
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ");
+                Some(
+                    shell()
+                        .child(div().text_xs().text_color(colors.muted).child(meta))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .p_2()
+                                .rounded_md()
+                                .bg(colors.surface)
+                                .text_sm()
+                                .text_color(colors.text)
+                                .overflow_hidden()
+                                .child(body),
+                        )
+                        .into_any_element(),
+                )
+            }
+            Some(SubView::FileSearch) => {
+                let (_, info) = self.file_preview_cache.as_ref()?;
+                let meta_row = |label: &'static str, value: String| {
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_2()
+                        .text_xs()
+                        .child(div().text_color(colors.muted).child(i18n::text(label)))
+                        .child(div().text_color(colors.text).truncate().child(value))
+                };
+                let access = if info.readonly { "Read-only" } else { "Writable" };
+                let mut pane = shell()
+                    .child(div().text_sm().text_color(colors.text).truncate().child(info.name.clone()))
+                    .child(meta_row("Kind", i18n::text(info.kind)))
+                    .child(meta_row("Size", info.size_label.clone()))
+                    .child(meta_row("Access", i18n::text(access)))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .truncate()
+                            .child(info.path.clone()),
+                    );
+                if let Some(excerpt) = &info.text_excerpt {
+                    pane = pane.child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .mt_1()
+                            .p_2()
+                            .rounded_md()
+                            .bg(colors.surface)
+                            .text_xs()
+                            .text_color(colors.text)
+                            .overflow_hidden()
+                            .child(excerpt.clone()),
+                    );
+                }
+                Some(pane.into_any_element())
+            }
+            _ => None,
+        }
     }
 }
 
@@ -8515,11 +8970,10 @@ impl Render for Launcher {
                         .when(self.emoji_variant_source.is_none(), |row| row.child(self.button("Edit Custom Keywords", Action::EmojiKeywords, cx))));
                 }
             } else {
-            content = content.child(
-                uniform_list(
-                    "results",
-                    self.results.len(),
-                    cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
+            let list_el = uniform_list(
+                "results",
+                self.results.len(),
+                cx.processor(|this, range: std::ops::Range<usize>, _, cx| {
                         let colors = theme::palette(cx);
                         range
                             .map(|index| {
@@ -8695,6 +9149,8 @@ impl Render for Launcher {
                                         )
                                         .on_click(cx.listener(move |this, _, window, cx| {
                                             this.selected = index;
+                                            this.pending_force_kill_pid = None;
+                                            this.sync_selected_file_preview();
                                             this.run_selected(window, cx);
                                         }))
                                 }
@@ -8702,11 +9158,23 @@ impl Render for Launcher {
                             .collect::<Vec<_>>()
                     }),
                 )
-                .w_full()
                 .flex_1()
                 .min_h_0()
-                .track_scroll(self.scroll.clone()),
-            );
+                .min_w_0()
+                .track_scroll(self.scroll.clone());
+            let side_preview = self.render_subview_preview_pane(colors);
+            content = content.child(if let Some(preview_pane) = side_preview {
+                div()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(list_el.h_full())
+                    .child(preview_pane)
+                    .into_any_element()
+            } else {
+                list_el.w_full().into_any_element()
+            });
             }
             if self.results.is_empty() && !(self.emoji_picker && self.emoji_ai_showing) {
                 let message = if self.emoji_picker && self.emoji_ai_showing && self.emoji_ai.loading() {
@@ -8791,6 +9259,7 @@ impl Render for Launcher {
                                 Action::ClipboardToggleCapture,
                                 cx,
                             ))
+                            .child(self.button("Capture Clipboard", Action::ClipboardCaptureCurrent, cx))
                             .child(self.dynamic_button(
                                 "clipboard-cycle-filter",
                                 format!("{}: {}", i18n::text("Filter"), clipboard_filter_label(*filter)),
@@ -8798,6 +9267,16 @@ impl Render for Launcher {
                                 cx,
                             ))
                             .child(self.button("Pin / Unpin", Action::ClipboardPin, cx))
+                            .child(self.button("Queue / Unqueue", Action::ClipboardQueueToggle, cx))
+                            .when(!self.clipboard_queue.is_empty(), |row| {
+                                row.child(self.dynamic_button(
+                                    "clipboard-next-queued",
+                                    format!("{} ({})", i18n::text("Copy Next Queued"), self.clipboard_queue.len()),
+                                    Action::ClipboardCopyNextQueued,
+                                    cx,
+                                ))
+                                .child(self.button("Clear Paste Queue", Action::ClipboardClearQueue, cx))
+                            })
                             .child(self.button("Delete Unpinned Items", Action::ClipboardClearUnpinned, cx))
                             .child(div().ml_auto().flex().items_center().gap_2()
                                 .child(self.button("Actions", Action::ToggleActionPanel, cx))
@@ -8805,6 +9284,10 @@ impl Render for Launcher {
                     );
                 }
                 Some(SubView::FileSearch) => {
+                    let selected_is_dir = self
+                        .file_search_results
+                        .get(self.selected)
+                        .is_some_and(|f| f.is_dir);
                     content = content.child(
                         div()
                             .flex()
@@ -8819,6 +9302,46 @@ impl Render for Launcher {
                             .child(self.button("Open", Action::FileOpen, cx))
                             .child(self.button("Reveal in File Manager", Action::FileReveal, cx))
                             .child(self.button("Copy Path", Action::FileCopyPath, cx))
+                            .when(selected_is_dir, |row| {
+                                row.child(self.button("Browse Folder", Action::FileBrowseFolder, cx))
+                            })
+                            .when(self.file_browse_dir.is_some(), |row| {
+                                row.child(self.button("Parent Folder", Action::FileParentFolder, cx))
+                            })
+                            .child(self.dynamic_button(
+                                "file-cycle-sort",
+                                format!("{}: {}", i18n::text("Sort"), i18n::text(self.file_sort.label())),
+                                Action::FileCycleSort,
+                                cx,
+                            ))
+                            .child(div().ml_auto().flex().items_center().gap_2()
+                                .child(self.button("Actions", Action::ToggleActionPanel, cx))
+                                .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
+                    );
+                }
+                Some(SubView::Processes) => {
+                    content = content.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_sm()
+                            .border_t_1()
+                            .border_color(colors.divider)
+                            .child(self.button("Quit Process", Action::ProcessQuit, cx))
+                            .child(self.button(
+                                if self.pending_force_kill_pid.is_some() {
+                                    "Confirm Force Kill"
+                                } else {
+                                    "Force Kill"
+                                },
+                                Action::ProcessForceQuit,
+                                cx,
+                            ))
+                            .child(self.button("Refresh Processes", Action::ProcessRefresh, cx))
                             .child(div().ml_auto().flex().items_center().gap_2()
                                 .child(self.button("Actions", Action::ToggleActionPanel, cx))
                                 .child(div().py_2().text_color(colors.muted).child("Ctrl+K"))),
@@ -11245,11 +11768,26 @@ fn next_clipboard_filter(filter: xcast_core::ClipboardFilter) -> xcast_core::Cli
     use xcast_core::ClipboardFilter::*;
     match filter {
         All => Text,
-        Text => Links,
+        Text => Images,
+        Images => Links,
         Links => Files,
         Files => Pinned,
-        Pinned | Images => All,
+        Pinned => All,
     }
+}
+
+fn toggle_clipboard_queue(queue: &mut std::collections::VecDeque<String>, id: &str) -> bool {
+    if let Some(pos) = queue.iter().position(|existing| existing == id) {
+        queue.remove(pos);
+        false
+    } else {
+        queue.push_back(id.to_owned());
+        true
+    }
+}
+
+fn dequeue_clipboard_queue(queue: &mut std::collections::VecDeque<String>) -> Option<String> {
+    queue.pop_front()
 }
 
 fn clipboard_filter_label(filter: xcast_core::ClipboardFilter) -> String {
@@ -12284,5 +12822,27 @@ mod ai_cli_tests {
         let custom_entry = custom.root_entry();
         assert_eq!(custom_entry.id, "xcast:ai-cmd:explain-diff");
         assert_eq!(custom_entry.subtitle, "AI Command");
+    }
+
+    #[test]
+    fn clipboard_filter_cycle_and_fifo_queue_work_in_order() {
+        use xcast_core::ClipboardFilter::*;
+        let mut f = All;
+        let mut visited = Vec::new();
+        for _ in 0..6 {
+            visited.push(f);
+            f = next_clipboard_filter(f);
+        }
+        assert_eq!(visited, vec![All, Text, Images, Links, Files, Pinned]);
+        assert_eq!(f, All);
+
+        let mut queue = std::collections::VecDeque::new();
+        assert!(toggle_clipboard_queue(&mut queue, "clip-1"));
+        assert!(toggle_clipboard_queue(&mut queue, "clip-2"));
+        assert!(toggle_clipboard_queue(&mut queue, "clip-3"));
+        assert!(!toggle_clipboard_queue(&mut queue, "clip-2"));
+        assert_eq!(dequeue_clipboard_queue(&mut queue).as_deref(), Some("clip-1"));
+        assert_eq!(dequeue_clipboard_queue(&mut queue).as_deref(), Some("clip-3"));
+        assert_eq!(dequeue_clipboard_queue(&mut queue), None);
     }
 }

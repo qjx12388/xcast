@@ -121,6 +121,19 @@ pub(crate) enum PanelAction {
     StoreRefresh,
     StoreCopyDigest,
     StoreCopyPublisher,
+    AppCopyPath,
+    AppQuit,
+    AppForceQuit,
+    FileBrowseFolder,
+    FileParentFolder,
+    FileCycleSort,
+    ClipboardCaptureCurrent,
+    ClipboardQueueToggle,
+    ClipboardCopyNextQueued,
+    ClipboardClearQueue,
+    ProcessQuit,
+    ProcessForceQuit,
+    ProcessRefresh,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,6 +221,21 @@ pub(crate) fn root_actions(
                 "Ctrl+Shift+H",
             ));
         }
+        if entry.kind == EntryKind::Application {
+            items.push(item(
+                PanelAction::AppCopyPath,
+                "Copy App Path",
+                section,
+                "Ctrl+Shift+C",
+            ));
+            items.push(item(PanelAction::AppQuit, "Quit Application", section, ""));
+            items.push(destructive_item(
+                PanelAction::AppForceQuit,
+                "Force Quit Application",
+                section,
+                "",
+            ));
+        }
     }
     let section = "Launcher";
     items.push(item(PanelAction::Link, "Create Quicklink", section, "Ctrl+L"));
@@ -293,6 +321,8 @@ pub(crate) fn clipboard_history_actions(
     has_selection: bool,
     capture_enabled: bool,
     pinned: bool,
+    queued: bool,
+    queue_len: usize,
 ) -> Vec<ActionItem> {
     let mut items = Vec::new();
     if has_selection {
@@ -303,6 +333,16 @@ pub(crate) fn clipboard_history_actions(
             "Selected Clip",
             "Ctrl+Enter",
         ));
+        items.push(item(
+            PanelAction::ClipboardQueueToggle,
+            if queued {
+                "Remove from Paste Queue"
+            } else {
+                "Add to Paste Queue"
+            },
+            "Selected Clip",
+            "Ctrl+Shift+Q",
+        ));
         items.push(destructive_item(
             PanelAction::Delete,
             "Delete",
@@ -311,6 +351,26 @@ pub(crate) fn clipboard_history_actions(
         ));
     }
     let section = "Clipboard";
+    if queue_len > 0 {
+        items.push(item(
+            PanelAction::ClipboardCopyNextQueued,
+            "Copy Next Queued Item",
+            section,
+            "",
+        ));
+        items.push(item(
+            PanelAction::ClipboardClearQueue,
+            "Clear Paste Queue",
+            section,
+            "",
+        ));
+    }
+    items.push(item(
+        PanelAction::ClipboardCaptureCurrent,
+        "Capture Current Clipboard",
+        section,
+        "",
+    ));
     items.push(item(
         PanelAction::ClipboardCycleFilter,
         "Cycle Filter",
@@ -336,7 +396,11 @@ pub(crate) fn clipboard_history_actions(
     items
 }
 
-pub(crate) fn file_search_actions(has_selection: bool) -> Vec<ActionItem> {
+pub(crate) fn file_search_actions(
+    has_selection: bool,
+    selected_is_dir: bool,
+    browsing_dir: bool,
+) -> Vec<ActionItem> {
     let mut items = Vec::new();
     if has_selection {
         items.push(item(PanelAction::FileOpen, "Open", "Selected File", "Enter"));
@@ -352,7 +416,55 @@ pub(crate) fn file_search_actions(has_selection: bool) -> Vec<ActionItem> {
             "Selected File",
             "Ctrl+Shift+C",
         ));
+        if selected_is_dir {
+            items.push(item(
+                PanelAction::FileBrowseFolder,
+                "Browse Folder",
+                "Selected File",
+                "",
+            ));
+        }
     }
+    let section = "File Search";
+    if browsing_dir {
+        items.push(item(
+            PanelAction::FileParentFolder,
+            "Parent Folder",
+            section,
+            "",
+        ));
+    }
+    items.push(item(
+        PanelAction::FileCycleSort,
+        "Cycle Sort Order",
+        section,
+        "",
+    ));
+    items
+}
+
+pub(crate) fn process_manager_actions(has_selection: bool) -> Vec<ActionItem> {
+    let mut items = Vec::new();
+    if has_selection {
+        items.push(item(
+            PanelAction::ProcessQuit,
+            "Quit Process (SIGTERM)",
+            "Selected Process",
+            "Enter",
+        ));
+        items.push(destructive_item(
+            PanelAction::ProcessForceQuit,
+            "Force Kill Process (SIGKILL)",
+            "Selected Process",
+            "Ctrl+Shift+D",
+        ));
+    }
+    items.push(item(
+        PanelAction::ProcessRefresh,
+        "Refresh Processes",
+        "Processes",
+        "Ctrl+R",
+    ));
     items
 }
 
@@ -1261,7 +1373,7 @@ mod tests {
         assert!(!none_items.iter().any(|i| i.section == "Selected Item"));
         assert!(none_items.iter().any(|i| i.action == PanelAction::Quit && i.destructive));
 
-        let clip = clipboard_history_actions(true, true, false);
+        let clip = clipboard_history_actions(true, true, false, false, 0);
         assert!(clip.iter().any(|i| i.action == PanelAction::ClipboardToggleCapture));
         assert!(clip.iter().any(|i| i.action == PanelAction::ClipboardClearUnpinned && i.destructive));
         let games = games_actions(true, true);
@@ -1447,7 +1559,7 @@ mod tests {
         }
 
         // Ctrl+Enter maps to explicit shortcut or secondary item[1] fallback when item[0] is Enter.
-        let files = file_search_actions(true);
+        let files = file_search_actions(true, true, true);
         assert_eq!(
             match_shortcut(&files, &ks("ctrl-enter"), false),
             Some(PanelAction::FileReveal)
@@ -1457,6 +1569,29 @@ mod tests {
             Some(PanelAction::FileCopyPath)
         );
         assert_eq!(match_shortcut(&files, &ks("enter"), false), None);
+        assert!(files.iter().any(|i| i.action == PanelAction::FileBrowseFolder));
+        assert!(files.iter().any(|i| i.action == PanelAction::FileParentFolder));
+        assert!(files.iter().any(|i| i.action == PanelAction::FileCycleSort));
+
+        let app_root = root_actions(Some(&sample(EntryKind::Application)), false, &lifecycle);
+        assert!(app_root.iter().any(|i| i.action == PanelAction::AppCopyPath));
+        assert!(app_root.iter().any(|i| i.action == PanelAction::AppQuit));
+        assert!(app_root
+            .iter()
+            .any(|i| i.action == PanelAction::AppForceQuit && i.destructive));
+
+        let clip = clipboard_history_actions(true, false, true, true, 2);
+        assert!(clip.iter().any(|i| i.action == PanelAction::ClipboardQueueToggle));
+        assert!(clip.iter().any(|i| i.action == PanelAction::ClipboardCopyNextQueued));
+        assert!(clip.iter().any(|i| i.action == PanelAction::ClipboardClearQueue));
+        assert!(clip.iter().any(|i| i.action == PanelAction::ClipboardCaptureCurrent));
+
+        let procs = process_manager_actions(true);
+        assert!(procs.iter().any(|i| i.action == PanelAction::ProcessQuit));
+        assert!(procs
+            .iter()
+            .any(|i| i.action == PanelAction::ProcessForceQuit && i.destructive));
+        assert!(procs.iter().any(|i| i.action == PanelAction::ProcessRefresh));
 
         let calc = calculator_history_actions(Some(&snippet));
         assert_eq!(
