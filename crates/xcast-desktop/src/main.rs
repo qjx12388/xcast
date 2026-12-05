@@ -646,6 +646,63 @@ fn can_dispatch_command_shortcut(mode: &Mode, action_panel_open: bool) -> bool {
     matches!(mode, Mode::Search) && !action_panel_open
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RootEscapeAction {
+    ClearQuery,
+    HideWindow,
+}
+
+fn root_search_escape_action(query: &str) -> RootEscapeAction {
+    if query.is_empty() {
+        RootEscapeAction::HideWindow
+    } else {
+        RootEscapeAction::ClearQuery
+    }
+}
+
+fn launcher_hotkey_should_hide(window_active: bool) -> bool {
+    window_active
+}
+
+fn list_nav_direction(keystroke: &gpui::Keystroke) -> Option<&'static str> {
+    if keystroke.modifiers.platform || keystroke.modifiers.alt || keystroke.modifiers.shift {
+        return None;
+    }
+    match (keystroke.modifiers.control, keystroke.key.as_str()) {
+        (false, "up") | (true, "p") => Some("up"),
+        (false, "down") | (true, "n") => Some("down"),
+        _ => None,
+    }
+}
+
+fn is_reserved_search_editing_shortcut(keystroke: &gpui::Keystroke) -> bool {
+    keystroke.modifiers.platform
+        && !keystroke.modifiers.alt
+        && !keystroke.modifiers.control
+        && ((!keystroke.modifiers.shift
+            && matches!(
+                keystroke.key.as_str(),
+                "a" | "c" | "x" | "v" | "z" | "l" | "s" | "n" | "k" | ","
+            ))
+            || (keystroke.modifiers.shift && keystroke.key == "z"))
+}
+
+fn launcher_action_shortcut_index(
+    actions: &serde_json::Value,
+    keystroke: &gpui::Keystroke,
+    searching_actions: bool,
+) -> Option<usize> {
+    if !searching_actions && is_reserved_search_editing_shortcut(keystroke) {
+        return None;
+    }
+    let view = serde_json::json!({"kind": "launcher", "actions": actions});
+    let id = extension_shortcut_action(&view, 0, keystroke, searching_actions)?;
+    actions
+        .as_array()?
+        .iter()
+        .position(|action| action["id"] == id)
+}
+
 fn abandons_emoji_snippet_draft(from: &Mode, to: &Mode) -> bool {
     (matches!(from, Mode::ExtensionView { view, .. } if view["xcastSnippet"] == true)
         || matches!(from, Mode::Name { .. } | Mode::Value { .. }))
@@ -2571,6 +2628,118 @@ mod action_tests {
     }
 
     #[test]
+    fn raycast_root_escape_and_hotkey_toggle_behave_as_expected() {
+        assert_eq!(super::root_search_escape_action(""), super::RootEscapeAction::HideWindow);
+        assert_eq!(super::root_search_escape_action("clip"), super::RootEscapeAction::ClearQuery);
+        assert_eq!(super::root_search_escape_action(" "), super::RootEscapeAction::ClearQuery);
+        assert!(super::launcher_hotkey_should_hide(true));
+        assert!(!super::launcher_hotkey_should_hide(false));
+    }
+
+    #[test]
+    fn raycast_list_nav_and_secondary_action_shortcuts() {
+        let ks = |s| gpui::Keystroke::parse(s).unwrap();
+        assert_eq!(super::list_nav_direction(&ks("up")), Some("up"));
+        assert_eq!(super::list_nav_direction(&ks("down")), Some("down"));
+        assert_eq!(super::list_nav_direction(&ks("ctrl-p")), Some("up"));
+        assert_eq!(super::list_nav_direction(&ks("ctrl-n")), Some("down"));
+        assert_eq!(super::list_nav_direction(&ks("cmd-n")), None);
+        assert_eq!(super::list_nav_direction(&ks("ctrl-shift-n")), None);
+        assert_eq!(super::list_nav_direction(&ks("ctrl-a")), None);
+
+        assert!(super::is_reserved_search_editing_shortcut(&ks("cmd-c")));
+        assert!(super::is_reserved_search_editing_shortcut(&ks("cmd-shift-z")));
+        assert!(super::is_reserved_search_editing_shortcut(&ks("cmd-l")));
+        assert!(!super::is_reserved_search_editing_shortcut(&ks("cmd-shift-c")));
+        assert!(!super::is_reserved_search_editing_shortcut(&ks("cmd-y")));
+        assert!(!super::is_reserved_search_editing_shortcut(&ks("ctrl-x")));
+
+        let entry = |kind| xcast_core::Entry {
+            id: "id".into(),
+            kind,
+            title: "Sample".into(),
+            subtitle: String::new(),
+            target: "/tmp/sample".into(),
+        };
+
+        // Interface-polish acceptance relies on indices 0=open, 1=favorite, 2=preferences.
+        for kind in [
+            xcast_core::EntryKind::Application,
+            xcast_core::EntryKind::Command,
+            xcast_core::EntryKind::Quicklink,
+            xcast_core::EntryKind::Snippet,
+            xcast_core::EntryKind::Note,
+        ] {
+            let actions = super::search_actions(&entry(kind), false);
+            assert_eq!(actions[0]["id"], "open");
+            assert_eq!(actions[1]["id"], "favorite");
+            assert_eq!(actions[2]["id"], "preferences");
+        }
+
+        let cmd_actions = super::search_actions(&entry(xcast_core::EntryKind::Command), false);
+        assert_eq!(
+            super::launcher_action_shortcut_index(&cmd_actions, &ks("cmd-enter"), false)
+                .map(|i| cmd_actions[i]["id"].as_str().unwrap()),
+            Some("preferences")
+        );
+        assert_eq!(
+            super::launcher_action_shortcut_index(&cmd_actions, &ks("cmd-shift-f"), false)
+                .map(|i| cmd_actions[i]["id"].as_str().unwrap()),
+            Some("favorite")
+        );
+
+        let app_actions = super::search_actions(&entry(xcast_core::EntryKind::Application), false);
+        assert_eq!(
+            super::launcher_action_shortcut_index(&app_actions, &ks("cmd-enter"), false)
+                .map(|i| app_actions[i]["id"].as_str().unwrap()),
+            Some("reveal")
+        );
+        assert_eq!(
+            super::launcher_action_shortcut_index(&app_actions, &ks("cmd-shift-c"), false)
+                .map(|i| app_actions[i]["id"].as_str().unwrap()),
+            Some("copy_path")
+        );
+        assert_eq!(
+            super::launcher_action_shortcut_index(&app_actions, &ks("cmd-c"), false),
+            None
+        );
+
+        let link_actions = super::search_actions(&entry(xcast_core::EntryKind::Quicklink), false);
+        assert_eq!(
+            super::launcher_action_shortcut_index(&link_actions, &ks("cmd-shift-c"), false)
+                .map(|i| link_actions[i]["id"].as_str().unwrap()),
+            Some("copy_url")
+        );
+
+        let note_actions = super::search_actions(&entry(xcast_core::EntryKind::Note), false);
+        assert_eq!(
+            super::launcher_action_shortcut_index(&note_actions, &ks("cmd-enter"), false)
+                .map(|i| note_actions[i]["id"].as_str().unwrap()),
+            Some("open_floating_notes")
+        );
+        assert_eq!(
+            super::launcher_action_shortcut_index(&note_actions, &ks("cmd-shift-c"), false)
+                .map(|i| note_actions[i]["id"].as_str().unwrap()),
+            Some("copy_content")
+        );
+
+        let file_actions = super::file_search_actions(&entry(xcast_core::EntryKind::File), false);
+        for (shortcut, expected) in [
+            ("cmd-enter", "reveal"),
+            ("cmd-y", "quick_look"),
+            ("cmd-shift-c", "copy_path"),
+            ("cmd-alt-c", "copy_name"),
+            ("cmd-t", "open_terminal"),
+            ("cmd-d", "duplicate"),
+            ("ctrl-x", "trash_file"),
+        ] {
+            let idx = super::launcher_action_shortcut_index(&file_actions, &ks(shortcut), false)
+                .expect(shortcut);
+            assert_eq!(file_actions[idx]["id"], expected);
+        }
+    }
+
+    #[test]
     fn saas_ai_and_local_ai_routes_stay_distinct_and_reachable() {
         assert_eq!(super::ai_entry_route("xcast:saas-ai"), Some(super::AiEntryRoute::TeamSaasAiForm));
         assert_eq!(super::ai_entry_route("xcast:saas-ai-new"), Some(super::AiEntryRoute::TeamSaasAiForm));
@@ -4062,76 +4231,103 @@ fn expand_home_path(raw: &str) -> Result<PathBuf> {
     Ok(PathBuf::from(trimmed))
 }
 
+fn file_search_actions(entry: &Entry, browsing: bool) -> serde_json::Value {
+    let is_dir = Path::new(&entry.target).is_dir();
+    let mut actions = vec![
+        serde_json::json!({"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}}),
+        serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}),
+        serde_json::json!({"id":"quick_look", "title":crate::i18n::text("Quick Look"), "shortcut":{"modifiers":["cmd"],"key":"y"}}),
+    ];
+    if is_dir {
+        actions.push(serde_json::json!({"id":"browse_folder", "title":crate::i18n::text("Browse Folder")}));
+    }
+    actions.extend([
+        serde_json::json!({"id":"file_info", "title":crate::i18n::text("Show File Info")}),
+        serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path"), "shortcut":{"modifiers":["cmd","shift"],"key":"c"}}),
+        serde_json::json!({"id":"copy_name", "title":crate::i18n::text("Copy Name"), "shortcut":{"modifiers":["cmd","opt"],"key":"c"}}),
+        serde_json::json!({"id":"open_terminal", "title":crate::i18n::text("Open in Terminal"), "shortcut":{"modifiers":["cmd"],"key":"t"}}),
+        serde_json::json!({"id":"duplicate", "title":crate::i18n::text("Duplicate"), "shortcut":{"modifiers":["cmd"],"key":"d"}}),
+    ]);
+    if !is_dir {
+        actions.push(serde_json::json!({"id":"ask_ai_file", "title":crate::i18n::text("Ask AI About File")}));
+    }
+    actions.push(serde_json::json!({"id":"trash_file", "title":crate::i18n::text("Move to Trash"), "style":"destructive", "shortcut":{"modifiers":["ctrl"],"key":"x"}}));
+    if browsing {
+        actions.push(serde_json::json!({"id":"browse_parent", "title":crate::i18n::text("Go to Parent Folder"), "section_title":crate::i18n::text("Navigation")}));
+        actions.push(serde_json::json!({"id":"exit_browse", "title":crate::i18n::text("Return to Spotlight Search")}));
+    }
+    actions.extend([
+        serde_json::json!({"id":"file_sort_relevance", "title":crate::i18n::text("Sort by Relevance"), "section_title":crate::i18n::text("Sort")}),
+        serde_json::json!({"id":"file_sort_name", "title":crate::i18n::text("Sort by Name")}),
+        serde_json::json!({"id":"file_sort_modified", "title":crate::i18n::text("Sort by Modified Date")}),
+    ]);
+    serde_json::Value::Array(actions)
+}
+
+fn search_actions(entry: &Entry, favorite: bool) -> serde_json::Value {
+    let pref_shortcut = if matches!(entry.kind, EntryKind::Command | EntryKind::ScriptCommand) {
+        serde_json::json!({"modifiers":["cmd"],"key":"enter"})
+    } else {
+        serde_json::json!({"modifiers":["cmd","shift"],"key":","})
+    };
+    let mut actions = vec![
+        serde_json::json!({"id":"open", "title":launcher_primary_action(entry.kind), "shortcut":{"modifiers":[],"key":"enter"}}),
+        serde_json::json!({"id":"favorite", "title":crate::i18n::text(if favorite {"Remove from Favorites"} else {"Add to Favorites"}), "section_title":"Organize", "shortcut":{"modifiers":["cmd","shift"],"key":"f"}}),
+        serde_json::json!({"id":"preferences", "title":crate::i18n::text("Configure Alias & Shortcut"), "shortcut":pref_shortcut}),
+    ];
+    if matches!(entry.kind, EntryKind::Application | EntryKind::File) {
+        actions.push(serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}));
+        actions.push(serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path"), "shortcut":{"modifiers":["cmd","shift"],"key":"c"}}));
+    }
+    if entry.kind == EntryKind::Application {
+        actions.push(serde_json::json!({"id":"hide_app", "title":crate::i18n::text("Hide Application")}));
+        actions.push(serde_json::json!({"id":"quit_app", "title":crate::i18n::text("Quit Application")}));
+        actions.push(serde_json::json!({"id":"force_quit_app", "title":crate::i18n::text("Force Quit Application"), "style":"destructive"}));
+        actions.push(serde_json::json!({"id":"hide_other_apps", "title":crate::i18n::text("Hide Other Applications")}));
+        actions.push(serde_json::json!({"id":"copy_bundle_id", "title":crate::i18n::text("Copy Bundle ID")}));
+    }
+    if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note) {
+        actions.push(serde_json::json!({"id":"edit", "title":crate::i18n::text("Edit"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
+        if entry.kind == EntryKind::Note {
+            actions.push(serde_json::json!({"id":"open_floating_notes", "title":crate::i18n::text("Open in Floating Notes"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}));
+        }
+        if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
+            actions.push(serde_json::json!({"id":"edit_tags", "title":crate::i18n::text("Edit Tags…")}));
+        }
+        if entry.kind == EntryKind::Snippet {
+            actions.push(serde_json::json!({"id":"keyword", "title":crate::i18n::text("Set Snippet Keyword"), "shortcut":{"modifiers":["cmd","shift"],"key":"k"}}));
+        }
+        actions.push(serde_json::json!({"id":"delete", "title":crate::i18n::text("Delete"), "style":"destructive", "shortcut":{"modifiers":["cmd"],"key":"d"}}));
+        if entry.kind == EntryKind::Quicklink {
+            actions.push(serde_json::json!({"id":"copy_url", "title":crate::i18n::text("Copy URL"), "shortcut":{"modifiers":["cmd","shift"],"key":"c"}}));
+        } else if entry.kind == EntryKind::Note {
+            actions.push(serde_json::json!({"id":"copy_content", "title":crate::i18n::text("Copy Content"), "shortcut":{"modifiers":["cmd","shift"],"key":"c"}}));
+        }
+    }
+    serde_json::Value::Array(actions)
+}
+
 impl Launcher {
     fn current_actions(&self) -> serde_json::Value {
         match &self.mode {
             Mode::ExtensionView { view, .. } => extension_actions(view, self.selected).clone(),
             Mode::EmojiSearch => self.emoji_actions(),
-            Mode::FileSearch => self.entries.get(self.selected).map(|entry| {
-                let is_dir = Path::new(&entry.target).is_dir();
-                let mut actions = vec![
-                    serde_json::json!({"id":"open", "title":crate::i18n::text("Open File"), "shortcut":{"modifiers":[],"key":"enter"}}),
-                    serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder"), "shortcut":{"modifiers":["cmd"],"key":"enter"}}),
-                    serde_json::json!({"id":"quick_look", "title":crate::i18n::text("Quick Look")}),
-                ];
-                if is_dir {
-                    actions.push(serde_json::json!({"id":"browse_folder", "title":crate::i18n::text("Browse Folder")}));
-                }
-                actions.extend([
-                    serde_json::json!({"id":"file_info", "title":crate::i18n::text("Show File Info")}),
-                    serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path")}),
-                    serde_json::json!({"id":"copy_name", "title":crate::i18n::text("Copy Name")}),
-                    serde_json::json!({"id":"open_terminal", "title":crate::i18n::text("Open in Terminal")}),
-                    serde_json::json!({"id":"duplicate", "title":crate::i18n::text("Duplicate")}),
-                ]);
-                if !is_dir {
-                    actions.push(serde_json::json!({"id":"ask_ai_file", "title":crate::i18n::text("Ask AI About File")}));
-                }
-                actions.push(serde_json::json!({"id":"trash_file", "title":crate::i18n::text("Move to Trash"), "style":"destructive"}));
-                if self.file_browse_dir.is_some() {
-                    actions.push(serde_json::json!({"id":"browse_parent", "title":crate::i18n::text("Go to Parent Folder"), "section_title":crate::i18n::text("Navigation")}));
-                    actions.push(serde_json::json!({"id":"exit_browse", "title":crate::i18n::text("Return to Spotlight Search")}));
-                }
-                actions.extend([
-                    serde_json::json!({"id":"file_sort_relevance", "title":crate::i18n::text("Sort by Relevance"), "section_title":crate::i18n::text("Sort")}),
-                    serde_json::json!({"id":"file_sort_name", "title":crate::i18n::text("Sort by Name")}),
-                    serde_json::json!({"id":"file_sort_modified", "title":crate::i18n::text("Sort by Modified Date")}),
-                ]);
-                serde_json::Value::Array(actions)
-            }).unwrap_or_else(|| serde_json::json!([])),
-            Mode::Search => self.entries.get(self.selected).map(|entry| {
-                let favorite = self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite);
-                let mut actions = vec![
-                    serde_json::json!({"id":"open", "title":launcher_primary_action(entry.kind), "shortcut":{"modifiers":[],"key":"enter"}}),
-                    serde_json::json!({"id":"favorite", "title":crate::i18n::text(if favorite {"Remove from Favorites"} else {"Add to Favorites"}), "section_title":"Organize"}),
-                    serde_json::json!({"id":"preferences", "title":crate::i18n::text("Configure Alias & Shortcut")}),
-                ];
-                if matches!(entry.kind, EntryKind::Application | EntryKind::File) {
-                    actions.push(serde_json::json!({"id":"reveal", "title":crate::i18n::text("Show in Finder")}));
-                    actions.push(serde_json::json!({"id":"copy_path", "title":crate::i18n::text("Copy Path")}));
-                }
-                if entry.kind == EntryKind::Application {
-                    actions.push(serde_json::json!({"id":"hide_app", "title":crate::i18n::text("Hide Application")}));
-                    actions.push(serde_json::json!({"id":"quit_app", "title":crate::i18n::text("Quit Application")}));
-                    actions.push(serde_json::json!({"id":"force_quit_app", "title":crate::i18n::text("Force Quit Application"), "style":"destructive"}));
-                    actions.push(serde_json::json!({"id":"hide_other_apps", "title":crate::i18n::text("Hide Other Applications")}));
-                    actions.push(serde_json::json!({"id":"copy_bundle_id", "title":crate::i18n::text("Copy Bundle ID")}));
-                }
-                if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet | EntryKind::Note) {
-                    actions.push(serde_json::json!({"id":"edit", "title":crate::i18n::text("Edit"), "shortcut":{"modifiers":["cmd"],"key":"e"}}));
-                    if entry.kind == EntryKind::Note {
-                        actions.push(serde_json::json!({"id":"open_floating_notes", "title":crate::i18n::text("Open in Floating Notes")}));
-                    }
-                    if matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet) {
-                        actions.push(serde_json::json!({"id":"edit_tags", "title":crate::i18n::text("Edit Tags…")}));
-                    }
-                    if entry.kind == EntryKind::Snippet {
-                        actions.push(serde_json::json!({"id":"keyword", "title":crate::i18n::text("Set Snippet Keyword"), "shortcut":{"modifiers":["cmd","shift"],"key":"k"}}));
-                    }
-                    actions.push(serde_json::json!({"id":"delete", "title":crate::i18n::text("Delete"), "style":"destructive", "shortcut":{"modifiers":["cmd"],"key":"d"}}));
-                }
-                serde_json::Value::Array(actions)
-            }).unwrap_or_else(|| serde_json::json!([])),
+            Mode::FileSearch => self
+                .entries
+                .get(self.selected)
+                .map(|entry| file_search_actions(entry, self.file_browse_dir.is_some()))
+                .unwrap_or_else(|| serde_json::json!([])),
+            Mode::Search => self
+                .entries
+                .get(self.selected)
+                .map(|entry| {
+                    let favorite = self
+                        .launcher_usage
+                        .get(&entry.id)
+                        .is_some_and(|usage| usage.favorite);
+                    search_actions(entry, favorite)
+                })
+                .unwrap_or_else(|| serde_json::json!([])),
             Mode::ClipboardHistory => {
                 let mut actions = Vec::new();
                 if let Some(item) = self.clipboard_items.get(self.selected) {
@@ -5035,7 +5231,7 @@ impl Launcher {
                     }
                 }).detach();
             }
-            "copy_path" => {
+            "copy_path" | "copy_url" | "copy_content" => {
                 self.copy_text_to_clipboard(entry.target, "Copied to clipboard", cx);
             }
             "copy_bundle_id" => {
@@ -5208,6 +5404,7 @@ impl Launcher {
             return;
         }
         if let Some(popup) = self.dropdown_popup {
+            let nav = list_nav_direction(&event.keystroke);
             let handled = match event.keystroke.key.as_str() {
                 "escape" => {
                     self.close_dropdown_popup(cx);
@@ -5217,10 +5414,10 @@ impl Launcher {
                     self.choose_dropdown_popup(cx);
                     true
                 }
-                "up" | "down" => {
+                _ if nav.is_some() => {
                     let count = self.filtered_dropdown_indices(popup, cx).len();
                     if count > 0 {
-                        let delta = usize::from(event.keystroke.key == "down");
+                        let delta = usize::from(nav == Some("down"));
                         let selected = match popup {
                             DropdownPopup::Form { selected, .. }
                             | DropdownPopup::Tag { selected, .. }
@@ -5303,9 +5500,7 @@ impl Launcher {
         if self.action_panel_open {
             if matches!(self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ClipboardHistory) {
                 let actions = self.current_actions();
-                let view = serde_json::json!({"kind":"launcher", "actions":actions});
-                if let Some(id) = extension_shortcut_action(&view, 0, &event.keystroke, true) {
-                    let index = view["actions"].as_array().unwrap().iter().position(|action| action["id"] == id).unwrap();
+                if let Some(index) = launcher_action_shortcut_index(&actions, &event.keystroke, true) {
                     if let Err(error) = self.submit_launcher_action(index, cx) {
                         self.status = Some(crate::i18n::text(&format!("Action failed: {error}")));
                     }
@@ -5316,35 +5511,37 @@ impl Launcher {
             {
                 let actions = self.current_actions();
                 let indices = filtered_action_indices(&actions, &self.action_query);
-                match event.keystroke.key.as_str() {
-                    "escape" => self.action_panel_open = false,
-                    "up" | "down" | "tab" if !indices.is_empty() => {
-                        let position = indices
-                            .iter()
-                            .position(|index| *index == self.action_selection)
-                            .unwrap_or(0);
-                        let backwards = event.keystroke.key == "up"
-                            || (event.keystroke.key == "tab" && event.keystroke.modifiers.shift);
-                        let next = if backwards {
-                            (position + indices.len() - 1) % indices.len()
-                        } else {
-                            (position + 1) % indices.len()
-                        };
-                        self.action_selection = indices[next];
-                        self.action_panel_scroll
-                            .scroll_to_item(action_panel_scroll_index(
-                                &actions,
-                                self.action_selection,
-                                &self.action_query,
-                            ));
+                let nav = list_nav_direction(&event.keystroke);
+                let is_tab = event.keystroke.key == "tab"
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.alt;
+                if event.keystroke.key == "escape" {
+                    self.action_panel_open = false;
+                } else if !indices.is_empty() && (nav.is_some() || is_tab) {
+                    let position = indices
+                        .iter()
+                        .position(|index| *index == self.action_selection)
+                        .unwrap_or(0);
+                    let backwards = nav == Some("up")
+                        || (is_tab && event.keystroke.modifiers.shift);
+                    let next = if backwards {
+                        (position + indices.len() - 1) % indices.len()
+                    } else {
+                        (position + 1) % indices.len()
+                    };
+                    self.action_selection = indices[next];
+                    self.action_panel_scroll
+                        .scroll_to_item(action_panel_scroll_index(
+                            &actions,
+                            self.action_selection,
+                            &self.action_query,
+                        ));
+                } else if event.keystroke.key == "enter" && indices.contains(&self.action_selection) {
+                    self.status = None;
+                    if let Err(error) = self.submit(cx) {
+                        self.status = Some(crate::i18n::text(&format!("Action failed: {error}")));
                     }
-                    "enter" if indices.contains(&self.action_selection) => {
-                        self.status = None;
-                        if let Err(error) = self.submit(cx) {
-                            self.status = Some(crate::i18n::text(&format!("Action failed: {error}")));
-                        }
-                    }
-                    _ => {}
                 }
             }
             cx.notify();
@@ -5439,6 +5636,42 @@ impl Launcher {
                 }
                 cx.notify();
                 return;
+            }
+        }
+        if matches!(self.mode, Mode::Search | Mode::FileSearch)
+            && (event.keystroke.modifiers.platform
+                || event.keystroke.modifiers.control
+                || event.keystroke.modifiers.alt)
+        {
+            if matches!(self.mode, Mode::Search)
+                && event.keystroke.modifiers.platform
+                && !event.keystroke.modifiers.shift
+                && !event.keystroke.modifiers.alt
+                && !event.keystroke.modifiers.control
+                && event.keystroke.key == "enter"
+                && self.entries.get(self.selected).is_some_and(|entry| {
+                    matches!(entry.kind, EntryKind::Quicklink | EntryKind::Snippet)
+                })
+            {
+                self.begin_edit(cx);
+                cx.notify();
+                return;
+            }
+            let plain_enter = event.keystroke.key == "enter"
+                && !event.keystroke.modifiers.platform
+                && !event.keystroke.modifiers.control
+                && !event.keystroke.modifiers.alt;
+            if !plain_enter {
+                let actions = self.current_actions();
+                if let Some(index) =
+                    launcher_action_shortcut_index(&actions, &event.keystroke, false)
+                {
+                    if let Err(error) = self.submit_launcher_action(index, cx) {
+                        self.status = Some(crate::i18n::text(&format!("Action failed: {error}")));
+                    }
+                    cx.notify();
+                    return;
+                }
             }
         }
         if event.keystroke.modifiers.platform {
@@ -5677,57 +5910,24 @@ impl Launcher {
             {
                 self.open_form_date_picker(cx);
             }
-            "up" | "down" if matches!(self.mode, Mode::EmojiSearch) && (event.keystroke.modifiers.platform || event.keystroke.modifiers.alt || event.keystroke.modifiers.control || event.keystroke.modifiers.shift) => {}
-            "left" | "right" | "up" | "down" if matches!(self.mode, Mode::EmojiSearch) && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift => {
+            "left" | "right" if matches!(self.mode, Mode::EmojiSearch) && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift => {
                 self.emoji_move_selection(&event.keystroke.key);
             }
-            "up" if matches!(
-                self.mode,
-                Mode::Search
-                    | Mode::FileSearch
-                    | Mode::EmojiSearch
-                    | Mode::ClipboardHistory
-                    | Mode::ExtensionView { .. }
-            ) =>
-            {
-                let previous_selection = self.selected;
-                if let Mode::ExtensionView { view, .. } = &self.mode {
-                    if view["kind"] == "form" {
-                        if let Some(fields) = view["fields"].as_array() {
-                            if let Some(index) = (0..self.selected)
-                                .rev()
-                                .find(|&index| editable_form_row(&fields[index]))
-                            {
-                                self.selected = index;
-                            }
-                        }
-                    } else if view["kind"] == "grid" {
-                        self.selected = grid_row_target(view, self.selected, false);
-                    } else {
-                        self.selected = self.selected.saturating_sub(1);
-                    }
-
-                } else {
-                    self.selected = self.selected.saturating_sub(1);
-                }
-                self.action_selection = 0;
-                self.tag_option_selection = 0;
-                self.show_selected_form_field(cx);
-                self.notify_form_focus();
-                if self.selected != previous_selection {
-                    self.notify_item_selection();
+            _ if matches!(self.mode, Mode::EmojiSearch) && list_nav_direction(&event.keystroke).is_some() => {
+                if let Some(dir) = list_nav_direction(&event.keystroke) {
+                    self.emoji_move_selection(dir);
                 }
             }
-            "down"
-                if matches!(
+            _ if list_nav_direction(&event.keystroke).is_some()
+                && matches!(
                     self.mode,
                     Mode::Search
                         | Mode::FileSearch
-                        | Mode::EmojiSearch
                         | Mode::ClipboardHistory
                         | Mode::ExtensionView { .. }
                 ) =>
             {
+                let down = list_nav_direction(&event.keystroke) == Some("down");
                 let previous_selection = self.selected;
                 let count = match &self.mode {
                     Mode::ExtensionView { view, .. } => {
@@ -5743,20 +5943,29 @@ impl Launcher {
                 if let Mode::ExtensionView { view, .. } = &self.mode {
                     if view["kind"] == "form" {
                         if let Some(fields) = view["fields"].as_array() {
-                            if let Some(index) = (self.selected + 1..fields.len())
-                                .find(|&index| editable_form_row(&fields[index]))
-                            {
+                            let target = if down {
+                                (self.selected + 1..fields.len())
+                                    .find(|&index| editable_form_row(&fields[index]))
+                            } else {
+                                (0..self.selected)
+                                    .rev()
+                                    .find(|&index| editable_form_row(&fields[index]))
+                            };
+                            if let Some(index) = target {
                                 self.selected = index;
                             }
                         }
                     } else if view["kind"] == "grid" {
-                        self.selected = grid_row_target(view, self.selected, true);
-                    } else {
+                        self.selected = grid_row_target(view, self.selected, down);
+                    } else if down {
                         self.selected = (self.selected + 1).min(count.saturating_sub(1));
+                    } else {
+                        self.selected = self.selected.saturating_sub(1);
                     }
-
-                } else {
+                } else if down {
                     self.selected = (self.selected + 1).min(count.saturating_sub(1));
+                } else {
+                    self.selected = self.selected.saturating_sub(1);
                 }
                 self.action_selection = 0;
                 self.tag_option_selection = 0;
@@ -5764,11 +5973,20 @@ impl Launcher {
                 self.notify_form_focus();
                 if self.selected != previous_selection {
                     self.notify_item_selection();
-                } else if let Mode::ExtensionView { view, .. } = &self.mode {
-                    if view["kind"] != "form" && count > 0 && self.selected == count - 1 {
-                        self.request_load_more();
+                } else if down {
+                    if let Mode::ExtensionView { view, .. } = &self.mode {
+                        if view["kind"] != "form" && count > 0 && self.selected == count - 1 {
+                            self.request_load_more();
+                        }
                     }
                 }
+            }
+            "tab" if matches!(self.mode, Mode::Search)
+                && !event.keystroke.modifiers.shift
+                && !self.query.trim().is_empty() =>
+            {
+                let query = self.query.clone();
+                self.open_quick_ai_with_query(&query, cx);
             }
             "tab" if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form") => {
                 if let Mode::ExtensionView { view, .. } = &self.mode {
@@ -5811,13 +6029,19 @@ impl Launcher {
                 };
                 self.switch_note_field(next, cx);
             }
-            "up" | "down" | "backspace" if matches!(&self.mode, Mode::Arguments { fields, selected, .. } if !fields[*selected].options.is_empty()) => {
+            _ if (event.keystroke.key == "backspace"
+                || list_nav_direction(&event.keystroke).is_some())
+                && matches!(&self.mode, Mode::Arguments { fields, selected, .. } if !fields[*selected].options.is_empty()) =>
+            {
                 let current = self.input.read(cx).text().to_owned();
                 let value = if event.keystroke.key == "backspace" {
                     String::new()
                 } else if let Mode::Arguments { fields, selected, .. } = &self.mode {
-                    next_argument_choice(&fields[*selected].options, &current, event.keystroke.key == "down").unwrap_or_default()
-                } else { String::new() };
+                    let down = list_nav_direction(&event.keystroke) == Some("down");
+                    next_argument_choice(&fields[*selected].options, &current, down).unwrap_or_default()
+                } else {
+                    String::new()
+                };
                 self.set_argument_choice(value, cx);
             }
             "tab" if matches!(self.mode, Mode::Arguments { .. }) => {
@@ -8409,6 +8633,43 @@ impl Launcher {
         }
     }
 
+    fn open_local_ai_commands(
+        &mut self,
+        title: &str,
+        prompt: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = core_ai::resolve_active_settings()
+            .map(|(s, _)| s)
+            .or_else(|_| core_ai::load())
+            .unwrap_or_default();
+        let mut form = ai_views::form(&settings);
+        if let Some(prompt) = prompt.map(str::trim).filter(|s| !s.is_empty()) {
+            ai_views::set_field(&mut form, "prompt", prompt.into());
+        }
+        if let Some(selected) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
+            ai_views::set_field(&mut form, "input", selected.into());
+        }
+        self.set_mode(
+            Mode::ExtensionView {
+                title: i18n::text(title),
+                view: form,
+            },
+            "",
+            "",
+            cx,
+        );
+        if prompt.is_some() {
+            self.selected = 1;
+            self.show_selected_form_field(cx);
+            self.notify_form_focus();
+        }
+    }
+
+    fn open_quick_ai_with_query(&mut self, query: &str, cx: &mut Context<Self>) {
+        self.open_local_ai_commands("Quick AI", Some(query), cx);
+    }
+
     fn return_to_search(&mut self, cx: &mut Context<Self>) {
         let (query, selected) = self.search_parent.take().unwrap_or_default();
         self.set_mode(Mode::Search, &query, "Search apps and commands", cx);
@@ -8517,7 +8778,17 @@ impl Launcher {
                 self.return_to_search(cx);
             }
         } else if matches!(self.mode, Mode::Search) {
-            cx.hide();
+            let current = self.input.read(cx).text().to_owned();
+            match root_search_escape_action(&current) {
+                RootEscapeAction::ClearQuery => {
+                    self.input.update(cx, |input, cx| input.set_text("", cx));
+                    self.query.clear();
+                    self.selected = 0;
+                    self.refresh();
+                    self.results_scroll.scroll_to_item(0);
+                }
+                RootEscapeAction::HideWindow => cx.hide(),
+            }
         } else {
             self.return_to_search(cx);
         }
@@ -18576,16 +18847,8 @@ impl Launcher {
         if let Some(route) = ai_entry_route(&entry.id) {
             match route {
                 AiEntryRoute::LocalCommands => {
-                    let settings = core_ai::resolve_active_settings()
-                        .map(|(s, _)| s)
-                        .or_else(|_| core_ai::load())
-                        .unwrap_or_default();
-                    let mut form = ai_views::form(&settings);
-                    if let Some(selected) = self.selected_text.as_deref().filter(|s| !s.is_empty()) {
-                        ai_views::set_field(&mut form, "input", selected.into());
-                    }
                     let title = if entry.id == "xcast:quick-ai" { "Quick AI" } else { "AI Commands" };
-                    self.set_mode(Mode::ExtensionView {title:i18n::text(title),view:form},"","",cx);
+                    self.open_local_ai_commands(title, None, cx);
                 }
                 AiEntryRoute::Conversations => {
                     self.set_mode(Mode::ExtensionView { title:i18n::text("Conversations"), view:ai_views::list(&self.ai_history) }, "", "", cx);
@@ -21443,6 +21706,18 @@ impl Render for Launcher {
                 .when(matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.h(px(45.)).py_0())
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.child(div().relative().child(accessibility::frame("input")).flex_1().child(self.input.clone())))
+                .when(matches!(self.mode, Mode::Search) && !self.query.trim().is_empty(), |header| header.child(
+                    div().id("quick-ai-tab").flex_shrink_0().flex().items_center().gap_2().px_2().py_1().rounded_md().cursor_pointer()
+                        .hover(|button| button.bg(colors.surface))
+                        .text_xs().text_color(colors.muted)
+                        .child(i18n::text("Ask AI"))
+                        .child(shortcut_badges("⇥", colors))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
+                            let query = this.query.clone();
+                            this.open_quick_ai_with_query(&query, cx);
+                            cx.notify();
+                        }))
+                ))
                 .when(self.remote_permission.is_some(), |header| header.child(
                     div().relative().child(accessibility::frame("end-extension")).px_2().text_sm().cursor_pointer().child(crate::i18n::text("End Extension"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.end_remote_extension(cx)))
@@ -22190,6 +22465,8 @@ fn main() -> Result<()> {
     });
     application.run(move |cx: &mut App| {
         input::bind_keys(cx);
+        #[cfg(target_os = "macos")]
+        input::bind_macos_emacs_keys(cx);
         cx.set_global(theme::Theme { appearance: theme::Appearance::load(&appearance_settings_path()), system: gpui::WindowAppearance::Dark, custom: theme::CustomTheme::load_active() });
         if let Err(error) = updater::start() {
             eprintln!("Automatic updates unavailable: {error}");
@@ -22432,12 +22709,19 @@ fn main() -> Result<()> {
                     }
                     if !launcher.action_panel_open && launcher.dropdown_popup.is_none()
                         && launcher.input.read(cx).focus_handle(cx).is_focused(window)
-                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt
-                        && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift
                     {
-                        let handled = launcher.input.update(cx, |input, cx|
-                            input.inline_emoji_key(&event.keystroke.key, window, cx).is_some());
-                        if handled { return true; }
+                        let mapped_key = list_nav_direction(&event.keystroke).or_else(|| {
+                            (!event.keystroke.modifiers.platform
+                                && !event.keystroke.modifiers.alt
+                                && !event.keystroke.modifiers.control
+                                && !event.keystroke.modifiers.shift)
+                                .then_some(event.keystroke.key.as_str())
+                        });
+                        if let Some(mapped_key) = mapped_key {
+                            let handled = launcher.input.update(cx, |input, cx|
+                                input.inline_emoji_key(mapped_key, window, cx).is_some());
+                            if handled { return true; }
+                        }
                     }
                     if event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
                         && !event.keystroke.modifiers.alt && !event.keystroke.modifiers.control
@@ -22488,12 +22772,20 @@ fn main() -> Result<()> {
                     }
                     if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open
                         && launcher.input.read(cx).focus_handle(cx).is_focused(window)
-                        && !event.keystroke.modifiers.platform && !event.keystroke.modifiers.alt
-                        && !event.keystroke.modifiers.control && !event.keystroke.modifiers.shift
-                        && matches!(event.keystroke.key.as_str(), "left" | "right" | "up" | "down")
                     {
-                        launcher.emoji_move_selection(&event.keystroke.key);
-                        cx.notify(); return true;
+                        let move_key = list_nav_direction(&event.keystroke).or_else(|| {
+                            (!event.keystroke.modifiers.platform
+                                && !event.keystroke.modifiers.alt
+                                && !event.keystroke.modifiers.control
+                                && !event.keystroke.modifiers.shift
+                                && matches!(event.keystroke.key.as_str(), "left" | "right"))
+                            .then_some(event.keystroke.key.as_str())
+                        });
+                        if let Some(move_key) = move_key {
+                            launcher.emoji_move_selection(move_key);
+                            cx.notify();
+                            return true;
+                        }
                     }
                     if matches!(launcher.mode, Mode::EmojiSearch) && !launcher.action_panel_open && !launcher.entries.is_empty()
                         && event.keystroke.modifiers.platform && !event.keystroke.modifiers.shift
@@ -23033,11 +23325,19 @@ fn main() -> Result<()> {
                         clipboard::set_paste_target_pid(target_pid);
                         let selected_text = extension::capture_selected_text();
                         let _ = cx.update(|window, cx| {
-                            let focus = window.root::<Launcher>().flatten().and_then(|view| view.update(cx, |launcher, cx| {
+                            let is_active = window.is_window_active();
+                            enum HotkeyOutcome {
+                                Hide,
+                                Focus(gpui::FocusHandle),
+                            }
+                            let outcome = window.root::<Launcher>().flatten().and_then(|view| view.update(cx, |launcher, cx| {
                                 let registry = launcher.hotkeys.as_ref()?;
                                 let command = registry.command(event.id);
                                 if !registry.is_launcher(event.id) && command.is_none() { return None; }
                                 launcher.selected_text = selected_text;
+                                if command.is_none() && launcher_hotkey_should_hide(is_active) {
+                                    return Some(HotkeyOutcome::Hide);
+                                }
                                 if let Some(id) = command {
                                     if !can_dispatch_command_shortcut(&launcher.mode, launcher.action_panel_open) {
                                         launcher.status = Some(crate::i18n::text("Finish editing before running a shortcut"));
@@ -23058,10 +23358,14 @@ fn main() -> Result<()> {
                                 }
                                 let input = if launcher.action_panel_open { &launcher.action_input } else { &launcher.input };
                                 cx.notify();
-                                Some(input.read(cx).focus_handle(cx))
+                                Some(HotkeyOutcome::Focus(input.read(cx).focus_handle(cx)))
                             }));
-                            if let Some(focus) = focus {
-                                cx.activate(true); window.activate_window(); window.focus(&focus);
+                            match outcome {
+                                Some(HotkeyOutcome::Hide) => cx.hide(),
+                                Some(HotkeyOutcome::Focus(focus)) => {
+                                    cx.activate(true); window.activate_window(); window.focus(&focus);
+                                }
+                                None => {}
                             }
                         });
                     }

@@ -62,6 +62,22 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+pub fn bind_macos_emacs_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-a", LineStart, Some("TextInput")),
+        KeyBinding::new("ctrl-e", LineEnd, Some("TextInput")),
+        KeyBinding::new("ctrl-b", Left, Some("TextInput")),
+        KeyBinding::new("ctrl-f", Right, Some("TextInput")),
+        KeyBinding::new("ctrl-h", Backspace, Some("TextInput")),
+        KeyBinding::new("ctrl-d", Delete, Some("TextInput")),
+        KeyBinding::new("ctrl-k", DeleteLineEnd, Some("TextInput")),
+        KeyBinding::new("ctrl-u", DeleteLineStart, Some("TextInput")),
+        KeyBinding::new("ctrl-w", DeleteWordLeft, Some("TextInput")),
+    ]);
+}
+
 actions!(
     text_input,
     [
