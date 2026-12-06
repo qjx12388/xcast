@@ -5,12 +5,17 @@ use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 pub const MAX_GAP_PX: u32 = 64;
 pub const MAX_UNDO_PER_WINDOW: usize = 10;
 pub const MAX_UNDO_WINDOWS: usize = 64;
 pub const MAX_LAYOUTS: usize = 50;
+pub const WINDOW_CYCLE_TIMEOUT: Duration = Duration::from_secs(3);
+const MIN_INCREMENTAL_WIDTH: f64 = 200.0;
+const MIN_INCREMENTAL_HEIGHT: f64 = 150.0;
+const NUDGE_STEP_PX: f64 = 80.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowRect {
@@ -144,14 +149,32 @@ pub enum WindowPreset {
     LastThird,
     FirstTwoThirds,
     LastTwoThirds,
+    TopLeftSixth,
+    TopCenterSixth,
+    TopRightSixth,
+    BottomLeftSixth,
+    BottomCenterSixth,
+    BottomRightSixth,
     Maximize,
+    MaximizeWidth,
+    MaximizeHeight,
     AlmostMaximize,
     Center,
     ReasonableSize,
     MakeLarger,
     MakeSmaller,
+    MakeWider,
+    MakeNarrower,
+    MakeTaller,
+    MakeShorter,
+    MoveLeft,
+    MoveRight,
+    MoveUp,
+    MoveDown,
     NextDisplay,
     PreviousDisplay,
+    NextDesktop,
+    PreviousDesktop,
 }
 
 impl WindowPreset {
@@ -169,14 +192,32 @@ impl WindowPreset {
         Self::LastThird,
         Self::FirstTwoThirds,
         Self::LastTwoThirds,
+        Self::TopLeftSixth,
+        Self::TopCenterSixth,
+        Self::TopRightSixth,
+        Self::BottomLeftSixth,
+        Self::BottomCenterSixth,
+        Self::BottomRightSixth,
         Self::Maximize,
+        Self::MaximizeWidth,
+        Self::MaximizeHeight,
         Self::AlmostMaximize,
         Self::Center,
         Self::ReasonableSize,
         Self::MakeLarger,
         Self::MakeSmaller,
+        Self::MakeWider,
+        Self::MakeNarrower,
+        Self::MakeTaller,
+        Self::MakeShorter,
+        Self::MoveLeft,
+        Self::MoveRight,
+        Self::MoveUp,
+        Self::MoveDown,
         Self::NextDisplay,
         Self::PreviousDisplay,
+        Self::NextDesktop,
+        Self::PreviousDesktop,
     ];
 
     pub fn id(self) -> &'static str {
@@ -262,10 +303,50 @@ impl WindowPreset {
                 "Window: Last Two Thirds",
                 "Position active window across the last two thirds",
             ),
+            Self::TopLeftSixth => (
+                "xcast:win-top-left-sixth",
+                "Window: Top Left Sixth",
+                "Position active window in the top-left sixth",
+            ),
+            Self::TopCenterSixth => (
+                "xcast:win-top-center-sixth",
+                "Window: Top Center Sixth",
+                "Position active window in the top-center sixth",
+            ),
+            Self::TopRightSixth => (
+                "xcast:win-top-right-sixth",
+                "Window: Top Right Sixth",
+                "Position active window in the top-right sixth",
+            ),
+            Self::BottomLeftSixth => (
+                "xcast:win-bottom-left-sixth",
+                "Window: Bottom Left Sixth",
+                "Position active window in the bottom-left sixth",
+            ),
+            Self::BottomCenterSixth => (
+                "xcast:win-bottom-center-sixth",
+                "Window: Bottom Center Sixth",
+                "Position active window in the bottom-center sixth",
+            ),
+            Self::BottomRightSixth => (
+                "xcast:win-bottom-right-sixth",
+                "Window: Bottom Right Sixth",
+                "Position active window in the bottom-right sixth",
+            ),
             Self::Maximize => (
                 "xcast:win-maximize",
                 "Window: Maximize",
                 "Expand active window to fill the visible screen",
+            ),
+            Self::MaximizeWidth => (
+                "xcast:win-maximize-width",
+                "Window: Maximize Width",
+                "Expand active window to full visible width while keeping height",
+            ),
+            Self::MaximizeHeight => (
+                "xcast:win-maximize-height",
+                "Window: Maximize Height",
+                "Expand active window to full visible height while keeping width",
             ),
             Self::AlmostMaximize => (
                 "xcast:win-almost-maximize",
@@ -292,6 +373,46 @@ impl WindowPreset {
                 "Window: Make Smaller",
                 "Shrink active window evenly around its center",
             ),
+            Self::MakeWider => (
+                "xcast:win-make-wider",
+                "Window: Make Wider",
+                "Increase active window width by 10% of screen width",
+            ),
+            Self::MakeNarrower => (
+                "xcast:win-make-narrower",
+                "Window: Make Narrower",
+                "Decrease active window width by 10% of screen width",
+            ),
+            Self::MakeTaller => (
+                "xcast:win-make-taller",
+                "Window: Make Taller",
+                "Increase active window height by 10% of screen height",
+            ),
+            Self::MakeShorter => (
+                "xcast:win-make-shorter",
+                "Window: Make Shorter",
+                "Decrease active window height by 10% of screen height",
+            ),
+            Self::MoveLeft => (
+                "xcast:win-move-left",
+                "Window: Move Left",
+                "Nudge active window left on its current display",
+            ),
+            Self::MoveRight => (
+                "xcast:win-move-right",
+                "Window: Move Right",
+                "Nudge active window right on its current display",
+            ),
+            Self::MoveUp => (
+                "xcast:win-move-up",
+                "Window: Move Up",
+                "Nudge active window up on its current display",
+            ),
+            Self::MoveDown => (
+                "xcast:win-move-down",
+                "Window: Move Down",
+                "Nudge active window down on its current display",
+            ),
             Self::NextDisplay => (
                 "xcast:win-next-display",
                 "Window: Next Display",
@@ -301,6 +422,16 @@ impl WindowPreset {
                 "xcast:win-previous-display",
                 "Window: Previous Display",
                 "Move active window to the previous connected display",
+            ),
+            Self::NextDesktop => (
+                "xcast:win-next-desktop",
+                "Window: Next Desktop",
+                "Move active window to the next macOS desktop Space",
+            ),
+            Self::PreviousDesktop => (
+                "xcast:win-previous-desktop",
+                "Window: Previous Desktop",
+                "Move active window to the previous macOS desktop Space",
             ),
         }
     }
@@ -320,9 +451,63 @@ impl WindowPreset {
             Self::LastThird => (2.0 / 3.0, 0.0, 1.0 / 3.0, 1.0),
             Self::FirstTwoThirds => (0.0, 0.0, 2.0 / 3.0, 1.0),
             Self::LastTwoThirds => (1.0 / 3.0, 0.0, 2.0 / 3.0, 1.0),
+            Self::TopLeftSixth => (0.0, 0.0, 1.0 / 3.0, 0.5),
+            Self::TopCenterSixth => (1.0 / 3.0, 0.0, 1.0 / 3.0, 0.5),
+            Self::TopRightSixth => (2.0 / 3.0, 0.0, 1.0 / 3.0, 0.5),
+            Self::BottomLeftSixth => (0.0, 0.5, 1.0 / 3.0, 0.5),
+            Self::BottomCenterSixth => (1.0 / 3.0, 0.5, 1.0 / 3.0, 0.5),
+            Self::BottomRightSixth => (2.0 / 3.0, 0.5, 1.0 / 3.0, 0.5),
             Self::Maximize => (0.0, 0.0, 1.0, 1.0),
             _ => return None,
         })
+    }
+
+    const fn cycle_sequence(self) -> Option<&'static [Self]> {
+        match self {
+            Self::LeftHalf => Some(&[Self::LeftHalf, Self::FirstTwoThirds, Self::FirstThird]),
+            Self::RightHalf => Some(&[Self::RightHalf, Self::LastTwoThirds, Self::LastThird]),
+            Self::Center => Some(&[Self::Center, Self::ReasonableSize, Self::AlmostMaximize]),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct WindowCycleState {
+    last: Option<(String, WindowPreset, usize, Instant)>,
+}
+
+impl WindowCycleState {
+    pub fn resolve(&mut self, window_id: &str, base_preset: WindowPreset) -> WindowPreset {
+        self.resolve_at(window_id, base_preset, Instant::now())
+    }
+
+    pub fn resolve_at(
+        &mut self,
+        window_id: &str,
+        base_preset: WindowPreset,
+        now: Instant,
+    ) -> WindowPreset {
+        let Some(sequence) = base_preset.cycle_sequence() else {
+            self.last = None;
+            return base_preset;
+        };
+        let next_step = match &self.last {
+            Some((prev_window, prev_preset, prev_step, prev_instant))
+                if prev_window == window_id
+                    && *prev_preset == base_preset
+                    && now.saturating_duration_since(*prev_instant) < WINDOW_CYCLE_TIMEOUT =>
+            {
+                (prev_step + 1) % sequence.len()
+            }
+            _ => 0,
+        };
+        self.last = Some((window_id.to_owned(), base_preset, next_step, now));
+        sequence[next_step]
+    }
+
+    pub fn reset(&mut self) {
+        self.last = None;
     }
 }
 
@@ -756,6 +941,44 @@ pub fn compute_preset_target(
 
     let area = inset_outer(cur_frame, gaps.outer);
     match preset {
+        WindowPreset::MaximizeWidth => {
+            if !window.resizable {
+                bail!("Active window cannot be resized");
+            }
+            let height = current.height.min(area.height);
+            let y = current
+                .y
+                .clamp(area.y, area.y + (area.height - height).max(0.0));
+            Ok(PresetTarget {
+                desktop_id: None,
+                rect: WindowRect {
+                    x: area.x,
+                    y,
+                    width: area.width,
+                    height,
+                }
+                .rounded(),
+            })
+        }
+        WindowPreset::MaximizeHeight => {
+            if !window.resizable {
+                bail!("Active window cannot be resized");
+            }
+            let width = current.width.min(area.width);
+            let x = current
+                .x
+                .clamp(area.x, area.x + (area.width - width).max(0.0));
+            Ok(PresetTarget {
+                desktop_id: None,
+                rect: WindowRect {
+                    x,
+                    y: area.y,
+                    width,
+                    height: area.height,
+                }
+                .rounded(),
+            })
+        }
         WindowPreset::AlmostMaximize => {
             if !window.resizable {
                 bail!("Active window cannot be resized");
@@ -835,6 +1058,87 @@ pub fn compute_preset_target(
                 .rounded(),
             })
         }
+        WindowPreset::MakeWider | WindowPreset::MakeNarrower => {
+            if !window.resizable {
+                bail!("Active window cannot be resized");
+            }
+            let step = cur_frame.width * 0.10;
+            let delta = if preset == WindowPreset::MakeWider {
+                step
+            } else {
+                -step
+            };
+            let min_w = MIN_INCREMENTAL_WIDTH.min(area.width);
+            let width = (current.width + delta).clamp(min_w, area.width);
+            let center_x = current.x + current.width / 2.0;
+            let x = (center_x - width / 2.0)
+                .clamp(area.x, area.x + (area.width - width).max(0.0));
+            Ok(PresetTarget {
+                desktop_id: None,
+                rect: WindowRect {
+                    x,
+                    y: current.y,
+                    width,
+                    height: current.height,
+                }
+                .rounded(),
+            })
+        }
+        WindowPreset::MakeTaller | WindowPreset::MakeShorter => {
+            if !window.resizable {
+                bail!("Active window cannot be resized");
+            }
+            let step = cur_frame.height * 0.10;
+            let delta = if preset == WindowPreset::MakeTaller {
+                step
+            } else {
+                -step
+            };
+            let min_h = MIN_INCREMENTAL_HEIGHT.min(area.height);
+            let height = (current.height + delta).clamp(min_h, area.height);
+            let center_y = current.y + current.height / 2.0;
+            let y = (center_y - height / 2.0)
+                .clamp(area.y, area.y + (area.height - height).max(0.0));
+            Ok(PresetTarget {
+                desktop_id: None,
+                rect: WindowRect {
+                    x: current.x,
+                    y,
+                    width: current.width,
+                    height,
+                }
+                .rounded(),
+            })
+        }
+        WindowPreset::MoveLeft
+        | WindowPreset::MoveRight
+        | WindowPreset::MoveUp
+        | WindowPreset::MoveDown => {
+            if !window.positionable {
+                bail!("Active window cannot be moved");
+            }
+            let (dx, dy) = match preset {
+                WindowPreset::MoveLeft => (-NUDGE_STEP_PX, 0.0),
+                WindowPreset::MoveRight => (NUDGE_STEP_PX, 0.0),
+                WindowPreset::MoveUp => (0.0, -NUDGE_STEP_PX),
+                WindowPreset::MoveDown => (0.0, NUDGE_STEP_PX),
+                _ => unreachable!(),
+            };
+            let max_x = area.x + (area.width - current.width).max(0.0);
+            let max_y = area.y + (area.height - current.height).max(0.0);
+            let x = (current.x + dx).clamp(area.x, max_x);
+            let y = (current.y + dy).clamp(area.y, max_y);
+            Ok(PresetTarget {
+                desktop_id: None,
+                rect: WindowRect {
+                    x,
+                    y,
+                    width: current.width,
+                    height: current.height,
+                }
+                .rounded(),
+            })
+        }
         WindowPreset::NextDisplay | WindowPreset::PreviousDisplay => {
             if active.len() < 2 {
                 bail!("Only one active display is available");
@@ -875,6 +1179,34 @@ pub fn compute_preset_target(
                     height,
                 }
                 .rounded(),
+            })
+        }
+        WindowPreset::NextDesktop | WindowPreset::PreviousDesktop => {
+            let current_screen_id = desktops
+                .iter()
+                .find(|d| !window.desktop_id.is_empty() && d.id == window.desktop_id)
+                .map(|d| d.screen_id.as_str())
+                .unwrap_or(active[cur_idx].screen_id.as_str());
+            let user_spaces: Vec<&DesktopInfo> = desktops
+                .iter()
+                .filter(|d| d.desktop_type == "user" && d.screen_id == current_screen_id)
+                .collect();
+            if user_spaces.len() < 2 {
+                bail!("Only one user desktop Space is available on this display");
+            }
+            let space_idx = user_spaces
+                .iter()
+                .position(|d| !window.desktop_id.is_empty() && d.id == window.desktop_id)
+                .or_else(|| user_spaces.iter().position(|d| d.active))
+                .unwrap_or(0);
+            let target_space_idx = if preset == WindowPreset::NextDesktop {
+                (space_idx + 1) % user_spaces.len()
+            } else {
+                (space_idx + user_spaces.len() - 1) % user_spaces.len()
+            };
+            Ok(PresetTarget {
+                desktop_id: Some(user_spaces[target_space_idx].id.clone()),
+                rect: current,
             })
         }
         _ => unreachable!(),
@@ -1013,4 +1345,542 @@ pub fn pick_slot_window<'a>(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn desktop(
+        id: &str,
+        screen_id: &str,
+        active: bool,
+        desktop_type: &str,
+        frame: WindowRect,
+    ) -> DesktopInfo {
+        DesktopInfo {
+            id: id.to_owned(),
+            screen_id: screen_id.to_owned(),
+            active,
+            desktop_type: desktop_type.to_owned(),
+            frame,
+        }
+    }
+
+    fn test_window(id: &str, desktop_id: &str, bounds: WindowRect) -> WindowInfo {
+        WindowInfo {
+            id: id.to_owned(),
+            active: true,
+            title: "Test".into(),
+            app_name: "TestApp".into(),
+            app_path: "/Applications/TestApp.app".into(),
+            bundle_id: "com.example.test".into(),
+            desktop_id: desktop_id.to_owned(),
+            fullscreen: false,
+            positionable: true,
+            resizable: true,
+            fullscreen_settable: true,
+            bounds: Some(bounds),
+        }
+    }
+
+    #[test]
+    fn all_39_presets_have_unique_ids_and_lookup_metadata() {
+        assert_eq!(WindowPreset::ALL.len(), 39);
+        let mut ids = HashSet::new();
+        for &preset in WindowPreset::ALL {
+            assert!(ids.insert(preset.id()), "duplicate id: {}", preset.id());
+            assert_eq!(WindowPreset::from_id(preset.id()), Some(preset));
+            assert!(preset.title().starts_with("Window: "));
+            assert!(!preset.subtitle().is_empty());
+        }
+    }
+
+    #[test]
+    fn sixth_presets_tile_3x2_grid_with_gaps() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 30.0,
+            width: 1800.0,
+            height: 1000.0,
+        };
+        let displays = vec![desktop("space:1", "disp-1", true, "user", frame)];
+        let win = test_window(
+            "1:1",
+            "space:1",
+            WindowRect {
+                x: 100.0,
+                y: 100.0,
+                width: 600.0,
+                height: 400.0,
+            },
+        );
+        let gaps = WindowGaps {
+            outer: 12,
+            inner: 10,
+        };
+
+        let tl = compute_preset_target(WindowPreset::TopLeftSixth, &win, &displays, gaps).unwrap();
+        let tc =
+            compute_preset_target(WindowPreset::TopCenterSixth, &win, &displays, gaps).unwrap();
+        let tr = compute_preset_target(WindowPreset::TopRightSixth, &win, &displays, gaps).unwrap();
+        let bl =
+            compute_preset_target(WindowPreset::BottomLeftSixth, &win, &displays, gaps).unwrap();
+        let bc =
+            compute_preset_target(WindowPreset::BottomCenterSixth, &win, &displays, gaps).unwrap();
+        let br =
+            compute_preset_target(WindowPreset::BottomRightSixth, &win, &displays, gaps).unwrap();
+
+        // Outer margins respected.
+        assert_eq!(tl.rect.x, 12.0);
+        assert_eq!(tl.rect.y, 42.0);
+        assert_eq!(tr.rect.x + tr.rect.width, 1800.0 - 12.0);
+        assert_eq!(bl.rect.x, 12.0);
+        assert_eq!(br.rect.x + br.rect.width, 1800.0 - 12.0);
+        assert_eq!(br.rect.y + br.rect.height, 1030.0 - 12.0);
+
+        // Inner horizontal and vertical gaps respected.
+        assert_eq!(tc.rect.x - (tl.rect.x + tl.rect.width), 10.0);
+        assert_eq!(tr.rect.x - (tc.rect.x + tc.rect.width), 10.0);
+        assert_eq!(bc.rect.x - (bl.rect.x + bl.rect.width), 10.0);
+        assert_eq!(br.rect.x - (bc.rect.x + bc.rect.width), 10.0);
+        assert_eq!(bl.rect.y - (tl.rect.y + tl.rect.height), 10.0);
+        assert_eq!(bc.rect.y - (tc.rect.y + tc.rect.height), 10.0);
+        assert_eq!(br.rect.y - (tr.rect.y + tr.rect.height), 10.0);
+    }
+
+    #[test]
+    fn axis_maximize_preserves_other_axis_and_clamps() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let displays = vec![desktop("space:1", "disp-1", true, "user", frame)];
+        let win = test_window(
+            "1:2",
+            "space:1",
+            WindowRect {
+                x: 200.0,
+                y: 150.0,
+                width: 600.0,
+                height: 400.0,
+            },
+        );
+        let gaps = WindowGaps {
+            outer: 10,
+            inner: 8,
+        };
+
+        let max_w =
+            compute_preset_target(WindowPreset::MaximizeWidth, &win, &displays, gaps).unwrap();
+        assert_eq!(
+            max_w.rect,
+            WindowRect {
+                x: 10.0,
+                y: 150.0,
+                width: 1420.0,
+                height: 400.0,
+            }
+        );
+
+        let max_h =
+            compute_preset_target(WindowPreset::MaximizeHeight, &win, &displays, gaps).unwrap();
+        assert_eq!(
+            max_h.rect,
+            WindowRect {
+                x: 200.0,
+                y: 35.0,
+                width: 600.0,
+                height: 855.0,
+            }
+        );
+    }
+
+    #[test]
+    fn incremental_resize_presets_step_10_percent_and_clamp_bounds() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1000.0,
+            height: 800.0,
+        };
+        let displays = vec![desktop("space:1", "disp-1", true, "user", frame)];
+        let gaps = WindowGaps::default();
+        let mid = test_window(
+            "1:3",
+            "space:1",
+            WindowRect {
+                x: 300.0,
+                y: 200.0,
+                width: 400.0,
+                height: 400.0,
+            },
+        );
+
+        let wider = compute_preset_target(WindowPreset::MakeWider, &mid, &displays, gaps).unwrap();
+        assert_eq!(
+            wider.rect,
+            WindowRect {
+                x: 250.0,
+                y: 200.0,
+                width: 500.0,
+                height: 400.0,
+            }
+        );
+
+        let narrower =
+            compute_preset_target(WindowPreset::MakeNarrower, &mid, &displays, gaps).unwrap();
+        assert_eq!(
+            narrower.rect,
+            WindowRect {
+                x: 350.0,
+                y: 200.0,
+                width: 300.0,
+                height: 400.0,
+            }
+        );
+
+        let taller =
+            compute_preset_target(WindowPreset::MakeTaller, &mid, &displays, gaps).unwrap();
+        assert_eq!(
+            taller.rect,
+            WindowRect {
+                x: 300.0,
+                y: 160.0,
+                width: 400.0,
+                height: 480.0,
+            }
+        );
+
+        let shorter =
+            compute_preset_target(WindowPreset::MakeShorter, &mid, &displays, gaps).unwrap();
+        assert_eq!(
+            shorter.rect,
+            WindowRect {
+                x: 300.0,
+                y: 240.0,
+                width: 400.0,
+                height: 320.0,
+            }
+        );
+
+        // Clamp minimum 200x150 and maximum visible screen frame.
+        let tiny = test_window(
+            "1:4",
+            "space:1",
+            WindowRect {
+                x: 400.0,
+                y: 300.0,
+                width: 220.0,
+                height: 170.0,
+            },
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MakeNarrower, &tiny, &displays, gaps)
+                .unwrap()
+                .rect
+                .width,
+            200.0
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MakeShorter, &tiny, &displays, gaps)
+                .unwrap()
+                .rect
+                .height,
+            150.0
+        );
+
+        let huge = test_window(
+            "1:5",
+            "space:1",
+            WindowRect {
+                x: 20.0,
+                y: 30.0,
+                width: 960.0,
+                height: 780.0,
+            },
+        );
+        let clamped_w =
+            compute_preset_target(WindowPreset::MakeWider, &huge, &displays, gaps).unwrap();
+        assert_eq!(clamped_w.rect.x, 0.0);
+        assert_eq!(clamped_w.rect.width, 1000.0);
+        let clamped_h =
+            compute_preset_target(WindowPreset::MakeTaller, &huge, &displays, gaps).unwrap();
+        assert_eq!(clamped_h.rect.y, 25.0);
+        assert_eq!(clamped_h.rect.height, 800.0);
+    }
+
+    #[test]
+    fn directional_nudges_move_80px_and_clamp_to_visible_frame() {
+        let frame = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let displays = vec![desktop("space:1", "disp-1", true, "user", frame)];
+        let gaps = WindowGaps::default();
+        let mid = test_window(
+            "1:6",
+            "space:1",
+            WindowRect {
+                x: 500.0,
+                y: 300.0,
+                width: 400.0,
+                height: 300.0,
+            },
+        );
+
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveLeft, &mid, &displays, gaps)
+                .unwrap()
+                .rect
+                .x,
+            420.0
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveRight, &mid, &displays, gaps)
+                .unwrap()
+                .rect
+                .x,
+            580.0
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveUp, &mid, &displays, gaps)
+                .unwrap()
+                .rect
+                .y,
+            220.0
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveDown, &mid, &displays, gaps)
+                .unwrap()
+                .rect
+                .y,
+            380.0
+        );
+
+        // Edge clamping on all 4 edges (also works on non-resizable windows).
+        let mut edge = test_window(
+            "1:7",
+            "space:1",
+            WindowRect {
+                x: 30.0,
+                y: 40.0,
+                width: 400.0,
+                height: 300.0,
+            },
+        );
+        edge.resizable = false;
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveLeft, &edge, &displays, gaps)
+                .unwrap()
+                .rect
+                .x,
+            0.0
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveUp, &edge, &displays, gaps)
+                .unwrap()
+                .rect
+                .y,
+            25.0
+        );
+
+        let bottom_right = test_window(
+            "1:8",
+            "space:1",
+            WindowRect {
+                x: 1020.0,
+                y: 590.0,
+                width: 400.0,
+                height: 300.0,
+            },
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveRight, &bottom_right, &displays, gaps)
+                .unwrap()
+                .rect
+                .x,
+            1040.0
+        );
+        assert_eq!(
+            compute_preset_target(WindowPreset::MoveDown, &bottom_right, &displays, gaps)
+                .unwrap()
+                .rect
+                .y,
+            600.0
+        );
+    }
+
+    #[test]
+    fn next_and_previous_desktop_wrap_user_spaces_on_active_screen_preserving_bounds() {
+        let frame_a = WindowRect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        let frame_b = WindowRect {
+            x: 1440.0,
+            y: 0.0,
+            width: 1920.0,
+            height: 1080.0,
+        };
+        let desktops = vec![
+            desktop("space:1", "disp-A", true, "user", frame_a),
+            desktop("space:2", "disp-A", false, "user", frame_a),
+            desktop("space:3", "disp-A", false, "fullscreen", frame_a),
+            desktop("space:4", "disp-A", false, "user", frame_a),
+            desktop("space:10", "disp-B", true, "user", frame_b),
+            desktop("space:11", "disp-B", false, "user", frame_b),
+        ];
+        let bounds = WindowRect {
+            x: 120.0,
+            y: 140.0,
+            width: 720.0,
+            height: 540.0,
+        };
+        let win_s1 = test_window("2:1", "space:1", bounds);
+        let gaps = WindowGaps {
+            outer: 16,
+            inner: 12,
+        };
+
+        let next_from_1 =
+            compute_preset_target(WindowPreset::NextDesktop, &win_s1, &desktops, gaps).unwrap();
+        assert_eq!(next_from_1.desktop_id.as_deref(), Some("space:2"));
+        assert_eq!(next_from_1.rect, bounds);
+
+        // Previous from first wraps to last user Space on disp-A (skipping disp-B & fullscreen).
+        let prev_from_1 =
+            compute_preset_target(WindowPreset::PreviousDesktop, &win_s1, &desktops, gaps).unwrap();
+        assert_eq!(prev_from_1.desktop_id.as_deref(), Some("space:4"));
+        assert_eq!(prev_from_1.rect, bounds);
+
+        // Next from space:2 skips fullscreen space:3 and lands on space:4.
+        let win_s2 = test_window("2:1", "space:2", bounds);
+        let next_from_2 =
+            compute_preset_target(WindowPreset::NextDesktop, &win_s2, &desktops, gaps).unwrap();
+        assert_eq!(next_from_2.desktop_id.as_deref(), Some("space:4"));
+
+        // Next from space:4 wraps back to space:1.
+        let win_s4 = test_window("2:1", "space:4", bounds);
+        let next_from_4 =
+            compute_preset_target(WindowPreset::NextDesktop, &win_s4, &desktops, gaps).unwrap();
+        assert_eq!(next_from_4.desktop_id.as_deref(), Some("space:1"));
+
+        // Single user space on active screen returns an informative error.
+        let single_space = vec![
+            desktop("space:1", "disp-A", true, "user", frame_a),
+            desktop("space:3", "disp-A", false, "fullscreen", frame_a),
+            desktop("space:10", "disp-B", true, "user", frame_b),
+        ];
+        assert!(
+            compute_preset_target(WindowPreset::NextDesktop, &win_s1, &single_space, gaps).is_err()
+        );
+    }
+
+    #[test]
+    fn window_cycle_state_cycles_halves_and_center_and_resets_after_timeout() {
+        let mut cycle = WindowCycleState::default();
+        let t0 = Instant::now();
+
+        // LeftHalf cycle: LeftHalf -> FirstTwoThirds -> FirstThird -> LeftHalf
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::LeftHalf, t0),
+            WindowPreset::LeftHalf
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::LeftHalf, t0 + Duration::from_millis(500)),
+            WindowPreset::FirstTwoThirds
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::LeftHalf, t0 + Duration::from_secs(1)),
+            WindowPreset::FirstThird
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::LeftHalf, t0 + Duration::from_millis(1500)),
+            WindowPreset::LeftHalf
+        );
+
+        // RightHalf cycle: RightHalf -> LastTwoThirds -> LastThird -> RightHalf
+        let t1 = t0 + Duration::from_secs(2);
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::RightHalf, t1),
+            WindowPreset::RightHalf
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::RightHalf, t1 + Duration::from_millis(300)),
+            WindowPreset::LastTwoThirds
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::RightHalf, t1 + Duration::from_millis(600)),
+            WindowPreset::LastThird
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::RightHalf, t1 + Duration::from_millis(900)),
+            WindowPreset::RightHalf
+        );
+
+        // Center cycle: Center -> ReasonableSize -> AlmostMaximize -> Center
+        let t2 = t1 + Duration::from_secs(1);
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::Center, t2),
+            WindowPreset::Center
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::Center, t2 + Duration::from_millis(400)),
+            WindowPreset::ReasonableSize
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::Center, t2 + Duration::from_millis(800)),
+            WindowPreset::AlmostMaximize
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::Center, t2 + Duration::from_millis(1200)),
+            WindowPreset::Center
+        );
+
+        // Timeout (>= 3s) resets cycle back to step 0.
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::Center, t2 + Duration::from_millis(1600)),
+            WindowPreset::ReasonableSize
+        );
+        assert_eq!(
+            cycle.resolve_at(
+                "10:1",
+                WindowPreset::Center,
+                t2 + Duration::from_millis(1600) + WINDOW_CYCLE_TIMEOUT
+            ),
+            WindowPreset::Center
+        );
+
+        // Switching windows resets cycle.
+        assert_eq!(
+            cycle.resolve_at(
+                "10:2",
+                WindowPreset::Center,
+                t2 + Duration::from_millis(1700) + WINDOW_CYCLE_TIMEOUT
+            ),
+            WindowPreset::Center
+        );
+
+        // Non-cycling presets pass through unchanged and reset any pending cycle.
+        let t3 = t2 + Duration::from_secs(10);
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::LeftHalf, t3),
+            WindowPreset::LeftHalf
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::Maximize, t3 + Duration::from_millis(200)),
+            WindowPreset::Maximize
+        );
+        assert_eq!(
+            cycle.resolve_at("10:1", WindowPreset::LeftHalf, t3 + Duration::from_millis(400)),
+            WindowPreset::LeftHalf
+        );
+    }
 }

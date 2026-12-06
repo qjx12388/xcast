@@ -17,6 +17,7 @@ pub fn list_windows_and_desktops() -> Result<(Vec<WindowInfo>, Vec<DesktopInfo>)
     Ok((windows, desktops))
 }
 
+#[allow(dead_code)]
 pub fn apply_preset(
     preset: WindowPreset,
     gaps: WindowGaps,
@@ -24,7 +25,19 @@ pub fn apply_preset(
 ) -> Result<String> {
     let active = parse_window(&crate::extension::window_management_request("active", &json!({}))?)?;
     let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
-    apply_preset_on_window(&active, &desktops, preset, gaps, undo)
+    apply_preset_on_window(&active, &desktops, preset, gaps, undo, None)
+}
+
+#[allow(dead_code)]
+pub fn apply_preset_with_cycle(
+    preset: WindowPreset,
+    gaps: WindowGaps,
+    undo: &std::sync::Mutex<WindowUndoHistory>,
+    cycle: &std::sync::Mutex<WindowCycleState>,
+) -> Result<String> {
+    let active = parse_window(&crate::extension::window_management_request("active", &json!({}))?)?;
+    let desktops = parse_desktops(&crate::extension::window_management_request("desktops", &json!({}))?)?;
+    apply_preset_on_window(&active, &desktops, preset, gaps, undo, Some(cycle))
 }
 
 pub fn apply_preset_to_window(
@@ -38,7 +51,39 @@ pub fn apply_preset_to_window(
         .iter()
         .find(|window| window.id == window_id)
         .context("Selected window is no longer available")?;
-    apply_preset_on_window(target_window, &desktops, preset, gaps, undo)
+    apply_preset_on_window(target_window, &desktops, preset, gaps, undo, None)
+}
+
+fn build_set_payload(
+    preset: WindowPreset,
+    window: &WindowInfo,
+    target: &PresetTarget,
+) -> serde_json::Value {
+    if matches!(preset, WindowPreset::NextDesktop | WindowPreset::PreviousDesktop) {
+        if let Some(desktop_id) = &target.desktop_id {
+            return json!({
+                "id": window.id,
+                "desktopId": desktop_id,
+            });
+        }
+    }
+    let mut payload = if window.resizable {
+        json!({
+            "id": window.id,
+            "bounds": target.rect.to_json_bounds(),
+        })
+    } else {
+        json!({
+            "id": window.id,
+            "bounds": {
+                "position": { "x": target.rect.x, "y": target.rect.y },
+            },
+        })
+    };
+    if let Some(desktop_id) = &target.desktop_id {
+        payload["desktopId"] = json!(desktop_id);
+    }
+    payload
 }
 
 fn apply_preset_on_window(
@@ -47,8 +92,19 @@ fn apply_preset_on_window(
     preset: WindowPreset,
     gaps: WindowGaps,
     undo: &std::sync::Mutex<WindowUndoHistory>,
+    cycle: Option<&std::sync::Mutex<WindowCycleState>>,
 ) -> Result<String> {
-    let target = compute_preset_target(preset, window, desktops, gaps)?;
+    let (effective_preset, next_cycle) = if let Some(cycle_lock) = cycle {
+        let mut candidate = cycle_lock
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let resolved = candidate.resolve(&window.id, preset);
+        (resolved, Some(candidate))
+    } else {
+        (preset, None)
+    };
+    let target = compute_preset_target(effective_preset, window, desktops, gaps)?;
     let previous = UndoSnapshot {
         desktop_id: window.desktop_id.clone(),
         bounds: match window.bounds {
@@ -56,18 +112,20 @@ fn apply_preset_on_window(
             None => SavedBounds::Fullscreen,
         },
     };
-    let mut payload = json!({
-        "id": window.id,
-        "bounds": target.rect.to_json_bounds(),
-    });
-    if let Some(desktop_id) = &target.desktop_id {
-        payload["desktopId"] = json!(desktop_id);
-    }
+    let payload = build_set_payload(effective_preset, window, &target);
     crate::extension::window_management_request("set", &payload)?;
+    if let (Some(cycle_lock), Some(updated_cycle)) = (cycle, next_cycle) {
+        if let Ok(mut guard) = cycle_lock.lock() {
+            *guard = updated_cycle;
+        }
+    }
     if let Ok(mut guard) = undo.lock() {
         guard.record(&window.id, previous);
     }
-    Ok(preset.title().trim_start_matches("Window: ").to_owned())
+    Ok(effective_preset
+        .title()
+        .trim_start_matches("Window: ")
+        .to_owned())
 }
 
 fn should_restore_desktop(
@@ -242,8 +300,8 @@ mod tests {
     }
 
     #[test]
-    fn presets_cover_all_21_commands_and_lookup_ids() {
-        assert_eq!(WindowPreset::ALL.len(), 21);
+    fn presets_cover_all_39_commands_and_lookup_ids() {
+        assert_eq!(WindowPreset::ALL.len(), 39);
         let mut ids = HashSet::new();
         for preset in WindowPreset::ALL {
             assert!(ids.insert(preset.id()), "duplicate preset id {}", preset.id());
@@ -520,5 +578,44 @@ mod tests {
         ];
         assert!(should_restore_desktop("space:2", Some("space:1"), &two));
         assert!(should_restore_desktop("space:2", None, &two));
+    }
+
+    #[test]
+    fn set_payload_sends_desktop_only_for_space_moves_and_position_only_for_fixed_size() {
+        let mut win = window(
+            "10:1",
+            "Notes",
+            "com.apple.Notes",
+            "Notes",
+            "space:1",
+            WindowRect {
+                x: 100.0,
+                y: 120.0,
+                width: 700.0,
+                height: 500.0,
+            },
+        );
+        let space_target = PresetTarget {
+            desktop_id: Some("space:2".into()),
+            rect: win.bounds.unwrap(),
+        };
+        let space_payload = build_set_payload(WindowPreset::NextDesktop, &win, &space_target);
+        assert_eq!(space_payload["id"], "10:1");
+        assert_eq!(space_payload["desktopId"], "space:2");
+        assert!(space_payload.get("bounds").is_none());
+
+        win.resizable = false;
+        let nudge_target = PresetTarget {
+            desktop_id: None,
+            rect: WindowRect {
+                x: 180.0,
+                y: 120.0,
+                width: 700.0,
+                height: 500.0,
+            },
+        };
+        let nudge_payload = build_set_payload(WindowPreset::MoveRight, &win, &nudge_target);
+        assert_eq!(nudge_payload["bounds"]["position"]["x"], 180.0);
+        assert!(nudge_payload["bounds"].get("size").is_none());
     }
 }

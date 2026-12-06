@@ -11,7 +11,8 @@ use cocoa::{
         },
         NSWindow, NSWindowButton, NSWindowStyleMask,
     },
-    base::{id, nil},
+    base::{id, nil, NO, YES},
+    foundation::{NSPoint, NSRect, NSSize},
 };
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
 #[cfg(target_os = "macos")]
@@ -57,6 +58,54 @@ pub fn menus(cx: &mut App) {
             ],
         },
     ]);
+}
+
+#[allow(dead_code)]
+fn compute_top_anchored_frame(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    target_height: f64,
+) -> Option<(f64, f64, f64, f64)> {
+    if !target_height.is_finite() || target_height <= 0.0 {
+        return None;
+    }
+    if (height - target_height).abs() < 0.5 {
+        return None;
+    }
+    let new_y = y + height - target_height;
+    Some((x, new_y, width, target_height))
+}
+
+#[allow(dead_code)]
+pub fn set_launcher_height(height_px: f64) {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        if !height_px.is_finite() || height_px <= 0.0 {
+            return;
+        }
+        let native = main_window();
+        if native == nil {
+            return;
+        }
+        let old_frame: NSRect = msg_send![native, frame];
+        let Some((x, new_y, width, new_height)) = compute_top_anchored_frame(
+            old_frame.origin.x,
+            old_frame.origin.y,
+            old_frame.size.width,
+            old_frame.size.height,
+            height_px,
+        ) else {
+            return;
+        };
+        let new_frame = NSRect::new(NSPoint::new(x, new_y), NSSize::new(width, new_height));
+        let _: () = msg_send![native, setFrame: new_frame display: YES animate: NO];
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = height_px;
+    }
 }
 
 pub fn apply_dock_visibility(show_in_dock: bool) {
@@ -164,7 +213,11 @@ pub fn install(view: WindowHandle<Launcher>, cx: &mut App) {
             }
             launcher.menu_sessions.clear();
             launcher.ai_usage_tray = None;
+            launcher.schedule_tray = None;
             launcher.settings_window = None;
+            if let Some(handle) = launcher.dictation_stream.take() {
+                handle.cancel();
+            }
             launcher.clipboard_watcher.take();
             launcher.text_expander = Default::default();
             launcher.keep_awake.stop();
@@ -213,5 +266,37 @@ mod tests {
         for key in ["w", "cmd-shift-w", "cmd-alt-m", "cmd-comma", "ctrl-q"] {
             assert!(!super::reserved(&gpui::Keystroke::parse(key).unwrap()));
         }
+    }
+
+    #[test]
+    fn launcher_height_keeps_top_edge_anchored_and_skips_subpixel_noops() {
+        // Shrink from 520 to 68 -> top edge remains at y + h = 300 + 520 = 820.
+        let compact = super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 68.0).unwrap();
+        assert_eq!(compact, (400.0, 752.0, 750.0, 68.0));
+        assert_eq!(compact.1 + compact.3, 300.0 + 520.0);
+
+        // Expand back from 68 to 520 -> restores exact original origin.
+        let expanded =
+            super::compute_top_anchored_frame(compact.0, compact.1, compact.2, compact.3, 520.0)
+                .unwrap();
+        assert_eq!(expanded, (400.0, 300.0, 750.0, 520.0));
+
+        // Differences under 0.5 px are skipped as no-ops; invalid values are ignored.
+        assert_eq!(
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 520.49),
+            None
+        );
+        assert_eq!(
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 519.6),
+            None
+        );
+        assert_eq!(
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, 0.0),
+            None
+        );
+        assert_eq!(
+            super::compute_top_anchored_frame(400.0, 300.0, 750.0, 520.0, f64::NAN),
+            None
+        );
     }
 }
