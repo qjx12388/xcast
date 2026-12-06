@@ -8599,7 +8599,7 @@ dependencies = [
 
 [[package]]
 name = "xcast-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8639,7 +8639,7 @@ dependencies = [
 
 [[package]]
 name = "xcast-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -8675,7 +8675,7 @@ dependencies = [
 
 [[package]]
 name = "xcast-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -8697,7 +8697,7 @@ dependencies = [
 
 [[package]]
 name = "xcast-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "argon2",
