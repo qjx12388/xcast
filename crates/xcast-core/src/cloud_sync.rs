@@ -1074,7 +1074,7 @@ pub fn logout(data_dir: &Path, store: &Store, base: Option<&Url>) -> Result<()> 
     Ok(())
 }
 
-struct SyncLock(File);
+struct SyncLock(#[cfg_attr(not(unix), allow(dead_code))] File);
 
 #[cfg(unix)]
 impl Drop for SyncLock {
