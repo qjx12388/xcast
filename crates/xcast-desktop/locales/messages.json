@@ -14,6 +14,16 @@
     "## 帳號\n\n管理登入狀態和已連線的裝置。\n\n本機功能無需帳號即可使用。",
     "## アカウント\n\nログインと接続済みデバイスを管理します。\n\nローカル機能はアカウントなしで利用できます。"
   ],
+  "## Community catalog unavailable\n\nNo account is required, but browsing the GitHub catalog requires internet access. You can still install a local extension or retry.": [
+    "## 社区目录不可用\n\n无需账号，但浏览 GitHub 目录需要网络连接。你仍可安装本地扩展或稍后重试。",
+    "## 社群目錄無法使用\n\n無需帳號，但瀏覽 GitHub 目錄需要網路連線。你仍可安裝本機擴充功能或重試。",
+    "## コミュニティカタログは利用できません\n\nアカウントは不要ですが、GitHub カタログの閲覧にはインターネット接続が必要です。ローカル拡張機能のインストールや再試行は可能です。"
+  ],
+  "## Community extension (unverified)\n\nFetched from public GitHub without an XCast account. Preview its manifest, commands, AI tools, and npm dependencies before installing.\n\nUntrusted third-party code: npm dependencies install with --ignore-scripts and commands execute in XCast's restricted Node.js worker (not a full OS sandbox).": [
+    "## 社区扩展（未验证）\n\n无需 XCast 账号直接从公开 GitHub 获取。安装前请预览其清单、命令、AI 工具和 npm 依赖。\n\n不受信任的第三方代码：npm 依赖使用 --ignore-scripts 安装，命令在 XCast 受限 Node.js 工作进程中运行（非完整操作系统沙箱）。",
+    "## 社群擴充功能（未驗證）\n\n無需 XCast 帳號直接從公開 GitHub 取得。安裝前請預覽其清單、指令、AI 工具與 npm 相依套件。\n\n不受信任的第三方程式碼：npm 相依套件使用 --ignore-scripts 安裝，指令在 XCast 受限的 Node.js 背景程序執行（非完整作業系統沙箱）。",
+    "## コミュニティ拡張機能（未検証）\n\nXCast アカウントなしで公開 GitHub から取得されます。インストール前にマニフェスト、コマンド、AI ツール、npm 依存関係を確認してください。\n\n信頼されていないサードパーティコード：npm 依存関係は --ignore-scripts でインストールされ、コマンドは XCast の制限付き Node.js ワーカーで実行されます（完全な OS サンドボックスではありません）。"
+  ],
   "## Docker extension\n\nThe signed catalog pins an immutable image digest. Containers can access the network. Host actions require permission. Docker administrators can read runtime tokens.": [
     "## Docker 扩展\n\n签名目录固定不可变的镜像摘要。容器可以访问网络。宿主操作需要授权。Docker 管理员可以读取运行令牌。",
     "## Docker 擴展\n\n簽名目錄固定不可變的鏡像摘要。容器可以訪問網路。宿主操作需要授權。Docker 管理員可以讀取運行令牌。",
@@ -83,6 +93,11 @@
     "## 团队账单\n\n查看你的套餐、AI 额度、消费上限和月度用量。\n\n通过“操作”可升级套餐、调整 AI 消费上限或查看额度流水。",
     "## 團隊帳單\n\n檢視你的方案、AI 額度、消費上限與每月用量。\n\n透過「動作」可升級方案、調整 AI 消費上限或檢視額度明細。",
     "## チーム請求\n\nプラン、AI クレジット、利用上限、今月の使用量を確認できます。\n\n「アクション」からアップグレード、AI 利用上限の設定、クレジット履歴の表示が行えます。"
+  ],
+  "## Untrusted Third-Party Code\n\nThis extension comes directly from GitHub and is NOT signed by XCast. XCast installs npm dependencies with `--ignore-scripts` (lifecycle scripts disabled) and runs commands in a restricted Node.js worker (not a full OS sandbox). Review commands, AI tools, and dependencies before installing.": [
+    "## 不受信任的第三方代码\n\n此扩展直接来自 GitHub，未经 XCast 签名。XCast 使用 `--ignore-scripts`（禁用生命周期脚本）安装 npm 依赖，并在受限 Node.js 工作进程中运行命令（非完整操作系统沙箱）。安装前请仔细审查命令、AI 工具和依赖项。",
+    "## 不受信任的第三方程式碼\n\n此擴充功能直接來自 GitHub，未經 XCast 簽署。XCast 使用 `--ignore-scripts`（停用生命週期腳本）安裝 npm 相依套件，並在受限的 Node.js 背景程序中執行指令（非完整作業系統沙箱）。安裝前請仔細審查指令、AI 工具與相依套件。",
+    "## 信頼されていないサードパーティコード\n\nこの拡張機能は GitHub から直接取得され、XCast による署名はありません。XCast は `--ignore-scripts`（ライフサイクルスクリプト無効）で npm 依存関係をインストールし、制限付き Node.js ワーカーでコマンドを実行します（完全な OS サンドボックスではありません）。インストール前にコマンド、AI ツール、依存関係を確認してください。"
   ],
   "## {title}\n\n{error}\n\nLocal XCast features remain available without an account.": [
     "## {title}\n\n{error}\n\nXCast 本地功能无需账号即可继续使用。",
@@ -183,6 +198,11 @@
     "64 位十六进制公钥（可选）",
     "64 字元十六進位公鑰（選填）",
     "64文字の16進公開鍵（任意）"
+  ],
+  "@ Mentions": [
+    "@ 提及",
+    "@ 提及",
+    "@ メンション"
   ],
   "A cloud operation is already running": [
     "云端操作正在进行中",
@@ -409,6 +429,11 @@
     "AI 提示內容必須為 1–50000 位元組",
     "AI への入力は1〜50000バイトで指定してください"
   ],
+  "AI provider profile deleted": [
+    "AI 提供商配置已删除",
+    "AI 提供者設定檔已刪除",
+    "AI プロバイダープロファイルを削除しました"
+  ],
   "AI provider profile saved": [
     "AI 提供商配置已保存",
     "AI 提供者設定檔已儲存",
@@ -459,10 +484,20 @@
     "AI 建議 · 按 Tab 返回本機結果",
     "AI 候補 · Tab でローカル結果に戻る"
   ],
+  "API Key": [
+    "API 密钥",
+    "API 金鑰",
+    "API キー"
+  ],
   "API Key (leave blank to keep existing)": [
     "API 密钥（留空以保留现有密钥）",
     "API 金鑰（留空以保留現有金鑰）",
     "API キー（空欄で既存のキーを保持）"
+  ],
+  "API Key (leave empty for local Ollama)": [
+    "API 密钥（本地 Ollama 可留空）",
+    "API 金鑰（本機 Ollama 可留空）",
+    "API キー（ローカル Ollama の場合は空欄可）"
   ],
   "API Keys, Keychain & MCP OAuth Tokens": [
     "API 密钥、钥匙串与 MCP OAuth 令牌",
@@ -679,6 +714,16 @@
     "新增 Codex CLI 預設",
     "Codex CLI プリセットを追加"
   ],
+  "Add Color": [
+    "添加颜色",
+    "新增顏色",
+    "カラーを追加"
+  ],
+  "Add Color Literal…": [
+    "添加颜色值…",
+    "新增顏色值…",
+    "カラーリテラルを追加…"
+  ],
   "Add Connection…": [
     "添加连接…",
     "添加連線…",
@@ -698,6 +743,11 @@
     "添加自定义关键词",
     "新增自訂關鍵字",
     "カスタムキーワードを追加"
+  ],
+  "Add Folder…": [
+    "添加文件夹…",
+    "新增資料夾…",
+    "フォルダを追加…"
   ],
   "Add HTTP MCP Server…": [
     "添加 HTTP MCP 服务器…",
@@ -749,6 +799,11 @@
     "新增 Stdio MCP 伺服器…",
     "Stdio MCP サーバーを追加…"
   ],
+  "Add a new reminder to macOS Reminders": [
+    "在 macOS 提醒事项中添加新提醒",
+    "在 macOS 提醒事項中新增提醒",
+    "macOS リマインダーに新しいリマインダーを追加"
+  ],
   "Add alias…": [
     "添加别名…",
     "新增別名…",
@@ -773,6 +828,11 @@
     "添加到收藏",
     "添加到收藏",
     "お気に入りに追加"
+  ],
+  "Add to Multi-File Buffer": [
+    "添加到多文件缓冲区",
+    "加入多檔案緩衝區",
+    "マルチファイルバッファに追加"
   ],
   "Add to Paste Queue": [
     "添加到粘贴队列",
@@ -819,6 +879,11 @@
     "已添加本地擴展 · {count} 個命令",
     "ローカル拡張機能を追加しました · コマンド {count} 件"
   ],
+  "Added to multi-file buffer": [
+    "已添加到多文件缓冲区",
+    "已加入多檔案緩衝區",
+    "マルチファイルバッファに追加しました"
+  ],
   "Added to paste queue": [
     "已加入粘贴队列",
     "已加入貼上佇列",
@@ -838,6 +903,11 @@
     "正在添加成员…",
     "正在添加成員…",
     "メンバーを追加中…"
+  ],
+  "Additional Modules & Config": [
+    "其他模块与配置",
+    "其他模組與設定",
+    "その他のモジュールと設定"
   ],
   "Advanced": [
     "高级",
@@ -1004,15 +1074,35 @@
     "僅保留在本機",
     "常にデバイスローカル"
   ],
+  "Always enabled": [
+    "始终启用",
+    "始終啟用",
+    "常に有効"
+  ],
   "An extension operation is in progress…": [
     "扩展操作正在进行中…",
     "擴展操作正在進行中…",
     "拡張機能の操作を実行中…"
   ],
+  "An uninstall operation is already in progress": [
+    "已有卸载操作正在进行",
+    "已有解除安裝操作正在進行",
+    "アンインストール処理がすでに実行中です"
+  ],
   "Another clipboard action is in progress": [
     "另一个剪贴板操作正在进行",
     "另一個剪貼簿操作正在進行",
     "別のクリップボード操作を実行中です"
+  ],
+  "Anthropic": [
+    "Anthropic",
+    "Anthropic",
+    "Anthropic"
+  ],
+  "App Bundle Only": [
+    "仅选择应用本体",
+    "僅選擇應用本體",
+    "アプリ本体のみ選択"
   ],
   "Appearance": [
     "外观",
@@ -1039,6 +1129,16 @@
     "外觀 · 窗口行為",
     "外観 · ウィンドウの動作"
   ],
+  "Apple Notes": [
+    "苹果备忘录",
+    "Apple 備忘錄",
+    "Apple メモ"
+  ],
+  "Apple Shortcut": [
+    "Apple 快捷指令",
+    "Apple 捷徑",
+    "Apple ショートカット"
+  ],
   "AppleScript execution": [
     "执行 AppleScript",
     "執行 AppleScript",
@@ -1049,10 +1149,25 @@
     "應用",
     "アプリ"
   ],
+  "Application Bundle": [
+    "应用捆绑包",
+    "應用套件",
+    "アプリケーションバンドル"
+  ],
   "Application Exclusions…": [
     "排除的应用程序…",
     "排除的應用程式…",
     "除外アプリケーション…"
+  ],
+  "Application Scripts": [
+    "应用脚本",
+    "應用指令碼",
+    "アプリケーションスクリプト"
+  ],
+  "Application Support": [
+    "应用支持文件",
+    "應用支援檔案",
+    "Application Support"
   ],
   "Application bundle IDs, separated by commas": [
     "应用 Bundle ID，以逗号分隔",
@@ -1078,6 +1193,11 @@
     "应用程序",
     "應用程式",
     "アプリケーション"
+  ],
+  "Applications refreshed": [
+    "应用列表已刷新",
+    "應用列表已重新整理",
+    "アプリケーション一覧を更新しました"
   ],
   "Applied command": [
     "已应用命令",
@@ -1414,6 +1534,11 @@
     "自動化背景工作執行緒已中斷連線",
     "オートメーションワーカーが切断されました"
   ],
+  "Autosave Information": [
+    "自动保存信息",
+    "自動儲存資訊",
+    "自動保存情報"
+  ],
   "Available": [
     "可用",
     "可用",
@@ -1438,6 +1563,16 @@
     "返回账号",
     "返回帳號",
     "アカウントに戻る"
+  ],
+  "Back to Applications": [
+    "返回应用列表",
+    "返回應用列表",
+    "アプリ一覧に戻る"
+  ],
+  "Back to Extension Store": [
+    "返回扩展商店",
+    "返回擴充功能商店",
+    "拡張機能ストアに戻る"
   ],
   "Back to Login": [
     "返回登录",
@@ -1624,6 +1759,16 @@
     "右下四分之一",
     "右下 1/4"
   ],
+  "Branch": [
+    "分支",
+    "分支",
+    "ブランチ"
+  ],
+  "Browse Community Extensions (GitHub)": [
+    "浏览社区扩展 (GitHub)",
+    "瀏覽社群擴充功能 (GitHub)",
+    "コミュニティ拡張機能を閲覧 (GitHub)"
+  ],
   "Browse Extension Store": [
     "浏览扩展商店",
     "瀏覽擴展商店",
@@ -1653,6 +1798,11 @@
     "浏览扩展",
     "瀏覽擴展",
     "拡張機能を見る"
+  ],
+  "Browse saved colors, preview swatches, and copy HEX/RGB/HSL/CSS/SwiftUI": [
+    "浏览已保存颜色、预览色块并复制 HEX/RGB/HSL/CSS/SwiftUI",
+    "瀏覽已儲存顏色、預覽色票並複製 HEX/RGB/HSL/CSS/SwiftUI",
+    "保存済みカラーを閲覧・スウォッチ表示し、HEX/RGB/HSL/CSS/SwiftUI をコピー"
   ],
   "Browse tagged snippets and quicklinks": [
     "浏览带标签的片段和快速链接",
@@ -1729,15 +1879,40 @@
     "要點筆記",
     "箇条書きメモ"
   ],
+  "Bundle ID": [
+    "Bundle ID",
+    "Bundle ID",
+    "Bundle ID"
+  ],
   "Bundle ID or App Name": [
     "Bundle ID 或应用名称",
     "Bundle ID 或應用程式名稱",
     "Bundle ID またはアプリ名"
   ],
+  "Bundle Path": [
+    "捆绑包路径",
+    "套件路徑",
+    "バンドルパス"
+  ],
   "CLI AI Providers": [
     "命令行 AI 提供商",
     "命令列 AI 提供者",
     "CLI AI プロバイダー"
+  ],
+  "CLI Detection": [
+    "CLI 检测",
+    "CLI 偵測",
+    "CLI 検出"
+  ],
+  "CLI provider preset not found": [
+    "未找到 CLI 提供商预设",
+    "找不到 CLI 提供者預設",
+    "CLI プロバイダーのプリセットが見つかりません"
+  ],
+  "Caches": [
+    "缓存",
+    "快取",
+    "キャッシュ"
   ],
   "Calculation pinned": [
     "已固定计算",
@@ -1803,6 +1978,11 @@
     "取消正在运行的脚本",
     "取消正在執行的腳本",
     "実行中のスクリプトをキャンセル"
+  ],
+  "Cancel Streaming Dictation": [
+    "取消实时听写",
+    "取消即時聽寫",
+    "ストリーミング音声入力をキャンセル"
   ],
   "Canceled": [
     "已取消",
@@ -1893,6 +2073,11 @@
     "采集 · 保留期限 · 排除应用",
     "採集 · 保留期限 · 排除應用",
     "記録 · 保存期間 · 除外アプリ"
+  ],
+  "Capture ⌘E": [
+    "捕获 ⌘E",
+    "擷取 ⌘E",
+    "記録 ⌘E"
   ],
   "Captured Scope": [
     "捕获范围",
@@ -2019,6 +2204,11 @@
     "正在檢查宿主權限",
     "ホストの権限を確認中"
   ],
+  "Checking local Claude Code CLI and Codex CLI binaries": [
+    "正在检查本地 Claude Code CLI 与 Codex CLI 可执行文件",
+    "正在檢查本機 Claude Code CLI 與 Codex CLI 執行檔",
+    "ローカルの Claude Code CLI と Codex CLI バイナリを確認中"
+  ],
   "Checking revoked shares…": [
     "正在检查已撤销的分享…",
     "正在檢查已撤銷的分享…",
@@ -2119,6 +2309,11 @@
     "正在宣告網域…",
     "ドメインを追加中…"
   ],
+  "Claude CLI": [
+    "Claude CLI",
+    "Claude CLI",
+    "Claude CLI"
+  ],
   "Claude Code CLI (Local Subscription)": [
     "Claude Code CLI（本地订阅）",
     "Claude Code CLI（本機訂閱）",
@@ -2169,6 +2364,11 @@
     "清空歷史",
     "履歴を消去"
   ],
+  "Clear Multi-File Buffer": [
+    "清空多文件缓冲区",
+    "清空多檔案緩衝區",
+    "マルチファイルバッファをクリア"
+  ],
   "Clear Paste Queue": [
     "清空粘贴队列",
     "清空貼上佇列",
@@ -2183,6 +2383,11 @@
     "清空队列",
     "清空佇列",
     "キューをクリア"
+  ],
+  "Clear Saved Key": [
+    "清除已保存密钥",
+    "清除已儲存金鑰",
+    "保存済みキーを削除"
   ],
   "Clear Secret Display": [
     "清除密钥显示",
@@ -2219,6 +2424,11 @@
     "已清除聽寫歷史",
     "ディクテーション履歴をクリアしました"
   ],
+  "Cleared multi-file buffer": [
+    "已清空多文件缓冲区",
+    "已清空多檔案緩衝區",
+    "マルチファイルバッファをクリアしました"
+  ],
   "Cleared project files": [
     "已清空项目文件",
     "已清除專案檔案",
@@ -2233,6 +2443,11 @@
     "已清除临时双重验证密钥显示",
     "已清除暫時雙重驗證金鑰顯示",
     "一時的な二要素認証シークレット表示をクリアしました"
+  ],
+  "Click Confirm to uninstall this extension and delete its saved data": [
+    "点击确认以卸载此扩展并删除其保存的数据",
+    "點擊確認以解除安裝此擴展並刪除其儲存資料",
+    "確認をクリックするとこの拡張機能をアンインストールし、保存データも削除します"
   ],
   "Click Delete again to confirm removal": [
     "再次点击删除以确认移除",
@@ -2253,6 +2468,11 @@
     "点击快捷键框并按下新的组合键",
     "點擊快捷鍵欄位並按下新的組合鍵",
     "ショートカット欄をクリックして新しいキーの組み合わせを入力"
+  ],
+  "Clipboard & Local Features": [
+    "剪贴板与本地功能",
+    "剪貼簿與本機功能",
+    "クリップボードとローカル機能"
   ],
   "Clipboard Actions": [
     "剪贴板操作",
@@ -2283,6 +2503,11 @@
     "剪贴板历史 · 仅本地",
     "剪貼簿歷史 · 僅本地",
     "クリップボード履歴 · ローカルのみ"
+  ],
+  "Clipboard Retention": [
+    "剪贴板保留策略",
+    "剪貼簿保留策略",
+    "クリップボード保持期間"
   ],
   "Clipboard application exclusions saved locally": [
     "剪贴板排除应用已保存在本地",
@@ -2348,6 +2573,11 @@
     "剪贴板粘贴队列为空",
     "剪貼簿貼上佇列為空",
     "クリップボードのペーストキューは空です"
+  ],
+  "Clipboard retention updated": [
+    "剪贴板保留策略已更新",
+    "剪貼簿保留策略已更新",
+    "クリップボードの保持期間を更新しました"
   ],
   "Clipboard text": [
     "剪贴板文本",
@@ -2479,6 +2709,11 @@
     "程式碼註解",
     "コードコメント"
   ],
+  "Codex CLI": [
+    "Codex CLI",
+    "Codex CLI",
+    "Codex CLI"
+  ],
   "Codex CLI (Local Subscription)": [
     "Codex CLI（本地订阅）",
     "Codex CLI（本機訂閱）",
@@ -2488,6 +2723,36 @@
     "编程、写作、会议",
     "寫程式、寫作、會議",
     "開発、執筆、会議"
+  ],
+  "Collapse empty Root Search to a single bar": [
+    "空搜索栏时收起为单行搜索条",
+    "空搜尋欄時收合為單行搜尋列",
+    "空のルート検索を単一バーに折りたたむ"
+  ],
+  "Collapse empty Root Search to a single bar until you start typing or press ↓": [
+    "空搜索栏时收起为单行搜索条，开始输入或按 ↓ 时立即展开",
+    "空搜尋欄時收合為單行搜尋列，開始輸入或按 ↓ 時立即展開",
+    "空のルート検索を単一バーに折りたたみ、入力開始または ↓ で即座に展開"
+  ],
+  "Collapse empty Root Search to a single bar until you type or press ↓": [
+    "空搜索栏时收起为单行搜索条，输入或按 ↓ 立即展开",
+    "空搜尋欄時收合為單行搜尋列，輸入或按 ↓ 立即展開",
+    "空のルート検索を単一バーに折りたたみ、入力または ↓ で即座に展開"
+  ],
+  "Color Literal": [
+    "颜色值",
+    "顏色值",
+    "カラーリテラル"
+  ],
+  "Color Name": [
+    "颜色名称",
+    "顏色名稱",
+    "カラー名"
+  ],
+  "Color picker cancelled": [
+    "已取消取色",
+    "已取消取色",
+    "カラーピッカーをキャンセルしました"
   ],
   "Comma-separated tags (e.g. work, docs)": [
     "以逗号分隔的标签（如 work, docs）",
@@ -2508,6 +2773,16 @@
     "命令设置",
     "命令設定",
     "コマンド設定"
+  ],
+  "Command disabled": [
+    "命令已禁用",
+    "指令已停用",
+    "コマンドを無効にしました"
+  ],
+  "Command enabled": [
+    "命令已启用",
+    "指令已啟用",
+    "コマンドを有効にしました"
   ],
   "Command failed: {error}": [
     "命令执行失败：{error}",
@@ -2534,6 +2809,16 @@
     "將取消註冊命令並移除商店管理的擴充套件檔案，保留本機原始碼資料夾和已儲存的擴充資料。請先關閉正在執行的擴充命令。",
     "コマンドの登録とストア管理のパッケージファイルを削除します。ローカルのソースフォルダーと保存済みデータは保持されます。実行中の拡張コマンドを閉じてから続行してください。"
   ],
+  "Community Catalog Unavailable": [
+    "社区目录不可用",
+    "社群目錄無法使用",
+    "コミュニティカタログは利用できません"
+  ],
+  "Community Extensions (GitHub)": [
+    "社区扩展 (GitHub)",
+    "社群擴充功能 (GitHub)",
+    "コミュニティ拡張機能 (GitHub)"
+  ],
   "Compact": [
     "紧凑",
     "緊湊",
@@ -2543,6 +2828,21 @@
     "压缩上下文",
     "壓縮上下文",
     "コンテキストを圧縮"
+  ],
+  "Compact Mode": [
+    "紧凑模式",
+    "精簡模式",
+    "コンパクトモード"
+  ],
+  "Compact Mode disabled": [
+    "已关闭紧凑模式",
+    "已停用精簡模式",
+    "コンパクトモードを無効にしました"
+  ],
+  "Compact Mode enabled": [
+    "已启用紧凑模式",
+    "已啟用精簡模式",
+    "コンパクトモードを有効にしました"
   ],
   "Compacted Context Summary": [
     "已压缩上下文摘要",
@@ -2564,6 +2864,16 @@
     "使用此附件建立新的 Apple 郵件訊息",
     "この添付ファイルを含む新規メールを作成"
   ],
+  "Compress (.zip)": [
+    "压缩为 (.zip)",
+    "壓縮為 (.zip)",
+    "圧縮 (.zip)"
+  ],
+  "Compressing to .zip…": [
+    "正在压缩为 .zip…",
+    "正在壓縮為 .zip…",
+    ".zip に圧縮中…"
+  ],
   "Configuration": [
     "配置",
     "設定",
@@ -2578,6 +2888,16 @@
     "配置命令",
     "配置命令",
     "コマンドを設定"
+  ],
+  "Configure Provider Profile (Editing)": [
+    "配置提供商（编辑中）",
+    "設定提供者（編輯中）",
+    "プロバイダー設定（編集中）"
+  ],
+  "Configure Provider Profile (New Profile)": [
+    "配置提供商（新建）",
+    "設定提供者（新增）",
+    "プロバイダー設定（新規）"
   ],
   "Configure Root Search fallback web searches": [
     "配置根搜索回退网页搜索",
@@ -2644,6 +2964,11 @@
     "無需 XCast 帳號即可設定本機 Ollama/LM Studio 或 OpenAI/Anthropic 端點",
     "XCastアカウントなしでローカルOllama/LM StudioやOpenAI/Anthropicエンドポイントを設定"
   ],
+  "Configure local Ollama/LM Studio, OpenAI/Anthropic, or CLI subscriptions without an XCast account": [
+    "无需 XCast 账号即可配置本地 Ollama/LM Studio、OpenAI/Anthropic 或 CLI 订阅",
+    "無須 XCast 帳號即可設定本機 Ollama/LM Studio、OpenAI/Anthropic 或 CLI 訂閱",
+    "XCast アカウントなしでローカル Ollama/LM Studio・OpenAI/Anthropic・CLI サブスクリプションを設定できます"
+  ],
   "Configure named agent personas and tool scopes": [
     "配置命名智能体角色与工具权限",
     "設定命名代理角色與工具權限",
@@ -2668,6 +2993,11 @@
     "配置片段权限与排除应用",
     "設定片段權限與排除的應用程式",
     "スニペットの権限と除外アプリを設定"
+  ],
+  "Configured Folders": [
+    "已配置文件夹",
+    "已設定資料夾",
+    "設定済みフォルダ"
   ],
   "Configure…": [
     "配置…",
@@ -2719,6 +3049,11 @@
     "確認還原",
     "復元を確定"
   ],
+  "Confirm Uninstall & Delete Data": [
+    "确认卸载并删除数据",
+    "確認解除安裝並刪除資料",
+    "アンインストールしてデータを削除"
+  ],
   "Confirm Wipe Cloud Data": [
     "确认擦除云端数据",
     "確認抹除雲端資料",
@@ -2753,6 +3088,11 @@
     "已连接",
     "已連線",
     "接続済み"
+  ],
+  "Connected — available models": [
+    "连接成功 — 可用模型",
+    "連線成功 — 可用模型",
+    "接続成功 — 利用可能なモデル"
   ],
   "Connecting to extension runtime…": [
     "正在连接扩展运行时…",
@@ -2803,6 +3143,11 @@
     "容器操作意外停止；请检查 Docker 后重试",
     "容器操作意外停止；請檢查 Docker 後重試",
     "コンテナ操作が予期せず停止しました。Docker を確認して再試行してください"
+  ],
+  "Containers": [
+    "容器",
+    "容器",
+    "コンテナ"
   ],
   "Content": [
     "内容",
@@ -2924,20 +3269,60 @@
     "對話以明文儲存在本機。繼續對話會將本次對話傳送給選定團隊的 AI。刪除對話可移除本機記錄。",
     "会話はローカルに平文で保存されます。会話を続けると、この会話が選択したチームの AI に送信されます。会話を削除するとローカルの履歴が消去されます。"
   ],
+  "Cookies": [
+    "Cookie",
+    "Cookie",
+    "Cookie"
+  ],
   "Copied": [
     "已复制",
     "已複製",
     "コピーしました"
+  ],
+  "Copied Apple Note excerpt": [
+    "已复制备忘录摘要",
+    "已複製備忘錄摘錄",
+    "Apple メモの抜粋をコピーしました"
+  ],
+  "Copied CSS color": [
+    "已复制 CSS 颜色",
+    "已複製 CSS 顏色",
+    "CSS カラーをコピーしました"
+  ],
+  "Copied HEX color": [
+    "已复制 HEX 颜色",
+    "已複製 HEX 顏色",
+    "HEX カラーをコピーしました"
+  ],
+  "Copied HSL color": [
+    "已复制 HSL 颜色",
+    "已複製 HSL 顏色",
+    "HSL カラーをコピーしました"
   ],
   "Copied PID": [
     "已复制 PID",
     "已複製 PID",
     "PID をコピーしました"
   ],
+  "Copied RGB color": [
+    "已复制 RGB 颜色",
+    "已複製 RGB 顏色",
+    "RGB カラーをコピーしました"
+  ],
   "Copied SAML SP metadata to clipboard": [
     "已将 SAML SP 元数据复制到剪贴板",
     "已將 SAML SP 中繼資料複製到剪貼簿",
     "SAML SP メタデータをクリップボードにコピーしました"
+  ],
+  "Copied SwiftUI color": [
+    "已复制 SwiftUI 颜色",
+    "已複製 SwiftUI 顏色",
+    "SwiftUI カラーをコピーしました"
+  ],
+  "Copied bookmark URL": [
+    "已复制书签链接",
+    "已複製書籤連結",
+    "ブックマーク URL をコピーしました"
   ],
   "Copied bundle ID": [
     "已复制 Bundle ID",
@@ -2959,6 +3344,11 @@
     "已將算式複製到剪貼簿",
     "数式をクリップボードにコピーしました"
   ],
+  "Copied extracted OCR text": [
+    "已复制识别的 OCR 文本",
+    "已複製辨識的 OCR 文字",
+    "抽出された OCR テキストをコピーしました"
+  ],
   "Copied formatted dictation": [
     "已复制格式化听写文本",
     "已複製格式化聽寫文字",
@@ -2968,6 +3358,11 @@
     "已将托管 AI 回复复制到剪贴板",
     "已將託管 AI 回覆複製到剪貼簿",
     "ホスト型 AI の返信をクリップボードにコピーしました"
+  ],
+  "Copied items": [
+    "已复制项目",
+    "已複製項目",
+    "項目をコピーしました"
   ],
   "Copied plain text to clipboard": [
     "已将纯文本复制到剪贴板",
@@ -2979,6 +3374,11 @@
     "已複製佇列項目",
     "キュー項目をコピーしました"
   ],
+  "Copied reminder": [
+    "已复制提醒事项",
+    "已複製提醒事項",
+    "リマインダーをコピーしました"
+  ],
   "Copied screenshot to clipboard": [
     "已将截图复制到剪贴板",
     "已將截圖複製到剪貼簿",
@@ -2988,6 +3388,11 @@
     "已复制脚本输出",
     "已複製指令碼輸出",
     "スクリプト出力をコピーしました"
+  ],
+  "Copied tab URL": [
+    "已复制标签页链接",
+    "已複製分頁連結",
+    "タブ URL をコピーしました"
   ],
   "Copied to clipboard": [
     "已复制到剪贴板",
@@ -3019,6 +3424,11 @@
     "複製 Bundle ID",
     "Bundle ID をコピー"
   ],
+  "Copy CSS": [
+    "复制 CSS",
+    "複製 CSS",
+    "CSS をコピー"
+  ],
   "Copy Content": [
     "复制内容",
     "複製內容",
@@ -3049,10 +3459,25 @@
     "複製行程詳情",
     "予定の詳細をコピー"
   ],
+  "Copy Extracted Text": [
+    "复制识别文本",
+    "複製辨識文字",
+    "抽出テキストをコピー"
+  ],
   "Copy Formatted Text": [
     "复制格式化文本",
     "複製格式化文字",
     "整形済みテキストをコピー"
+  ],
+  "Copy HEX": [
+    "复制 HEX",
+    "複製 HEX",
+    "HEX をコピー"
+  ],
+  "Copy HSL": [
+    "复制 HSL",
+    "複製 HSL",
+    "HSL をコピー"
   ],
   "Copy Image": [
     "复制图片",
@@ -3089,6 +3514,11 @@
     "複製下一個佇列項目",
     "次のキュー項目をコピー"
   ],
+  "Copy Note Excerpt": [
+    "复制备忘录摘要",
+    "複製備忘錄摘錄",
+    "メモの抜粋をコピー"
+  ],
   "Copy Output": [
     "复制输出",
     "複製輸出",
@@ -3114,6 +3544,16 @@
     "複製算式與結果",
     "問題と答えをコピー"
   ],
+  "Copy RGB": [
+    "复制 RGB",
+    "複製 RGB",
+    "RGB をコピー"
+  ],
+  "Copy Reminder": [
+    "复制提醒事项",
+    "複製提醒事項",
+    "リマインダーをコピー"
+  ],
   "Copy Reply": [
     "复制回复",
     "複製回覆",
@@ -3133,6 +3573,16 @@
     "复制片段",
     "複製片段",
     "スニペットをコピー"
+  ],
+  "Copy SwiftUI": [
+    "复制 SwiftUI",
+    "複製 SwiftUI",
+    "SwiftUI をコピー"
+  ],
+  "Copy Tab URL": [
+    "复制标签页链接",
+    "複製分頁連結",
+    "タブ URL をコピー"
   ],
   "Copy Translation": [
     "复制译文",
@@ -3179,10 +3629,25 @@
     "複製到剪貼簿",
     "クリップボードにコピー"
   ],
+  "Copy to Folder": [
+    "复制到文件夹",
+    "複製到資料夾",
+    "フォルダへコピー"
+  ],
+  "Copy to Folder…": [
+    "复制到文件夹…",
+    "複製到資料夾…",
+    "フォルダへコピー…"
+  ],
   "Copy with Skin Tone": [
     "按肤色复制",
     "依膚色複製",
     "肌の色を選んでコピー"
+  ],
+  "Copying items…": [
+    "正在复制项目…",
+    "正在複製項目…",
+    "項目をコピー中…"
   ],
   "Copying…": [
     "正在复制…",
@@ -3224,10 +3689,20 @@
     "無法開啟儲存對話框",
     "保存ダイアログを開けませんでした"
   ],
+  "Could not quit": [
+    "无法退出",
+    "無法結束",
+    "終了できませんでした"
+  ],
   "Could not save AI keyword": [
     "无法保存 AI 关键词",
     "無法儲存 AI 關鍵字",
     "AI キーワードを保存できませんでした"
+  ],
+  "Crash Reports": [
+    "崩溃报告",
+    "當機報告",
+    "クラッシュレポート"
   ],
   "Create": [
     "创建",
@@ -3264,6 +3739,11 @@
     "建立快捷鏈接",
     "クイックリンクを作成"
   ],
+  "Create Reminder": [
+    "创建提醒事项",
+    "建立提醒事項",
+    "リマインダーを作成"
+  ],
   "Create SCIM Token": [
     "创建 SCIM 令牌",
     "建立 SCIM 權杖",
@@ -3289,6 +3769,16 @@
     "創建團隊",
     "チームを作成"
   ],
+  "Created archive": [
+    "已创建压缩包",
+    "已建立壓縮檔",
+    "アーカイブを作成しました"
+  ],
+  "Created reminder": [
+    "已创建提醒事项",
+    "已建立提醒事項",
+    "リマインダーを作成しました"
+  ],
   "Created: {} · Last used: {}": [
     "创建：{} · 上次使用：{}",
     "建立：{} · 上次使用：{}",
@@ -3308,6 +3798,11 @@
     "正在创建邀请…",
     "正在建立邀請…",
     "招待を作成中…"
+  ],
+  "Creating reminder…": [
+    "正在创建提醒事项…",
+    "正在建立提醒事項…",
+    "リマインダーを作成中…"
   ],
   "Creating team…": [
     "正在创建团队…",
@@ -3559,10 +4054,20 @@
     "預設模型",
     "デフォルトモデル"
   ],
+  "Default Reasoning": [
+    "默认推理强度",
+    "預設推理強度",
+    "デフォルト推論レベル"
+  ],
   "Default Reasoning Effort": [
     "默认推理强度",
     "預設推論強度",
     "デフォルト推論強度"
+  ],
+  "Default Reminders list": [
+    "默认提醒事项列表",
+    "預設提醒事項列表",
+    "デフォルトのリマインダーリスト"
   ],
   "Default Role": [
     "默认角色",
@@ -3624,6 +4129,11 @@
     "刪除計算記錄",
     "計算を削除"
   ],
+  "Delete Color": [
+    "删除颜色",
+    "刪除顏色",
+    "カラーを削除"
+  ],
   "Delete Conversation": [
     "删除对话",
     "刪除對話",
@@ -3659,10 +4169,20 @@
     "永久刪除",
     "完全に削除"
   ],
+  "Delete Permanently (Bypass Trash)": [
+    "永久删除（跳过废纸篓）",
+    "永久刪除（略過垃圾桶）",
+    "完全に削除（ゴミ箱を経由しない）"
+  ],
   "Delete Saved AI Command": [
     "删除保存的 AI 命令",
     "刪除已儲存的 AI 指令",
     "保存済み AI コマンドを削除"
+  ],
+  "Delete Selected Permanently": [
+    "永久删除所选项",
+    "永久刪除所選項",
+    "選択項目を完全に削除"
   ],
   "Delete Unpinned": [
     "删除未固定",
@@ -3709,6 +4229,11 @@
     "已刪除 AI 設定檔",
     "AI プロファイルを削除しました"
   ],
+  "Deleted color": [
+    "已删除颜色",
+    "已刪除顏色",
+    "カラーを削除しました"
+  ],
   "Deleted saved AI command": [
     "已删除保存的 AI 命令",
     "已刪除已儲存的 AI 指令",
@@ -3738,6 +4263,11 @@
     "已拒绝",
     "已拒絕",
     "拒否済み"
+  ],
+  "Dependencies": [
+    "依赖项",
+    "相依套件",
+    "依存関係"
   ],
   "Describe the image to generate…": [
     "描述要生成的图片内容…",
@@ -3789,6 +4319,11 @@
     "設備會話",
     "デバイスのセッション"
   ],
+  "Diagnostics…": [
+    "诊断…",
+    "診斷…",
+    "診断…"
+  ],
   "Dictate": [
     "语音听写",
     "語音聽寫",
@@ -3803,6 +4338,11 @@
     "听写风格",
     "聽寫風格",
     "音声入力スタイル"
+  ],
+  "Dictation formatted and inserted": [
+    "听写文本已格式化并插入",
+    "聽寫文字已格式化並插入",
+    "音声入力を整形して挿入しました"
   ],
   "Dictation inserted into composer": [
     "已将听写文本插入输入框",
@@ -3923,6 +4463,11 @@
     "发现并启动 Steam、Epic、Heroic 和 Lutris 游戏",
     "探索並啟動 Steam、Epic、Heroic 與 Lutris 遊戲",
     "Steam、Epic、Heroic、Lutris のゲームを検出して起動します"
+  ],
+  "Discover and run macOS Apple Shortcuts": [
+    "查找并运行 macOS Apple 快捷指令",
+    "探索並執行 macOS Apple 捷徑",
+    "macOS の Apple ショートカットを検索して実行"
   ],
   "Discover commands from your configured runtime": [
     "已配置运行时的命令发现",
@@ -4074,6 +4619,11 @@
     "磁碟或資料夾無法使用",
     "ドライブまたはフォルダが利用できません"
   ],
+  "Due Date (Optional)": [
+    "截止日期（可选）",
+    "到期日（選填）",
+    "期限（任意）"
+  ],
   "Duplicate": [
     "复制副本",
     "製作複本",
@@ -4214,6 +4764,11 @@
     "編輯標籤…",
     "タグを編集…"
   ],
+  "Edit in Shortcuts App": [
+    "在快捷指令应用中编辑",
+    "在捷徑 App 中編輯",
+    "ショートカットアプリで編集"
+  ],
   "Edit name": [
     "编辑名称",
     "編輯名稱",
@@ -4268,6 +4823,11 @@
     "清倒废纸篓？",
     "清空垃圾桶？",
     "ゴミ箱を空にしますか？"
+  ],
+  "Enable & Activate": [
+    "启用并激活",
+    "啟用並啟用",
+    "有効にして切り替え"
   ],
   "Enable & Activate AI Profile": [
     "启用并激活 AI 配置",
@@ -4454,6 +5014,11 @@
     "結束目前專注時段並解除所有限制",
     "実行中のフォーカスを終了して制限を解除"
   ],
+  "Endpoint": [
+    "端点",
+    "端點",
+    "エンドポイント"
+  ],
   "Endpoint URL": [
     "端点 URL",
     "端點 URL",
@@ -4564,6 +5129,11 @@
     "企業政策已更新",
     "エンタープライズポリシーを更新しました"
   ],
+  "Entire Mac": [
+    "整个 Mac",
+    "整部 Mac",
+    "Mac 全体"
+  ],
   "Environment (optional, KEY=VAL, ...)": [
     "环境变量（可选，KEY=VAL, ...）",
     "環境變數（選填，KEY=VAL, ...）",
@@ -4594,6 +5164,16 @@
     "交換授權碼並儲存權杖",
     "コードを交換してトークンを保存"
   ],
+  "Exclude Item": [
+    "排除此项",
+    "排除此項",
+    "項目を除外"
+  ],
+  "Excluded": [
+    "已排除",
+    "已排除",
+    "対象から除外"
+  ],
   "Excluded application bundle IDs": [
     "排除应用的 Bundle ID",
     "排除應用的 Bundle ID",
@@ -4608,6 +5188,16 @@
     "将跳过排除的应用和检测到的密码框。密码框检测无法完全保证，浏览器可能不暴露此信息。默认排除终端和密码管理器。",
     "將跳過排除的應用和檢測到的密碼框。密碼框檢測無法完全保證，瀏覽器可能不暴露此資訊。預設排除終端和密碼管理器。",
     "除外アプリと検出したパスワード欄は対象外です。検出は完全ではなく、ブラウザのパスワード欄を識別できない場合があります。ターミナルとパスワード管理アプリは既定で除外されます。"
+  ],
+  "Exclusions & Permissions…": [
+    "排除应用与权限…",
+    "排除應用與權限…",
+    "除外アプリと権限…"
+  ],
+  "Exclusions…": [
+    "排除应用…",
+    "排除應用…",
+    "除外…"
   ],
   "Execute Shell Command": [
     "执行 Shell 命令",
@@ -4819,6 +5409,11 @@
     "擴展商店",
     "拡張機能ストア"
   ],
+  "Extension and saved data deleted": [
+    "扩展及其保存的数据已删除",
+    "擴展及其儲存資料已刪除",
+    "拡張機能と保存データを削除しました"
+  ],
   "Extension at {} requests {}.\nThis runs as your macOS user, with access beyond the extension sandbox. Approval applies only to this invocation.\n\n{}": [
     "位于 {} 的扩展请求：{}。\n此操作以你的 macOS 用户身份运行，可访问扩展沙盒之外的资源。授权仅适用于本次调用。\n\n{}",
     "位於 {} 的擴充功能請求：{}。\n此操作以你的 macOS 使用者身分執行，可存取擴充沙盒之外的資源。授權僅適用於本次呼叫。\n\n{}",
@@ -4869,10 +5464,30 @@
     "擴展",
     "拡張機能"
   ],
+  "Extract (.zip)": [
+    "解压 (.zip)",
+    "解壓縮 (.zip)",
+    "展開 (.zip)"
+  ],
   "Extract Text / QR (OCR)": [
     "提取文字 / 二维码（OCR）",
     "擷取文字 / QR Code（OCR）",
     "テキスト / QR を抽出（OCR）"
+  ],
+  "Extracted Text (OCR)": [
+    "识别文本 (OCR)",
+    "辨識文字 (OCR)",
+    "抽出テキスト (OCR)"
+  ],
+  "Extracted archive": [
+    "已解压归档",
+    "已解壓縮檔案",
+    "アーカイブを展開しました"
+  ],
+  "Extracting .zip archive…": [
+    "正在解压 .zip 归档…",
+    "正在解壓縮 .zip 檔案…",
+    ".zip アーカイブを展開中…"
   ],
   "Extracting text & QR codes…": [
     "正在提取文字和二维码…",
@@ -4964,6 +5579,11 @@
     "收藏",
     "お気に入り"
   ],
+  "Fetching extension manifest preview…": [
+    "正在获取扩展清单预览…",
+    "正在取得擴充功能清單預覽…",
+    "拡張機能マニフェストのプレビューを取得中…"
+  ],
   "Fetching online calculator result…": [
     "正在获取在线计算器结果…",
     "正在取得線上計算機結果…",
@@ -4978,6 +5598,26 @@
     "文件搜索",
     "檔案搜尋",
     "ファイル検索"
+  ],
+  "File Search scope set to Configured Folders": [
+    "文件搜索范围已设为已配置文件夹",
+    "檔案搜尋範圍已設為已設定資料夾",
+    "ファイル検索範囲を設定済みフォルダに設定しました"
+  ],
+  "File Search scope set to Entire Mac": [
+    "文件搜索范围已设为整个 Mac",
+    "檔案搜尋範圍已設為整部 Mac",
+    "ファイル検索範囲を Mac 全体に設定しました"
+  ],
+  "File Search scope: Configured Folders": [
+    "文件搜索范围：已配置文件夹",
+    "檔案搜尋範圍：已設定資料夾",
+    "ファイル検索範囲：設定済みフォルダ"
+  ],
+  "File Search scope: Entire Mac": [
+    "文件搜索范围：整个 Mac",
+    "檔案搜尋範圍：整部 Mac",
+    "ファイル検索範囲：Mac 全体"
   ],
   "File info failed: {error}": [
     "获取文件信息失败：{error}",
@@ -5078,6 +5718,11 @@
     "按名称或 PID 筛选进程",
     "依名稱或 PID 篩選行程",
     "名前または PID でプロセスを絞り込む"
+  ],
+  "Filter related files or press Enter on items to toggle": [
+    "筛选相关文件或按 Enter 切换选中状态",
+    "篩選相關檔案或按 Enter 切換選取狀態",
+    "関連ファイルを絞り込むか Enter で対象を切り替え"
   ],
   "Filter sync categories or press Enter to toggle": [
     "筛选同步类别，按 Enter 切换开关",
@@ -5209,6 +5854,11 @@
     "專注已開始 · {goal}（{rem}）",
     "フォーカス開始 · {goal}（{rem}）"
   ],
+  "Focused browser tab": [
+    "已切换到浏览器标签页",
+    "已切換至瀏覽器分頁",
+    "ブラウザタブに切り替えました"
+  ],
   "Folder": [
     "文件夹",
     "檔案夾",
@@ -5299,6 +5949,11 @@
     "已完成轉錄文字格式化",
     "テキストを整形しました"
   ],
+  "Formatting dictation transcript…": [
+    "正在格式化听写文本…",
+    "正在格式化聽寫文字…",
+    "音声入力テキストを整形中…"
+  ],
   "Formatting transcript with AI…": [
     "正在使用 AI 润色转写文本…",
     "正在使用 AI 潤飾轉錄文字…",
@@ -5384,6 +6039,11 @@
     "已停止產生",
     "生成を停止しました"
   ],
+  "GitHub Extension URL": [
+    "GitHub 扩展链接",
+    "GitHub 擴充功能網址",
+    "GitHub 拡張機能 URL"
+  ],
   "Given name": [
     "名字",
     "名字",
@@ -5454,6 +6114,11 @@
     "網格欄數",
     "グリッド列数"
   ],
+  "Group Containers": [
+    "组容器",
+    "群組容器",
+    "グループコンテナ"
+  ],
   "Grow active window evenly while keeping it on screen": [
     "等比放大当前窗口并保持在屏幕内",
     "等比放大目前視窗並保持在螢幕內",
@@ -5474,10 +6139,20 @@
     "HTML 內容",
     "HTML コンテンツ"
   ],
+  "HTTP Storage": [
+    "HTTP 存储",
+    "HTTP 儲存空間",
+    "HTTP ストレージ"
+  ],
   "HTTPS URL or loopback HTTP URL": [
     "HTTPS 地址或回环 HTTP 地址",
     "HTTPS 地址或回環 HTTP 地址",
     "HTTPS またはループバックの HTTP URL"
+  ],
+  "HTTPS or local loopback HTTP (Ollama 127.0.0.1:11434/v1)": [
+    "支持 HTTPS 或本机回环 HTTP（Ollama 127.0.0.1:11434/v1）",
+    "支援 HTTPS 或本機迴環 HTTP（Ollama 127.0.0.1:11434/v1）",
+    "HTTPS またはローカルループバック HTTP（Ollama 127.0.0.1:11434/v1）"
   ],
   "Headers (optional, KEY=VAL, ...)": [
     "请求头（可选，KEY=VAL, ...）",
@@ -5514,6 +6189,16 @@
     "隱藏應用程式",
     "アプリケーションを隠す"
   ],
+  "Hide Completed Reminders": [
+    "隐藏已完成提醒",
+    "隱藏已完成提醒",
+    "完了済みリマインダーを非表示"
+  ],
+  "Hide My Schedule Menu Bar": [
+    "隐藏我的日程菜单栏",
+    "隱藏我的行程選單列",
+    "マイスケジュールメニューバーを非表示"
+  ],
   "Hide Other Applications": [
     "隐藏其他应用程序",
     "隱藏其他應用程式",
@@ -5548,6 +6233,16 @@
     "历史记录与队列",
     "歷史記錄與佇列",
     "履歴とキュー"
+  ],
+  "Home directory unavailable": [
+    "主目录不可用",
+    "家目錄無法使用",
+    "ホームディレクトリが利用できません"
+  ],
+  "Host Preferences": [
+    "主机偏好设置",
+    "主機偏好設定",
+    "ホスト環境設定"
   ],
   "Hosted AI Team": [
     "团队托管 AI",
@@ -5663,6 +6358,11 @@
     "导入 / 在本地应用",
     "匯入 / 在本機套用",
     "インポート / ローカルに適用"
+  ],
+  "Import / Export .rayconfig": [
+    "导入 / 导出 .rayconfig",
+    "匯入 / 匯出 .rayconfig",
+    ".rayconfig のインポート / エクスポート"
   ],
   "Import IdP Metadata": [
     "导入 IdP 元数据",
@@ -5809,6 +6509,11 @@
     "包含我的最愛",
     "お気に入りを含める"
   ],
+  "Include Item": [
+    "包含此项",
+    "包含此項",
+    "項目を含める"
+  ],
   "Include Notes": [
     "包含笔记",
     "包含筆記",
@@ -5833,6 +6538,11 @@
     "非隐私模式下注入用户记忆与个性化指令",
     "非隱私模式下注入使用者記憶與個人化指令",
     "非プライベート履歴時にユーザーメモリとパーソナライズを含める"
+  ],
+  "Included": [
+    "已包含",
+    "已包含",
+    "対象に含む"
   ],
   "Increase Columns": [
     "增加列数",
@@ -5859,6 +6569,16 @@
     "可置頂的獨立筆記視窗，支援 Markdown、核對清單與圖片",
     "Markdown・チェックリスト・画像対応の独立ピン留め可能ノートウィンドウ"
   ],
+  "Indexed Directories": [
+    "索引目录",
+    "索引目錄",
+    "インデックス対象ディレクトリ"
+  ],
+  "Inner Gap": [
+    "内边距",
+    "內間距",
+    "内側ギャップ"
+  ],
   "Inner Gap (px)": [
     "内间距（px）",
     "內間距（px）",
@@ -5873,6 +6593,11 @@
     "输入预览",
     "輸入預覽",
     "入力プレビュー"
+  ],
+  "Input Text": [
+    "输入文本",
+    "輸入文字",
+    "入力テキスト"
   ],
   "Inputs changed; preview the command again.": [
     "输入已更改，请重新预览命令。",
@@ -5939,6 +6664,11 @@
     "安裝所有預設庫項目",
     "すべてのプリセットをインストール"
   ],
+  "Install Community Extension": [
+    "安装社区扩展",
+    "安裝社群擴充功能",
+    "コミュニティ拡張機能をインストール"
+  ],
   "Install Container": [
     "安装容器",
     "安裝容器",
@@ -5974,6 +6704,16 @@
     "安裝快速連結預設",
     "クイックリンクプリセットをインストール"
   ],
+  "Install from GitHub URL": [
+    "从 GitHub URL 安装",
+    "從 GitHub URL 安裝",
+    "GitHub URL からインストール"
+  ],
+  "Install from GitHub URL…": [
+    "从 GitHub URL 安装…",
+    "從 GitHub URL 安裝…",
+    "GitHub URL からインストール…"
+  ],
   "Installation status error": [
     "安装状态错误",
     "安裝狀態錯誤",
@@ -5989,6 +6729,11 @@
     "已安裝快速連結",
     "クイックリンクをインストールしました"
   ],
+  "Installed community extension": [
+    "已安装社区扩展",
+    "已安裝社群擴充功能",
+    "コミュニティ拡張機能をインストールしました"
+  ],
   "Installed from Store": [
     "从商店安装",
     "從商店安裝",
@@ -6003,6 +6748,11 @@
     "安装",
     "安裝",
     "インストール"
+  ],
+  "Installing community extension": [
+    "正在安装社区扩展",
+    "正在安裝社群擴充功能",
+    "コミュニティ拡張機能をインストール中"
   ],
   "Instructions": [
     "指令",
@@ -6124,6 +6874,11 @@
     "保留最新備份數",
     "保持する最新バックアップ数"
   ],
+  "Keep Saved Key": [
+    "保留已保存密钥",
+    "保留已儲存金鑰",
+    "保存済みキーを保持"
+  ],
   "Key Configured": [
     "已配置密钥",
     "已設定金鑰",
@@ -6193,6 +6948,11 @@
     "上次使用",
     "上次使用",
     "最終使用"
+  ],
+  "Launch Agents": [
+    "启动代理",
+    "啟動代理程式",
+    "Launch Agents"
   ],
   "Launch Game": [
     "启动游戏",
@@ -6269,6 +7029,11 @@
     "留空以移除快捷鍵",
     "ショートカットを削除するには空欄にしてください"
   ],
+  "Leave empty to keep saved API key": [
+    "留空以保留已保存的 API 密钥",
+    "留空以保留已儲存的 API 金鑰",
+    "空欄にすると保存済みの API キーを保持します"
+  ],
   "Leave empty to keep token": [
     "留空以保留令牌",
     "留空以保留令牌",
@@ -6324,10 +7089,25 @@
     "清單",
     "箇条書き"
   ],
+  "List (Optional)": [
+    "列表（可选）",
+    "列表（選填）",
+    "リスト（任意）"
+  ],
   "Listening for speech dictation (up to 8s)…": [
     "正在聆听语音听写（最长 8 秒）…",
     "正在聆聽語音聽寫（最長 8 秒）…",
     "音声入力を受信中（最大 8 秒）…"
+  ],
+  "Listening…": [
+    "正在聆听…",
+    "正在聆聽…",
+    "聞き取り中…"
+  ],
+  "Live Transcript": [
+    "实时转写",
+    "即時轉寫",
+    "ライブ文字起こし"
   ],
   "Load more": [
     "加载更多",
@@ -6364,6 +7144,16 @@
     "已載入團隊託管 AI 與帳單資訊",
     "チームホスト型 AI と請求情報を読み込みました"
   ],
+  "Loaded profile into editor": [
+    "已将配置加载到编辑器",
+    "已將設定檔載入編輯器",
+    "プロファイルをエディタに読み込みました"
+  ],
+  "Loaded saved preset profile for editing": [
+    "已加载已保存的预设配置供编辑",
+    "已載入已儲存的預設設定檔供編輯",
+    "保存済みのプリセットを編集用に読み込みました"
+  ],
   "Loaded team sharing catalog": [
     "已加载团队共享目录",
     "已載入團隊共享目錄",
@@ -6384,6 +7174,11 @@
     "正在載入 AI 建議…",
     "AI 候補を読み込み中…"
   ],
+  "Loading Apple Notes…": [
+    "正在加载 Apple 备忘录…",
+    "正在載入 Apple 備忘錄…",
+    "Apple メモを読み込み中…"
+  ],
   "Loading SAML SP metadata…": [
     "正在加载 SAML SP 元数据…",
     "正在載入 SAML SP 中繼資料…",
@@ -6403,6 +7198,11 @@
     "正在加载账单…",
     "正在加載帳單…",
     "請求を読み込み中…"
+  ],
+  "Loading community extensions from GitHub…": [
+    "正在从 GitHub 加载社区扩展…",
+    "正在從 GitHub 載入社群擴充功能…",
+    "GitHub からコミュニティ拡張機能を読み込み中…"
   ],
   "Loading extensions…": [
     "正在加载扩展…",
@@ -6428,6 +7228,16 @@
     "正在加载 macOS 通讯录…",
     "正在載入 macOS 聯絡人…",
     "macOS の連絡先を読み込み中…"
+  ],
+  "Loading macOS Reminders…": [
+    "正在加载 macOS 提醒事项…",
+    "正在載入 macOS 提醒事項…",
+    "macOS リマインダーを読み込み中…"
+  ],
+  "Loading macOS Shortcuts…": [
+    "正在加载 macOS 快捷指令…",
+    "正在載入 macOS 捷徑…",
+    "macOS ショートカットを読み込み中…"
   ],
   "Loading members…": [
     "正在加载成员…",
@@ -6664,6 +7474,11 @@
     "登入工作階段",
     "ログインセッション"
   ],
+  "Logs": [
+    "日志",
+    "日誌",
+    "ログ"
+  ],
   "Look Up Word": [
     "查询单词",
     "查詢單字",
@@ -6683,6 +7498,11 @@
     "低",
     "低",
     "低"
+  ],
+  "Lowercase": [
+    "转为小写",
+    "轉為小寫",
+    "小文字に変換"
   ],
   "MCP Export": [
     "MCP 导出",
@@ -6779,6 +7599,11 @@
     "管理自訂與預設 AI 指令",
     "カスタムおよびプリセットAIコマンドを管理"
   ],
+  "Manage excluded apps and browse clipboard items": [
+    "管理排除应用并浏览剪贴板记录",
+    "管理排除的應用程式並瀏覽剪貼簿項目",
+    "除外アプリの管理とクリップボード履歴の閲覧"
+  ],
   "Manage installed MCP server configurations": [
     "管理已安装的 MCP 服务器配置",
     "管理已安裝的 MCP 伺服器配置",
@@ -6799,6 +7624,16 @@
     "受管政策載入失敗",
     "管理ポリシー読み込みエラー"
   ],
+  "Mark Complete": [
+    "标记为已完成",
+    "標記為已完成",
+    "完了にする"
+  ],
+  "Mark Incomplete": [
+    "标记为未完成",
+    "標記為未完成",
+    "未完了にする"
+  ],
   "Markdown": [
     "Markdown",
     "Markdown",
@@ -6813,6 +7648,16 @@
     "Markdown 对话记录已复制到剪贴板",
     "Markdown 對話紀錄已複製到剪貼簿",
     "Markdown トランスクリプトをクリップボードにコピーしました"
+  ],
+  "Marked reminder complete": [
+    "已标记提醒为完成",
+    "已標記提醒為完成",
+    "リマインダーを完了にしました"
+  ],
+  "Marked reminder incomplete": [
+    "已标记提醒为未完成",
+    "已標記提醒為未完成",
+    "リマインダーを未完了にしました"
   ],
   "Max Policy Stale Hours": [
     "策略最大过期小时数",
@@ -6974,6 +7819,11 @@
     "每月 AI 消費上限（美元）",
     "月間 AI 利用上限（USD）"
   ],
+  "Move": [
+    "将",
+    "將",
+    "選択した"
+  ],
   "Move active window to the next connected display": [
     "将当前窗口移至下一个已连接的显示器",
     "將目前視窗移至下一個已連接的顯示器",
@@ -6993,6 +7843,16 @@
     "确定将所选项目移至废纸篓吗？",
     "確定將所選項目丟到垃圾桶嗎？",
     "選択した項目をゴミ箱に入れますか？"
+  ],
+  "Move to Folder": [
+    "移动到文件夹",
+    "移動到資料夾",
+    "フォルダへ移動"
+  ],
+  "Move to Folder…": [
+    "移动到文件夹…",
+    "移動到資料夾…",
+    "フォルダへ移動…"
   ],
   "Move to Trash": [
     "移到废纸篓",
@@ -7014,6 +7874,11 @@
     "已將對話移至垃圾桶（支援 60 天內復原）",
     "会話をゴミ箱に移動しました（60日間復元可能）"
   ],
+  "Moved items": [
+    "已移动项目",
+    "已移動項目",
+    "項目を移動しました"
+  ],
   "Moved screenshot to Trash": [
     "已将截图移至废纸篓",
     "已將截圖移至垃圾桶",
@@ -7023,6 +7888,16 @@
     "已移至废纸篓",
     "已丟到垃圾桶",
     "ゴミ箱に入れました"
+  ],
+  "Moved to Trash:": [
+    "已移到废纸篓：",
+    "已移到垃圾桶：",
+    "ゴミ箱に移動しました："
+  ],
+  "Moving items…": [
+    "正在移动项目…",
+    "正在移動項目…",
+    "項目を移動中…"
   ],
   "Mute or unmute default audio output": [
     "静音或取消静音默认音频输出",
@@ -7049,6 +7924,21 @@
     "我的行程",
     "マイスケジュール"
   ],
+  "My Schedule Menu Bar": [
+    "我的日程菜单栏",
+    "我的行程選單列",
+    "マイスケジュールメニューバー"
+  ],
+  "My Schedule Menu Bar enabled": [
+    "已启用我的日程菜单栏",
+    "已啟用我的行程選單列",
+    "マイスケジュールメニューバーを有効にしました"
+  ],
+  "My Schedule Menu Bar hidden": [
+    "已隐藏我的日程菜单栏",
+    "已隱藏我的行程選單列",
+    "マイスケジュールメニューバーを非表示にしました"
+  ],
   "My extension runtime": [
     "我的扩展运行时",
     "我的擴展運行時",
@@ -7058,6 +7948,11 @@
     "名称",
     "名稱",
     "名前"
+  ],
+  "Name (Optional)": [
+    "名称（可选）",
+    "名稱（選填）",
+    "名前（任意）"
   ],
   "Name is required": [
     "名称不能为空",
@@ -7138,6 +8033,11 @@
     "新建笔记",
     "新增筆記",
     "新規ノート"
+  ],
+  "New Profile": [
+    "新建配置",
+    "新增設定檔",
+    "新規プロファイル"
   ],
   "New Saved AI Command": [
     "新建已保存的 AI 命令",
@@ -7294,6 +8194,11 @@
     "尚未載入使用中裝置工作階段",
     "アクティブなデバイスセッションが読み込まれていません"
   ],
+  "No application items found": [
+    "未找到相关应用项目",
+    "未找到相關應用項目",
+    "アプリケーション関連項目が見つかりません"
+  ],
   "No archived conversations": [
     "暂无已归档对话",
     "尚無已封存對話",
@@ -7414,6 +8319,11 @@
     "已卸載 · 可在此清除快捷鍵",
     "削除済み · ここでショートカットを解除できます"
   ],
+  "No macOS Shortcuts found": [
+    "未找到 macOS 快捷指令",
+    "找不到 macOS 捷徑",
+    "macOS ショートカットが見つかりません"
+  ],
   "No macOS audio devices detected": [
     "未检测到 macOS 音频设备",
     "未偵測到 macOS 音訊裝置",
@@ -7423,6 +8333,11 @@
     "没有可用的 macOS 共享服务",
     "沒有可用的 macOS 分享服務",
     "利用可能な macOS 共有サービスがありません"
+  ],
+  "No matching Apple Notes found": [
+    "未找到匹配的 Apple 备忘录",
+    "找不到符合的 Apple 備忘錄",
+    "一致する Apple メモが見つかりません"
   ],
   "No matching actions": [
     "没有匹配的操作",
@@ -7434,6 +8349,11 @@
     "沒有匹配的操作 · Esc 關閉操作",
     "一致するアクションがありません · Esc で閉じる"
   ],
+  "No matching browser bookmarks found": [
+    "未找到匹配的浏览器书签",
+    "找不到符合的瀏覽器書籤",
+    "一致するブラウザブックマークが見つかりません"
+  ],
   "No matching clipboard items": [
     "没有匹配的剪贴板项目",
     "沒有符合的剪貼簿項目",
@@ -7443,6 +8363,11 @@
     "没有匹配的命令",
     "沒有匹配的命令",
     "一致するコマンドがありません"
+  ],
+  "No matching community extensions": [
+    "未找到匹配的社区扩展",
+    "找不到符合的社群擴充功能",
+    "一致するコミュニティ拡張機能が見つかりません"
   ],
   "No matching contacts": [
     "没有匹配的联系人",
@@ -7494,6 +8419,11 @@
     "找不到符合的線上計算機結果",
     "オンライン電卓の結果が見つかりません"
   ],
+  "No open browser tabs detected": [
+    "未检测到已打开的浏览器标签页",
+    "未偵測到已開啟的瀏覽器分頁",
+    "開いているブラウザタブが検出されません"
+  ],
   "No open windows found": [
     "未找到已打开的窗口",
     "找不到已開啟的視窗",
@@ -7539,6 +8469,11 @@
     "尚無最近聽寫紀錄",
     "最近のディクテーション履歴はありません"
   ],
+  "No reminders found": [
+    "未找到提醒事项",
+    "找不到提醒事項",
+    "リマインダーが見つかりません"
+  ],
   "No results": [
     "没有结果",
     "沒有結果",
@@ -7553,6 +8488,11 @@
     "暂无已保存的 AI 命令",
     "尚無已儲存的 AI 指令",
     "保存済み AI コマンドはありません"
+  ],
+  "No saved colors yet. Pick a color from screen or add a CSS literal.": [
+    "尚未保存任何颜色。请从屏幕取色或添加 CSS 颜色值。",
+    "尚未儲存任何顏色。請從螢幕取色或新增 CSS 顏色值。",
+    "保存されたカラーがありません。画面からピックするか CSS リテラルを追加してください。"
   ],
   "No scheduled backup run yet": [
     "尚未运行定时备份",
@@ -7573,6 +8513,11 @@
     "没有分享项目。向此团队分享快捷链接或片段。",
     "沒有分享項目。向此團隊分享快捷鏈接或片段。",
     "共有項目がありません。チームにクイックリンクやスニペットを共有してください。"
+  ],
+  "No speech detected during dictation": [
+    "听写期间未检测到语音",
+    "聽寫期間未偵測到語音",
+    "音声入力中に音声が検出されませんでした"
   ],
   "No subscription": [
     "无订阅",
@@ -7614,6 +8559,11 @@
     "未在圖片中辨識到文字或 QR Code",
     "画像からテキストや QR コードを検出できませんでした"
   ],
+  "No text preview": [
+    "无文本预览",
+    "無文字預覽",
+    "テキストプレビューなし"
+  ],
   "No tools advertised by this MCP server": [
     "此 MCP 服务器未声明任何工具",
     "此 MCP 伺服器未宣告任何工具",
@@ -7624,6 +8574,11 @@
     "尚無已儲存的翻譯紀錄",
     "保存された翻訳はまだありません"
   ],
+  "No uninstallable applications found in Applications folders": [
+    "“应用程序”文件夹中未找到可卸载的应用",
+    "「應用程式」檔案夾中未找到可解除安裝的應用",
+    "アプリケーションフォルダにアンインストール可能なアプリが見つかりません"
+  ],
   "No unreferenced volumes match": [
     "没有匹配的未引用数据卷",
     "沒有匹配的未引用資料卷",
@@ -7633,6 +8588,11 @@
     "未来 14 天内暂无即将到来的日程",
     "未來 14 天內沒有即將到來的行程",
     "今後 14 日間の予定はありません"
+  ],
+  "No upcoming meeting link": [
+    "没有即将开始的会议链接",
+    "沒有即將開始的會議連結",
+    "次の会議リンクはありません"
   ],
   "No video capture cameras detected": [
     "未检测到视频采集摄像头",
@@ -7859,6 +8819,11 @@
     "離線目錄 · 最多 500 筆結果 · Return 複製 · ⌘ Return 貼上",
     "オフラインカタログ · 最大 500 件 · Return でコピー · ⌘ Return でペースト"
   ],
+  "Offline or GitHub unavailable": [
+    "离线或 GitHub 不可用",
+    "離線或 GitHub 無法連線",
+    "オフラインまたは GitHub が利用できません"
+  ],
   "On": [
     "开启",
     "開啟",
@@ -7939,6 +8904,11 @@
     "在線安裝 / 更新",
     "オンラインでインストール・更新"
   ],
+  "Only HTTPS github.com repository or /tree/<ref>/<subdir> URLs are accepted. XCast previews package.json before installing and never runs npm lifecycle scripts (--ignore-scripts). Community extensions are untrusted third-party code.": [
+    "仅接受 HTTPS github.com 仓库或 /tree/<ref>/<subdir> 链接。XCast 会在安装前预览 package.json，且绝不运行 npm 生命周期脚本（--ignore-scripts）。社区扩展属于不受信任的第三方代码。",
+    "僅接受 HTTPS github.com 儲存庫或 /tree/<ref>/<subdir> 網址。XCast 會在安裝前預覽 package.json，且絕不執行 npm 生命週期腳本（--ignore-scripts）。社群擴充功能屬於不受信任的第三方程式碼。",
+    "HTTPS の github.com リポジトリまたは /tree/<ref>/<subdir> URL のみ受け付けます。XCast はインストール前に package.json をプレビューし、npm ライフサイクルスクリプトは実行しません（--ignore-scripts）。コミュニティ拡張機能は信頼されていないサードパーティコードです。"
+  ],
   "Only command prompts, agent instructions without credentials, and dictation style definitions are shared. API keys and MCP OAuth tokens are never uploaded.": [
     "仅共享指令提示词、无凭证的智能体设定以及听写风格定义。API 密钥与 MCP OAuth 令牌绝不上传。",
     "僅共用指令提示詞、無憑證的智慧體設定以及聽寫風格定義。API 金鑰與 MCP OAuth 權杖絕不上傳。",
@@ -7984,6 +8954,11 @@
     "開啟 AI 設定",
     "AI 設定を開く"
   ],
+  "Open Bookmark": [
+    "打开书签",
+    "開啟書籤",
+    "ブックマークを開く"
+  ],
   "Open Camera": [
     "打开摄像头",
     "開啟攝影機",
@@ -8024,6 +8999,11 @@
     "使用此代理開啟浮動 AI 聊天",
     "このエージェントでフローティング AI チャットを開く"
   ],
+  "Open My Schedule": [
+    "打开我的日程",
+    "開啟我的行程",
+    "マイスケジュールを開く"
+  ],
   "Open Notes Window": [
     "打开笔记窗口",
     "開啟筆記視窗",
@@ -8048,6 +9028,11 @@
     "打开设置",
     "打開設定",
     "設定を開く"
+  ],
+  "Open Shortcuts App": [
+    "打开快捷指令应用",
+    "開啟捷徑 App",
+    "ショートカットアプリを開く"
   ],
   "Open Skills Folder": [
     "打开 Skills 文件夹",
@@ -8078,6 +9063,11 @@
     "打开悬浮 AI 聊天窗口",
     "開啟懸浮 AI 聊天視窗",
     "フローティングAIチャットウィンドウを開く"
+  ],
+  "Open in Apple Notes": [
+    "在 Apple 备忘录中打开",
+    "在 Apple 備忘錄中開啟",
+    "Apple メモで開く"
   ],
   "Open in Browser": [
     "在浏览器中打开",
@@ -8134,10 +9124,25 @@
     "開啟此項目的 macOS 訊息分享表單",
     "この項目の macOS メッセージ共有シートを開く"
   ],
+  "Open on GitHub": [
+    "在 GitHub 上打开",
+    "在 GitHub 上開啟",
+    "GitHub で開く"
+  ],
   "Open paths/URLs or confirm bounded shell commands": [
     "打开路径/URL 或确认执行受限 Shell 命令",
     "開啟路徑/URL 或確認執行受限 Shell 指令",
     "パス/URL を開くか、境界付きシェルコマンドを確認実行します"
+  ],
+  "OpenAI": [
+    "OpenAI",
+    "OpenAI",
+    "OpenAI"
+  ],
+  "Opened Apple Note": [
+    "已打开 Apple 备忘录",
+    "已開啟 Apple 備忘錄",
+    "Apple メモを開きました"
   ],
   "Opened Bluetooth Settings (install blueutil for 1-click toggle)": [
     "已打开蓝牙设置（安装 blueutil 可一键切换）",
@@ -8164,6 +9169,11 @@
     "已開啟 Photo Booth",
     "Photo Booth を開きました"
   ],
+  "Opened Shortcuts app": [
+    "已打开快捷指令应用",
+    "已開啟捷徑 App",
+    "ショートカットアプリを開きました"
+  ],
   "Opened Skills folder": [
     "已打开 Skills 文件夹",
     "已開啟 Skills 資料夾",
@@ -8174,6 +9184,11 @@
     "已打開 URL",
     "URL を開きました"
   ],
+  "Opened bookmark": [
+    "已打开书签",
+    "已開啟書籤",
+    "ブックマークを開きました"
+  ],
   "Opened macOS share sheet": [
     "已打开 macOS 共享面板",
     "已開啟 macOS 分享表單",
@@ -8183,6 +9198,21 @@
     "已打开路径",
     "已打開路徑",
     "パスを開きました"
+  ],
+  "Opened shortcut in Shortcuts app": [
+    "已在快捷指令应用中打开",
+    "已在捷徑 App 中開啟",
+    "ショートカットアプリで開きました"
+  ],
+  "Opening Apple Note…": [
+    "正在打开 Apple 备忘录…",
+    "正在開啟 Apple 備忘錄…",
+    "Apple メモを開いています…"
+  ],
+  "Opening System Settings…": [
+    "正在打开系统设置…",
+    "正在開啟系統設定…",
+    "システム設定を開いています…"
   ],
   "Opening billing…": [
     "正在打开账单…",
@@ -8254,6 +9284,16 @@
     "可選描述",
     "任意の説明"
   ],
+  "Optional reminder notes": [
+    "可选提醒备注",
+    "選填提醒備註",
+    "任意のメモ"
+  ],
+  "Optional text passed to /usr/bin/shortcuts run -i": [
+    "传递给 /usr/bin/shortcuts run -i 的可选文本",
+    "傳遞給 /usr/bin/shortcuts run -i 的選填文字",
+    "/usr/bin/shortcuts run -i に渡す任意のテキスト"
+  ],
   "Optional; leave empty to use local-only mode without an account": [
     "可选；留空即可免账号仅在本地运行",
     "選填；留空即可免帳號僅在本機執行",
@@ -8284,10 +9324,20 @@
     "整理",
     "整理"
   ],
+  "Organize Colors": [
+    "管理颜色",
+    "管理顏色",
+    "カラーを整理"
+  ],
   "Other": [
     "其他",
     "其他",
     "その他"
+  ],
+  "Outer Gap": [
+    "外边距",
+    "外間距",
+    "外側ギャップ"
   ],
   "Outer Gap (px)": [
     "外边距（px）",
@@ -8349,6 +9399,11 @@
     "已解析快速新增行程詳情",
     "クイック追加の予定詳細を解析しました"
   ],
+  "Partial uninstall": [
+    "部分卸载失败",
+    "部分解除安裝失敗",
+    "一部アンインストール失敗"
+  ],
   "Password": [
     "密码",
     "密碼",
@@ -8408,6 +9463,11 @@
     "粘贴到之前的应用",
     "貼上至先前的應用程式",
     "直前のアプリケーションにペースト"
+  ],
+  "Paste next": [
+    "粘贴下一项",
+    "貼上下一項",
+    "次をペースト"
   ],
   "Paste next ({count})": [
     "粘贴下一项 ({count})",
@@ -8514,6 +9574,11 @@
     "暫停此片段的擴展",
     "このスニペットの展開を一時停止"
   ],
+  "Pause ⌘E": [
+    "暂停 ⌘E",
+    "暫停 ⌘E",
+    "一時停止 ⌘E"
+  ],
   "Paused": [
     "已暂停",
     "已暫停",
@@ -8523,6 +9588,11 @@
     "已暂停 · 剩余 {rem}",
     "已暫停 · 剩餘 {rem}",
     "一時停止中 · 残り {rem}"
+  ],
+  "Pay electricity bill": [
+    "缴纳电费",
+    "繳交電費",
+    "電気代を支払う"
   ],
   "Payment required": [
     "需要付款",
@@ -8549,6 +9619,11 @@
     "永久刪除需要確認。Esc 取消。",
     "完全な削除には確認が必要です。Esc でキャンセルします。"
   ],
+  "Permanently Delete": [
+    "永久删除",
+    "永久刪除",
+    "完全に削除"
+  ],
   "Permanently Delete Retained Data": [
     "永久删除保留数据",
     "永久刪除保留資料",
@@ -8564,6 +9639,11 @@
     "永久刪除資料卷…",
     "ボリュームを完全に削除…"
   ],
+  "Permanently delete": [
+    "永久删除",
+    "永久刪除",
+    "完全に削除："
+  ],
   "Permanently delete all data in this volume? It may contain a historical version or failed migration needed for manual recovery. This cannot be undone. Data used by any container cannot be deleted.": [
     "永久删除此卷中的全部数据？它可能包含手动恢复需要的历史版本或失败的迁移。此操作无法撤销；容器仍在使用的数据不能删除。",
     "永久刪除此卷中的全部資料？它可能包含手動恢復需要的歷史版本或失敗的遷移。此操作無法撤銷；容器仍在使用的資料不能刪除。",
@@ -8578,6 +9658,11 @@
     "永久删除废纸篓中的项目",
     "永久刪除垃圾桶中的項目",
     "ゴミ箱内の項目を完全に削除"
+  ],
+  "Permanently deleted:": [
+    "已永久删除：",
+    "已永久刪除：",
+    "完全に削除しました："
   ],
   "Permanently erase all items in the Trash? This cannot be undone.": [
     "确定要永久抹掉废纸篓中的所有项目吗？此操作无法撤销。",
@@ -8624,6 +9709,31 @@
     "電話",
     "電話番号"
   ],
+  "Pick Color": [
+    "屏幕取色",
+    "螢幕取色",
+    "カラーをピック"
+  ],
+  "Pick Color from Screen": [
+    "从屏幕取色",
+    "從螢幕取色",
+    "画面からカラーをピック"
+  ],
+  "Pick a color from screen (Esc to cancel)…": [
+    "请从屏幕选择颜色（按 Esc 取消）…",
+    "請從螢幕選取顏色（按 Esc 取消）…",
+    "画面からカラーを選択してください（Esc でキャンセル）…"
+  ],
+  "Pick a starter template to prefill the provider form below": [
+    "选择入门模板以预填下方提供商表单",
+    "選擇範本以預填下方提供者表單",
+    "テンプレートを選択して下のフォームに入力"
+  ],
+  "Picked and copied color": [
+    "已取色并复制",
+    "已取色並複製",
+    "カラーをピックしてコピーしました"
+  ],
   "Pin": [
     "固定",
     "釘選",
@@ -8638,6 +9748,11 @@
     "固定计算",
     "釘選計算",
     "計算をピン留め"
+  ],
+  "Pin Color": [
+    "置顶颜色",
+    "釘選顏色",
+    "カラーをピン留め"
   ],
   "Pin Conversation": [
     "置顶对话",
@@ -8663,6 +9778,16 @@
     "已固定计算",
     "已釘選計算",
     "計算をピン留めしました"
+  ],
+  "Pinned clipboard items remain exempt from automatic expiration": [
+    "置顶的剪贴板项目不受自动过期清理影响",
+    "釘選的剪貼簿項目不受自動過期清理影響",
+    "ピン留めされた項目は自動期限切れの対象外です"
+  ],
+  "Pinned color": [
+    "已置顶颜色",
+    "已釘選顏色",
+    "カラーをピン留めしました"
   ],
   "Pinned on Top": [
     "已置顶",
@@ -8723,6 +9848,11 @@
     "返回根搜索",
     "返回根搜尋",
     "ルート検索へ戻る"
+  ],
+  "Portable JSON bundle for snippets, quicklinks, notes, and aliases": [
+    "用于片段、快捷链接、笔记与别名的便携 JSON 包",
+    "用於片段、快速連結、筆記與別名的可攜式 JSON 封包",
+    "スニペット・クイックリンク・メモ・エイリアス用のポータブル JSON バンドル"
   ],
   "Position active window across the first two thirds": [
     "将当前窗口置于横向左侧三分之二区域",
@@ -8844,6 +9974,11 @@
     "正在為 AI 準備檔案…",
     "AI 用にファイルを準備中…"
   ],
+  "Preset filled — click Save & Activate to apply": [
+    "已填入预设 — 点击「保存并激活」以应用",
+    "已填入預設 — 點擊「儲存並啟用」以套用",
+    "プリセットを入力しました —「保存して有効化」で適用します"
+  ],
   "Press Enter or Ctrl+K to refresh device sessions": [
     "按 Enter 或 Ctrl+K 刷新设备会话",
     "按 Enter 或 Ctrl+K 重新整理裝置工作階段",
@@ -8929,6 +10064,11 @@
     "請按下快捷鍵…（Esc 取消）",
     "ショートカットを入力…（Esc でキャンセル）"
   ],
+  "Pretty-Print JSON": [
+    "格式化 JSON",
+    "格式化 JSON",
+    "JSON を整形"
+  ],
   "Prevent display and system sleep during this session": [
     "专注期间防止屏幕与系统休眠",
     "專注期間防止螢幕與系統休眠",
@@ -8944,10 +10084,20 @@
     "預覽",
     "プレビュー"
   ],
+  "Preview & Install…": [
+    "预览并安装…",
+    "預覽並安裝…",
+    "プレビューしてインストール…"
+  ],
   "Preview Command": [
     "预览命令",
     "預覽指令",
     "コマンドをプレビュー"
+  ],
+  "Preview Extension": [
+    "预览扩展",
+    "預覽擴充功能",
+    "拡張機能をプレビュー"
   ],
   "Preview Prompt": [
     "预览提示词",
@@ -8988,6 +10138,11 @@
     "在上下文预算内优先保留此记忆",
     "在上下文預算內優先保留此記憶",
     "コンテキスト予算内でこのメモリを優先保持する"
+  ],
+  "Priority": [
+    "优先级",
+    "優先順序",
+    "優先順位"
   ],
   "Privacy": [
     "隐私",
@@ -9194,6 +10349,11 @@
     "快速檢視",
     "クイックルック"
   ],
+  "Quick Presets": [
+    "快速预设",
+    "快速預設",
+    "クイックプリセット"
+  ],
   "Quicklink": [
     "快捷链接",
     "快捷鏈接",
@@ -9264,6 +10424,11 @@
     "結束 XCast",
     "XCast を終了"
   ],
+  "Quit it manually and retry uninstall.": [
+    "请手动退出后再重试卸载。",
+    "請手動結束後再重試解除安裝。",
+    "手動で終了してからアンインストールを再試行してください。"
+  ],
   "Quit requested for open applications": [
     "已请求退出打开的应用程序",
     "已請求結束已開啟的應用程式",
@@ -9273,6 +10438,26 @@
     "关闭窗口时退出",
     "關閉視窗時結束",
     "ウィンドウを閉じたときに終了"
+  ],
+  "Quitting": [
+    "正在退出",
+    "正在結束",
+    "終了中"
+  ],
+  "Ran shortcut": [
+    "已运行快捷指令",
+    "已執行捷徑",
+    "ショートカットを実行しました"
+  ],
+  "Ran shortcut and copied output": [
+    "已运行快捷指令并复制输出",
+    "已執行捷徑並複製輸出",
+    "ショートカットを実行し出力をコピーしました"
+  ],
+  "Re-scan CLIs": [
+    "重新扫描 CLI",
+    "重新掃描 CLI",
+    "CLI を再スキャン"
   ],
   "Read file search directories": [
     "读取文件搜索目录",
@@ -9304,10 +10489,20 @@
     "正在讀取應用程式套件中繼資料…",
     "バンドルメタデータを読み込み中…"
   ],
+  "Reading open browser tabs…": [
+    "正在读取已打开的浏览器标签页…",
+    "正在讀取已開啟的瀏覽器分頁…",
+    "開いているブラウザタブを読み込み中…"
+  ],
   "Ready": [
     "就绪",
     "就緒",
     "準備完了"
+  ],
+  "Ready to configure a new AI profile": [
+    "已准备好配置新的 AI 提供商",
+    "已準備好設定新的 AI 設定檔",
+    "新しい AI プロファイルの設定準備ができました"
   ],
   "Reason": [
     "推理",
@@ -9343,6 +10538,11 @@
     "最近结果 · 复制和管理计算记录",
     "最近結果 · 複製和管理計算記錄",
     "最近の結果 · 計算のコピーと管理"
+  ],
+  "Reclaimable Space": [
+    "可释放空间",
+    "可釋放空間",
+    "解放可能な容量"
   ],
   "Record Hotkey": [
     "录制快捷键",
@@ -9419,6 +10619,11 @@
     "重新整理 AI 用量",
     "AI利用状況を更新"
   ],
+  "Refresh Apple Notes": [
+    "刷新 Apple 备忘录",
+    "重新整理 Apple 備忘錄",
+    "Apple メモを更新"
+  ],
   "Refresh Applications": [
     "刷新应用",
     "重新整理應用程式",
@@ -9439,6 +10644,11 @@
     "重新整理稽核日誌",
     "監査ログを更新"
   ],
+  "Refresh Bookmarks": [
+    "刷新书签",
+    "重新整理書籤",
+    "ブックマークを更新"
+  ],
   "Refresh CLI Status": [
     "刷新 CLI 状态",
     "重新整理 CLI 狀態",
@@ -9453,6 +10663,16 @@
     "刷新摄像头",
     "重新整理攝影機",
     "カメラを更新"
+  ],
+  "Refresh Colors": [
+    "刷新颜色",
+    "重新整理顏色",
+    "カラーを更新"
+  ],
+  "Refresh Community Catalog": [
+    "刷新社区目录",
+    "重新整理社群目錄",
+    "コミュニティカタログを更新"
   ],
   "Refresh Connection": [
     "刷新连接",
@@ -9499,10 +10719,20 @@
     "重新整理行程",
     "プロセスを更新"
   ],
+  "Refresh Reminders": [
+    "刷新提醒事项",
+    "重新整理提醒事項",
+    "リマインダーを更新"
+  ],
   "Refresh SCIM Tokens": [
     "刷新 SCIM 令牌",
     "重新整理 SCIM 權杖",
     "SCIM トークンを更新"
+  ],
+  "Refresh Schedule": [
+    "刷新日程",
+    "重新整理行程",
+    "スケジュールを更新"
   ],
   "Refresh Screenshots": [
     "刷新截图",
@@ -9514,10 +10744,20 @@
     "刷新會話",
     "セッションを更新"
   ],
+  "Refresh Shortcuts": [
+    "刷新快捷指令",
+    "重新整理捷徑",
+    "ショートカットを更新"
+  ],
   "Refresh Store": [
     "刷新商店",
     "刷新商店",
     "ストアを更新"
+  ],
+  "Refresh Tabs": [
+    "刷新标签页",
+    "重新整理分頁",
+    "タブを更新"
   ],
   "Refresh Team Data": [
     "刷新团队数据",
@@ -9543,6 +10783,11 @@
     "刷新团队资产",
     "重新整理團隊資產",
     "チームアセットを更新"
+  ],
+  "Refreshing applications…": [
+    "正在刷新应用列表…",
+    "正在重新整理應用列表…",
+    "アプリケーション一覧を更新中…"
   ],
   "Refreshing enterprise policy…": [
     "正在刷新企业策略…",
@@ -9599,6 +10844,16 @@
     "僅在明確儲存後透過 macOS /usr/bin/hidutil 重對應 Caps Lock。還原預設會立即恢復原本行為。",
     "明示的に保存したときのみ macOS /usr/bin/hidutil で Caps Lock を変更します。デフォルトに戻すと即座に元に戻ります。"
   ],
+  "Reminder": [
+    "提醒事项",
+    "提醒事項",
+    "リマインダー"
+  ],
+  "Reminders": [
+    "提醒事项",
+    "提醒事項",
+    "リマインダー"
+  ],
   "Remove": [
     "移除",
     "移除",
@@ -9649,6 +10904,11 @@
     "從收藏中移除",
     "お気に入りから削除"
   ],
+  "Remove from Multi-File Buffer": [
+    "从多文件缓冲区移除",
+    "從多檔案緩衝區移除",
+    "マルチファイルバッファから削除"
+  ],
   "Remove from Paste Queue": [
     "从粘贴队列移除",
     "從貼上佇列移除",
@@ -9668,6 +10928,11 @@
     "已移除 MCP OAuth 令牌",
     "已移除 MCP OAuth 權杖",
     "MCP OAuth トークンを削除しました"
+  ],
+  "Removed from multi-file buffer": [
+    "已从多文件缓冲区移除",
+    "已從多檔案緩衝區移除",
+    "マルチファイルバッファから削除しました"
   ],
   "Removed from paste queue": [
     "已从粘贴队列移除",
@@ -9704,6 +10969,16 @@
     "正在移除網域…",
     "ドメインを削除中…"
   ],
+  "Rename Color": [
+    "重命名颜色",
+    "重新命名顏色",
+    "カラー名を変更"
+  ],
+  "Rename Color…": [
+    "重命名颜色…",
+    "重新命名顏色…",
+    "カラー名を変更…"
+  ],
   "Rename This Device": [
     "重命名此设备",
     "重命名此設備",
@@ -9714,10 +10989,20 @@
     "重命名此設備…",
     "このデバイスの名前を変更…"
   ],
+  "Renamed color": [
+    "已重命名颜色",
+    "已重新命名顏色",
+    "カラー名を変更しました"
+  ],
   "Renamed this device": [
     "已重命名此设备",
     "已重新命名此裝置",
     "デバイス名を変更しました"
+  ],
+  "Repository": [
+    "仓库",
+    "儲存庫",
+    "リポジトリ"
   ],
   "Request completed": [
     "请求已完成",
@@ -9804,6 +11089,11 @@
     "重置密碼",
     "パスワードをリセット"
   ],
+  "Reset search directories to Home": [
+    "已将搜索目录重置为主目录",
+    "已將搜尋目錄重設為家目錄",
+    "検索ディレクトリをホームにリセットしました"
+  ],
   "Reset to Default Appearance": [
     "恢复默认外观",
     "重設為預設外觀",
@@ -9813,6 +11103,11 @@
     "恢复默认类别",
     "恢復預設類別",
     "デフォルトカテゴリに戻す"
+  ],
+  "Reset to Home": [
+    "重置为主目录",
+    "重設為家目錄",
+    "ホームにリセット"
   ],
   "Reset to Home Directory": [
     "重置为主目录",
@@ -10019,6 +11314,11 @@
     "支援佔位符的可重複使用預設與自訂 AI 指令庫",
     "プレースホルダー対応の再利用可能なプリセット／カスタム AI コマンド"
   ],
+  "Reveal Config File": [
+    "在访达中显示配置文件",
+    "在 Finder 中顯示設定檔",
+    "設定ファイルを表示"
+  ],
   "Reveal Data Folder in Finder": [
     "在访达中显示数据文件夹",
     "在 Finder 中顯示資料夾",
@@ -10053,6 +11353,11 @@
     "恢复默认系统浅色/深色配色方案",
     "還原預設系統淺色/深色配色方案",
     "既定のシステムライト/ダーク配色に戻す"
+  ],
+  "Review & Uninstall…": [
+    "查看并卸载…",
+    "檢視並解除安裝…",
+    "確認してアンインストール…"
   ],
   "Review Backup…": [
     "预览备份…",
@@ -10259,6 +11564,21 @@
     "執行 Shell 指令？",
     "シェルコマンドを実行しますか？"
   ],
+  "Run Shortcut": [
+    "运行快捷指令",
+    "執行捷徑",
+    "ショートカットを実行"
+  ],
+  "Run Shortcut with Input": [
+    "带输入运行快捷指令",
+    "帶輸入執行捷徑",
+    "入力付きでショートカットを実行"
+  ],
+  "Run Shortcut with Input…": [
+    "带输入运行快捷指令…",
+    "帶輸入執行捷徑…",
+    "入力付きでショートカットを実行…"
+  ],
   "Run an immediate E2EE cloud sync pass using CLI login / SSO session": [
     "使用 CLI 登录 / SSO 会话立即执行一次端到端加密云同步",
     "使用 CLI 登入 / SSO 工作階段立即執行一次端對端加密雲端同步",
@@ -10323,6 +11643,11 @@
     "正在运行脚本",
     "正在執行指令碼",
     "スクリプトを実行中"
+  ],
+  "Running shortcut": [
+    "正在运行快捷指令",
+    "正在執行捷徑",
+    "ショートカットを実行中"
   ],
   "Running system command…": [
     "正在执行系统命令…",
@@ -10484,10 +11809,20 @@
     "已為目前對話啟用安全網頁擷取（需同時開啟工具權限）",
     "このセッションで安全な Web 取得を有効化（ツールのオンが必要）"
   ],
+  "Sample any pixel on screen and save to Color History": [
+    "吸取屏幕任意像素颜色并保存到颜色历史",
+    "吸取螢幕任意像素顏色並儲存至顏色歷史",
+    "画面上の任意のピクセルを取得しカラー履歴に保存"
+  ],
   "Save": [
     "保存",
     "保存",
     "保存"
+  ],
+  "Save & Activate": [
+    "保存并激活",
+    "儲存並啟用",
+    "保存して有効化"
   ],
   "Save & Resend": [
     "保存并重发",
@@ -10553,6 +11888,11 @@
     "保存云服务连接",
     "保存雲服務連線",
     "クラウド接続を保存"
+  ],
+  "Save Color": [
+    "保存颜色",
+    "儲存顏色",
+    "カラーを保存"
   ],
   "Save Command Settings": [
     "保存命令设置",
@@ -10714,6 +12054,11 @@
     "儲存消費上限",
     "利用上限を保存"
   ],
+  "Saved": [
+    "已保存",
+    "已儲存",
+    "保存済み"
+  ],
   "Saved AI Commands": [
     "已保存的 AI 命令",
     "已儲存的 AI 指令",
@@ -10739,6 +12084,16 @@
     "已儲存 AI 個人化設定",
     "AI パーソナライズを保存しました"
   ],
+  "Saved API key will be cleared on Save": [
+    "保存时将清除已保存的 API 密钥",
+    "儲存時將清除已儲存的 API 金鑰",
+    "保存時に保存済み API キーを削除します"
+  ],
+  "Saved Application State": [
+    "已保存的应用状态",
+    "已儲存的應用狀態",
+    "保存済みアプリケーション状態"
+  ],
   "Saved MCP OAuth token": [
     "已保存 MCP OAuth 令牌",
     "已儲存 MCP OAuth 權杖",
@@ -10758,6 +12113,11 @@
     "已保存云端 URL",
     "已儲存雲端 URL",
     "クラウド URL を保存しました"
+  ],
+  "Saved color": [
+    "已保存颜色",
+    "已儲存顏色",
+    "カラーを保存しました"
   ],
   "Saved contact": [
     "已保存联系人",
@@ -10809,10 +12169,25 @@
     "正在儲存消費上限…",
     "利用上限を保存中…"
   ],
+  "Scanning application and related files…": [
+    "正在扫描应用及相关文件…",
+    "正在掃描應用及相關檔案…",
+    "アプリと関連ファイルをスキャン中…"
+  ],
   "Scanning applications": [
     "正在扫描应用",
     "正在掃描應用程式",
     "アプリをスキャン中"
+  ],
+  "Scanning browser bookmarks…": [
+    "正在扫描浏览器书签…",
+    "正在掃描瀏覽器書籤…",
+    "ブラウザブックマークをスキャン中…"
+  ],
+  "Scanning…": [
+    "正在扫描…",
+    "正在掃描…",
+    "スキャン中…"
   ],
   "Schedule": [
     "调度周期",
@@ -10858,6 +12233,16 @@
     "支持休眠唤醒合并执行的本地定时 AI 任务",
     "支援休眠喚醒合併執行的本機排程 AI 任務",
     "スリープ後の統合実行に対応したローカル定期 AI プロンプト"
+  ],
+  "Scope: Configured Folders": [
+    "范围：已配置文件夹",
+    "範圍：已設定資料夾",
+    "範囲：設定済みフォルダ"
+  ],
+  "Scope: Entire Mac": [
+    "范围：整个 Mac",
+    "範圍：整部 Mac",
+    "範囲：Mac 全体"
   ],
   "Scoped AI workspaces with project instructions and files": [
     "带项目指令与参考文件的隔离式 AI 工作区",
@@ -10934,6 +12319,21 @@
     "搜尋",
     "検索"
   ],
+  "Search Apple Notes": [
+    "搜索 Apple 备忘录",
+    "搜尋 Apple 備忘錄",
+    "Apple メモを検索"
+  ],
+  "Search Browser Bookmarks": [
+    "搜索浏览器书签",
+    "搜尋瀏覽器書籤",
+    "ブラウザブックマークを検索"
+  ],
+  "Search Browser Tabs": [
+    "搜索浏览器标签页",
+    "搜尋瀏覽器分頁",
+    "ブラウザタブを検索"
+  ],
   "Search Contacts": [
     "搜索联系人",
     "搜尋聯絡人",
@@ -10994,10 +12394,20 @@
     "搜尋選單項目",
     "メニュー項目を検索"
   ],
+  "Search Scope": [
+    "搜索范围",
+    "搜尋範圍",
+    "検索範囲"
+  ],
   "Search Screenshots": [
     "搜索截图",
     "搜尋截圖",
     "スクリーンショットを検索"
+  ],
+  "Search Shortcuts": [
+    "搜索快捷指令",
+    "搜尋捷徑",
+    "ショートカットを検索"
   ],
   "Search Spotlight · filenames or indexed contents": [
     "搜索 Spotlight · 文件名或索引内容",
@@ -11019,10 +12429,20 @@
     "搜尋操作",
     "アクションを検索"
   ],
+  "Search and switch to open browser tabs": [
+    "搜索并切换到已打开的浏览器标签页",
+    "搜尋並切換至已開啟的瀏覽器分頁",
+    "開いているブラウザタブを検索して切り替え"
+  ],
   "Search and trigger menu bar commands of the frontmost app": [
     "搜索并触发最前应用菜单栏命令",
     "搜尋並觸發最上層應用程式的選單列指令",
     "最前面のアプリのメニューバーコマンドを検索して実行"
+  ],
+  "Search applications to uninstall": [
+    "搜索要卸载的应用",
+    "搜尋要解除安裝的應用",
+    "アンインストールするアプリを検索"
   ],
   "Search apps and commands": [
     "搜索应用和命令",
@@ -11074,6 +12494,11 @@
     "搜尋對話內容…",
     "会話を検索…"
   ],
+  "Search directories updated": [
+    "搜索目录已更新",
+    "搜尋目錄已更新",
+    "検索ディレクトリを更新しました"
+  ],
   "Search directories · Spotlight indexing": [
     "搜索目录 · Spotlight 索引",
     "搜尋目錄 · Spotlight 索引",
@@ -11108,6 +12533,16 @@
     "搜索已安装的游戏",
     "搜尋已安裝的遊戲",
     "インストール済みゲームを検索"
+  ],
+  "Search local Apple Notes and open directly in Notes.app": [
+    "搜索本地 Apple 备忘录并直接在备忘录应用中打开",
+    "搜尋本機 Apple 備忘錄並直接在備忘錄中開啟",
+    "ローカルの Apple メモを検索しメモアプリで直接開く"
+  ],
+  "Search local bookmarks across Chrome, Arc, Brave, Edge, Vivaldi, Safari, and Firefox": [
+    "跨 Chrome、Arc、Brave、Edge、Vivaldi、Safari 和 Firefox 搜索本地书签",
+    "跨 Chrome、Arc、Brave、Edge、Vivaldi、Safari 與 Firefox 搜尋本機書籤",
+    "Chrome・Arc・Brave・Edge・Vivaldi・Safari・Firefox のローカルブックマークを横断検索"
   ],
   "Search local files": [
     "搜索本地文件",
@@ -11184,6 +12619,11 @@
     "隱私與金鑰邊界",
     "シークレット境界"
   ],
+  "Security Notice": [
+    "安全提示",
+    "安全通知",
+    "セキュリティ通知"
+  ],
   "Select": [
     "选择",
     "選擇",
@@ -11193,6 +12633,11 @@
     "全选",
     "全選",
     "すべてを選択"
+  ],
+  "Select All Items": [
+    "全选所有项目",
+    "全選所有項目",
+    "すべての項目を選択"
   ],
   "Select a Quicklink, Snippet or Note to edit": [
     "请选择要编辑的快捷链接、片段或笔记",
@@ -11264,10 +12709,20 @@
     "所選項目",
     "選択中の項目"
   ],
+  "Selected Items": [
+    "已选项目",
+    "已選項目",
+    "選択された項目"
+  ],
   "Selected default camera": [
     "已选择默认摄像头",
     "已選擇預設攝影機",
     "既定のカメラを選択しました"
+  ],
+  "Selected files (the app bundle and its associated data) will be moved to Trash by default so you can restore them, or choose Delete Permanently from the action menu to remove them immediately. Protected macOS apps and XCast itself are never modified.": [
+    "所选文件（应用捆绑包及其关联数据）默认将移到废纸篓以便恢复，也可从操作菜单选择“永久删除”以立即从磁盘移除。受保护的 macOS 系统应用与 XCast 本身不会被修改。",
+    "所選檔案（應用套件及其關聯資料）預設將移到垃圾桶以便還原，亦可從操作選單選擇「永久刪除」立即從磁碟移除。受保護的 macOS 系統應用與 XCast 本身不會被修改。",
+    "選択したファイル（アプリバンドルと関連データ）はデフォルトでゴミ箱に移動され復元可能ですが、アクションメニューから「完全に削除」を選ぶと即座にディスクから削除されます。保護された macOS アプリと XCast 本体は変更されません。"
   ],
   "Selected item is not a folder": [
     "所选项目不是文件夹",
@@ -11609,10 +13064,20 @@
     "顯示活躍對話",
     "アクティブな会話を表示"
   ],
+  "Show App in Finder": [
+    "在访达中显示应用",
+    "在訪達中顯示應用",
+    "Finder でアプリを表示"
+  ],
   "Show Archived Conversations": [
     "显示已归档对话",
     "顯示已封存對話",
     "アーカイブ済みの会話を表示"
+  ],
+  "Show Completed Reminders": [
+    "显示已完成提醒",
+    "顯示已完成提醒",
+    "完了済みリマインダーを表示"
   ],
   "Show Extension Folder": [
     "显示扩展文件夹",
@@ -11673,6 +13138,21 @@
     "在 macOS 菜单栏显示或隐藏本地 AI 用量与快捷操作",
     "在 macOS 選單列顯示或隱藏本機 AI 用量與快速動作",
     "macOS メニューバーにローカル AI 利用状況とクイック操作を表示または非表示にします"
+  ],
+  "Show this command in XCast launcher": [
+    "在 XCast 启动器中显示此命令",
+    "在 XCast 啟動器中顯示此指令",
+    "このコマンドを XCast ランチャーに表示する"
+  ],
+  "Show upcoming calendar meeting countdown and 1-click Join in the macOS menu bar": [
+    "在 macOS 菜单栏显示即将开始的日历会议倒计时与一键加入",
+    "在 macOS 選單列顯示即將開始的行事曆會議倒數與一鍵加入",
+    "macOS メニューバーに次のカレンダー会議までのカウントダウンとワンクリック参加を表示"
+  ],
+  "Show upcoming meeting countdown and 1-click Join in the macOS menu bar": [
+    "在 macOS 菜单栏显示即将开始的会议倒计时与一键加入",
+    "在 macOS 選單列顯示即將開始的會議倒數與一鍵加入",
+    "macOS メニューバーに次の会議のカウントダウンとワンクリック参加を表示"
   ],
   "Show web search fallbacks on unmatched Root Search queries": [
     "对未匹配的根搜索查询显示网页搜索回退",
@@ -11808,6 +13288,11 @@
     "大小",
     "大小",
     "サイズ"
+  ],
+  "Skill": [
+    "技能",
+    "技能",
+    "スキル"
   ],
   "Skip to next media track": [
     "跳转到下一首媒体曲目",
@@ -12044,6 +13529,11 @@
     "啟動螢幕保護程式",
     "スクリーンセーバを開始"
   ],
+  "Start Streaming Dictation": [
+    "开始实时听写",
+    "開始即時聽寫",
+    "ストリーミング音声入力を開始"
+  ],
   "Start a conversation below or pick a saved AI command.": [
     "在下方输入开始对话，或选择已保存的 AI 命令。",
     "於下方輸入開始對話，或選擇已儲存的 AI 指令。",
@@ -12119,6 +13609,11 @@
     "停止",
     "停止"
   ],
+  "Stop & Insert": [
+    "停止并插入",
+    "停止並插入",
+    "停止して挿入"
+  ],
   "Stop Focus Session": [
     "结束专注时段",
     "結束專注時段",
@@ -12144,6 +13639,11 @@
     "已停止",
     "停止"
   ],
+  "Stopping streaming dictation…": [
+    "正在停止实时听写…",
+    "正在停止即時聽寫…",
+    "ストリーミング音声入力を停止中…"
+  ],
   "Storage & Diagnostics": [
     "存储与诊断",
     "儲存與診斷",
@@ -12153,6 +13653,26 @@
     "在 0600 私有文件中最多保存 100 条本地记录",
     "在 0600 私有檔案中最多儲存 100 筆本機紀錄",
     "0600 のプライベートファイルに最大 100 件をローカル保存"
+  ],
+  "Streaming dictation active": [
+    "实时听写进行中",
+    "即時聽寫進行中",
+    "ストリーミング音声入力がアクティブです"
+  ],
+  "Streaming dictation active (on-device)": [
+    "实时听写进行中（设备端识别）",
+    "即時聽寫進行中（裝置端辨識）",
+    "ストリーミング音声入力がアクティブです（オンデバイス）"
+  ],
+  "Streaming dictation active — speak now, then press Enter or choose Stop & Insert.": [
+    "实时听写进行中 — 请开始说话，完成后按回车或选择“停止并插入”。",
+    "即時聽寫進行中 — 請開始說話，完成後按 Return 或選擇「停止並插入」。",
+    "ストリーミング音声入力中 — 話し終えたら Return キーを押すか「停止して挿入」を選択してください。"
+  ],
+  "Streaming dictation cancelled": [
+    "已取消实时听写",
+    "已取消即時聽寫",
+    "ストリーミング音声入力をキャンセルしました"
   ],
   "Submit": [
     "提交",
@@ -12229,10 +13749,20 @@
     "切換視窗",
     "ウィンドウを切り替え"
   ],
+  "Switch between configured folders or Spotlight across your entire Mac (⌘⇧S in File Search)": [
+    "在已配置文件夹与整个 Mac 的 Spotlight 搜索之间切换（文件搜索中按 ⌘⇧S）",
+    "在已設定資料夾與整部 Mac 的 Spotlight 搜尋之間切換（檔案搜尋中按 ⌘⇧S）",
+    "設定済みフォルダと Mac 全体の Spotlight 検索を切り替えます（ファイル検索で ⌘⇧S）"
+  ],
   "Switch macOS between Light and Dark Mode": [
     "在浅色和深色模式间切换 macOS 外观",
     "在淺色與深色模式之間切換 macOS 外觀",
     "macOS のライトモードとダークモードを切り替え"
+  ],
+  "Switch to Tab": [
+    "切换到标签页",
+    "切換至分頁",
+    "タブに切り替え"
   ],
   "Switch to Window": [
     "切换到此窗口",
@@ -12248,6 +13778,11 @@
     "已切换窗口",
     "已切換視窗",
     "ウィンドウを切り替えました"
+  ],
+  "Switching to browser tab…": [
+    "正在切换到浏览器标签页…",
+    "正在切換至瀏覽器分頁…",
+    "ブラウザタブに切り替え中…"
   ],
   "Symlink": [
     "符号链接",
@@ -12414,6 +13949,11 @@
     "跟隨系統",
     "システム"
   ],
+  "System Blue": [
+    "系统蓝",
+    "系統藍",
+    "システムブルー"
+  ],
   "System command failed: {error}": [
     "系统命令执行失败：{error}",
     "系統指令執行失敗：{error}",
@@ -12518,6 +14058,21 @@
     "被信号终止",
     "已由訊號終止",
     "シグナルによって終了しました"
+  ],
+  "Test & Fetch Models": [
+    "测试连接并获取模型",
+    "測試連線並取得模型",
+    "接続テストとモデル取得"
+  ],
+  "Testing connection & fetching models…": [
+    "正在测试连接并获取模型…",
+    "正在測試連線並取得模型…",
+    "接続テストとモデル取得中…"
+  ],
+  "Testing…": [
+    "正在测试…",
+    "正在測試…",
+    "テスト中…"
   ],
   "Text": [
     "文本",
@@ -12659,6 +14214,11 @@
     "標題",
     "タイトル"
   ],
+  "Title Case": [
+    "首字母大写",
+    "首字母大寫",
+    "タイトルケースに変換"
+  ],
   "Toggle AI Cleanup": [
     "切换 AI 润色",
     "切換 AI 潤飾",
@@ -12713,6 +14273,11 @@
     "切换规则状态",
     "切換規則狀態",
     "ルールを切り替え"
+  ],
+  "Toggle Search Scope": [
+    "切换搜索范围",
+    "切換搜尋範圍",
+    "検索範囲を切り替え"
   ],
   "Toggle Sync Category": [
     "切换同步类别",
@@ -12819,6 +14384,16 @@
     "移交團隊所有權",
     "所有権を譲渡"
   ],
+  "Transform Text": [
+    "转换文本",
+    "轉換文字",
+    "テキスト変換"
+  ],
+  "Transformed and copied text": [
+    "已转换并复制文本",
+    "已轉換並複製文字",
+    "テキストを変換してコピーしました"
+  ],
   "Translate": [
     "翻译",
     "翻譯",
@@ -12908,6 +14483,16 @@
     "正在触发菜单项",
     "正在觸發選單項目",
     "メニュー項目を実行中"
+  ],
+  "Trim": [
+    "去除首尾空白",
+    "去除首尾空白",
+    "前後の空白を削除"
+  ],
+  "Trust": [
+    "信任级别",
+    "信任層級",
+    "信頼レベル"
   ],
   "Try a different name or keyword.": [
     "请尝试其他名称或关键词。",
@@ -13029,6 +14614,46 @@
     "取消最愛",
     "お気に入り解除"
   ],
+  "Uninstall": [
+    "卸载",
+    "解除安裝",
+    "アンインストール"
+  ],
+  "Uninstall (Move to Trash)": [
+    "卸载（移到废纸篓）",
+    "解除安裝（移到垃圾桶）",
+    "アンインストール（ゴミ箱に移動）"
+  ],
+  "Uninstall Application": [
+    "卸载应用",
+    "解除安裝應用",
+    "アプリをアンインストール"
+  ],
+  "Uninstall Applications": [
+    "卸载应用",
+    "解除安裝應用",
+    "アプリをアンインストール"
+  ],
+  "Uninstall Extension…": [
+    "卸载扩展…",
+    "解除安裝擴展…",
+    "拡張機能をアンインストール…"
+  ],
+  "Uninstall Selected (Move to Trash)": [
+    "卸载所选项（移到废纸篓）",
+    "解除安裝所選項（移到垃圾桶）",
+    "選択項目をアンインストール（ゴミ箱に移動）"
+  ],
+  "Uninstall macOS apps and move related support files to Trash": [
+    "卸载 macOS 应用并将相关支持文件移到废纸篓",
+    "解除安裝 macOS 應用並將相關支援檔案移到垃圾桶",
+    "macOS アプリと関連サポートファイルをゴミ箱に移動してアンインストールします"
+  ],
+  "Uninstalling extension…": [
+    "正在卸载扩展…",
+    "正在解除安裝擴展…",
+    "拡張機能をアンインストール中…"
+  ],
   "Units": [
     "单位",
     "單位",
@@ -13069,6 +14694,11 @@
     "取消釘選計算",
     "計算のピン留めを解除"
   ],
+  "Unpin Color": [
+    "取消置顶颜色",
+    "取消釘選顏色",
+    "カラーのピン留めを解除"
+  ],
   "Unpin Conversation": [
     "取消置顶对话",
     "取消釘選對話",
@@ -13078,6 +14708,11 @@
     "已取消固定计算",
     "已取消釘選計算",
     "計算のピン留めを解除しました"
+  ],
+  "Unpinned color": [
+    "已取消置顶颜色",
+    "已取消釘選顏色",
+    "カラーのピン留めを解除しました"
   ],
   "Unqueue": [
     "出队",
@@ -13093,6 +14728,21 @@
     "不支持的共享资产类型",
     "不支援的共用資產類型",
     "未対応の共有アセット種別です"
+  ],
+  "Untrusted third-party GitHub extension — review before installing": [
+    "不受信任的第三方 GitHub 扩展 — 请在安装前仔细审查",
+    "不受信任的第三方 GitHub 擴充功能 — 請在安裝前仔細審查",
+    "信頼されていないサードパーティ GitHub 拡張機能 — インストール前に確認してください"
+  ],
+  "Unverified": [
+    "未验证",
+    "未驗證",
+    "未検証"
+  ],
+  "Unverified GitHub community code": [
+    "未经验证的 GitHub 社区代码",
+    "未經驗證的 GitHub 社群程式碼",
+    "未検証の GitHub コミュニティコード"
   ],
   "Update": [
     "更新",
@@ -13118,6 +14768,11 @@
     "正在更新成员…",
     "正在更新成員…",
     "メンバーを更新中…"
+  ],
+  "Updating reminder…": [
+    "正在更新提醒事项…",
+    "正在更新提醒事項…",
+    "リマインダーを更新中…"
   ],
   "Updating sessions…": [
     "正在更新会话…",
@@ -13148,6 +14803,11 @@
     "升级",
     "升級",
     "更新"
+  ],
+  "Uppercase": [
+    "转为大写",
+    "轉為大寫",
+    "大文字に変換"
   ],
   "Usage Counts & Frecency": [
     "使用次数与频率排名",
@@ -13198,6 +14858,11 @@
     "使用 {selection}、{clipboard}、{argument}…",
     "使用 {selection}、{clipboard}、{argument}…",
     "{selection}、{clipboard}、{argument} などが使用できます…"
+  ],
+  "Uses the local CLI executable's active session; no API key needed": [
+    "使用本地 CLI 可执行文件的当前登录会话，无需 API 密钥",
+    "使用本機 CLI 執行檔的目前登入工作階段，無需 API 金鑰",
+    "ローカル CLI の現在のログインセッションを使用するため API キーは不要です"
   ],
   "Value": [
     "值",
@@ -13269,6 +14934,11 @@
     "檢視已加密的本機 AI 聊天記錄",
     "暗号化されたローカルAIチャット履歴を表示"
   ],
+  "View, complete, and create macOS Reminders": [
+    "查看、完成并创建 macOS 提醒事项",
+    "檢視、完成並建立 macOS 提醒事項",
+    "macOS リマインダーの表示・完了・作成"
+  ],
   "View, rename, and revoke signed-in cloud device sessions": [
     "查看、重命名并吊销已登录的云端设备会话",
     "檢視、重新命名並撤銷已登入的雲端裝置工作階段",
@@ -13324,6 +14994,11 @@
     "網頁擷取：開",
     "Web 取得：オン"
   ],
+  "WebKit Data": [
+    "WebKit 数据",
+    "WebKit 資料",
+    "WebKit データ"
+  ],
   "Websites (comma-separated)": [
     "网站域名（逗号分隔）",
     "網站網域（逗號分隔）",
@@ -13368,6 +15043,11 @@
     "窗口布局",
     "視窗佈局",
     "ウィンドウレイアウト"
+  ],
+  "Window Management": [
+    "窗口管理",
+    "視窗管理",
+    "ウィンドウ管理"
   ],
   "Window Size": [
     "窗口大小",
@@ -13579,6 +15259,11 @@
     "XCast 設定",
     "XCast 設定"
   ],
+  "XCast Settings cannot be disabled": [
+    "无法禁用 XCast 设置",
+    "無法停用 XCast 設定",
+    "XCast 設定は無効化できません"
+  ],
   "XCast Settings, Command comma": [
     "XCast 设置，Command 逗号",
     "XCast 設定，Command 逗號",
@@ -13634,6 +15319,21 @@
     "例如：撰寫 Commit 訊息",
     "例: コミットメッセージを作成"
   ],
+  "e.g. Ollama (Local) or OpenAI": [
+    "例如 Ollama (Local) 或 OpenAI",
+    "例如 Ollama (Local) 或 OpenAI",
+    "例: Ollama (Local) または OpenAI"
+  ],
+  "failed (may require Finder admin permission)": [
+    "失败（可能需要访达管理员权限）",
+    "失敗（可能需要訪達管理員權限）",
+    "失敗（Finder の管理者権限が必要な場合があります）"
+  ],
+  "from disk? This bypasses Trash and cannot be undone.": [
+    "（直接从磁盘删除）？此操作会跳过废纸篓且无法撤销。",
+    "（直接從磁碟刪除）？此操作會略過垃圾桶且無法復原。",
+    "をディスクから削除しますか？ゴミ箱を経由せず、元に戻すことはできません。"
+  ],
   "images": [
     "张图片",
     "張圖片",
@@ -13643,6 +15343,16 @@
     "个索引目录",
     "個索引目錄",
     "件のインデックスディレクトリ"
+  ],
+  "is still running. Quit or Force Quit it first, then retry uninstall.": [
+    "仍在运行。请先退出或强制退出，然后重试卸载。",
+    "仍在執行。請先結束或強制結束，然後重試解除安裝。",
+    "は現在も実行中です。先に終了または強制終了してから再試行してください。"
+  ],
+  "item(s)": [
+    "项",
+    "項",
+    "件"
   ],
   "items": [
     "项",
@@ -13699,6 +15409,16 @@
     "個剩餘",
     "件残り"
   ],
+  "selected": [
+    "已选",
+    "已選",
+    "選択中"
+  ],
+  "selected item(s)": [
+    "个所选项目",
+    "個所選項目",
+    "件の項目を"
+  ],
   "text": [
     "文本",
     "文本",
@@ -13708,6 +15428,11 @@
     "标题",
     "標題",
     "タイトル"
+  ],
+  "to Trash? You can restore them from Trash later.": [
+    "移到废纸篓？之后仍可从废纸篓恢复。",
+    "移到垃圾桶？之後仍可從垃圾桶還原。",
+    "ゴミ箱に移動しますか？後でゴミ箱から復元できます。"
   ],
   "tools discovered": [
     "个工具已发现",
@@ -13888,6 +15613,11 @@
     "↑ / ↓ 选择 · 回车复制 · ⌘回车粘贴 · Esc 返回",
     "↑ / ↓ 選擇 · Return 複製 · ⌘ Return 貼上 · Esc 返回",
     "↑ / ↓ 選択 · Return コピー · ⌘ Return ペースト · Esc 戻る"
+  ],
+  "↑↓ Select · Tab/Enter Insert · Esc Dismiss": [
+    "↑↓ 选择 · Tab/Enter 插入 · Esc 关闭",
+    "↑↓ 選擇 · Tab/Enter 插入 · Esc 關閉",
+    "↑↓ 選択 · Tab/Enter 挿入 · Esc 閉じる"
   ],
   "↑↓ · Select   Enter · Copy   Esc · Back": [
     "↑↓ · 选择   Enter · 复制   Esc · 返回",
