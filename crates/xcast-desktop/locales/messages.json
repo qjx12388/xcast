@@ -449,6 +449,11 @@
     "AI 回覆超過 50000 位元組上限",
     "AI の応答が50000バイトを超えています"
   ],
+  "AI screenshot capture and OCR": [
+    "AI 截图捕获与 OCR 文字识别",
+    "AI 截圖擷取與 OCR 文字辨識",
+    "AI スクリーンショット取得と OCR"
+  ],
   "AI skill disabled": [
     "已停用 AI 技能",
     "已停用 AI 技能",
@@ -543,6 +548,16 @@
     "权限",
     "權限",
     "アクセス"
+  ],
+  "Accessibility": [
+    "辅助功能",
+    "輔助功能",
+    "アクセシビリティ"
+  ],
+  "Accessibility Permission Required": [
+    "需要辅助功能权限",
+    "需要輔助功能權限",
+    "アクセシビリティ権限が必要です"
   ],
   "Accessibility permission required · enable XCast in System Settings > Privacy & Security > Accessibility": [
     "需要辅助功能权限 · 请在“系统设置 > 隐私与安全性 > 辅助功能”中启用 XCast",
@@ -1274,6 +1289,11 @@
     "應用程式（逗號分隔）",
     "アプリ（カンマ区切り）"
   ],
+  "Arabic": [
+    "阿拉伯语",
+    "阿拉伯語",
+    "アラビア語"
+  ],
   "Archive": [
     "归档",
     "封存",
@@ -1469,6 +1489,11 @@
     "自動",
     "自動"
   ],
+  "Auto Detect": [
+    "自动检测",
+    "自動偵測",
+    "自動検出"
+  ],
   "Auto Model Routing": [
     "自动模型路由",
     "自動模型路由",
@@ -1488,6 +1513,11 @@
     "已保存自动退出规则",
     "已儲存自動結束規則",
     "自動終了ルールを保存しました"
+  ],
+  "Auto · ⌘↵": [
+    "自动检测 · ⌘↵",
+    "自動偵測 · ⌘↵",
+    "自動判定 · ⌘↵"
   ],
   "Automatic Updates": [
     "自动更新",
@@ -1608,6 +1638,11 @@
     "返回团队",
     "返回團隊",
     "チームに戻る"
+  ],
+  "Back to Translation": [
+    "返回翻译页",
+    "返回翻譯頁",
+    "翻訳ページへ戻る"
   ],
   "Back to Translator": [
     "返回翻译器",
@@ -1743,6 +1778,26 @@
     "加粗",
     "粗體",
     "太字"
+  ],
+  "Both Chinese and English detected — choose target language": [
+    "检测到中英文混排 — 请选择目标语言",
+    "偵測到中英文混排 — 請選擇目標語言",
+    "中国語と英語の両方を検出 — 翻訳先言語を選択してください"
+  ],
+  "Both Chinese and English detected. Press ⌘↵ to choose English or Chinese.": [
+    "检测到中英文混排。按 ⌘↵ 选择翻译为英文或中文。",
+    "偵測到中英文混排。按 ⌘↵ 選擇翻譯為英文或中文。",
+    "中国語と英語の両方が検出されました。⌘↵ で英語または中国語を選択してください。"
+  ],
+  "Both Chinese and English were detected in the selected text. Choose Translate to English or Translate to Chinese.": [
+    "在选中文本中同时检测到中文和英文。请选择“翻译为英文”或“翻译为中文”。",
+    "在選取文字中同時偵測到中文與英文。請選擇「翻譯為英文」或「翻譯為中文」。",
+    "選択中のテキストに中国語と英語の両方が含まれています。「英語に翻訳」または「中国語に翻訳」を選択してください。"
+  ],
+  "Both Chinese and English were detected. Choose Translate to English or Translate to Chinese.": [
+    "检测到文本同时包含中文和英文。请选择「翻译为英文」或「翻译为中文」。",
+    "偵測到文字同時包含中文和英文。請選擇「翻譯為英文」或「翻譯為中文」。",
+    "中国語と英語の両方が検出されました。「英語に翻訳」または「中国語に翻訳」を選択してください。"
   ],
   "Bottom Half": [
     "下半屏",
@@ -1954,6 +2009,11 @@
     "已建立行事曆事件",
     "カレンダー予定を作成しました"
   ],
+  "Calendars": [
+    "日历",
+    "行事曆",
+    "カレンダー"
+  ],
   "Cancel": [
     "取消",
     "取消",
@@ -2099,6 +2159,11 @@
     "已擷取視窗版面配置",
     "ウィンドウレイアウトを取得しました"
   ],
+  "Capturing the current selection from your active window.": [
+    "正在获取当前活动窗口中选中的文本。",
+    "正在取得目前作用中視窗所選取的文字。",
+    "アクティブウィンドウで選択中のテキストを取得しています。"
+  ],
   "Capturing window layout…": [
     "正在捕获窗口布局…",
     "正在擷取視窗佈局…",
@@ -2214,6 +2279,11 @@
     "正在檢查已撤銷的分享…",
     "取り消された共有を確認中…"
   ],
+  "Checking…": [
+    "检查中…",
+    "檢查中…",
+    "確認中…"
+  ],
   "Checklist": [
     "待办清单",
     "核對清單",
@@ -2223,6 +2293,31 @@
     "付款未完成",
     "付款未完成",
     "決済未完了"
+  ],
+  "Chinese (Simplified)": [
+    "简体中文",
+    "簡體中文",
+    "簡体字中国語"
+  ],
+  "Chinese (Traditional)": [
+    "繁体中文",
+    "繁體中文",
+    "繁体字中国語"
+  ],
+  "Chinese ↔ English": [
+    "中英互译",
+    "中英互譯",
+    "中国語 ↔ 英語"
+  ],
+  "Chinese ↔ English (Auto)": [
+    "中英互译（自动）",
+    "中英互譯（自動）",
+    "中国語 ↔ 英語（自動）"
+  ],
+  "Chinese ↔ English mode detects direction automatically": [
+    "中英互译模式会自动识别翻译方向",
+    "中英互譯模式會自動辨識翻譯方向",
+    "中国語 ↔ 英語モードでは翻訳方向を自動判定します"
   ],
   "Choose": [
     "选择",
@@ -2249,6 +2344,11 @@
     "選擇日期和時間",
     "日時を選択"
   ],
+  "Choose Direction": [
+    "选择方向",
+    "選擇方向",
+    "方向を選択"
+  ],
   "Choose Export File": [
     "选择导出文件",
     "選擇匯出檔案",
@@ -2273,6 +2373,11 @@
     "选择文本、PDF 或图片附件…",
     "選擇文字、PDF 或圖片附件…",
     "テキスト・PDF・画像添付を選択…"
+  ],
+  "Choose Translation Direction": [
+    "选择翻译方向",
+    "選擇翻譯方向",
+    "翻訳方向を選択"
   ],
   "Choose XCast Backup JSON": [
     "选择 XCast 备份 JSON 文件",
@@ -2384,6 +2489,11 @@
     "清空佇列",
     "キューをクリア"
   ],
+  "Clear Reply": [
+    "清空回复",
+    "清除回覆",
+    "返信をクリア"
+  ],
   "Clear Saved Key": [
     "清除已保存密钥",
     "清除已儲存金鑰",
@@ -2438,6 +2548,11 @@
     "已清空追问队列",
     "已清空追問佇列",
     "キューをクリアしました"
+  ],
+  "Cleared reply": [
+    "已清空回复",
+    "已清除回覆",
+    "返信をクリアしました"
   ],
   "Cleared temporary 2FA secret display": [
     "已清除临时双重验证密钥显示",
@@ -2873,6 +2988,11 @@
     "正在压缩为 .zip…",
     "正在壓縮為 .zip…",
     ".zip に圧縮中…"
+  ],
+  "Concise": [
+    "简洁风格",
+    "簡潔風格",
+    "簡潔"
   ],
   "Configuration": [
     "配置",
@@ -3664,6 +3784,26 @@
     "無法選擇檔案或資料夾：{error}",
     "ファイル・フォルダを選択できません：{error}"
   ],
+  "Could not detect Chinese or English in the selected text. Choose Translate to English or Translate to Chinese.": [
+    "未在选中文本中检测到明确的中文或英文。请选择“翻译为英文”或“翻译为中文”。",
+    "未在選取文字中偵測到明確的中文或英文。請選擇「翻譯為英文」或「翻譯為中文」。",
+    "選択中のテキストから中国語または英語を判定できませんでした。「英語に翻訳」または「中国語に翻訳」を選択してください。"
+  ],
+  "Could not detect Chinese or English — choose target language": [
+    "未能识别为中文或英文 — 请选择目标语言",
+    "未能辨識為中文或英文 — 請選擇目標語言",
+    "中国語・英語を判別できませんでした — 翻訳先言語を選択してください"
+  ],
+  "Could not detect Chinese or English. Choose Translate to English or Translate to Chinese.": [
+    "未能识别文本为中文或英文。请选择「翻译为英文」或「翻译为中文」。",
+    "未能辨識文字為中文或英文。請選擇「翻譯為英文」或「翻譯為中文」。",
+    "中国語・英語を判別できませんでした。「英語に翻訳」または「中国語に翻訳」を選択してください。"
+  ],
+  "Could not detect Chinese or English. Press ⌘↵ to choose target language.": [
+    "未能识别为中文或英文。按 ⌘↵ 选择目标语言。",
+    "未能辨識為中文或英文。按 ⌘↵ 選擇目標語言。",
+    "中国語・英語を判別できませんでした。⌘↵ で翻訳先言語を選択してください。"
+  ],
   "Could not load emoji preferences": [
     "无法加载表情符号偏好设置",
     "無法載入表情符號偏好設定",
@@ -4294,6 +4434,26 @@
     "偵測並啟用 Claude Code CLI 或 Codex CLI 本機訂閱設定檔",
     "Claude Code CLI / Codex CLI サブスクリプションプロファイルを検出して有効化"
   ],
+  "Detected Chinese → English. Press ⌘↵ or choose Translate.": [
+    "检测到中文 → 英文。按 ⌘↵ 或选择翻译。",
+    "偵測到中文 → 英文。按 ⌘↵ 或選擇翻譯。",
+    "中国語 → 英語を検出しました。⌘↵ または「翻訳」を実行してください。"
+  ],
+  "Detected Chinese → English. Press ⌘↵ or click Translate Reply.": [
+    "已检测为中文 → 英文。按 ⌘↵ 或点击“翻译回复”。",
+    "已偵測為中文 → 英文。按 ⌘↵ 或點按「翻譯回覆」。",
+    "中国語 → 英語として検出しました。⌘↵ を押すか「返信を翻訳」をクリックしてください。"
+  ],
+  "Detected English → Chinese. Press ⌘↵ or choose Translate.": [
+    "检测到英文 → 中文。按 ⌘↵ 或选择翻译。",
+    "偵測到英文 → 中文。按 ⌘↵ 或選擇翻譯。",
+    "英語 → 中国語を検出しました。⌘↵ または「翻訳」を実行してください。"
+  ],
+  "Detected English → Chinese. Press ⌘↵ or click Translate Reply.": [
+    "已检测为英文 → 中文。按 ⌘↵ 或点击“翻译回复”。",
+    "已偵測為英文 → 中文。按 ⌘↵ 或點按「翻譯回覆」。",
+    "英語 → 中国語として検出しました。⌘↵ を押すか「返信を翻訳」をクリックしてください。"
+  ],
   "Detecting cameras…": [
     "正在检测摄像头…",
     "正在偵測攝影機…",
@@ -4329,6 +4489,11 @@
     "語音聽寫",
     "音声入力"
   ],
+  "Dictate voice capture": [
+    "听写语音采集",
+    "聽寫語音擷取",
+    "音声入力のマイク収録"
+  ],
   "Dictation Style": [
     "听写排版风格",
     "聽寫排版風格",
@@ -4353,6 +4518,11 @@
     "听写设置已保存",
     "聽寫設定已儲存",
     "ディクテーション設定を保存しました"
+  ],
+  "Direction": [
+    "翻译方向",
+    "翻譯方向",
+    "翻訳方向"
   ],
   "Disable 2FA": [
     "停用 2FA",
@@ -4729,6 +4899,11 @@
     "編輯企業政策",
     "エンタープライズポリシーを編集"
   ],
+  "Edit Input": [
+    "编辑原文",
+    "編輯原文",
+    "入力を編集"
+  ],
   "Edit Note": [
     "编辑笔记",
     "編輯筆記",
@@ -4939,6 +5114,11 @@
     "啟用工具",
     "ツールを有効化"
   ],
+  "Enable XCast in the Accessibility list (if XCast is already listed from an earlier build, remove it with \"−\" and re-add /Applications/XCast.app), then return and run Translator again.": [
+    "请在辅助功能列表中启用 XCast（如果列表中已存在旧版本，请先点击“−”移除，再重新添加 /Applications/XCast.app），然后返回并重新运行翻译器。",
+    "請在輔助功能列表中啟用 XCast（如果列表中已存在舊版本，請先點按「−」移除，再重新加入 /Applications/XCast.app），然後返回並重新執行翻譯器。",
+    "アクセシビリティ一覧で XCast を有効にしてください（以前のビルドが既に一覧にある場合は「−」で削除して /Applications/XCast.app を追加し直してください）。その後戻って Translator を再実行してください。"
+  ],
   "Enable capture ⌘E": [
     "启用采集 ⌘E",
     "啓用採集 ⌘E",
@@ -5038,6 +5218,11 @@
     "English",
     "English",
     "English"
+  ],
+  "Enter Chinese to translate into English, or English to translate into Chinese.": [
+    "输入中文将自动译为英文，输入英文将自动译为中文。",
+    "輸入中文將自動譯為英文，輸入英文將自動譯為中文。",
+    "中国語を入力すると英語へ、英語を入力すると中国語へ翻訳されます。"
   ],
   "Enter a follow-up message to queue": [
     "请输入要排队的追问内容",
@@ -5494,6 +5679,11 @@
     "正在擷取文字與 QR Code…",
     "テキストと QR コードを抽出中…"
   ],
+  "Failed": [
+    "失败",
+    "失敗",
+    "失敗"
+  ],
   "Failed to open AI Chat: {error}": [
     "无法打开 AI 聊天：{error}",
     "無法開啟 AI 聊天：{error}",
@@ -5924,6 +6114,11 @@
     "忘記密碼",
     "パスワードを忘れた場合"
   ],
+  "Formal": [
+    "正式风格",
+    "正式風格",
+    "フォーマル"
+  ],
   "Format": [
     "格式",
     "格式",
@@ -5963,6 +6158,16 @@
     "免费",
     "免費",
     "無料"
+  ],
+  "French": [
+    "法语",
+    "法語",
+    "フランス語"
+  ],
+  "Full Disk Access": [
+    "完全磁盘访问权限",
+    "完全磁碟存取權限",
+    "フルディスクアクセス"
   ],
   "Fullscreen": [
     "全屏",
@@ -6039,6 +6244,11 @@
     "已停止產生",
     "生成を停止しました"
   ],
+  "German": [
+    "德语",
+    "德語",
+    "ドイツ語"
+  ],
   "GitHub Extension URL": [
     "GitHub 扩展链接",
     "GitHub 擴充功能網址",
@@ -6079,6 +6289,11 @@
     "全局快捷鍵不可用",
     "グローバルショートカットを利用できません"
   ],
+  "Global snippet trigger listener for Text Expansion": [
+    "文本扩展的全局触发词监听",
+    "文字擴展的全域觸發詞監聽",
+    "テキスト展開のグローバル入力監視"
+  ],
   "Go to Parent Folder": [
     "前往上级文件夹",
     "前往上一層檔案夾",
@@ -6104,10 +6319,20 @@
     "授予文本擴展權限",
     "テキスト展開の権限を許可"
   ],
+  "Grant macOS Privacy & Security permissions for native XCast features": [
+    "为原生 XCast 功能授予 macOS“隐私与安全性”权限",
+    "為原生 XCast 功能授予 macOS「隱私權與安全性」權限",
+    "ネイティブ XCast 機能向けに macOS のプライバシーとセキュリティ権限を付与します"
+  ],
   "Grant permissions": [
     "授予权限",
     "授予權限",
     "権限を許可"
+  ],
+  "Granted": [
+    "已授权",
+    "已授權",
+    "許可済み"
   ],
   "Grid Columns": [
     "网格列数",
@@ -6288,6 +6513,11 @@
     "空闲超时（分钟）",
     "閒置逾時（分鐘）",
     "アイドル時間（分）"
+  ],
+  "If macOS Accessibility permission is disabled for XCast, enable it in System Settings → Privacy & Security → Accessibility.": [
+    "如果 XCast 的 macOS 辅助功能权限未开启，请在“系统设置 → 隐私与安全性 → 辅助功能”中启用。",
+    "如果 XCast 的 macOS 輔助使用權限尚未開啟，請在「系統設定 → 隱私權與安全性 → 輔助使用」中啟用。",
+    "XCast の macOS アクセシビリティ権限が無効な場合は、「システム設定 → プライバシーとセキュリティ → アクセシビリティ」で有効にしてください。"
   ],
   "Image": [
     "镜像",
@@ -6589,6 +6819,11 @@
     "輸入",
     "入力"
   ],
+  "Input Monitoring": [
+    "输入监控",
+    "輸入監控",
+    "入力監視"
+  ],
   "Input Preview": [
     "输入预览",
     "輸入預覽",
@@ -6824,6 +7059,11 @@
     "JSON 輸入或資源 URI",
     "JSON 入力またはリソース URI"
   ],
+  "Japanese": [
+    "日语",
+    "日語",
+    "日本語"
+  ],
   "Join Meeting": [
     "加入会议",
     "加入會議",
@@ -6908,6 +7148,11 @@
     "类型",
     "種類",
     "種類"
+  ],
+  "Korean": [
+    "韩语",
+    "韓語",
+    "韓国語"
   ],
   "Language": [
     "语言",
@@ -7769,6 +8014,11 @@
     "公制（°C, km, km/h）",
     "メートル法（°C, km, km/h）"
   ],
+  "Microphone": [
+    "麦克风",
+    "麥克風",
+    "マイク"
+  ],
   "Microphones": [
     "麦克风设备",
     "麥克風裝置",
@@ -7938,6 +8188,11 @@
     "已隐藏我的日程菜单栏",
     "已隱藏我的行程選單列",
     "マイスケジュールメニューバーを非表示にしました"
+  ],
+  "My Schedule upcoming events and meeting countdown": [
+    "我的日程近期活动与会议倒计时",
+    "我的行程近期活動與會議倒數",
+    "マイスケジュールの予定と会議カウントダウン"
   ],
   "My extension runtime": [
     "我的扩展运行时",
@@ -8134,6 +8389,11 @@
     "尚未設定自動結束規則。受保護的系統應用程式（Finder、XCast）一律豁免。",
     "自動終了ルールが未設定です。保護されたシステムアプリ（Finder、XCast）は常に除外されます。"
   ],
+  "No Context": [
+    "不含上下文",
+    "不含上下文",
+    "文脈なし"
+  ],
   "No MCP servers": [
     "未启用 MCP 服务器",
     "未啟用 MCP 伺服器",
@@ -8163,6 +8423,16 @@
     "尚未创建 SCIM 令牌",
     "尚未建立 SCIM 權杖",
     "SCIM トークンはまだ作成されていません"
+  ],
+  "No Selected Text Found": [
+    "未检测到选中文本",
+    "未偵測到選取文字",
+    "選択されたテキストが見つかりません"
+  ],
+  "No Selection": [
+    "未选中",
+    "未選取",
+    "選択なし"
   ],
   "No Steam, Epic, Heroic or Lutris games found": [
     "未找到 Steam、Epic、Heroic 或 Lutris 游戏",
@@ -8504,6 +8774,11 @@
     "在系統截圖資料夾或桌面中找不到截圖",
     "スクリーンショットフォルダまたはデスクトップに画像がありません"
   ],
+  "No selected text found in active window": [
+    "当前活动窗口中未检测到选中文本",
+    "目前作用中視窗中未偵測到選取文字",
+    "アクティブウィンドウに選択されたテキストが見つかりません"
+  ],
   "No shared AI commands, agents, dictation styles, or private extensions yet.": [
     "暂无共享的 AI 指令、智能体、听写风格或私有扩展。",
     "暫無共用的 AI 指令、智慧體、聽寫風格或私有擴展。",
@@ -8614,10 +8889,20 @@
     "未授權",
     "未承認"
   ],
+  "Not Granted": [
+    "未授权",
+    "未授權",
+    "未許可"
+  ],
   "Not Installed": [
     "未安装",
     "未安裝",
     "未インストール"
+  ],
+  "Not Requested": [
+    "未请求",
+    "未請求",
+    "未リクエスト"
   ],
   "Not configured (local mode)": [
     "未配置（本地模式）",
@@ -8834,6 +9119,11 @@
     "在此 Mac 上",
     "この Mac 上"
   ],
+  "On-device speech-to-text transcription": [
+    "本地语音转文字听写",
+    "本機語音轉文字聽寫",
+    "オンデバイス音声テキスト変換"
+  ],
   "Once (+Xm/+Xh or Unix ts)": [
     "单次（+Xm/+Xh 或 Unix 时间戳）",
     "單次（+Xm/+Xh 或 Unix 時間戳）",
@@ -8954,6 +9244,11 @@
     "開啟 AI 設定",
     "AI 設定を開く"
   ],
+  "Open Accessibility Settings": [
+    "打开辅助功能设置",
+    "開啟輔助功能設定",
+    "アクセシビリティ設定を開く"
+  ],
   "Open Bookmark": [
     "打开书签",
     "開啟書籤",
@@ -8998,6 +9293,16 @@
     "使用此智能体打开浮动 AI 聊天",
     "使用此代理開啟浮動 AI 聊天",
     "このエージェントでフローティング AI チャットを開く"
+  ],
+  "Open Full Disk Access Settings": [
+    "打开完全磁盘访问权限设置",
+    "開啟完全磁碟存取權限設定",
+    "フルディスクアクセス設定を開く"
+  ],
+  "Open Manual Translator": [
+    "打开手动翻译",
+    "開啟手動翻譯",
+    "手動翻訳を開く"
   ],
   "Open My Schedule": [
     "打开我的日程",
@@ -9189,6 +9494,16 @@
     "已開啟書籤",
     "ブックマークを開きました"
   ],
+  "Opened macOS Accessibility Settings — enable XCast, then retry": [
+    "已打开 macOS 辅助功能设置 — 请启用 XCast 后重试",
+    "已開啟 macOS 輔助功能設定 — 請啟用 XCast 後重試",
+    "macOS のアクセシビリティ設定を開きました — XCast を有効にして再試行してください"
+  ],
+  "Opened macOS System Settings — enable XCast, then retry": [
+    "已打开 macOS 系统设置 — 请启用 XCast 后重试",
+    "已開啟 macOS 系統設定 — 請啟用 XCast 後重試",
+    "macOS のシステム設定を開きました — XCast を有効にして再試行してください"
+  ],
   "Opened macOS share sheet": [
     "已打开 macOS 共享面板",
     "已開啟 macOS 分享表單",
@@ -9329,6 +9644,11 @@
     "管理顏色",
     "カラーを整理"
   ],
+  "Original": [
+    "原文",
+    "原文",
+    "原文"
+  ],
   "Other": [
     "其他",
     "其他",
@@ -9398,6 +9718,11 @@
     "已解析快速添加日程详情",
     "已解析快速新增行程詳情",
     "クイック追加の予定詳細を解析しました"
+  ],
+  "Partial Translation": [
+    "已完成的局部翻译",
+    "已完成的局部翻譯",
+    "部分的な翻訳"
   ],
   "Partial uninstall": [
     "部分卸载失败",
@@ -9493,6 +9818,11 @@
     "已向前一个应用发送粘贴",
     "已向前一個應用發送粘貼",
     "直前のアプリにペーストを送信しました"
+  ],
+  "Paste to Active App": [
+    "粘贴到当前应用",
+    "貼上到目前應用程式",
+    "アクティブなアプリに貼り付け"
   ],
   "Paste with Skin Tone": [
     "按肤色粘贴",
@@ -9674,6 +10004,16 @@
     "永久清除垃圾桶中的項目",
     "ゴミ箱内の項目を完全に消去"
   ],
+  "Permission Required": [
+    "需要权限",
+    "需要權限",
+    "権限が必要"
+  ],
+  "Permission Status": [
+    "权限状态",
+    "權限狀態",
+    "権限の状態"
+  ],
   "Permissions": [
     "权限",
     "權限",
@@ -9853,6 +10193,11 @@
     "用于片段、快捷链接、笔记与别名的便携 JSON 包",
     "用於片段、快速連結、筆記與別名的可攜式 JSON 封包",
     "スニペット・クイックリンク・メモ・エイリアス用のポータブル JSON バンドル"
+  ],
+  "Portuguese": [
+    "葡萄牙语",
+    "葡萄牙語",
+    "ポルトガル語"
   ],
   "Position active window across the first two thirds": [
     "将当前窗口置于横向左侧三分之二区域",
@@ -10064,6 +10409,11 @@
     "請按下快捷鍵…（Esc 取消）",
     "ショートカットを入力…（Esc でキャンセル）"
   ],
+  "Press ⌘↵ or choose Translate to run using your active local/BYOK AI profile": [
+    "按 ⌘↵ 或选择「翻译」以使用当前本地/BYOK AI 配置执行翻译",
+    "按 ⌘↵ 或選擇「翻譯」以使用目前本機/BYOK AI 設定檔執行翻譯",
+    "⌘↵ または「翻訳」で有効なローカル/BYOK AI プロファイルを使って翻訳します"
+  ],
   "Pretty-Print JSON": [
     "格式化 JSON",
     "格式化 JSON",
@@ -10149,10 +10499,50 @@
     "隱私",
     "プライバシー"
   ],
+  "Privacy & Security · Allow apps to capture screen content and OCR": [
+    "隐私与安全性 · 允许应用截取屏幕内容和 OCR 识别",
+    "隱私權與安全性 · 允許 App 擷取螢幕內容與 OCR 辨識",
+    "プライバシーとセキュリティ · 画面キャプチャと OCR を許可"
+  ],
+  "Privacy & Security · Allow apps to control your Mac (Translator, Window Management, Text Expansion)": [
+    "隐私与安全性 · 允许应用控制您的 Mac（翻译、窗口管理、文本扩展）",
+    "隱私權與安全性 · 允許 App 控制您的 Mac（翻譯、視窗管理、文字擴展）",
+    "プライバシーとセキュリティ · アプリによる Mac の制御を許可（翻訳、ウィンドウ管理、テキスト展開）"
+  ],
+  "Privacy & Security · Allow apps to listen for global keyboard snippets": [
+    "隐私与安全性 · 允许应用监听全局键盘文本扩展触发词",
+    "隱私權與安全性 · 允許 App 監聽全域鍵盤文字擴展觸發詞",
+    "プライバシーとセキュリティ · グローバルキーボードのスニペット監視を許可"
+  ],
+  "Privacy & Security · Allow apps to read protected files and Safari bookmarks": [
+    "隐私与安全性 · 允许应用读取受保护的文件和 Safari 书签",
+    "隱私權與安全性 · 允許 App 讀取受保護的檔案與 Safari 書籤",
+    "プライバシーとセキュリティ · 保護されたファイルや Safari ブックマークの読み取りを許可"
+  ],
   "Privacy Boundary": [
     "隐私边界",
     "隱私邊界",
     "プライバシー境界"
+  ],
+  "Privacy: Accessibility Permissions": [
+    "隐私：辅助功能权限",
+    "隱私：輔助使用權限",
+    "プライバシー：アクセシビリティ権限"
+  ],
+  "Privacy: Full Disk Access": [
+    "隐私：完全磁盘访问权限",
+    "隱私：完整磁碟取用權限",
+    "プライバシー：フルディスクアクセス"
+  ],
+  "Privacy: Input Monitoring": [
+    "隐私：输入监控",
+    "隱私：輸入監控",
+    "プライバシー：入力監視"
+  ],
+  "Privacy: Screen Recording": [
+    "隐私：录屏与系统录音",
+    "隱私：螢幕錄製與系統音訊錄製",
+    "プライバシー：画面収録"
   ],
   "Private Extension": [
     "私有扩展",
@@ -10238,6 +10628,11 @@
     "协议",
     "通訊協定",
     "プロトコル"
+  ],
+  "Provider": [
+    "服务商",
+    "提供者",
+    "プロバイダー"
   ],
   "Prune Expired Audit Logs": [
     "清理过期审计日志",
@@ -10478,6 +10873,16 @@
     "只读工具",
     "唯讀工具",
     "読み取り専用ツール"
+  ],
+  "Reading Selected Text…": [
+    "正在读取选中文本…",
+    "正在讀取選取文字…",
+    "選択中のテキストを取得中…"
+  ],
+  "Reading Selection…": [
+    "读取选区…",
+    "讀取選取內容…",
+    "選択を取得中…"
   ],
   "Reading active browser tab…": [
     "正在读取当前浏览器标签页…",
@@ -10739,6 +11144,11 @@
     "重新整理截圖",
     "スクリーンショットを更新"
   ],
+  "Refresh Selected Text": [
+    "重新获取选中文本",
+    "重新取得選取文字",
+    "選択中のテキストを再取得"
+  ],
   "Refresh Sessions": [
     "刷新会话",
     "刷新會話",
@@ -10748,6 +11158,11 @@
     "刷新快捷指令",
     "重新整理捷徑",
     "ショートカットを更新"
+  ],
+  "Refresh Status": [
+    "刷新状态",
+    "重新整理狀態",
+    "状態を更新"
   ],
   "Refresh Store": [
     "刷新商店",
@@ -10998,6 +11413,11 @@
     "已重命名此设备",
     "已重新命名此裝置",
     "デバイス名を変更しました"
+  ],
+  "Reply": [
+    "回复",
+    "回覆",
+    "返信"
   ],
   "Repository": [
     "仓库",
@@ -11254,6 +11674,11 @@
     "保留：{days} 天 / {count} 項",
     "保持期間：{days} 日 / {count} 件"
   ],
+  "Retranslate": [
+    "重新翻译",
+    "重新翻譯",
+    "再翻訳"
+  ],
   "Retry": [
     "重试",
     "重試",
@@ -11273,6 +11698,11 @@
     "重试服务商撤销",
     "重試服務商撤銷",
     "サービス側の取り消しを再試行"
+  ],
+  "Retry Translation": [
+    "重试翻译",
+    "重試翻譯",
+    "翻訳を再試行"
   ],
   "Return paste · ⌘ Return copy · ⌘P pin · ⌘D delete · Esc back": [
     "回车粘贴 · ⌘ 回车复制 · ⌘P 固定 · ⌘D 删除 · Esc 返回",
@@ -11679,6 +12109,11 @@
     "運行時令牌",
     "ランタイムトークン"
   ],
+  "Russian": [
+    "俄语",
+    "俄語",
+    "ロシア語"
+  ],
   "SAML ACS URL": [
     "SAML ACS 地址",
     "SAML ACS 位址",
@@ -11793,6 +12228,11 @@
     "SaaS 团队对话请从主启动器继续",
     "SaaS 團隊對話請從主啟動器繼續",
     "SaaS 会話はメインランチャーから継続してください"
+  ],
+  "Safari bookmarks and protected local macOS databases": [
+    "Safari 书签及受保护的本地 macOS 数据库",
+    "Safari 書籤及受保護的本機 macOS 資料庫",
+    "Safari ブックマークおよび保護されたローカル macOS データベース"
   ],
   "Safe Web Fetch": [
     "安全网页抓取",
@@ -12254,6 +12694,11 @@
     "權限範圍 Scopes（空白分隔）",
     "スコープ（スペース区切り）"
   ],
+  "Screen Recording": [
+    "录屏与系统录音",
+    "螢幕錄製",
+    "画面収録"
+  ],
   "Screen locked": [
     "已锁定屏幕",
     "已鎖定螢幕",
@@ -12338,6 +12783,11 @@
     "搜索联系人",
     "搜尋聯絡人",
     "連絡先を検索"
+  ],
+  "Search Contacts and Create Contact commands": [
+    "搜索联系人与创建联系人命令",
+    "搜尋聯絡人與建立聯絡人指令",
+    "連絡先の検索と作成コマンド"
   ],
   "Search Directories": [
     "搜索目录",
@@ -12624,6 +13074,16 @@
     "安全通知",
     "セキュリティ通知"
   ],
+  "Segment": [
+    "分段",
+    "分段",
+    "セグメント"
+  ],
+  "Segments": [
+    "分段数",
+    "分段數",
+    "セグメント数"
+  ],
   "Select": [
     "选择",
     "選擇",
@@ -12684,6 +13144,11 @@
     "選擇 macOS 預設音訊輸出或輸入裝置",
     "macOS のデフォルトオーディオ出力・入力デバイスを選択"
   ],
+  "Select text in your active window and run **Translator** again.": [
+    "请先在当前活动窗口中选中需要翻译的文本，然后再运行 **Translator**。",
+    "請先在目前作用中視窗中選取需要翻譯的文字，然後再執行 **Translator**。",
+    "アクティブなウィンドウでテキストを選択してから、もう一度 **Translator** を実行してください。"
+  ],
   "Selected Calculation": [
     "已选计算结果",
     "已選計算結果",
@@ -12713,6 +13178,11 @@
     "已选项目",
     "已選項目",
     "選択された項目"
+  ],
+  "Selected Text": [
+    "选中文本",
+    "選取文字",
+    "選択されたテキスト"
   ],
   "Selected default camera": [
     "已选择默认摄像头",
@@ -13448,6 +13918,16 @@
     "宽敞",
     "寬敞",
     "広め"
+  ],
+  "Spanish": [
+    "西班牙语",
+    "西班牙語",
+    "スペイン語"
+  ],
+  "Speech Recognition": [
+    "语音识别",
+    "語音辨識",
+    "音声認識"
   ],
   "Speech dictation complete": [
     "语音听写完成",
@@ -14314,6 +14794,11 @@
     "權杖保留在此 Mac 上。允許此擴充功能在本次工作階段登入並請求宣告的 API 權限與目標嗎？",
     "トークンはこの Mac に保持されます。このセッションで宣言済みの API 権限と宛先へのログインおよびリクエストを許可しますか？"
   ],
+  "Tone": [
+    "语气",
+    "語氣",
+    "トーン"
+  ],
   "Tool": [
     "工具",
     "工具",
@@ -14399,6 +14884,31 @@
     "翻譯",
     "翻訳"
   ],
+  "Translate Reply": [
+    "翻译回复",
+    "翻譯回覆",
+    "返信を翻訳"
+  ],
+  "Translate to Chinese": [
+    "翻译为中文",
+    "翻譯為中文",
+    "中国語に翻訳"
+  ],
+  "Translate to English": [
+    "翻译为英文",
+    "翻譯為英文",
+    "英語に翻訳"
+  ],
+  "Translated Reply": [
+    "回复译文",
+    "回覆譯文",
+    "返信の翻訳結果"
+  ],
+  "Translating segment": [
+    "正在分段翻译",
+    "正在分段翻譯",
+    "セグメントを翻訳中"
+  ],
   "Translating…": [
     "正在翻译…",
     "正在翻譯…",
@@ -14408,6 +14918,11 @@
     "翻译结果",
     "翻譯結果",
     "翻訳"
+  ],
+  "Translation Failed": [
+    "翻译失败",
+    "翻譯失敗",
+    "翻訳に失敗しました"
   ],
   "Translation History": [
     "翻译历史",
@@ -14433,6 +14948,11 @@
     "翻译器",
     "翻譯器",
     "翻訳"
+  ],
+  "Translator selection capture, Window Management, Menu Items, and Text Expansion": [
+    "翻译器选区读取、窗口管理、菜单项搜索与文本扩展",
+    "翻譯器選取區讀取、視窗管理、選單項目搜尋與文字擴展",
+    "Translator の選択取得・ウィンドウ管理・メニュー項目検索・テキスト展開"
   ],
   "Transport": [
     "传输协议",
@@ -14543,6 +15063,11 @@
     "类型",
     "類型",
     "種類"
+  ],
+  "Type Chinese → English or English → Chinese…": [
+    "输入中文→英文，或英文→中文…",
+    "輸入中文→英文，或英文→中文…",
+    "中国語→英語、または英語→中国語を入力…"
   ],
   "Type a word to look up": [
     "输入要查询的单词",
@@ -15214,6 +15739,11 @@
     "清除雲端同步資料…",
     "クラウド同期データを消去…"
   ],
+  "With Context": [
+    "参考原文上下文",
+    "參考原文上下文",
+    "原文の文脈を参照"
+  ],
   "Word": [
     "单词",
     "單字",
@@ -15274,6 +15804,11 @@
     "已從 Dock 中隱藏 XCast",
     "Dock から XCast を隠しました"
   ],
+  "XCast needs macOS Accessibility permission to read selected text from your active window. System Settings → Privacy & Security → Accessibility has been opened for you.": [
+    "XCast 需要 macOS 辅助功能权限才能读取当前活动窗口中选中的文本。已为您打开“系统设置 → 隐私与安全性 → 辅助功能”。",
+    "XCast 需要 macOS 輔助功能權限才能讀取目前作用中視窗所選取的文字。已為您開啟「系統設定 → 隱私權與安全性 → 輔助功能」。",
+    "XCast がアクティブウィンドウの選択テキストを読み取るには macOS のアクセシビリティ権限が必要です。「システム設定 → プライバシーとセキュリティ → アクセシビリティ」を開きました。"
+  ],
   "XCast shown in Dock": [
     "已在程序坞中显示 XCast",
     "已在 Dock 中顯示 XCast",
@@ -15283,6 +15818,11 @@
     "你",
     "你",
     "あなた"
+  ],
+  "Your Reply": [
+    "回复内容",
+    "回覆內容",
+    "返信内容"
   ],
   "adjustment": [
     "额度调整",
@@ -15364,6 +15904,11 @@
     "項已匯出至備份",
     "件をバックアップへエクスポートしました"
   ],
+  "macOS Permissions": [
+    "macOS 权限",
+    "macOS 權限",
+    "macOS の権限"
+  ],
   "member": [
     "成员",
     "成員",
@@ -15408,6 +15953,11 @@
     "个剩余",
     "個剩餘",
     "件残り"
+  ],
+  "segments": [
+    "段",
+    "段",
+    "セグメント"
   ],
   "selected": [
     "已选",
