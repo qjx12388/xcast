@@ -6168,10 +6168,17 @@ impl Launcher {
             }).await;
             let _ = this.update(cx, |launcher, cx| {
                 launcher.emoji_action_pending = false;
+                let permission_status = (!did_paste && paste).then(|| status.clone());
                 if matches!(launcher.mode, Mode::EmojiSearch) && launcher.emoji_generation == generation && launcher.query == query {
                     launcher.status = Some(status);
                 } else if did_paste && action == EmojiAction::Paste {
                     cx.activate(true);
+                }
+                if let Some(perm) = permission_status
+                    .as_deref()
+                    .and_then(system_settings::detect_permission_from_error)
+                {
+                    launcher.open_privacy_settings(perm, cx);
                 }
                 if succeeded {
                     let action_status = launcher.status.clone();
@@ -8548,10 +8555,16 @@ impl Launcher {
                 })
                 .await;
             let _ = this.update(cx, |launcher, cx| {
-                launcher.status = Some(match result {
-                    Ok(()) => crate::i18n::text("Paste sent to the previous application"),
-                    Err(error) => error.to_string(),
-                });
+                match result {
+                    Ok(()) => {
+                        launcher.status = Some(crate::i18n::text("Paste sent to the previous application"));
+                    }
+                    Err(error) => {
+                        if !launcher.handle_permission_error(&error, cx) {
+                            launcher.status = Some(error.to_string());
+                        }
+                    }
+                }
                 cx.notify();
             });
         })
@@ -14719,10 +14732,12 @@ impl Launcher {
                                 .await;
                             if let Err(err) = paste_res {
                                 let _ = this.update(cx, |launcher, cx| {
-                                    launcher.status = Some(format!(
-                                        "{} ({err})",
-                                        i18n::text("Copied formatted dictation")
-                                    ));
+                                    if !launcher.handle_permission_error(&err, cx) {
+                                        launcher.status = Some(format!(
+                                            "{} ({err})",
+                                            i18n::text("Copied formatted dictation")
+                                        ));
+                                    }
                                     cx.notify();
                                 });
                             }
@@ -18317,7 +18332,17 @@ impl Launcher {
                                 cx.spawn(async move |this,cx| {
                                     Timer::after(Duration::from_millis(50)).await;
                                     let result = cx.background_executor().spawn(async {clipboard::paste()}).await;
-                                    let _ = this.update(cx,|launcher,cx|{launcher.status=result.err().map(|e|e.to_string());cx.notify();});
+                                    let _ = this.update(cx, |launcher, cx| {
+                                        match result {
+                                            Ok(()) => launcher.status = None,
+                                            Err(error) => {
+                                                if !launcher.handle_permission_error(&error, cx) {
+                                                    launcher.status = Some(error.to_string());
+                                                }
+                                            }
+                                        }
+                                        cx.notify();
+                                    });
                                 }).detach();
                             }
                         },

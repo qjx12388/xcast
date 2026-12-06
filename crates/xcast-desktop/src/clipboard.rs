@@ -76,6 +76,24 @@ pub fn paste_to_captured_target(target_pid: u32) -> Result<()> {
     paste_to_target(target_pid)
 }
 
+fn format_paste_error(stderr: &str) -> String {
+    let trimmed = stderr.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("not allowed to send keystrokes")
+        || lower.contains("not allowed assistive access")
+        || ((lower.contains("system events") || lower.contains("keystroke"))
+            && (lower.contains("(1002)")
+                || lower.contains("(-1719)")
+                || lower.contains("(-25211)")))
+    {
+        return "Accessibility permission required to paste — enable XCast in System Settings > Privacy & Security > Accessibility (if already listed, remove and re-add XCast)".to_owned();
+    }
+    if lower.contains("not authorized to send apple events") || lower.contains("(-1743)") {
+        return "Automation permission denied for System Events — enable XCast in System Settings > Privacy & Security > Automation".to_owned();
+    }
+    format!("clipboard paste failed: {trimmed}")
+}
+
 /// Shared by the SDK and history UI. macOS restores the previous application on hide.
 pub fn paste() -> Result<()> {
     let target_pid = PASTE_TARGET_PID.load(Ordering::SeqCst);
@@ -86,7 +104,9 @@ pub fn paste() -> Result<()> {
     // Preserve its legacy macOS focus handoff in that case.
     let script = "on run argv\ntell application \"System Events\"\nset visible of first application process whose unix id is (item 1 of argv as integer) to false\ndelay 0.2\nkeystroke \"v\" using command down\nend tell\nend run";
     let output = Command::new("/usr/bin/osascript").arg("-e").arg(script).arg(std::process::id().to_string()).output()?;
-    if !output.status.success() { bail!("clipboard paste failed: {}", String::from_utf8_lossy(&output.stderr).trim()); }
+    if !output.status.success() {
+        bail!("{}", format_paste_error(&String::from_utf8_lossy(&output.stderr)));
+    }
     Ok(())
 }
 
@@ -99,10 +119,7 @@ fn paste_to_target(target_pid: u32) -> Result<()> {
             .arg(target_pid.to_string())
             .output()?;
         if !output.status.success() {
-            bail!(
-                "clipboard paste failed: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
+            bail!("{}", format_paste_error(&String::from_utf8_lossy(&output.stderr)));
         }
         Ok(())
 }
@@ -139,7 +156,9 @@ pub fn paste_keep_open_to_captured_target(target_pid: u32) -> Result<Option<Stri
 }
 
 fn keep_open_result(success: bool, stdout: &[u8], stderr: &[u8]) -> Result<Option<String>> {
-    if !success { bail!("clipboard paste failed: {}", String::from_utf8_lossy(stderr).trim()); }
+    if !success {
+        bail!("{}", format_paste_error(&String::from_utf8_lossy(stderr)));
+    }
     let output = String::from_utf8_lossy(stdout);
     let output = output.trim();
     if output == "ok" { Ok(None) }
@@ -719,6 +738,29 @@ mod binary_path_tests {
         assert!(combined.contains("target unavailable") && combined.contains("launcher restore failed: access denied"));
         assert_eq!(keep_open_result(true, b"ok\n", b"").unwrap(), None);
         assert_eq!(keep_open_result(true, b"restore-error:access denied\n", b"").unwrap(), Some("access denied".into()));
+    }
+
+    #[test]
+    fn format_paste_error_identifies_accessibility_and_automation_denials() {
+        let a11y_keystrokes = format_paste_error(
+            "244:281: execution error: System Events got an error: osascript is not allowed to send keystrokes. (1002)",
+        );
+        assert!(a11y_keystrokes.contains("Accessibility permission required to paste"));
+
+        let a11y_assistive = format_paste_error(
+            "System Events got an error: XCast is not allowed assistive access. (-1719)",
+        );
+        assert!(a11y_assistive.contains("Accessibility permission required to paste"));
+
+        let automation = format_paste_error(
+            "Not authorized to send Apple events to System Events. (-1743)",
+        );
+        assert!(automation.contains("Automation permission denied"));
+
+        assert_eq!(
+            format_paste_error("paste target could not be activated"),
+            "clipboard paste failed: paste target could not be activated"
+        );
     }
 
     #[test]
