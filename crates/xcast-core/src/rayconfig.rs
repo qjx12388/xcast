@@ -39,6 +39,8 @@ pub struct RayconfigPreference {
     pub alias: String,
     #[serde(default)]
     pub hotkey: String,
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +57,16 @@ pub struct RayconfigBundle {
     pub notes: Vec<RayconfigNote>,
     #[serde(default, alias = "commandPreferences")]
     pub preferences: BTreeMap<String, RayconfigPreference>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "windowGaps")]
+    pub window_gaps: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "windowLayouts")]
+    pub window_layouts: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "compactMode")]
+    pub compact_mode: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none", alias = "scheduleMenubar")]
+    pub schedule_menubar: Option<bool>,
 }
 
 impl Default for RayconfigBundle {
@@ -66,6 +78,11 @@ impl Default for RayconfigBundle {
             quicklinks: Vec::new(),
             notes: Vec::new(),
             preferences: BTreeMap::new(),
+            colors: None,
+            window_gaps: None,
+            window_layouts: None,
+            compact_mode: None,
+            schedule_menubar: None,
         }
     }
 }
@@ -281,13 +298,16 @@ impl Store {
         let preferences = self
             .launcher_preferences()?
             .into_iter()
-            .filter(|(_, pref)| !pref.alias.trim().is_empty() || !pref.hotkey.trim().is_empty())
+            .filter(|(_, pref)| {
+                !pref.alias.trim().is_empty() || !pref.hotkey.trim().is_empty() || pref.disabled
+            })
             .map(|(id, pref)| {
                 (
                     id,
                     RayconfigPreference {
                         alias: pref.alias,
                         hotkey: pref.hotkey,
+                        disabled: pref.disabled,
                     },
                 )
             })
@@ -300,6 +320,7 @@ impl Store {
             quicklinks,
             notes,
             preferences,
+            ..RayconfigBundle::default()
         })
     }
 
@@ -344,7 +365,7 @@ impl Store {
 
         for (id, pref) in &bundle.preferences {
             if id.trim().is_empty()
-                || (pref.alias.trim().is_empty() && pref.hotkey.trim().is_empty())
+                || (pref.alias.trim().is_empty() && pref.hotkey.trim().is_empty() && !pref.disabled)
             {
                 report.preferences_skipped += 1;
                 continue;
@@ -354,6 +375,7 @@ impl Store {
                 &LauncherPreference {
                     alias: pref.alias.clone(),
                     hotkey: pref.hotkey.clone(),
+                    disabled: pref.disabled,
                 },
             ) {
                 Ok(()) => report.preferences_imported += 1,
@@ -416,6 +438,16 @@ mod tests {
             &LauncherPreference {
                 alias: "docs".into(),
                 hotkey: "cmd+shift+d".into(),
+                disabled: false,
+            },
+        )
+        .unwrap();
+        src.set_launcher_preference(
+            "xcast:define-word",
+            &LauncherPreference {
+                alias: String::new(),
+                hotkey: String::new(),
+                disabled: true,
             },
         )
         .unwrap();
@@ -449,9 +481,10 @@ mod tests {
         assert_eq!(first.snippets_imported, 1);
         assert_eq!(first.quicklinks_imported, 1);
         assert_eq!(first.notes_imported, 2);
-        assert_eq!(first.preferences_imported, 1);
+        assert_eq!(first.preferences_imported, 2);
         assert_eq!(dst.list_notes(NoteSort::Manual).unwrap().len(), 2);
         assert_eq!(dst.launcher_preferences().unwrap()[&ql_id].alias, "docs");
+        assert!(dst.launcher_preferences().unwrap()["xcast:define-word"].disabled);
 
         // Re-importing the same bundle skips duplicate quicklinks and notes cleanly.
         let second = dst.import_rayconfig(&loaded, &fmt).unwrap();
@@ -502,5 +535,48 @@ mod tests {
         let too_large = vec![b' '; MAX_RAYCONFIG_BYTES + 1];
         let err = parse_rayconfig_bytes(&too_large).unwrap_err().to_string();
         assert!(err.contains("16 MiB"));
+    }
+
+    #[test]
+    fn rayconfig_optional_settings_fields_roundtrip_and_stay_backward_compatible() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("extended.rayconfig");
+
+        let bundle = RayconfigBundle {
+            colors: Some(serde_json::json!([
+                {"id": "c1", "name": "Accent", "r": 255, "g": 102, "b": 0, "a": 255, "pinned": true}
+            ])),
+            window_gaps: Some(serde_json::json!({"outer": 12, "inner": 8})),
+            window_layouts: Some(serde_json::json!([
+                {"id": "l1", "name": "Coding", "slots": []}
+            ])),
+            compact_mode: Some(true),
+            schedule_menubar: Some(false),
+            ..RayconfigBundle::default()
+        };
+
+        write_rayconfig_file(&bundle, &file_path).unwrap();
+        let (loaded, fmt) = read_rayconfig_file(&file_path).unwrap();
+        assert_eq!(fmt, "xcast-rayconfig-json");
+        assert_eq!(loaded, bundle);
+        assert_eq!(loaded.compact_mode, Some(true));
+        assert_eq!(loaded.schedule_menubar, Some(false));
+        assert_eq!(loaded.window_gaps.as_ref().unwrap()["outer"], 12);
+
+        // Legacy JSON omitting optional fields parses cleanly with None and omits them on serialize.
+        let legacy_json = br#"{"schema_version":1,"format":"xcast-rayconfig-json","snippets":[],"quicklinks":[],"notes":[],"preferences":{}}"#;
+        let (legacy, legacy_fmt) = parse_rayconfig_bytes(legacy_json).unwrap();
+        assert_eq!(legacy_fmt, "xcast-rayconfig-json");
+        assert!(legacy.colors.is_none());
+        assert!(legacy.window_gaps.is_none());
+        assert!(legacy.window_layouts.is_none());
+        assert!(legacy.compact_mode.is_none());
+        assert!(legacy.schedule_menubar.is_none());
+        let serialized = serde_json::to_string(&legacy).unwrap();
+        assert!(!serialized.contains("colors"));
+        assert!(!serialized.contains("window_gaps"));
+        assert!(!serialized.contains("window_layouts"));
+        assert!(!serialized.contains("compact_mode"));
+        assert!(!serialized.contains("schedule_menubar"));
     }
 }

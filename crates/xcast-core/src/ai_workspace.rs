@@ -725,31 +725,112 @@ pub fn set_skill_enabled(slug: &str, enabled: bool) -> Result<()> {
     set_skill_enabled_at(&skills_state_path(), slug, enabled)
 }
 
-pub fn resolve_mentioned_skills(prompt: &str, skills: &[AiSkill]) -> Vec<AiSkill> {
-    let bytes = prompt.as_bytes();
-    let mut matched = Vec::new();
-    for skill in skills.iter().filter(|s| s.enabled) {
-        let token = format!("@{}", skill.slug);
-        let mut search_from = 0usize;
-        while let Some(rel) = prompt[search_from..].find(&token) {
-            let start = search_from + rel;
-            let end = start + token.len();
-            let valid_before = start == 0 || {
-                let prev = bytes[start - 1] as char;
-                !prev.is_ascii_alphanumeric() && prev != '_' && prev != '-'
-            };
-            let valid_after = end == bytes.len() || {
-                let next = bytes[end] as char;
-                !next.is_ascii_alphanumeric() && next != '-' && next != '_' && next != '.'
-            };
-            if valid_before && valid_after {
-                matched.push(skill.clone());
-                break;
-            }
-            search_from = start + 1;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MentionKind {
+    Skill,
+    Extension,
+    McpServer,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MentionCandidate {
+    pub slug: String,
+    pub title: String,
+    pub subtitle: String,
+    pub kind: MentionKind,
+}
+
+fn is_mention_prefix_boundary(prev: Option<char>) -> bool {
+    match prev {
+        None => true,
+        Some(c) => {
+            c.is_whitespace()
+                || (c.is_ascii_punctuation() && !matches!(c, '_' | '-' | '.' | '+' | '@'))
+                || matches!(c, '（' | '【' | '「' | '『' | '、' | '，' | '。' | '：' | '；')
         }
     }
-    matched
+}
+
+fn is_mention_slug_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_')
+}
+
+/// Extracts unique lowercase `@<slug>` tokens (without the leading `@`) in first-seen order.
+/// Only matches `@` at the start of input or preceded by whitespace/punctuation—never inside
+/// email addresses such as `user@example.com`.
+pub fn parse_at_mentions(text: &str) -> Vec<String> {
+    let mut mentions = Vec::new();
+    let mut seen = HashSet::new();
+    let mut prev: Option<char> = None;
+    let mut iter = text.char_indices().peekable();
+
+    while let Some((idx, ch)) = iter.next() {
+        if ch == '@' && is_mention_prefix_boundary(prev) {
+            let slug_start = idx + 1;
+            let mut slug_end = slug_start;
+            while let Some(&(next_idx, next_ch)) = iter.peek() {
+                if is_mention_slug_char(next_ch) {
+                    slug_end = next_idx + next_ch.len_utf8();
+                    prev = Some(next_ch);
+                    iter.next();
+                } else {
+                    break;
+                }
+            }
+            if slug_end > slug_start {
+                let next_ch = iter.peek().map(|&(_, c)| c);
+                let followed_by_domain_dot = next_ch == Some('.')
+                    && text[slug_end + 1..]
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_ascii_alphanumeric());
+                let valid_after = next_ch != Some('@') && !followed_by_domain_dot;
+                let raw_slug = &text[slug_start..slug_end];
+                if valid_after && raw_slug.chars().any(|c| c.is_ascii_alphanumeric()) {
+                    let slug = raw_slug.to_ascii_lowercase();
+                    if seen.insert(slug.clone()) {
+                        mentions.push(slug);
+                    }
+                }
+                continue;
+            }
+        }
+        prev = Some(ch);
+    }
+    mentions
+}
+
+/// Detects an active trailing `@<prefix>` token at the end of `text` for live autocomplete.
+/// Returns `(byte_start_offset_of_at, lowercase_prefix)` or `None` when no active mention
+/// query is present (including inside emails or after trailing whitespace/punctuation).
+pub fn active_at_mention_query(text: &str) -> Option<(usize, String)> {
+    let mut rev = text.char_indices().rev();
+    let mut at_offset = None;
+    for (idx, ch) in rev.by_ref() {
+        if ch == '@' {
+            at_offset = Some(idx);
+            break;
+        }
+        if !is_mention_slug_char(ch) {
+            return None;
+        }
+    }
+    let start = at_offset?;
+    let prev = rev.next().map(|(_, ch)| ch);
+    if !is_mention_prefix_boundary(prev) {
+        return None;
+    }
+    let prefix = text[start + 1..].to_ascii_lowercase();
+    Some((start, prefix))
+}
+
+pub fn resolve_mentioned_skills(prompt: &str, skills: &[AiSkill]) -> Vec<AiSkill> {
+    let mentions: HashSet<String> = parse_at_mentions(prompt).into_iter().collect();
+    skills
+        .iter()
+        .filter(|s| s.enabled && mentions.contains(&s.slug.to_ascii_lowercase()))
+        .cloned()
+        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -1479,5 +1560,75 @@ mod tests {
         assert_eq!(candidates[1].category, "project");
         assert!(candidates[1].content.contains("I work on XCast desktop"));
         assert!(!candidates.iter().any(|c| c.content.contains("sk-secret")));
+    }
+
+    #[test]
+    fn parse_at_mentions_extracts_lowercase_tokens_and_ignores_emails() {
+        assert_eq!(
+            parse_at_mentions("@GitHub please run @rust-review and @local_git, then @github again."),
+            vec!["github", "rust-review", "local_git"]
+        );
+        assert_eq!(
+            parse_at_mentions("Use (@Linear) and [@1password]! Finish with @notes."),
+            vec!["linear", "1password", "notes"]
+        );
+        assert_eq!(
+            parse_at_mentions("Line 1\n@alpha\t@beta. Next sentence."),
+            vec!["alpha", "beta"]
+        );
+        assert_eq!(
+            parse_at_mentions("你好 @rust-review 和（@mcp-git）"),
+            vec!["rust-review", "mcp-git"]
+        );
+
+        // Must NEVER match inside emails, handles with domains, or non-alphanumeric stubs.
+        assert!(parse_at_mentions("Contact user@example.com or first.last+tag@sub.example.org").is_empty());
+        assert!(parse_at_mentions("foo_@bar.com foo-@baz.com foo+@qux.com foo.@err.com").is_empty());
+        assert!(parse_at_mentions("Not a mention: @example.com or @@double or @foo@bar.com").is_empty());
+        assert!(parse_at_mentions("Meet @ 5pm or @- or @_ or @").is_empty());
+    }
+
+    #[test]
+    fn active_at_mention_query_detects_trailing_prefix_with_byte_offset() {
+        assert_eq!(active_at_mention_query(""), None);
+        assert_eq!(active_at_mention_query("hello world"), None);
+        assert_eq!(active_at_mention_query("@"), Some((0, String::new())));
+        assert_eq!(active_at_mention_query("@Git"), Some((0, "git".into())));
+        assert_eq!(active_at_mention_query("Ask @"), Some((4, String::new())));
+        assert_eq!(
+            active_at_mention_query("Ask @Rust-Rev"),
+            Some((4, "rust-rev".into()))
+        );
+        assert_eq!(
+            active_at_mention_query("Use (@lin"),
+            Some((5, "lin".into()))
+        );
+        assert_eq!(
+            active_at_mention_query("Use @skill1 and @ext_2"),
+            Some((16, "ext_2".into()))
+        );
+        // UTF-8 byte offset verification ("你好 " = 7 bytes)
+        let utf8_input = "你好 @Git";
+        let (offset, prefix) = active_at_mention_query(utf8_input).unwrap();
+        assert_eq!(offset, "你好 ".len());
+        assert_eq!(&utf8_input[offset..], "@Git");
+        assert_eq!(prefix, "git");
+
+        // Trailing space/punctuation, emails, and double-@ must not trigger autocomplete.
+        assert_eq!(active_at_mention_query("Ask @github "), None);
+        assert_eq!(active_at_mention_query("Ask @github."), None);
+        assert_eq!(active_at_mention_query("Email user@ex"), None);
+        assert_eq!(active_at_mention_query("Email user@"), None);
+        assert_eq!(active_at_mention_query("@@git"), None);
+
+        // Smoke-check MentionCandidate & MentionKind construction and equality.
+        let candidate = MentionCandidate {
+            slug: "github".into(),
+            title: "GitHub".into(),
+            subtitle: "Extension tools".into(),
+            kind: MentionKind::Extension,
+        };
+        assert_eq!(candidate.kind, MentionKind::Extension);
+        assert_ne!(MentionKind::Skill, MentionKind::McpServer);
     }
 }

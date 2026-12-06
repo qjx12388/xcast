@@ -8,7 +8,9 @@ use crate::extension::{encode_path, ExtensionTarget};
 pub fn view(entries: anyhow::Result<Vec<Entry>>) -> Value {
     let actions = json!([
         {"id":"store:add-local", "title":crate::i18n::text("Add Local Extension…")},
-        {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")}
+        {"id":"store:refresh", "title":crate::i18n::text("Refresh Store")},
+        {"id":"store:browse-community", "title":crate::i18n::text("Browse Community Extensions (GitHub)")},
+        {"id":"store:install-github", "title":crate::i18n::text("Install from GitHub URL…")}
     ]);
     let mut items = vec![json!({
         "id":"store:discover", "title":crate::i18n::text("Discover"), "subtitle":crate::i18n::text("Browse extensions"),
@@ -300,6 +302,11 @@ pub fn online_view(
 
 pub fn filter(view: &mut Value, query: &str) {
     let query = query.trim().to_lowercase();
+    let limit = if view["xcastCommunityStore"] == true {
+        200
+    } else {
+        usize::MAX
+    };
     view["items"] = Value::Array(
         view["storeItems"]
             .as_array()
@@ -316,9 +323,261 @@ pub fn filter(view: &mut Value, query: &str) {
                         .to_lowercase()
                         .contains(&query))
             })
+            .take(limit)
             .cloned()
             .collect(),
     );
+}
+
+/// Build the searchable GitHub Community Extensions catalog list view (account-free).
+/// Accepts any slice of serializable items matching `CommunityExtensionSummary`.
+#[allow(dead_code)]
+pub fn community_catalog_view<T: serde::Serialize>(
+    entries: &[T],
+    query: &str,
+    error: Option<&str>,
+) -> Value {
+    let t = crate::i18n::text;
+    let global_actions = json!([
+        {"id":"community:install-github", "title":t("Install from GitHub URL…")},
+        {"id":"community:refresh", "title":t("Refresh Community Catalog")},
+        {"id":"community:back", "title":t("Back to Extension Store")}
+    ]);
+
+    let mut store_items = Vec::new();
+    if let Some(err) = error {
+        store_items.push(json!({
+            "id": "community:error",
+            "title": t("Community Catalog Unavailable"),
+            "subtitle": t("Offline or GitHub unavailable"),
+            "section": 0,
+            "sectionTitle": t("Community Extensions (GitHub)"),
+            "keywords": "offline error github community",
+            "actions": global_actions,
+            "detail": {
+                "markdown": format!(
+                    "{}\n\n{}",
+                    t("## Community catalog unavailable\n\nNo account is required, but browsing the GitHub catalog requires internet access. You can still install a local extension or retry."),
+                    err
+                ),
+                "metadata": [
+                    {"title": t("Account"), "text": t("Not required")},
+                    {"title": t("Status"), "text": err}
+                ]
+            }
+        }));
+    } else {
+        for raw in entries {
+            let Ok(val) = serde_json::to_value(raw) else {
+                continue;
+            };
+            let slug = val["slug"].as_str().unwrap_or("").to_owned();
+            if slug.is_empty() {
+                continue;
+            }
+            let title = val["title"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&slug)
+                .to_owned();
+            let owner = val["owner"].as_str().unwrap_or("raycast").to_owned();
+            let repo = val["repo"].as_str().unwrap_or("extensions").to_owned();
+            let git_ref = val["git_ref"].as_str().unwrap_or("main").to_owned();
+            let subdir = val["subdir"].as_str().unwrap_or("").to_owned();
+            let html_url = val["html_url"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| {
+                    if subdir.is_empty() {
+                        format!("https://github.com/{owner}/{repo}")
+                    } else {
+                        format!("https://github.com/{owner}/{repo}/tree/{git_ref}/{subdir}")
+                    }
+                });
+            let community_ref = json!({
+                "owner": owner,
+                "repo": repo,
+                "git_ref": git_ref,
+                "subdir": (!subdir.is_empty()).then_some(subdir.clone())
+            });
+            store_items.push(json!({
+                "id": format!("community:ext:{slug}"),
+                "title": title,
+                "subtitle": format!("{owner}/{repo}"),
+                "section": 0,
+                "sectionTitle": t("Community Extensions (GitHub)"),
+                "keywords": format!("{slug} {title} {owner} {repo} {subdir}"),
+                "communityRef": community_ref,
+                "htmlUrl": html_url,
+                "actions": [
+                    {"id":"community:preview", "title":t("Preview & Install…")},
+                    {"id":"community:open-github", "title":t("Open on GitHub")},
+                    {"id":"community:install-github", "title":t("Install from GitHub URL…")},
+                    {"id":"community:refresh", "title":t("Refresh Community Catalog")},
+                    {"id":"community:back", "title":t("Back to Extension Store")}
+                ],
+                "detail": {
+                    "markdown": t("## Community extension (unverified)\n\nFetched from public GitHub without an XCast account. Preview its manifest, commands, AI tools, and npm dependencies before installing.\n\nUntrusted third-party code: npm dependencies install with --ignore-scripts and commands execute in XCast's restricted Node.js worker (not a full OS sandbox)."),
+                    "metadata": [
+                        {"title": t("Extension"), "text": title},
+                        {"title": t("Repository"), "text": format!("{owner}/{repo}")},
+                        {"title": t("Branch"), "text": git_ref},
+                        {"title": t("Path"), "text": if subdir.is_empty() { "/".to_owned() } else { subdir }},
+                        {"title": t("Trust"), "text": t("Unverified GitHub community code")}
+                    ]
+                }
+            }));
+        }
+    }
+
+    let mut view = json!({
+        "kind": "list",
+        "xcastCommunityStore": true,
+        "isShowingDetail": true,
+        "items": [],
+        "storeItems": store_items,
+        "actions": global_actions,
+        "empty": t("No matching community extensions")
+    });
+    filter(&mut view, query);
+    view
+}
+
+/// Build the manifest preview & confirmation view for an untrusted GitHub community extension.
+/// Accepts any serializable value matching `CommunityExtensionPreview`.
+#[allow(dead_code)]
+pub fn community_preview_view<T: serde::Serialize>(preview: &T) -> Value {
+    let t = crate::i18n::text;
+    let preview_val = serde_json::to_value(preview).unwrap_or_else(|_| json!({}));
+    let name = preview_val["name"].as_str().unwrap_or("extension");
+    let title = preview_val["title"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(name);
+    let author = preview_val["author"].as_str().unwrap_or("unknown");
+    let version = preview_val["version"].as_str().unwrap_or("0.0.0");
+    let description = preview_val["description"].as_str().unwrap_or("");
+    let owner = preview_val["source"]["owner"].as_str().unwrap_or("");
+    let repo = preview_val["source"]["repo"].as_str().unwrap_or("");
+    let git_ref = preview_val["source"]["git_ref"].as_str().unwrap_or("main");
+    let subdir = preview_val["source"]["subdir"].as_str();
+    let source_label = match subdir {
+        Some(sub) if !sub.is_empty() => format!("{owner}/{repo}@{git_ref}/{sub}"),
+        _ => format!("{owner}/{repo}@{git_ref}"),
+    };
+    let html_url = match subdir {
+        Some(sub) if !sub.is_empty() => {
+            format!("https://github.com/{owner}/{repo}/tree/{git_ref}/{sub}")
+        }
+        _ => format!("https://github.com/{owner}/{repo}"),
+    };
+
+    let commands = preview_val["commands"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let tools = preview_val["tools"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let deps = preview_val["dependencies"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+
+    let mut md = format!("# {title}\n\n");
+    if !description.is_empty() {
+        md.push_str(description);
+        md.push_str("\n\n");
+    }
+    md.push_str(&t("## Untrusted Third-Party Code\n\nThis extension comes directly from GitHub and is NOT signed by XCast. XCast installs npm dependencies with `--ignore-scripts` (lifecycle scripts disabled) and runs commands in a restricted Node.js worker (not a full OS sandbox). Review commands, AI tools, and dependencies before installing."));
+    md.push_str("\n\n");
+
+    md.push_str(&format!("### {} ({})\n", t("Commands"), commands.len()));
+    for cmd in &commands {
+        let cname = cmd["name"].as_str().unwrap_or("");
+        let ctitle = cmd["title"].as_str().unwrap_or(cname);
+        let cmode = cmd["mode"].as_str().unwrap_or("view");
+        md.push_str(&format!("- **{ctitle}** (`{cname}` · `{cmode}`)\n"));
+    }
+
+    if !tools.is_empty() {
+        md.push_str(&format!("\n### {} ({})\n", t("AI Tools"), tools.len()));
+        for tool in &tools {
+            let tname = tool["name"].as_str().unwrap_or("");
+            let tdesc = tool["description"].as_str().unwrap_or("");
+            if tdesc.is_empty() {
+                md.push_str(&format!("- `{tname}`\n"));
+            } else {
+                md.push_str(&format!("- `{tname}` — {tdesc}\n"));
+            }
+        }
+    }
+
+    md.push_str(&format!("\n### {} ({})\n", t("Dependencies"), deps.len()));
+    if deps.is_empty() {
+        md.push_str(&format!("- {}\n", t("None")));
+    } else {
+        for (pkg, ver) in deps.iter().take(24) {
+            md.push_str(&format!("- `{pkg}`: `{}`\n", ver.as_str().unwrap_or("")));
+        }
+        if deps.len() > 24 {
+            md.push_str(&format!("- … (+{} more)\n", deps.len() - 24));
+        }
+    }
+
+    json!({
+        "kind": "detail",
+        "xcastCommunityPreview": true,
+        "communityPreview": preview_val,
+        "htmlUrl": html_url,
+        "markdown": md,
+        "metadata": [
+            {"title": t("Extension"), "text": format!("{title} ({name})")},
+            {"title": t("Version"), "text": version},
+            {"title": t("Publisher (unverified)"), "text": author},
+            {"title": t("Source"), "text": source_label},
+            {"title": t("Commands"), "text": commands.len().to_string()},
+            {"title": t("AI Tools"), "text": tools.len().to_string()},
+            {"title": t("Dependencies"), "text": deps.len().to_string()},
+            {"title": t("Trust"), "text": t("Unverified GitHub community code")}
+        ],
+        "actions": [
+            {"id":"community:confirm-install", "title":t("Install Community Extension")},
+            {"id":"community:open-github", "title":t("Open on GitHub")},
+            {"id":"community:back", "title":t("Back to Extension Store")}
+        ]
+    })
+}
+
+/// Build the GitHub URL entry form view for installing a community extension by HTTPS URL.
+#[allow(dead_code)]
+pub fn github_url_form_view() -> Value {
+    let t = crate::i18n::text;
+    json!({
+        "kind": "form",
+        "xcastCommunityGithubForm": true,
+        "fields": [
+            {
+                "id": "url",
+                "kind": "textfield",
+                "title": t("GitHub Extension URL"),
+                "placeholder": "https://github.com/raycast/extensions/tree/main/extensions/...",
+                "value": ""
+            },
+            {
+                "kind": "description",
+                "title": t("Security Notice"),
+                "text": t("Only HTTPS github.com repository or /tree/<ref>/<subdir> URLs are accepted. XCast previews package.json before installing and never runs npm lifecycle scripts (--ignore-scripts). Community extensions are untrusted third-party code.")
+            }
+        ],
+        "actions": [
+            {"id":"community:fetch-url", "title":t("Preview Extension")},
+            {"id":"community:browse", "title":t("Browse Community Extensions (GitHub)")},
+            {"id":"community:back", "title":t("Back to Extension Store")}
+        ]
+    })
 }
 
 #[cfg(test)]
@@ -594,5 +853,84 @@ mod tests {
             crate::extension_actions(&empty, 0)[1]["id"],
             "store:refresh"
         );
+    }
+
+    #[test]
+    fn discover_actions_expose_community_and_github_without_breaking_remove() {
+        let store_view = view(Ok(vec![]));
+        let discover_actions = store_view["items"][0]["actions"].as_array().unwrap();
+        assert_eq!(discover_actions[0]["id"], "store:add-local");
+        assert_eq!(discover_actions[1]["id"], "store:refresh");
+        assert_eq!(discover_actions[2]["id"], "store:browse-community");
+        assert_eq!(discover_actions[3]["id"], "store:install-github");
+        let root_actions = store_view["actions"].as_array().unwrap();
+        assert_eq!(root_actions[2]["id"], "store:browse-community");
+        assert_eq!(root_actions[3]["id"], "store:install-github");
+    }
+
+    #[test]
+    fn community_catalog_preview_and_url_form_views_build_safely() {
+        let entries = vec![
+            json!({
+                "slug": "linear",
+                "title": "Linear",
+                "owner": "raycast",
+                "repo": "extensions",
+                "git_ref": "main",
+                "subdir": "extensions/linear",
+                "html_url": "https://github.com/raycast/extensions/tree/main/extensions/linear"
+            }),
+            json!({
+                "slug": "spotify-player",
+                "title": "Spotify Player",
+                "owner": "raycast",
+                "repo": "extensions",
+                "git_ref": "main",
+                "subdir": "extensions/spotify-player",
+                "html_url": "https://github.com/raycast/extensions/tree/main/extensions/spotify-player"
+            }),
+        ];
+        let mut catalog = community_catalog_view(&entries, "", None);
+        assert_eq!(catalog["xcastCommunityStore"], true);
+        assert_eq!(catalog["items"].as_array().unwrap().len(), 2);
+        assert_eq!(catalog["items"][0]["actions"][0]["id"], "community:preview");
+        filter(&mut catalog, "spot");
+        assert_eq!(catalog["items"].as_array().unwrap().len(), 1);
+        assert_eq!(catalog["items"][0]["title"], "Spotify Player");
+
+        let offline = community_catalog_view::<Value>(&[], "", Some("network unreachable"));
+        assert_eq!(offline["items"].as_array().unwrap().len(), 1);
+        assert_eq!(offline["items"][0]["id"], "community:error");
+        assert!(offline.to_string().contains("network unreachable"));
+
+        let preview = community_preview_view(&json!({
+            "source": {
+                "owner": "raycast",
+                "repo": "extensions",
+                "git_ref": "main",
+                "subdir": "extensions/linear"
+            },
+            "name": "linear",
+            "title": "Linear",
+            "author": "thomas",
+            "version": "1.2.0",
+            "description": "Manage issues",
+            "commands": [{"name": "search", "title": "Search Issues", "mode": "view", "description": ""}],
+            "tools": [{"name": "list-issues", "title": "List Issues", "description": "List issues"}],
+            "dependencies": {"@raycast/api": "^1.80.0"}
+        }));
+        assert_eq!(preview["kind"], "detail");
+        assert_eq!(preview["xcastCommunityPreview"], true);
+        assert_eq!(preview["actions"][0]["id"], "community:confirm-install");
+        let md = preview["markdown"].as_str().unwrap();
+        assert!(md.contains("--ignore-scripts"));
+        assert!(md.contains("Search Issues"));
+        assert!(md.contains("list-issues"));
+
+        let form = github_url_form_view();
+        assert_eq!(form["kind"], "form");
+        assert_eq!(form["xcastCommunityGithubForm"], true);
+        assert_eq!(form["fields"][0]["id"], "url");
+        assert_eq!(form["actions"][0]["id"], "community:fetch-url");
     }
 }

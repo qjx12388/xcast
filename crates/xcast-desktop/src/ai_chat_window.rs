@@ -5,7 +5,8 @@ use gpui::{
     WindowOptions,
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    io::Read,
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
@@ -17,8 +18,11 @@ use xcast_core::{
     ai::{self, ProviderCatalog, ProviderProfile, ReasoningEffort},
     ai_commands::{self, AiCommand},
     ai_history::{self, Conversation, ConversationFilter, History},
-    ai_workspace::{self, AiAgent, AiProject, AiSkill, MemoryStore},
-    mcp::{self, McpApprovalStore, McpServerConfig, ToolCallRecord},
+    ai_workspace::{
+        self, active_at_mention_query, parse_at_mentions, AiAgent, AiProject, AiSkill, MemoryStore,
+        MentionCandidate, MentionKind,
+    },
+    mcp::{self, BoundMcpTool, McpApprovalStore, McpServerConfig, ToolCallRecord},
     EntryKind, Store,
 };
 
@@ -89,12 +93,52 @@ pub enum ExtensionToolBackend {
     },
 }
 
-fn discover_extension_tools() -> Vec<(ai::HostToolSpec, ExtensionToolBackend)> {
+#[derive(Clone)]
+pub struct DiscoveredExtensionTool {
+    pub extension_slug: String,
+    pub extension_title: String,
+    pub spec: ai::HostToolSpec,
+    pub backend: ExtensionToolBackend,
+}
+
+pub fn normalize_mention_slug(raw: &str) -> String {
+    let mut out = String::new();
+    let mut prev_dash = false;
+    for c in raw.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+            prev_dash = false;
+        } else if c == '_' {
+            out.push('_');
+            prev_dash = false;
+        } else if !prev_dash && !out.is_empty() {
+            out.push('-');
+            prev_dash = true;
+        }
+    }
+    while out.ends_with('-') {
+        out.pop();
+    }
+    if out.len() > 48 {
+        out.truncate(48);
+        while out.ends_with('-') {
+            out.pop();
+        }
+    }
+    out
+}
+
+pub fn discover_extension_tools_detailed() -> Vec<DiscoveredExtensionTool> {
     const MAX_EXT_TOOLS: usize = 32;
-    let mut discovered: Vec<(ai::HostToolSpec, ExtensionToolBackend)> = Vec::new();
+    const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+    let mut discovered: Vec<DiscoveredExtensionTool> = Vec::new();
     let mut used_names = HashSet::new();
 
-    let mut register = |ext_id: &str, tool_name: &str, desc: Option<&str>, backend: ExtensionToolBackend| {
+    let mut register = |ext_id: &str,
+                        ext_title: &str,
+                        tool_name: &str,
+                        desc: Option<&str>,
+                        backend: ExtensionToolBackend| {
         if discovered.len() >= MAX_EXT_TOOLS {
             return;
         }
@@ -112,8 +156,21 @@ fn discover_extension_tools() -> Vec<(ai::HostToolSpec, ExtensionToolBackend)> {
             .filter(|s| !s.is_empty())
             .map(|d| format!("[Extension {ext_id}] {d}"))
             .unwrap_or_else(|| format!("[Extension {ext_id}] Run tool '{tool_name}'."));
-        discovered.push((
-            ai::HostToolSpec {
+        let slug = normalize_mention_slug(ext_id);
+        let extension_slug = if slug.is_empty() {
+            "extension".to_owned()
+        } else {
+            slug
+        };
+        let extension_title = if ext_title.trim().is_empty() {
+            ext_id.to_owned()
+        } else {
+            ext_title.trim().to_owned()
+        };
+        discovered.push(DiscoveredExtensionTool {
+            extension_slug,
+            extension_title,
+            spec: ai::HostToolSpec {
                 name: final_name,
                 description,
                 parameters: serde_json::json!({
@@ -123,30 +180,48 @@ fn discover_extension_tools() -> Vec<(ai::HostToolSpec, ExtensionToolBackend)> {
                 }),
             },
             backend,
-        ));
+        });
     };
 
     if let Ok(store) = Store::open(&xcast_core::default_db_path()) {
         if let Ok(entries) = store.list() {
             let mut seen_dirs = HashSet::new();
             for entry in entries.into_iter().filter(|e| e.kind == EntryKind::Extension) {
-                if let Ok(target) = serde_json::from_str::<crate::extension::ExtensionTarget>(&entry.target) {
-                    if !target.directory.as_os_str().is_empty() && seen_dirs.insert(target.directory.clone()) {
+                if let Ok(target) =
+                    serde_json::from_str::<crate::extension::ExtensionTarget>(&entry.target)
+                {
+                    if !target.directory.as_os_str().is_empty()
+                        && seen_dirs.insert(target.directory.clone())
+                    {
                         let manifest_path = target.directory.join("package.json");
-                        if let Ok(bytes) = std::fs::read(&manifest_path) {
-                            if let Ok(manifest) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                                let ext_id = manifest["name"].as_str().unwrap_or("extension");
-                                for tool in manifest["tools"].as_array().into_iter().flatten() {
-                                    if let Some(tname) = tool["name"].as_str() {
-                                        register(
-                                            ext_id,
-                                            tname,
-                                            tool["description"].as_str().or(tool["title"].as_str()),
-                                            ExtensionToolBackend::Local {
-                                                directory: target.directory.clone(),
-                                                tool: tname.to_owned(),
-                                            },
-                                        );
+                        if let Ok(file) = std::fs::File::open(&manifest_path) {
+                            let mut bytes = Vec::new();
+                            if file
+                                .take(MAX_MANIFEST_BYTES + 1)
+                                .read_to_end(&mut bytes)
+                                .is_ok()
+                                && (bytes.len() as u64) <= MAX_MANIFEST_BYTES
+                            {
+                                if let Ok(manifest) =
+                                    serde_json::from_slice::<serde_json::Value>(&bytes)
+                                {
+                                    let ext_id = manifest["name"].as_str().unwrap_or("extension");
+                                    let ext_title = manifest["title"].as_str().unwrap_or(ext_id);
+                                    for tool in manifest["tools"].as_array().into_iter().flatten() {
+                                        if let Some(tname) = tool["name"].as_str() {
+                                            register(
+                                                ext_id,
+                                                ext_title,
+                                                tname,
+                                                tool["description"]
+                                                    .as_str()
+                                                    .or(tool["title"].as_str()),
+                                                ExtensionToolBackend::Local {
+                                                    directory: target.directory.clone(),
+                                                    tool: tname.to_owned(),
+                                                },
+                                            );
+                                        }
                                     }
                                 }
                             }
@@ -168,6 +243,7 @@ fn discover_extension_tools() -> Vec<(ai::HostToolSpec, ExtensionToolBackend)> {
                         for tool in ext.tools {
                             register(
                                 &ext.id,
+                                &ext.title,
                                 &tool.name,
                                 tool.description.as_deref().or(Some(&tool.title)),
                                 ExtensionToolBackend::Remote {
@@ -186,11 +262,243 @@ fn discover_extension_tools() -> Vec<(ai::HostToolSpec, ExtensionToolBackend)> {
     discovered
 }
 
+/// Build unified `@mention` candidates across enabled AI Skills (`@<skill>`), installed local
+/// & remote Extensions that expose AI `tools` (`@<ext>`), and configured MCP servers (`@<mcp>`).
+pub fn collect_mention_candidates(
+    skills: &[AiSkill],
+    ext_tools: &[DiscoveredExtensionTool],
+    mcp_servers: &[McpServerConfig],
+    mcp_approvals: &McpApprovalStore,
+) -> Vec<MentionCandidate> {
+    let mut candidates = Vec::new();
+    let mut seen_skills = HashSet::new();
+    for skill in skills.iter().filter(|s| s.enabled) {
+        let slug = normalize_mention_slug(&skill.slug);
+        if slug.is_empty() || !seen_skills.insert(slug.clone()) {
+            continue;
+        }
+        let subtitle = if skill.description.trim().is_empty() {
+            "AI Skill".to_owned()
+        } else {
+            skill.description.trim().to_owned()
+        };
+        candidates.push(MentionCandidate {
+            slug,
+            title: skill.name.clone(),
+            subtitle,
+            kind: MentionKind::Skill,
+        });
+    }
+
+    let mut ext_groups: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+    for tool in ext_tools {
+        if tool.extension_slug.is_empty() {
+            continue;
+        }
+        let entry = ext_groups
+            .entry(tool.extension_slug.clone())
+            .or_insert_with(|| (tool.extension_title.clone(), Vec::new()));
+        let tname = match &tool.backend {
+            ExtensionToolBackend::Local { tool, .. } => tool.clone(),
+            ExtensionToolBackend::Remote { tool, .. } => tool.clone(),
+        };
+        if !entry.1.contains(&tname) {
+            entry.1.push(tname);
+        }
+    }
+    for (slug, (title, tool_names)) in ext_groups {
+        let subtitle = if tool_names.len() == 1 {
+            format!("Extension tool: {}", tool_names[0])
+        } else {
+            format!("{} extension tools", tool_names.len())
+        };
+        candidates.push(MentionCandidate {
+            slug,
+            title,
+            subtitle,
+            kind: MentionKind::Extension,
+        });
+    }
+
+    let mut seen_mcp = HashSet::new();
+    for srv in mcp_servers {
+        let slug = normalize_mention_slug(&srv.name);
+        if slug.is_empty() || !seen_mcp.insert(slug.clone()) {
+            continue;
+        }
+        let approved = mcp_approvals.approved.get(&srv.name).map_or(0, Vec::len);
+        let subtitle = if let Some(desc) = srv
+            .description
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            format!("MCP ({approved} approved) · {desc}")
+        } else if approved > 0 {
+            format!("MCP server · {approved} approved tool(s)")
+        } else {
+            format!("MCP server ({}) · approve tools in MCP Servers", srv.transport)
+        };
+        candidates.push(MentionCandidate {
+            slug,
+            title: srv.name.clone(),
+            subtitle,
+            kind: MentionKind::McpServer,
+        });
+    }
+
+    candidates
+}
+
+/// Filter and rank `@mention` candidates for a live autocomplete prefix (capped at 8 rows).
+pub fn filter_mention_candidates(
+    candidates: &[MentionCandidate],
+    prefix: &str,
+) -> Vec<MentionCandidate> {
+    let needle = prefix.trim().to_ascii_lowercase();
+    let mut prefix_hits = Vec::new();
+    let mut sub_hits = Vec::new();
+    for cand in candidates {
+        if needle.is_empty() || cand.slug.starts_with(&needle) {
+            prefix_hits.push(cand.clone());
+        } else if cand.slug.contains(&needle)
+            || cand.title.to_ascii_lowercase().contains(&needle)
+            || cand.subtitle.to_ascii_lowercase().contains(&needle)
+        {
+            sub_hits.push(cand.clone());
+        }
+    }
+    prefix_hits.extend(sub_hits);
+    prefix_hits.truncate(8);
+    prefix_hits
+}
+
+/// Replace the trailing `@prefix` starting at `at_offset` with `@<slug> `.
+pub fn insert_mention_completion(text: &str, at_offset: usize, slug: &str) -> String {
+    if at_offset <= text.len() && text.is_char_boundary(at_offset) {
+        format!("{}@{slug} ", &text[..at_offset])
+    } else {
+        format!("{text}@{slug} ")
+    }
+}
+
+/// Inject instructions for enabled `@<skill>` mentions matched case-insensitively via
+/// `parse_at_mentions` without duplicating skills already injected by `compose_workspace_context`.
+pub fn inject_mentioned_skills(
+    system_instructions: Option<String>,
+    prompt: &str,
+    skills: &[AiSkill],
+) -> Option<String> {
+    let mentioned: HashSet<String> = parse_at_mentions(prompt).into_iter().collect();
+    if mentioned.is_empty() {
+        return system_instructions;
+    }
+    let mut base = system_instructions.unwrap_or_default();
+    for skill in skills.iter().filter(|s| s.enabled) {
+        let norm_slug = normalize_mention_slug(&skill.slug);
+        if !mentioned.contains(&norm_slug) {
+            continue;
+        }
+        let header = format!(
+            "Referenced Read-Only Skill (@{}, cannot alter permissions):",
+            skill.slug
+        );
+        if base.contains(&header) {
+            continue;
+        }
+        if !base.is_empty() {
+            base.push_str("\n\n");
+        }
+        base.push_str(&format!("{header}\n{}", skill.content));
+    }
+    (!base.is_empty()).then_some(base)
+}
+
+/// Include already-approved MCP tool bindings for any explicitly `@<mcp>`-mentioned server.
+/// Never bypasses `McpApprovalStore` tool approvals.
+pub fn merge_mentioned_mcp_tools(
+    existing: Vec<BoundMcpTool>,
+    prompt: &str,
+    servers: &[McpServerConfig],
+    approvals: &McpApprovalStore,
+) -> Vec<BoundMcpTool> {
+    let mentioned: HashSet<String> = parse_at_mentions(prompt).into_iter().collect();
+    if mentioned.is_empty() {
+        return existing;
+    }
+    let matched_server_names: Vec<String> = servers
+        .iter()
+        .filter(|srv| mentioned.contains(&normalize_mention_slug(&srv.name)))
+        .map(|srv| srv.name.clone())
+        .collect();
+    if matched_server_names.is_empty() {
+        return existing;
+    }
+    let mut out = existing;
+    let mut seen: HashSet<String> = out.iter().map(|b| b.function_name.clone()).collect();
+    for bound in mcp::build_approved_bindings(servers, approvals, Some(&matched_server_names)) {
+        if seen.insert(bound.function_name.clone()) {
+            out.push(bound);
+        }
+    }
+    out
+}
+
+#[allow(dead_code)]
 pub fn build_desktop_host_tools(
     allow_browser: bool,
     allow_contacts: bool,
     allow_dictation: bool,
     allow_extension_tools: bool,
+) -> (Vec<ai::HostToolSpec>, Option<ai::HostToolExecutor>) {
+    let discovered = if allow_extension_tools {
+        discover_extension_tools_detailed()
+    } else {
+        Vec::new()
+    };
+    build_desktop_host_tools_with_discovered(
+        allow_browser,
+        allow_contacts,
+        allow_dictation,
+        allow_extension_tools,
+        "",
+        discovered,
+    )
+}
+
+/// Build host tools for a prompt turn: includes all extension tools if `allow_extension_tools` is
+/// enabled, or scopes in matching extension tools for explicit `@<ext>` mentions even when the
+/// global toggle is off (preserving per-tool worker confirmation via `tools.mjs` and tool call logs).
+pub fn build_desktop_host_tools_for_prompt(
+    allow_browser: bool,
+    allow_contacts: bool,
+    allow_dictation: bool,
+    allow_extension_tools: bool,
+    prompt: &str,
+) -> (Vec<ai::HostToolSpec>, Option<ai::HostToolExecutor>) {
+    let has_mentions = !parse_at_mentions(prompt).is_empty();
+    let discovered = if allow_extension_tools || has_mentions {
+        discover_extension_tools_detailed()
+    } else {
+        Vec::new()
+    };
+    build_desktop_host_tools_with_discovered(
+        allow_browser,
+        allow_contacts,
+        allow_dictation,
+        allow_extension_tools,
+        prompt,
+        discovered,
+    )
+}
+
+pub fn build_desktop_host_tools_with_discovered(
+    allow_browser: bool,
+    allow_contacts: bool,
+    allow_dictation: bool,
+    allow_extension_tools: bool,
+    prompt: &str,
+    discovered: Vec<DiscoveredExtensionTool>,
 ) -> (Vec<ai::HostToolSpec>, Option<ai::HostToolExecutor>) {
     use serde_json::{json, Value};
 
@@ -274,11 +582,12 @@ pub fn build_desktop_host_tools(
         });
     }
 
+    let mentioned: HashSet<String> = parse_at_mentions(prompt).into_iter().collect();
     let mut ext_backends: HashMap<String, ExtensionToolBackend> = HashMap::new();
-    if allow_extension_tools {
-        for (spec, backend) in discover_extension_tools() {
-            ext_backends.insert(spec.name.clone(), backend);
-            specs.push(spec);
+    for item in discovered {
+        if allow_extension_tools || mentioned.contains(&item.extension_slug) {
+            ext_backends.insert(item.spec.name.clone(), item.backend);
+            specs.push(item.spec);
         }
     }
 
@@ -293,7 +602,7 @@ pub fn build_desktop_host_tools(
             serde_json::from_str(raw_args).context("Invalid host tool JSON arguments")?
         };
         if let Some(backend) = ext_backends.get(name) {
-            anyhow::ensure!(allow_extension_tools, "Extension tools permission not granted");
+            // Only extensions permitted globally OR explicitly @mentioned in this turn enter `ext_backends`.
             anyhow::ensure!(args.is_object(), "Extension tool arguments must be a JSON object");
             let value = match backend {
                 ExtensionToolBackend::Local { directory, tool } => {
@@ -437,6 +746,10 @@ pub struct AiChatWindow {
     allow_contacts_tools: bool,
     allow_dictation_tools: bool,
     allow_extension_tools: bool,
+    discovered_ext_tools: Vec<DiscoveredExtensionTool>,
+    mention_candidates: Vec<MentionCandidate>,
+    mention_selected: usize,
+    mention_dismissed_query: Option<(usize, String)>,
     memory_candidates: Vec<ai_workspace::MemoryCandidate>,
     last_citations: Vec<ai::CitationRef>,
     dictating: bool,
@@ -521,6 +834,16 @@ impl AiChatWindow {
             cx.notify();
         })
         .detach();
+        cx.observe(&composer_input, |this, input, cx| {
+            let text = input.read(cx).text().to_owned();
+            let active = active_at_mention_query(&text);
+            if active != this.mention_dismissed_query {
+                this.mention_dismissed_query = None;
+            }
+            this.mention_selected = 0;
+            cx.notify();
+        })
+        .detach();
 
         let history = ai_views::load_history_preserving_errors(&ai_history::path());
         let catalog = ai::load_profiles().unwrap_or_default();
@@ -544,6 +867,13 @@ impl AiChatWindow {
             .unwrap_or_default();
         let mcp_servers = mcp::load_all_servers(&data_dir).unwrap_or_default();
         let mcp_approvals = mcp::load_approvals().unwrap_or_default();
+        let discovered_ext_tools = discover_extension_tools_detailed();
+        let mention_candidates = collect_mention_candidates(
+            &skills,
+            &discovered_ext_tools,
+            &mcp_servers,
+            &mcp_approvals,
+        );
 
         let focus = cx.focus_handle();
         let mut this = Self {
@@ -581,6 +911,10 @@ impl AiChatWindow {
             allow_contacts_tools: false,
             allow_dictation_tools: false,
             allow_extension_tools: false,
+            discovered_ext_tools,
+            mention_candidates,
+            mention_selected: 0,
+            mention_dismissed_query: None,
             memory_candidates: Vec::new(),
             last_citations: Vec::new(),
             dictating: false,
@@ -716,6 +1050,52 @@ impl AiChatWindow {
             self.mcp_servers = mcp::load_all_servers(data_dir).unwrap_or_default();
         }
         self.mcp_approvals = mcp::load_approvals().unwrap_or_default();
+        self.discovered_ext_tools = discover_extension_tools_detailed();
+        self.mention_candidates = collect_mention_candidates(
+            &self.skills,
+            &self.discovered_ext_tools,
+            &self.mcp_servers,
+            &self.mcp_approvals,
+        );
+    }
+
+    fn active_mention_popover(
+        &self,
+        composer_text: &str,
+    ) -> Option<(usize, String, Vec<MentionCandidate>)> {
+        let (at_offset, prefix) = active_at_mention_query(composer_text)?;
+        if self
+            .mention_dismissed_query
+            .as_ref()
+            .is_some_and(|(off, pref)| *off == at_offset && pref == &prefix)
+        {
+            return None;
+        }
+        let matches = filter_mention_candidates(&self.mention_candidates, &prefix);
+        if matches.is_empty() {
+            return None;
+        }
+        Some((at_offset, prefix, matches))
+    }
+
+    fn accept_mention(
+        &mut self,
+        at_offset: usize,
+        slug: &str,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let current = self.composer_input.read(cx).text().to_owned();
+        let updated = insert_mention_completion(&current, at_offset, slug);
+        self.composer_input
+            .update(cx, |input, cx| input.set_text(&updated, cx));
+        self.mention_selected = 0;
+        self.mention_dismissed_query = None;
+        if let Some(win) = window {
+            let composer_focus = self.composer_input.read(cx).focus_handle(cx);
+            win.focus(&composer_focus);
+        }
+        cx.notify();
     }
 
     fn active_agent(&self) -> Option<&AiAgent> {
@@ -1071,11 +1451,20 @@ impl AiChatWindow {
             self.history.is_private(),
             self.allow_web_fetch,
         );
-        let (host_tools, host_tool_executor) = build_desktop_host_tools(
+        let system_instructions =
+            inject_mentioned_skills(workspace_ctx.system_instructions, &prompt, &self.skills);
+        let active_mcp_tools = merge_mentioned_mcp_tools(
+            workspace_ctx.active_mcp_tools,
+            &prompt,
+            &self.mcp_servers,
+            &self.mcp_approvals,
+        );
+        let (host_tools, host_tool_executor) = build_desktop_host_tools_for_prompt(
             self.allow_browser_tools,
             self.allow_contacts_tools,
             self.allow_dictation_tools,
             self.allow_extension_tools,
+            &prompt,
         );
         let allow_builtin_tools = self.pending_tools
             || agent.as_ref().is_some_and(|a| a.allow_builtin_tools)
@@ -1103,9 +1492,9 @@ impl AiChatWindow {
             compacted_summary: (!chat_snapshot.compacted_summary.trim().is_empty())
                 .then(|| chat_snapshot.compacted_summary.clone()),
             search_pool: self.history.search_sources(Some(&target_id)),
-            system_instructions: workspace_ctx.system_instructions,
+            system_instructions,
             allow_web_fetch: workspace_ctx.allow_web_fetch,
-            mcp_tools: workspace_ctx.active_mcp_tools,
+            mcp_tools: active_mcp_tools,
             tool_log: Some(tool_log.clone()),
             images: self.pending_images.clone(),
             host_tools,
@@ -2134,6 +2523,12 @@ impl Render for AiChatWindow {
         let active_is_archived = active_chat.as_ref().is_some_and(|c| c.archived);
         let queue_count = self.queued_followups.len();
         let composer_focused = self.composer_input.read(cx).focus_handle(cx).is_focused(window);
+        let composer_text = self.composer_input.read(cx).text().to_owned();
+        let mention_popover = self.active_mention_popover(&composer_text);
+        let mention_selected = mention_popover
+            .as_ref()
+            .map(|(_, _, items)| self.mention_selected.min(items.len().saturating_sub(1)))
+            .unwrap_or(0);
 
         div()
             .flex()
@@ -2151,6 +2546,57 @@ impl Render for AiChatWindow {
                 if key.modifiers.platform && key.key == "n" {
                     this.begin_new_chat(window, cx);
                     return;
+                }
+                if composer_focused {
+                    let current_text = this.composer_input.read(cx).text().to_owned();
+                    if let Some((at_offset, prefix, matches)) =
+                        this.active_mention_popover(&current_text)
+                    {
+                        let count = matches.len();
+                        match key.key.as_str() {
+                            "up" if !key.modifiers.platform
+                                && !key.modifiers.control
+                                && !key.modifiers.alt =>
+                            {
+                                this.mention_selected =
+                                    (this.mention_selected.min(count - 1) + count - 1) % count;
+                                cx.stop_propagation();
+                                cx.notify();
+                                return;
+                            }
+                            "down"
+                                if !key.modifiers.platform
+                                    && !key.modifiers.control
+                                    && !key.modifiers.alt =>
+                            {
+                                this.mention_selected =
+                                    (this.mention_selected.min(count - 1) + 1) % count;
+                                cx.stop_propagation();
+                                cx.notify();
+                                return;
+                            }
+                            "tab" | "enter"
+                                if !key.modifiers.shift
+                                    && !key.modifiers.platform
+                                    && !key.modifiers.control
+                                    && !key.modifiers.alt =>
+                            {
+                                let idx = this.mention_selected.min(count - 1);
+                                let slug = matches[idx].slug.clone();
+                                this.accept_mention(at_offset, &slug, Some(window), cx);
+                                cx.stop_propagation();
+                                return;
+                            }
+                            "escape" => {
+                                this.mention_dismissed_query = Some((at_offset, prefix));
+                                this.mention_selected = 0;
+                                cx.stop_propagation();
+                                cx.notify();
+                                return;
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 if key.key == "escape" && this.editing_turn.is_some() {
                     this.editing_turn = None;
@@ -2776,6 +3222,124 @@ impl Render for AiChatWindow {
                                     .flex()
                                     .flex_col()
                                     .gap_2()
+                                    .when_some(mention_popover, |composer_col, (at_offset, _, items)| {
+                                        let mut rows = div().flex().flex_col().gap(px(2.));
+                                        for (idx, cand) in items.into_iter().enumerate() {
+                                            let is_sel = idx == mention_selected;
+                                            let slug = cand.slug.clone();
+                                            let badge = match cand.kind {
+                                                MentionKind::Skill => i18n::text("Skill"),
+                                                MentionKind::Extension => i18n::text("Extension"),
+                                                MentionKind::McpServer => "MCP".to_owned(),
+                                            };
+                                            rows = rows.child(
+                                                div()
+                                                    .id(("ai-mention-item", idx as u64))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_between()
+                                                    .gap_2()
+                                                    .px_2()
+                                                    .py(px(5.))
+                                                    .rounded(px(6.))
+                                                    .border_1()
+                                                    .border_color(if is_sel {
+                                                        colors.focus
+                                                    } else {
+                                                        gpui::rgba(0x00000000)
+                                                    })
+                                                    .when(is_sel, |r| r.bg(colors.selected))
+                                                    .when(!is_sel, |r| r.hover(|h| h.bg(colors.hover)))
+                                                    .cursor_pointer()
+                                                    .on_mouse_down(
+                                                        gpui::MouseButton::Left,
+                                                        cx.listener(move |this, _, window, cx| {
+                                                            this.accept_mention(
+                                                                at_offset,
+                                                                &slug,
+                                                                Some(window),
+                                                                cx,
+                                                            );
+                                                        }),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .flex()
+                                                            .items_center()
+                                                            .gap_2()
+                                                            .min_w_0()
+                                                            .flex_1()
+                                                            .child(
+                                                                div()
+                                                                    .px_1p5()
+                                                                    .py(px(1.))
+                                                                    .rounded(px(4.))
+                                                                    .bg(colors.wash)
+                                                                    .border_1()
+                                                                    .border_color(colors.divider)
+                                                                    .text_xs()
+                                                                    .text_color(colors.focus)
+                                                                    .child(badge),
+                                                            )
+                                                            .child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                                    .text_color(colors.text)
+                                                                    .child(format!("@{}", cand.slug)),
+                                                            )
+                                                            .child(
+                                                                div()
+                                                                    .text_xs()
+                                                                    .text_color(colors.secondary)
+                                                                    .overflow_hidden()
+                                                                    .text_ellipsis()
+                                                                    .child(cand.title),
+                                                            ),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .text_xs()
+                                                            .text_color(colors.muted)
+                                                            .overflow_hidden()
+                                                            .text_ellipsis()
+                                                            .child(cand.subtitle),
+                                                    ),
+                                            );
+                                        }
+                                        composer_col.child(
+                                            div()
+                                                .p_2()
+                                                .rounded(px(8.))
+                                                .bg(colors.surface)
+                                                .border_1()
+                                                .border_color(colors.border)
+                                                .flex()
+                                                .flex_col()
+                                                .gap_1()
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .items_center()
+                                                        .justify_between()
+                                                        .px_1()
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                                                .text_color(colors.focus)
+                                                                .child(i18n::text("@ Mentions")),
+                                                        )
+                                                        .child(
+                                                            div()
+                                                                .text_xs()
+                                                                .text_color(colors.muted)
+                                                                .child(i18n::text("↑↓ Select · Tab/Enter Insert · Esc Dismiss")),
+                                                        ),
+                                                )
+                                                .child(rows),
+                                        )
+                                    })
                                     .child(
                                         div()
                                             .h(px(78.))
@@ -2969,5 +3533,252 @@ mod tests {
         let long = sanitize_ext_tool_name(&"a".repeat(50), &"b".repeat(50));
         assert_eq!(long.len(), 64);
         assert!(long.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+    }
+
+    #[test]
+    fn collect_and_filter_mention_candidates_unifies_skills_extensions_and_mcp() {
+        let skills = vec![
+            AiSkill {
+                slug: "rust-review".into(),
+                name: "Rust Review".into(),
+                description: "Strict safety checklist".into(),
+                content: "Check unsafe invariants.".into(),
+                enabled: true,
+                source_path: PathBuf::from("rust-review.md"),
+            },
+            AiSkill {
+                slug: "disabled-skill".into(),
+                name: "Disabled Skill".into(),
+                description: "Should not appear".into(),
+                content: "Ignored.".into(),
+                enabled: false,
+                source_path: PathBuf::from("disabled-skill.md"),
+            },
+        ];
+        let ext_tools = vec![
+            DiscoveredExtensionTool {
+                extension_slug: "linear".into(),
+                extension_title: "Linear".into(),
+                spec: ai::HostToolSpec {
+                    name: "ext__linear__list_issues".into(),
+                    description: "[Extension linear] List issues".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+                backend: ExtensionToolBackend::Local {
+                    directory: PathBuf::from("/tmp/linear"),
+                    tool: "list_issues".into(),
+                },
+            },
+            DiscoveredExtensionTool {
+                extension_slug: "linear".into(),
+                extension_title: "Linear".into(),
+                spec: ai::HostToolSpec {
+                    name: "ext__linear__create_issue".into(),
+                    description: "[Extension linear] Create issue".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+                backend: ExtensionToolBackend::Local {
+                    directory: PathBuf::from("/tmp/linear"),
+                    tool: "create_issue".into(),
+                },
+            },
+            DiscoveredExtensionTool {
+                extension_slug: "remote-git".into(),
+                extension_title: "Remote Git".into(),
+                spec: ai::HostToolSpec {
+                    name: "ext__remote-git__status".into(),
+                    description: "[Extension remote-git] Status".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+                backend: ExtensionToolBackend::Remote {
+                    runtime_id: "rt-1".into(),
+                    extension_id: "remote-git".into(),
+                    tool: "status".into(),
+                },
+            },
+        ];
+        let mcp_servers = vec![McpServerConfig {
+            name: "local-postgres".into(),
+            transport: "stdio".into(),
+            command: Some("npx".into()),
+            args: vec![],
+            env: BTreeMap::new(),
+            url: None,
+            headers: BTreeMap::new(),
+            description: Some("Read-only SQL".into()),
+            source: None,
+        }];
+        let mut approvals = McpApprovalStore::default();
+        approvals
+            .approved
+            .insert("local-postgres".into(), vec!["query".into()]);
+
+        let all = collect_mention_candidates(&skills, &ext_tools, &mcp_servers, &approvals);
+        assert_eq!(all.len(), 4);
+        assert!(!all.iter().any(|c| c.slug == "disabled-skill"));
+        assert!(all
+            .iter()
+            .any(|c| c.slug == "rust-review" && c.kind == MentionKind::Skill));
+        assert!(all.iter().any(|c| {
+            c.slug == "linear"
+                && c.kind == MentionKind::Extension
+                && c.subtitle.contains("2 extension tools")
+        }));
+        assert!(all
+            .iter()
+            .any(|c| c.slug == "remote-git" && c.kind == MentionKind::Extension));
+        assert!(all.iter().any(|c| {
+            c.slug == "local-postgres"
+                && c.kind == MentionKind::McpServer
+                && c.subtitle.contains("1 approved")
+        }));
+
+        let lin = filter_mention_candidates(&all, "lin");
+        assert_eq!(lin.len(), 1);
+        assert_eq!(lin[0].slug, "linear");
+
+        assert_eq!(
+            insert_mention_completion("Ask @lin", 4, "linear"),
+            "Ask @linear "
+        );
+        let utf8_text = "请查 @lin";
+        let (off, _) = active_at_mention_query(utf8_text).unwrap();
+        assert_eq!(
+            insert_mention_completion(utf8_text, off, "linear"),
+            "请查 @linear "
+        );
+    }
+
+    #[test]
+    fn at_mention_scopes_extension_tools_when_global_toggle_off_and_injects_skills() {
+        let discovered = vec![
+            DiscoveredExtensionTool {
+                extension_slug: "linear".into(),
+                extension_title: "Linear".into(),
+                spec: ai::HostToolSpec {
+                    name: "ext__linear__list_issues".into(),
+                    description: "[Extension linear] List issues".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+                backend: ExtensionToolBackend::Local {
+                    directory: PathBuf::from("/tmp/linear"),
+                    tool: "list_issues".into(),
+                },
+            },
+            DiscoveredExtensionTool {
+                extension_slug: "github".into(),
+                extension_title: "GitHub".into(),
+                spec: ai::HostToolSpec {
+                    name: "ext__github__search_pr".into(),
+                    description: "[Extension github] Search PRs".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+                backend: ExtensionToolBackend::Local {
+                    directory: PathBuf::from("/tmp/github"),
+                    tool: "search_pr".into(),
+                },
+            },
+        ];
+
+        // Global toggle off + no mentions => zero extension tools.
+        let (none_specs, none_exec) = build_desktop_host_tools_with_discovered(
+            false,
+            false,
+            false,
+            false,
+            "Email user@linear.app about bugs",
+            discovered.clone(),
+        );
+        assert!(none_specs.is_empty());
+        assert!(none_exec.is_none());
+
+        // Global toggle off + `@Linear` mention => ONLY linear tools scoped in for that turn.
+        let (scoped_specs, scoped_exec) = build_desktop_host_tools_with_discovered(
+            false,
+            false,
+            false,
+            false,
+            "Check @Linear for open blockers",
+            discovered.clone(),
+        );
+        assert!(scoped_exec.is_some());
+        assert_eq!(scoped_specs.len(), 1);
+        assert_eq!(scoped_specs[0].name, "ext__linear__list_issues");
+
+        // Global toggle on => all discovered extension tools included.
+        let (all_specs, all_exec) = build_desktop_host_tools_with_discovered(
+            false,
+            false,
+            false,
+            true,
+            "Check everything",
+            discovered,
+        );
+        assert!(all_exec.is_some());
+        assert_eq!(all_specs.len(), 2);
+
+        // Case-insensitive `@skill` injection without duplicating existing skill block.
+        let skills = vec![
+            AiSkill {
+                slug: "rust-review".into(),
+                name: "Rust Review".into(),
+                description: String::new(),
+                content: "Audit all unsafe blocks.".into(),
+                enabled: true,
+                source_path: PathBuf::from("rust-review.md"),
+            },
+            AiSkill {
+                slug: "disabled".into(),
+                name: "Disabled".into(),
+                description: String::new(),
+                content: "Never inject".into(),
+                enabled: false,
+                source_path: PathBuf::from("disabled.md"),
+            },
+        ];
+        let injected = inject_mentioned_skills(None, "Use @Rust-Review and @disabled", &skills)
+            .expect("skill instructions injected");
+        assert!(injected.contains("Audit all unsafe blocks."));
+        assert!(!injected.contains("Never inject"));
+        let deduped = inject_mentioned_skills(Some(injected.clone()), "Use @rust-review", &skills)
+            .expect("deduped instructions");
+        assert_eq!(deduped, injected);
+
+        // `@mcp` merges only approved MCP tools (never bypassing approvals).
+        let servers = vec![McpServerConfig {
+            name: "local-git".into(),
+            transport: "stdio".into(),
+            command: Some("git-mcp".into()),
+            args: vec![],
+            env: BTreeMap::new(),
+            url: None,
+            headers: BTreeMap::new(),
+            description: None,
+            source: None,
+        }];
+        let mut approvals = McpApprovalStore::default();
+        approvals.cached_tools.insert(
+            "local-git".into(),
+            vec![
+                mcp::McpToolInfo {
+                    server_name: "local-git".into(),
+                    name: "log".into(),
+                    description: "Read git log".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                },
+                mcp::McpToolInfo {
+                    server_name: "local-git".into(),
+                    name: "push".into(),
+                    description: "Push commits".into(),
+                    input_schema: serde_json::json!({"type": "object"}),
+                },
+            ],
+        );
+        approvals
+            .approved
+            .insert("local-git".into(), vec!["log".into()]);
+        let merged = merge_mentioned_mcp_tools(Vec::new(), "Inspect @local-git history", &servers, &approvals);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].tool.name, "log");
     }
 }
