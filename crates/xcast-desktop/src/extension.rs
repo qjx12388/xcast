@@ -1377,7 +1377,23 @@ fn update_command_metadata(
     Ok(Value::Null)
 }
 
+pub fn capture_selected_text_for_pid(target_pid: Option<u32>) -> Option<String> {
+    match crate::native_apple::capture_selected_text(target_pid, false, None) {
+        Ok(cap) => {
+            if cap.method == "blocked-secure" {
+                return None;
+            }
+            (!cap.text.is_empty()).then_some(cap.text)
+        }
+        Err(_) => capture_selected_text_osascript(),
+    }
+}
+
 pub fn capture_selected_text() -> Option<String> {
+    capture_selected_text_for_pid(None)
+}
+
+fn capture_selected_text_osascript() -> Option<String> {
     // Read the foreground application's Accessibility selection before XCast takes focus.
     // An empty selection, an inaccessible control, or denied Accessibility permission
     // all leave getSelectedText unavailable to the extension.
@@ -1402,21 +1418,28 @@ pub fn capture_selected_text() -> Option<String> {
 /// This is captured before XCast activates its launcher and is later used to
 /// route `Clipboard.paste({closeMainWindow:false})` safely.
 pub fn capture_frontmost_pid() -> Option<u32> {
-    let script = "tell application \"System Events\" to unix id of first application process whose frontmost is true";
-    let output = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(script)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
+    #[cfg(target_os = "macos")]
+    {
+        crate::window_lifecycle::frontmost_app_pid()
     }
-    String::from_utf8(output.stdout)
-        .ok()?
-        .trim()
-        .parse::<u32>()
-        .ok()
-        .filter(|pid| *pid != std::process::id())
+    #[cfg(not(target_os = "macos"))]
+    {
+        let script = "tell application \"System Events\" to unix id of first application process whose frontmost is true";
+        let output = Command::new("/usr/bin/osascript")
+            .arg("-e")
+            .arg(script)
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        String::from_utf8(output.stdout)
+            .ok()?
+            .trim()
+            .parse::<u32>()
+            .ok()
+            .filter(|pid| *pid != std::process::id())
+    }
 }
 
 fn resolve_launch_target(

@@ -16,7 +16,7 @@ use cocoa::{
 };
 use gpui::{actions, App, Focusable, KeyBinding, Menu, MenuItem, SystemMenuType, WindowHandle};
 #[cfg(target_os = "macos")]
-use objc::{msg_send, sel, sel_impl};
+use objc::{class, msg_send, sel, sel_impl};
 
 actions!(
     window_lifecycle,
@@ -122,6 +122,27 @@ pub fn apply_dock_visibility(show_in_dock: bool) {
     #[cfg(not(target_os = "macos"))]
     {
         let _ = show_in_dock;
+    }
+}
+
+pub fn frontmost_app_pid() -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    unsafe {
+        let workspace: id = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if workspace == nil {
+            return None;
+        }
+        let app: id = msg_send![workspace, frontmostApplication];
+        if app == nil {
+            return None;
+        }
+        let pid: i32 = msg_send![app, processIdentifier];
+        let pid = u32::try_from(pid).ok()?;
+        (pid != 0 && pid != std::process::id()).then_some(pid)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
     }
 }
 

@@ -902,33 +902,20 @@ impl Launcher {
                     };
                     input.update(cx, |input, cx| input.set_accessible_text(value, cx));
                     if !self.action_panel_open {
-                        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+                        let should_commit = matches!(&self.mode, Mode::ExtensionView { view, .. } if {
                             if view["kind"] == "form" {
                                 let field = &view["fields"][self.selected];
-                                if host_text_editable_form_row(field)
+                                host_text_editable_form_row(field)
                                     && (field["kind"] != "date"
                                         || date_text_edit_ready(field, value, true))
-                                {
-                                    if let Some(field_id) = field["id"].as_str().map(str::to_owned)
-                                    {
-                                        if field["value"].as_str() != Some(value) {
-                                            if let Some(control) = self.extension_control.as_ref() {
-                                                let _ = control.send(serde_json::json!({
-                                                    "type": "field",
-                                                    "field_id": field_id,
-                                                    "value": value,
-                                                }));
-                                            } else {
-                                                update_host_form_field(
-                                                    view,
-                                                    self.selected,
-                                                    serde_json::Value::String(value.to_owned()),
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
+                                    && field["id"].is_string()
+                                    && field["value"].as_str() != Some(value)
+                            } else {
+                                false
                             }
+                        });
+                        if should_commit {
+                            self.commit_host_form_text(value);
                         }
                     }
                 }

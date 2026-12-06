@@ -1478,6 +1478,265 @@ case "dictate-stream":
     intSource.cancel()
     exit(0)
 
+case "selected-text":
+    let stdinData = FileHandle.standardInput.readDataToEndOfFile()
+    let payload: [String: Any]
+    if stdinData.isEmpty {
+        payload = [:]
+    } else if let obj = try? JSONSerialization.jsonObject(with: stdinData) as? [String: Any] {
+        payload = obj
+    } else {
+        payload = [:]
+    }
+    let requestedPid = (payload["pid"] as? NSNumber)?.int32Value ?? 0
+    let allowCopyFallback = (payload["allowCopyFallback"] as? Bool) ?? false
+    let restoreXcastPid = (payload["restoreXcastPid"] as? NSNumber)?.int32Value ?? 0
+    let excludePid = (payload["excludePid"] as? NSNumber)?.int32Value ?? 0
+    let promptIfUntrusted = (payload["promptIfUntrusted"] as? Bool) ?? false
+
+    func activatePid(_ pid: Int32) {
+        guard pid > 0, let app = NSRunningApplication(processIdentifier: pid), !app.isTerminated else { return }
+        if #available(macOS 14.0, *) {
+            _ = app.activate()
+        } else {
+            _ = app.activate(options: .activateIgnoringOtherApps)
+        }
+    }
+
+    func resolveTargetPid(requestedPid: Int32, excludePid: Int32) -> Int32 {
+        if requestedPid > 0, requestedPid != excludePid,
+           let app = NSRunningApplication(processIdentifier: requestedPid),
+           !app.isTerminated {
+            return requestedPid
+        }
+        if let front = NSWorkspace.shared.frontmostApplication,
+           front.processIdentifier > 0,
+           front.processIdentifier != excludePid {
+            return front.processIdentifier
+        }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for win in windows {
+            let layer = (win[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1
+            let alpha = (win[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
+            guard layer == 0, alpha > 0 else { continue }
+            guard let boundsDict = win[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: boundsDict),
+                  rect.width >= 50, rect.height >= 50 else { continue }
+            guard let ownerPid = (win[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value,
+                  ownerPid > 0,
+                  ownerPid != excludePid,
+                  let app = NSRunningApplication(processIdentifier: ownerPid),
+                  !app.isTerminated,
+                  app.activationPolicy == .regular else { continue }
+            return ownerPid
+        }
+        return 0
+    }
+
+    func axStringAttr(_ elem: AXUIElement, _ attr: String) -> String? {
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(elem, attr as CFString, &raw) == .success else { return nil }
+        return raw as? String
+    }
+
+    func isSecureFocusedElement(_ elem: AXUIElement) -> Bool {
+        axStringAttr(elem, kAXRoleAttribute) == "AXSecureTextField"
+            || axStringAttr(elem, kAXSubroleAttribute) == "AXSecureTextField"
+    }
+
+    func readAxSelectedText(targetPid: Int32) -> (text: String?, isSecure: Bool) {
+        guard AXIsProcessTrusted(), targetPid > 0 else { return (nil, false) }
+        let maxBytes = 1_048_576
+        var focusedElem: AXUIElement?
+        let appElem = AXUIElementCreateApplication(targetPid)
+        var rawFocused: CFTypeRef?
+        if AXUIElementCopyAttributeValue(appElem, kAXFocusedUIElementAttribute as CFString, &rawFocused) == .success,
+           let rawFocused {
+            focusedElem = (rawFocused as! AXUIElement)
+        } else if targetPid == NSWorkspace.shared.frontmostApplication?.processIdentifier {
+            let sysElem = AXUIElementCreateSystemWide()
+            if AXUIElementCopyAttributeValue(sysElem, kAXFocusedUIElementAttribute as CFString, &rawFocused) == .success,
+               let rawFocused {
+                focusedElem = (rawFocused as! AXUIElement)
+            }
+        }
+        guard let focused = focusedElem else { return (nil, false) }
+        if isSecureFocusedElement(focused) {
+            return (nil, true)
+        }
+        if let selected = axStringAttr(focused, kAXSelectedTextAttribute),
+           !selected.isEmpty,
+           selected.utf8.count <= maxBytes {
+            return (selected, false)
+        }
+        var rawRange: CFTypeRef?
+        if AXUIElementCopyAttributeValue(focused, kAXSelectedTextRangeAttribute as CFString, &rawRange) == .success,
+           let rawRange,
+           CFGetTypeID(rawRange) == AXValueGetTypeID() {
+            let rangeVal = rawRange as! AXValue
+            var cfRange = CFRange(location: 0, length: 0)
+            if AXValueGetType(rangeVal) == .cfRange,
+               AXValueGetValue(rangeVal, .cfRange, &cfRange),
+               cfRange.length > 0,
+               cfRange.location >= 0 {
+                var paramRaw: CFTypeRef?
+                if AXUIElementCopyParameterizedAttributeValue(
+                    focused,
+                    kAXStringForRangeParameterizedAttribute as CFString,
+                    rangeVal,
+                    &paramRaw
+                ) == .success,
+                   let ranged = paramRaw as? String,
+                   !ranged.isEmpty,
+                   ranged.utf8.count <= maxBytes {
+                    return (ranged, false)
+                }
+                if let full = axStringAttr(focused, kAXValueAttribute), !full.isEmpty {
+                    let ns = full as NSString
+                    if cfRange.location <= ns.length,
+                       cfRange.length <= ns.length - cfRange.location {
+                        let slice = ns.substring(with: NSRange(location: cfRange.location, length: cfRange.length))
+                        if !slice.isEmpty, slice.utf8.count <= maxBytes {
+                            return (slice, false)
+                        }
+                    }
+                }
+            }
+        }
+        return (nil, false)
+    }
+
+    func restorePasteboard(_ board: NSPasteboard, _ savedItems: [[(NSPasteboard.PasteboardType, Data)]]) {
+        board.clearContents()
+        if savedItems.isEmpty {
+            board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.RestoredType"))
+            board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+            return
+        }
+        var restoredObjects: [NSPasteboardItem] = []
+        for (index, pairs) in savedItems.enumerated() {
+            let item = NSPasteboardItem()
+            for (type, data) in pairs {
+                item.setData(data, forType: type)
+            }
+            if index == 0 {
+                item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.RestoredType"))
+                item.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
+            }
+            restoredObjects.append(item)
+        }
+        board.writeObjects(restoredObjects)
+    }
+
+    let targetPid = resolveTargetPid(requestedPid: requestedPid, excludePid: excludePid)
+    var trusted = AXIsProcessTrusted()
+    if !trusted {
+        if promptIfUntrusted {
+            let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+            trusted = AXIsProcessTrustedWithOptions(opts)
+        }
+        if !trusted {
+            emitSuccess(["text": "", "pid": Int(targetPid), "method": "untrusted", "trusted": false])
+        }
+    }
+    let pass1 = readAxSelectedText(targetPid: targetPid)
+    if pass1.isSecure {
+        emitSuccess(["text": "", "pid": Int(targetPid), "method": "blocked-secure", "trusted": trusted])
+    }
+    if let text = pass1.text, !text.isEmpty {
+        emitSuccess(["text": text, "pid": Int(targetPid), "method": "ax", "trusted": trusted])
+    }
+
+    guard allowCopyFallback, trusted, targetPid > 0 else {
+        emitSuccess(["text": "", "pid": Int(targetPid), "method": "none", "trusted": trusted])
+    }
+
+    let board = NSPasteboard.general
+    var savedItems: [[(NSPasteboard.PasteboardType, Data)]] = []
+    var totalSavedBytes = 0
+    let maxClipboardRestoreBytes = 12_582_912
+    var clipboardTooLarge = false
+    for item in board.pasteboardItems ?? [] {
+        var pairs: [(NSPasteboard.PasteboardType, Data)] = []
+        for type in item.types {
+            if let data = item.data(forType: type) {
+                totalSavedBytes += data.count
+                if totalSavedBytes > maxClipboardRestoreBytes {
+                    clipboardTooLarge = true
+                    break
+                }
+                pairs.append((type, data))
+            }
+        }
+        if clipboardTooLarge { break }
+        if !pairs.isEmpty {
+            savedItems.append(pairs)
+        }
+    }
+    if clipboardTooLarge {
+        emitSuccess(["text": "", "pid": Int(targetPid), "method": "none", "trusted": trusted])
+    }
+
+    let wasFrontmost = NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid
+    if !wasFrontmost {
+        activatePid(targetPid)
+        var becameFrontmost = false
+        for _ in 0..<18 {
+            Thread.sleep(forTimeInterval: 0.01)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier == targetPid {
+                becameFrontmost = true
+                break
+            }
+        }
+        if !becameFrontmost {
+            if restoreXcastPid > 0 { activatePid(restoreXcastPid) }
+            emitSuccess(["text": "", "pid": Int(targetPid), "method": "none", "trusted": trusted])
+        }
+    }
+
+    let pass2 = readAxSelectedText(targetPid: targetPid)
+    if pass2.isSecure {
+        if !wasFrontmost, restoreXcastPid > 0 { activatePid(restoreXcastPid) }
+        emitSuccess(["text": "", "pid": Int(targetPid), "method": "blocked-secure", "trusted": trusted])
+    }
+    if let text = pass2.text, !text.isEmpty {
+        if !wasFrontmost, restoreXcastPid > 0 { activatePid(restoreXcastPid) }
+        emitSuccess(["text": text, "pid": Int(targetPid), "method": "ax", "trusted": trusted])
+    }
+
+    let beforeCount = board.changeCount
+    let source = CGEventSource(stateID: .combinedSessionState)
+    let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 8, keyDown: true)
+    keyDown?.flags = .maskCommand
+    let keyUp = CGEvent(keyboardEventSource: source, virtualKey: 8, keyDown: false)
+    keyUp?.flags = .maskCommand
+    keyDown?.post(tap: .cghidEventTap)
+    keyUp?.post(tap: .cghidEventTap)
+
+    var copied = false
+    for _ in 0..<22 {
+        Thread.sleep(forTimeInterval: 0.01)
+        if board.changeCount != beforeCount {
+            copied = true
+            break
+        }
+    }
+
+    var capturedText = ""
+    if copied {
+        let candidate = board.string(forType: .string) ?? ""
+        if candidate.utf8.count <= 1_048_576 {
+            capturedText = candidate
+        }
+        restorePasteboard(board, savedItems)
+    }
+
+    if !wasFrontmost, restoreXcastPid > 0 {
+        activatePid(restoreXcastPid)
+    }
+    let method = (copied && !capturedText.isEmpty) ? "copy" : "none"
+    emitSuccess(["text": capturedText, "pid": Int(targetPid), "method": method, "trusted": trusted])
+
 case "permissions-status":
     let contactsStatus: String
     switch CNContactStore.authorizationStatus(for: .contacts) {

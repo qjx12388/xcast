@@ -314,6 +314,40 @@ pub struct AudioInputDevice {
     pub name: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectedTextCapture {
+    pub text: String,
+    pub pid: u32,
+    pub method: String,
+    pub trusted: bool,
+}
+
+pub fn capture_selected_text(
+    target_pid: Option<u32>,
+    allow_copy_fallback: bool,
+    restore_xcast_pid: Option<u32>,
+) -> Result<SelectedTextCapture> {
+    capture_selected_text_with_options(target_pid, allow_copy_fallback, restore_xcast_pid, false)
+}
+
+pub fn capture_selected_text_with_options(
+    target_pid: Option<u32>,
+    allow_copy_fallback: bool,
+    restore_xcast_pid: Option<u32>,
+    prompt_if_untrusted: bool,
+) -> Result<SelectedTextCapture> {
+    let payload = serde_json::json!({
+        "pid": target_pid.unwrap_or(0),
+        "allowCopyFallback": allow_copy_fallback,
+        "restoreXcastPid": restore_xcast_pid.unwrap_or(0),
+        "excludePid": std::process::id(),
+        "promptIfUntrusted": prompt_if_untrusted,
+    });
+    let val = invoke("selected-text", &[], Some(&payload))?;
+    Ok(serde_json::from_value(val)?)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationCaptureResult {

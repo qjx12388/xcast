@@ -105,6 +105,11 @@ mod sync;
 mod text_expansion;
 mod tinted_image;
 mod theme;
+mod translator_ui;
+use translator_ui::{
+    is_host_translator_tab_view, sync_translator_form_ui, translator_tab_shortcut,
+    TranslatorReplyState,
+};
 mod updater;
 mod window_lifecycle;
 mod window_workflows;
@@ -4975,7 +4980,7 @@ fn extension_detail_rows(
                         .text_size(px(11.))
                         .child(
                             div()
-                                .w(gpui::relative(if sidebar { 0.48 } else { 0.3 }))
+                                .w(gpui::relative(if sidebar { 0.36 } else { 0.3 }))
                                 .flex_shrink_0()
                                 .text_color(colors.muted)
                                 .child(title.to_owned()),
@@ -5153,22 +5158,40 @@ fn extension_detail_rows(
                 }
                 return div().px_4().py_2().text_color(colors.text).child(content);
             }
+            if matches!(block.kind, BlockKind::Rule) {
+                return div().mx_4().my_2().h(px(1.)).bg(colors.divider);
+            }
             let row = div()
                 .px_4()
                 .py_2()
                 .when(matches!(block.kind, BlockKind::Code), |row| {
-                    row.mx_4().my_1().rounded_md().bg(colors.code).font_family("Menlo").text_size(px(12.))
+                    row.mx_4()
+                        .my_1()
+                        .p_3()
+                        .rounded_md()
+                        .bg(colors.code)
+                        .border_1()
+                        .border_color(colors.border)
+                        .font_family("Menlo")
+                        .text_size(px(12.))
                 })
-                .when(matches!(block.kind, BlockKind::Heading(_)), |row| {
+                .when(matches!(block.kind, BlockKind::Quote), |row| {
+                    row.mx_4().my_1().pl_3().py_1().border_l_1().border_color(colors.divider)
+                })
+                .when(matches!(block.kind, BlockKind::List), |row| row.py_1())
+                .when(matches!(block.kind, BlockKind::Heading(1 | 2)), |row| {
                     row.font_weight(gpui::FontWeight::BOLD).text_lg()
                 })
                 .when(matches!(block.kind, BlockKind::Heading(1)), |row| {
                     row.text_size(px(24.))
                 })
+                .when(matches!(block.kind, BlockKind::Heading(3..=6)), |row| {
+                    row.font_weight(gpui::FontWeight::SEMIBOLD).text_sm()
+                })
                 .text_color(if target.is_some() {
                     colors.link
-                } else if matches!(block.kind, BlockKind::Quote | BlockKind::Rule) {
-                    colors.muted
+                } else if matches!(block.kind, BlockKind::Quote | BlockKind::Heading(3..=6)) {
+                    colors.secondary
                 } else {
                     colors.text
                 })
@@ -5370,6 +5393,16 @@ struct Launcher {
     translator_target: String,
     translator_input: String,
     translator_result: String,
+    translator_pending_choice: Option<xcast_core::translator::ZhEnDetection>,
+    translator_resolved_source: String,
+    translator_resolved_target: String,
+    translator_provider_label: String,
+    translator_target_pid: Option<u32>,
+    translator_capturing_selection: bool,
+    translator_result_error: Option<String>,
+    translator_page_state: p1_views::TranslatorPageState,
+    translator_segment_progress: Option<(usize, usize)>,
+    translator_reply: TranslatorReplyState,
     dictation_preview: String,
     dictation_stream: Option<native_apple::StreamingDictationHandle>,
     dictation_target_pid: Option<u32>,
@@ -5434,6 +5467,7 @@ enum HostForm {
     AiPersonalizationEditor,
     AiAutomationEditor(Option<String>),
     Translator,
+    TranslatorReply,
     CreateContact,
     CreateEvent,
     CreateReminder,
@@ -6935,6 +6969,15 @@ impl Launcher {
             self.toggle_action_panel(cx);
             return;
         }
+        if !self.action_panel_open
+            && matches!(&self.mode, Mode::ExtensionView { view, .. } if is_host_translator_tab_view(view, self.extension_control.is_some()))
+        {
+            if let Some(to_reply) = translator_tab_shortcut(&event.keystroke) {
+                self.switch_translator_tab(to_reply, cx);
+                cx.notify();
+                return;
+            }
+        }
         if let Mode::ExtensionView { view, .. } = &self.mode {
             if let Some(id) = extension_shortcut_action(
                 view,
@@ -7890,12 +7933,28 @@ impl Launcher {
                         .map(str::to_owned)
                 });
                 if let Some(id) = id {
+                    let is_translator = matches!(self.host_form, Some(HostForm::Translator));
+                    let translator_result = self.translator_result.clone();
                     if let Some(control) = self.extension_control.as_ref() {
                         let _ = control.send(
                             serde_json::json!({"type":"field", "field_id":id, "value":value}),
                         );
                     } else if let Mode::ExtensionView { view, .. } = &mut self.mode {
-                        update_host_form_field(view, field, value);
+                        update_host_form_field(view, field, value.clone());
+                        if is_translator {
+                            sync_translator_form_ui(view, &translator_result, None);
+                        }
+                    }
+                    if is_translator && self.extension_control.is_none() {
+                        self.translator_pending_choice = None;
+                        if field == 0 {
+                            self.translator_source = value.as_str().unwrap_or("auto").to_owned();
+                        } else if field == 1 {
+                            self.translator_target = value
+                                .as_str()
+                                .unwrap_or(xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID)
+                                .to_owned();
+                        }
                     }
                 }
             }
@@ -11578,7 +11637,14 @@ impl Launcher {
     fn handle_window_activation(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.window_was_active && !active {
             self.compact_expanded = false;
-            if !has_modal_or_sheet_window() && !self.file_preview.is_active() {
+            if !self.translator_capturing_selection {
+                self.selected_text = None;
+                self.translator_target_pid = None;
+            }
+            if !has_modal_or_sheet_window()
+                && !self.file_preview.is_active()
+                && !self.translator_capturing_selection
+            {
                 self.inactive_since = Some(std::time::Instant::now());
             }
         } else if !self.window_was_active && active {
@@ -11586,6 +11652,7 @@ impl Launcher {
             let needs_pop = !matches!(self.mode, Mode::Search) || !self.query.is_empty();
             let blocked = self.expansion_request.is_some()
                 || self.file_preview.is_active()
+                || self.translator_capturing_selection
                 || matches!(self.mode, Mode::Arguments { .. });
             if should_pop_to_root_on_activate(self.pop_to_root_policy, since, needs_pop, blocked) {
                 self.reset_to_root_search(cx);
@@ -11602,6 +11669,7 @@ impl Launcher {
             return;
         }
         self.script_generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.translator_capturing_selection = false;
         self.status = None;
         if self.expansion_request.is_some() {
             self.set_mode(Mode::Search, "", "Search apps and commands", cx);
@@ -11687,7 +11755,10 @@ impl Launcher {
             self.uninstall_review = None;
             self.open_uninstall_apps_view(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastTranslationHistory"] == true) {
-            self.open_translator_view(cx);
+            self.return_from_translation_history(cx);
+        } else if matches!(self.host_form, Some(HostForm::TranslatorReply)) {
+            let state = self.translator_page_state.clone();
+            self.open_translator_result_page(state, cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastMcpTools"].is_string()) {
             let _ = self.open_mcp_servers_view(cx);
         } else if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["xcastAiSkillDetail"].is_string()) {
@@ -13427,26 +13498,42 @@ impl Launcher {
         );
     }
 
-    fn open_translator_view(&mut self, cx: &mut Context<Self>) {
-        let view = p1_views::translator_form(
-            &self.translator_source,
-            &self.translator_target,
-            &self.translator_input,
-            &self.translator_result,
-        );
-        let initial = self.translator_input.clone();
-        self.selected = 2;
-        self.set_host_form(
-            HostForm::Translator,
-            Mode::ExtensionView {
-                title: i18n::text("Translator"),
-                view,
-            },
-            &initial,
-            "Enter text to translate",
-            cx,
-        );
-        self.show_selected_form_field(cx);
+    fn commit_host_form_text(&mut self, value: &str) {
+        let is_translator = matches!(self.host_form, Some(HostForm::Translator));
+        let is_translator_reply = matches!(self.host_form, Some(HostForm::TranslatorReply));
+        let selected = self.selected;
+        let control = self.extension_control.clone();
+        let mut updated_reply = false;
+        if let Mode::ExtensionView { view, .. } = &mut self.mode {
+            if let Some(control) = control {
+                let id = view["fields"][selected]["id"].as_str().unwrap_or("");
+                let _ = control.send(serde_json::json!({
+                    "type": "field",
+                    "field_id": id,
+                    "value": value,
+                }));
+            } else {
+                update_host_form_field(view, selected, serde_json::Value::String(value.to_owned()));
+                if is_translator && selected == 2 {
+                    self.translator_input = value.to_owned();
+                    self.translator_result.clear();
+                    self.translator_pending_choice = None;
+                    sync_translator_form_ui(
+                        view,
+                        &self.translator_result,
+                        self.translator_pending_choice,
+                    );
+                } else if is_translator_reply && selected == 0 {
+                    self.translator_reply.reset();
+                    self.translator_reply.input = value.to_owned();
+                    self.action_selection = 0;
+                    updated_reply = true;
+                }
+            }
+        }
+        if updated_reply {
+            self.sync_translator_reply_view_actions();
+        }
     }
 
     fn open_privacy_settings(
@@ -13505,7 +13592,6 @@ impl Launcher {
     fn open_accessibility_settings(&mut self, cx: &mut Context<Self>) {
         self.open_privacy_settings(system_settings::PrivacyPermission::Accessibility, cx);
     }
-
 
     fn open_contacts_view(&mut self, query: &str, cx: &mut Context<Self>) {
         let q = query.trim().to_owned();
@@ -14693,7 +14779,10 @@ impl Launcher {
             if let Some(handle) = self.dictation_stream.take() {
                 handle.cancel();
             }
-            self.status = Some(err);
+            let wrapped = anyhow::anyhow!("{err}");
+            if !self.handle_permission_error(&wrapped, cx) {
+                self.status = Some(err);
+            }
             if matches!(self.host_form, Some(HostForm::Dictation)) {
                 self.open_dictation_view(cx);
             }
@@ -17130,7 +17219,10 @@ impl Launcher {
                         .unwrap_or("translate")
                         .to_owned();
                     let source_lang = view["fields"][0]["value"].as_str().unwrap_or("auto").to_owned();
-                    let target_lang = view["fields"][1]["value"].as_str().unwrap_or("en").to_owned();
+                    let target_lang = view["fields"][1]["value"]
+                        .as_str()
+                        .unwrap_or(xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID)
+                        .to_owned();
                     let text = if self.selected == 2 {
                         raw_value.clone()
                     } else {
@@ -17139,12 +17231,35 @@ impl Launcher {
                     self.translator_source = source_lang.clone();
                     self.translator_target = target_lang.clone();
                     self.translator_input = text.clone();
+                    self.action_panel_open = false;
                     match action_id.as_str() {
-                        "swap" => {
-                            if self.translator_source != "auto" {
-                                std::mem::swap(&mut self.translator_source, &mut self.translator_target);
+                        "use-selection" => {
+                            if self
+                                .selected_text
+                                .as_deref()
+                                .map(str::trim)
+                                .is_none_or(str::is_empty)
+                            {
+                                self.selected_text =
+                                    extension::capture_selected_text_for_pid(self.translator_target_pid);
                             }
-                            self.open_translator_view(cx);
+                            self.open_translator_with_selection(cx);
+                        }
+                        "swap" => {
+                            if self.translator_target == xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID {
+                                self.status = Some(i18n::text(
+                                    "Chinese ↔ English mode detects direction automatically",
+                                ));
+                            } else {
+                                if self.translator_source != "auto" {
+                                    std::mem::swap(
+                                        &mut self.translator_source,
+                                        &mut self.translator_target,
+                                    );
+                                }
+                                self.translator_pending_choice = None;
+                                self.open_translator_view(cx);
+                            }
                         }
                         "copy" => {
                             if self.translator_result.trim().is_empty() {
@@ -17167,54 +17282,113 @@ impl Launcher {
                                 cx,
                             );
                         }
-                        _ => {
-                            xcast_core::translator::build_translation_prompt(&source_lang, &target_lang, &text)?;
-                            let (settings, active_profile) = core_ai::resolve_active_settings()?;
-                            let provider_label = active_profile
-                                .as_ref()
-                                .map(|p| p.name.clone())
-                                .filter(|n| !n.trim().is_empty())
-                                .unwrap_or_else(|| settings.model.clone());
-                            self.status = Some(i18n::text("Translating…"));
-                            cx.notify();
-                            cx.spawn(async move |this, cx| {
-                                let res = cx
-                                    .background_executor()
-                                    .spawn(async move {
-                                        xcast_core::translator::translate_with_settings(
-                                            &settings,
-                                            &source_lang,
-                                            &target_lang,
-                                            &text,
-                                        )
-                                    })
-                                    .await;
-                                let _ = this.update(cx, |launcher, cx| {
-                                    match res {
-                                        Ok(translated) => {
-                                            launcher.translator_result = translated.clone();
-                                            let hist_path = xcast_core::translator::TranslationHistory::default_path();
-                                            let mut history = xcast_core::translator::TranslationHistory::load_from(&hist_path)
-                                                .unwrap_or_default();
-                                            history.add(
-                                                &launcher.translator_source,
-                                                &launcher.translator_target,
-                                                &launcher.translator_input,
-                                                &translated,
-                                                &provider_label,
-                                            );
-                                            let _ = history.save_to(&hist_path);
-                                            launcher.status = Some(i18n::text("Translation complete"));
-                                            if matches!(launcher.host_form, Some(HostForm::Translator)) {
-                                                launcher.open_translator_view(cx);
-                                            }
+                        other => {
+                            let (eff_source, eff_target) = match other {
+                                "translate-to-en" => {
+                                    self.translator_pending_choice = None;
+                                    let s = if source_lang == "en" {
+                                        "auto".to_owned()
+                                    } else {
+                                        source_lang.clone()
+                                    };
+                                    xcast_core::translator::validate_translation_request(&s, "en", &text)?;
+                                    (s, "en".to_owned())
+                                }
+                                "translate-to-zh" => {
+                                    self.translator_pending_choice = None;
+                                    let zh = Self::preferred_chinese_target().to_owned();
+                                    let s = if source_lang.starts_with("zh") {
+                                        "auto".to_owned()
+                                    } else {
+                                        source_lang.clone()
+                                    };
+                                    xcast_core::translator::validate_translation_request(&s, &zh, &text)?;
+                                    (s, zh)
+                                }
+                                _ => match xcast_core::translator::resolve_translation_pair(
+                                    &source_lang,
+                                    &target_lang,
+                                    &text,
+                                    Self::preferred_chinese_target(),
+                                )? {
+                                    xcast_core::translator::BidirectionalResolution::NeedsChoice {
+                                        detected,
+                                    } => {
+                                        self.translator_pending_choice = Some(detected);
+                                        self.open_translator_view(cx);
+                                        self.action_selection = 0;
+                                        if !self.action_panel_open {
+                                            self.toggle_action_panel(cx);
                                         }
-                                        Err(err) => launcher.status = Some(format!("{}: {err}", i18n::text("Translation failed"))),
+                                        self.status = Some(i18n::text(
+                                            if detected == xcast_core::translator::ZhEnDetection::Mixed {
+                                                "Both Chinese and English detected — choose target language"
+                                            } else {
+                                                "Could not detect Chinese or English — choose target language"
+                                            },
+                                        ));
+                                        return Ok(());
                                     }
-                                    cx.notify();
-                                });
-                            })
-                            .detach();
+                                    xcast_core::translator::BidirectionalResolution::Resolved {
+                                        source_lang,
+                                        target_lang,
+                                        ..
+                                    } => {
+                                        self.translator_pending_choice = None;
+                                        (source_lang, target_lang)
+                                    }
+                                },
+                            };
+                            self.start_translation_on_result_page(eff_source, eff_target, text, cx);
+                        }
+                    }
+                    return Ok(());
+                }
+                if matches!(self.host_form, Some(HostForm::TranslatorReply)) {
+                    let action_id = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("translate-reply")
+                        .to_owned();
+                    let text = if self.selected == 0 {
+                        raw_value.clone()
+                    } else {
+                        view["fields"][0]["value"].as_str().unwrap_or("").to_owned()
+                    };
+                    self.translator_reply.input = text;
+                    self.action_panel_open = false;
+                    match action_id.as_str() {
+                        "copy-reply" => {
+                            if self.translator_reply.result.trim().is_empty() {
+                                bail!("Translate text before copying");
+                            }
+                            self.copy_text_to_clipboard(
+                                self.translator_reply.result.clone(),
+                                "Copied translation",
+                                cx,
+                            );
+                        }
+                        "paste-reply" => {
+                            self.paste_text_to_active_app(self.translator_reply.result.clone(), cx)?;
+                        }
+                        "clear-reply" => {
+                            self.translator_reply.reset();
+                            self.open_translator_reply_view(cx);
+                            self.status = Some(i18n::text("Cleared reply"));
+                        }
+                        "open-translation" => {
+                            let state = self.translator_page_state.clone();
+                            self.open_translator_result_page(state, cx);
+                        }
+                        "translate-to-en" => {
+                            self.submit_reply_translation(Some("en"), cx)?;
+                        }
+                        "translate-to-zh" => {
+                            let zh = Self::preferred_chinese_target();
+                            self.submit_reply_translation(Some(zh), cx)?;
+                        }
+                        _ => {
+                            self.submit_reply_translation(None, cx)?;
                         }
                     }
                     return Ok(());
@@ -19673,6 +19847,97 @@ impl Launcher {
                     }
                     return Ok(());
                 }
+                if self.extension_control.is_none() && view["xcastTranslationResult"] == true {
+                    let action = extension_actions(view, self.selected)
+                        .get(action_selection)
+                        .and_then(|a| a["id"].as_str())
+                        .unwrap_or("copy-translation")
+                        .to_owned();
+                    self.action_panel_open = false;
+                    match action.as_str() {
+                        "copy-translation" => {
+                            if self.translator_result.trim().is_empty() {
+                                bail!("Translate text before copying");
+                            }
+                            self.copy_text_to_clipboard(
+                                self.translator_result.clone(),
+                                "Copied translation",
+                                cx,
+                            );
+                        }
+                        "paste-translation" => {
+                            self.paste_text_to_active_app(self.translator_result.clone(), cx)?;
+                        }
+                        "open-reply" => {
+                            self.open_translator_reply_view(cx);
+                        }
+                        "translate-to-en" => {
+                            let text = self.translator_input.clone();
+                            let source = if self.translator_source == "en" {
+                                "auto".to_owned()
+                            } else {
+                                self.translator_source.clone()
+                            };
+                            self.start_translation_on_result_page(source, "en".to_owned(), text, cx);
+                        }
+                        "translate-to-zh" => {
+                            let text = self.translator_input.clone();
+                            let target = Self::preferred_chinese_target().to_owned();
+                            let source = if self.translator_source.starts_with("zh") {
+                                "auto".to_owned()
+                            } else {
+                                self.translator_source.clone()
+                            };
+                            self.start_translation_on_result_page(source, target, text, cx);
+                        }
+                        "retranslate" => {
+                            let text = self.translator_input.clone();
+                            let source = if self.translator_resolved_source.is_empty() {
+                                self.translator_source.clone()
+                            } else {
+                                self.translator_resolved_source.clone()
+                            };
+                            let target = if self.translator_resolved_target.is_empty() {
+                                self.translator_target.clone()
+                            } else {
+                                self.translator_resolved_target.clone()
+                            };
+                            if target == xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID {
+                                self.translate_captured_selection(text, cx);
+                            } else {
+                                self.start_translation_on_result_page(source, target, text, cx);
+                            }
+                        }
+                        "open-accessibility-settings" => {
+                            self.open_accessibility_settings(cx);
+                        }
+                        "refresh-selection" => {
+                            self.selected_text = None;
+                            self.open_translator_with_selection(cx);
+                        }
+                        "open-manual-translator" => {
+                            self.translator_pending_choice = None;
+                            self.open_translator_view(cx);
+                        }
+                        "history" => {
+                            let history = xcast_core::translator::TranslationHistory::load_from(
+                                &xcast_core::translator::TranslationHistory::default_path(),
+                            )
+                            .unwrap_or_default();
+                            self.set_mode(
+                                Mode::ExtensionView {
+                                    title: i18n::text("Translation History"),
+                                    view: p1_views::translation_history_view(history.list()),
+                                },
+                                "",
+                                "Filter translation history",
+                                cx,
+                            );
+                        }
+                        _ => {}
+                    }
+                    return Ok(());
+                }
                 if self.extension_control.is_none() && view["xcastTranslationHistory"] == true {
                     let action = extension_actions(view, self.selected)
                         .get(action_selection)
@@ -19682,7 +19947,7 @@ impl Launcher {
                     let selected_item = view["items"].as_array().and_then(|items| items.get(self.selected));
                     let path = xcast_core::translator::TranslationHistory::default_path();
                     match action.as_str() {
-                        "back-translator" => self.open_translator_view(cx),
+                        "back-translator" => self.return_from_translation_history(cx),
                         "clear-translations" => {
                             let h = xcast_core::translator::TranslationHistory::default();
                             h.save_to(&path)?;
@@ -19698,10 +19963,18 @@ impl Launcher {
                         "reuse-translation" => {
                             let item = selected_item.context("Select a translation")?;
                             self.translator_source = item["sourceLang"].as_str().unwrap_or("auto").to_owned();
-                            self.translator_target = item["targetLang"].as_str().unwrap_or("en").to_owned();
+                            self.translator_target = item["targetLang"]
+                                .as_str()
+                                .unwrap_or(xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID)
+                                .to_owned();
+                            self.translator_resolved_source = self.translator_source.clone();
+                            self.translator_resolved_target = self.translator_target.clone();
                             self.translator_input = item["source"].as_str().unwrap_or("").to_owned();
                             self.translator_result = item["translated"].as_str().unwrap_or("").to_owned();
-                            self.open_translator_view(cx);
+                            self.translator_provider_label.clear();
+                            self.translator_pending_choice = None;
+                            self.translator_result_error = None;
+                            self.open_translator_result_page(p1_views::TranslatorPageState::Done, cx);
                         }
                         _ => {
                             let text = selected_item.and_then(|i| i["translated"].as_str()).context("Select a translation")?.to_owned();
@@ -24637,7 +24910,7 @@ impl Launcher {
             return Ok(());
         }
         if entry.id == "xcast:translate" {
-            self.open_translator_view(cx);
+            self.open_translator_with_selection(cx);
             return Ok(());
         }
         if entry.id == "xcast:contacts" {
@@ -26580,6 +26853,7 @@ impl Render for Launcher {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .overflow_hidden()
                             .text_ellipsis()
                             .text_size(px(11.))
@@ -27933,7 +28207,10 @@ impl Render for Launcher {
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["isLoading"] == true) {
+        if matches!(&self.mode, Mode::ExtensionView { view, .. } if self.extension_control.is_none() && view["kind"] == "form" && view["xcastTranslationReply"] == true) {
+            extension_rows.push(self.render_translator_reply_card(cx));
+        }
+        if matches!(&self.mode, Mode::ExtensionView { view, .. } if view["isLoading"] == true && view["xcastTranslationReply"] != true) {
             extension_rows.insert(
                 0,
                 div()
@@ -28311,6 +28588,7 @@ impl Render for Launcher {
                                         .pb_1()
                                         .text_size(px(12.))
                                         .text_color(colors.muted)
+                                        .min_w_0()
                                         .overflow_hidden()
                                         .text_ellipsis()
                                         .child(
@@ -28435,6 +28713,9 @@ impl Render for Launcher {
                 .when(!matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch | Mode::ExtensionView { .. }), |header| header.py_2())
                 .when(matches!(&self.mode, Mode::Search | Mode::FileSearch | Mode::EmojiSearch) || matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "list" || view["kind"] == "grid"), |header| header.h(px(64.)))
                 .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| header.h(px(45.)).py_0())
+                .when(matches!(&self.mode, Mode::ExtensionView { view, .. } if is_host_translator_tab_view(view, self.extension_control.is_some())), |header| {
+                    header.child(self.render_translator_header_tabs(colors, cx))
+                })
                 .when(!matches!(&self.mode, Mode::ExtensionView { view, .. } if view["kind"] == "form" || view["kind"] == "detail"), |header| {
                     header.child(
                         div()
@@ -28582,6 +28863,7 @@ impl Render for Launcher {
                                         div()
                                             .text_xs()
                                             .text_color(colors.text)
+                                            .min_w_0()
                                             .overflow_hidden()
                                             .text_ellipsis()
                                             .child(cand.title),
@@ -29433,14 +29715,31 @@ fn main() -> Result<()> {
     });
     let initial_target_pid = extension::capture_frontmost_pid();
     clipboard::set_paste_target_pid(initial_target_pid);
-    let initial_selected_text = extension::capture_selected_text();
+    let initial_selected_text = extension::capture_selected_text_for_pid(initial_target_pid);
     oauth::start(default_db_path().parent().context("XCast data directory")?)?;
     extension_safety::start_monitor();
     let application = Application::new().with_assets(theme::BuiltinIcons(extension::bridge_root().join("icons")));
-    let reopen_view = std::rc::Rc::new(std::cell::Cell::new(None));
+    let reopen_view = std::rc::Rc::new(std::cell::Cell::new(
+        None::<gpui::WindowHandle<Launcher>>,
+    ));
     let reopen_handle = reopen_view.clone();
     application.on_reopen(move |cx| {
-        if let Some(view) = reopen_handle.get() { window_lifecycle::show(view, cx); }
+        let target_pid = extension::capture_frontmost_pid();
+        let selected_text = extension::capture_selected_text_for_pid(target_pid);
+        if target_pid.is_some() {
+            clipboard::set_paste_target_pid(target_pid);
+        }
+        if let Some(view) = reopen_handle.get() {
+            let _ = view.update(cx, |launcher, _, _| {
+                if let Some(pid) = target_pid {
+                    launcher.translator_target_pid = Some(pid);
+                }
+                if selected_text.is_some() {
+                    launcher.selected_text = selected_text;
+                }
+            });
+            window_lifecycle::show(view, cx);
+        }
     });
     let (oauth_wake_tx, oauth_wake_rx) = std::sync::mpsc::channel();
     application.on_open_urls(move |urls| {
@@ -29688,9 +29987,19 @@ fn main() -> Result<()> {
                             online_calc_cache: HashMap::new(),
                             online_calc_pending: HashSet::new(),
                             translator_source: "auto".into(),
-                            translator_target: "en".into(),
+                            translator_target: xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID.into(),
                             translator_input: String::new(),
                             translator_result: String::new(),
+                            translator_pending_choice: None,
+                            translator_resolved_source: String::new(),
+                            translator_resolved_target: String::new(),
+                            translator_provider_label: String::new(),
+                            translator_target_pid: initial_target_pid,
+                            translator_capturing_selection: false,
+                            translator_result_error: None,
+                            translator_page_state: p1_views::TranslatorPageState::NoSelection,
+                            translator_segment_progress: None,
+                            translator_reply: TranslatorReplyState::default(),
                             dictation_preview: String::new(),
                             dictation_stream: None,
                             dictation_target_pid: None,
@@ -29868,6 +30177,15 @@ fn main() -> Result<()> {
                             cx.notify(); return true;
                         }
                     }
+                    if !launcher.action_panel_open && launcher.dropdown_popup.is_none()
+                        && matches!(&launcher.mode, Mode::ExtensionView { view, .. } if is_host_translator_tab_view(view, launcher.extension_control.is_some()))
+                    {
+                        if let Some(to_reply) = translator_tab_shortcut(&event.keystroke) {
+                            launcher.switch_translator_tab(to_reply, cx);
+                            cx.notify();
+                            return true;
+                        }
+                    }
                     let Mode::ExtensionView { view, .. } = &launcher.mode else {
                         return false;
                     };
@@ -30019,14 +30337,10 @@ fn main() -> Result<()> {
                                     launcher.invalid_date_drafts.remove(id);
                                 }
                             }
-                            if let Some(id) = field["id"].as_str() {
-                                if field["value"].as_str() != Some(query.as_str()) {
-                                    if let Some(control) = launcher.extension_control.as_ref() {
-                                        let _ = control.send(serde_json::json!({"type":"field", "field_id":id, "value":query}));
-                                    } else {
-                                        update_host_form_field(view, launcher.selected, serde_json::Value::String(query));
-                                    }
-                                }
+                            let should_commit = field["id"].is_string()
+                                && field["value"].as_str() != Some(query.as_str());
+                            if should_commit {
+                                launcher.commit_host_form_text(&query);
                             }
                         } else if launcher.extension_query != query {
                             launcher.extension_query = query.clone();
@@ -30529,11 +30843,16 @@ fn main() -> Result<()> {
             window.spawn(cx, async move |cx| {
                 loop {
                     Timer::after(Duration::from_millis(50)).await;
+                    if let Some(pid) = window_lifecycle::frontmost_app_pid() {
+                        clipboard::set_paste_target_pid(Some(pid));
+                    }
                     while let Ok(event) = GlobalHotKeyEvent::receiver().try_recv() {
                         if event.state != HotKeyState::Pressed { continue; }
-                        let target_pid = extension::capture_frontmost_pid();
-                        clipboard::set_paste_target_pid(target_pid);
-                        let selected_text = extension::capture_selected_text();
+                        let target_pid = extension::capture_frontmost_pid().or_else(clipboard::last_target_pid);
+                        if target_pid.is_some() {
+                            clipboard::set_paste_target_pid(target_pid);
+                        }
+                        let mut selected_text = extension::capture_selected_text_for_pid(target_pid);
                         let _ = cx.update(|window, cx| {
                             let is_active = window.is_window_active();
                             enum HotkeyOutcome {
@@ -30544,7 +30863,17 @@ fn main() -> Result<()> {
                                 let registry = launcher.hotkeys.as_ref()?;
                                 let command = registry.command(event.id);
                                 if !registry.is_launcher(event.id) && command.is_none() { return None; }
+                                if command.as_deref() == Some("xcast:translate") && selected_text.is_none() {
+                                    if let Some(pid) = target_pid {
+                                        if let Ok(cap) = native_apple::capture_selected_text(Some(pid), true, None) {
+                                            if cap.method != "blocked-secure" && !cap.text.trim().is_empty() {
+                                                selected_text = Some(cap.text);
+                                            }
+                                        }
+                                    }
+                                }
                                 launcher.selected_text = selected_text;
+                                launcher.translator_target_pid = target_pid;
                                 if command.is_none() && launcher_hotkey_should_hide(is_active) {
                                     return Some(HotkeyOutcome::Hide);
                                 }

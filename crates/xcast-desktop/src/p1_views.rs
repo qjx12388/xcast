@@ -19,40 +19,493 @@ use xcast_core::{
     calculator_online::OnlineCalculatorSettings,
     dictation::{DictationHistory, DictationSettings, DictationStyle},
     quicklink_library::QuicklinkPreset,
-    translator::{TranslationEntry, TRANSLATION_LANGUAGES},
+    translator::{
+        detect_zh_en, find_translation_language, format_blockquote_markdown,
+        format_markdown_preserving_linebreaks, TranslationEntry, ZhEnDetection,
+        BIDIRECTIONAL_ZH_EN_ID, BIDIRECTIONAL_ZH_EN_LANGUAGE, TRANSLATION_LANGUAGES,
+        TRANSLATION_TARGET_LANGUAGES,
+    },
     BackupScheduleConfig, BackupScheduleFrequency, Entry,
 };
+
+pub fn translator_actions(
+    source_lang: &str,
+    target_lang: &str,
+    input_text: &str,
+    pending_choice: Option<ZhEnDetection>,
+) -> Vec<Value> {
+    if pending_choice.is_some() {
+        return vec![
+            json!({"id": "translate-to-en", "title": i18n::text("Translate to English")}),
+            json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")}),
+            json!({"id": "use-selection", "title": i18n::text("Use Selected Text")}),
+            json!({"id": "swap", "title": i18n::text("Swap Languages")}),
+            json!({"id": "copy", "title": i18n::text("Copy Translation")}),
+            json!({"id": "history", "title": i18n::text("Translation History")}),
+        ];
+    }
+    let primary_title = if target_lang == BIDIRECTIONAL_ZH_EN_ID
+        && source_lang == "auto"
+        && !input_text.trim().is_empty()
+    {
+        match detect_zh_en(input_text) {
+            ZhEnDetection::Chinese => i18n::text("Translate to English"),
+            ZhEnDetection::English => i18n::text("Translate to Chinese"),
+            ZhEnDetection::Mixed | ZhEnDetection::Unknown => i18n::text("Translate"),
+        }
+    } else {
+        i18n::text("Translate")
+    };
+    vec![
+        json!({"id": "translate", "title": primary_title}),
+        json!({"id": "use-selection", "title": i18n::text("Use Selected Text")}),
+        json!({"id": "swap", "title": i18n::text("Swap Languages")}),
+        json!({"id": "copy", "title": i18n::text("Copy Translation")}),
+        json!({"id": "history", "title": i18n::text("Translation History")}),
+    ]
+}
+
+pub fn translator_result_description(
+    source_lang: &str,
+    target_lang: &str,
+    input_text: &str,
+    result_text: &str,
+    pending_choice: Option<ZhEnDetection>,
+) -> (String, String) {
+    match pending_choice {
+        Some(ZhEnDetection::Mixed) => (
+            i18n::text("Choose Translation Direction"),
+            i18n::text("Both Chinese and English were detected. Choose Translate to English or Translate to Chinese."),
+        ),
+        Some(ZhEnDetection::Unknown) => (
+            i18n::text("Choose Translation Direction"),
+            i18n::text("Could not detect Chinese or English. Choose Translate to English or Translate to Chinese."),
+        ),
+        Some(ZhEnDetection::Chinese | ZhEnDetection::English) | None if !result_text.is_empty() => {
+            (i18n::text("Translation"), result_text.to_owned())
+        }
+        None if target_lang == BIDIRECTIONAL_ZH_EN_ID
+            && source_lang == "auto"
+            && !input_text.trim().is_empty() =>
+        {
+            match detect_zh_en(input_text) {
+                ZhEnDetection::Chinese => (
+                    i18n::text("Translation"),
+                    i18n::text("Detected Chinese → English. Press ⌘↵ or choose Translate."),
+                ),
+                ZhEnDetection::English => (
+                    i18n::text("Translation"),
+                    i18n::text("Detected English → Chinese. Press ⌘↵ or choose Translate."),
+                ),
+                ZhEnDetection::Mixed => (
+                    i18n::text("Choose Translation Direction"),
+                    i18n::text("Both Chinese and English detected. Press ⌘↵ to choose English or Chinese."),
+                ),
+                ZhEnDetection::Unknown => (
+                    i18n::text("Choose Translation Direction"),
+                    i18n::text("Could not detect Chinese or English. Press ⌘↵ to choose target language."),
+                ),
+            }
+        }
+        _ => (
+            i18n::text("Translation"),
+            i18n::text("Press ⌘↵ or choose Translate to run using your active local/BYOK AI profile"),
+        ),
+    }
+}
 
 pub fn translator_form(
     source_lang: &str,
     target_lang: &str,
     input_text: &str,
     result_text: &str,
+    pending_choice: Option<ZhEnDetection>,
 ) -> Value {
     let options: Vec<Value> = TRANSLATION_LANGUAGES
         .iter()
-        .map(|l| json!({"value": l.id, "title": format!("{} ({})", l.name, l.native_name)}))
+        .map(|l| json!({"value": l.id, "title": format!("{} ({})", i18n::text(l.name), l.native_name)}))
         .collect();
-    let target_options: Vec<Value> = TRANSLATION_LANGUAGES
+    let target_options: Vec<Value> = TRANSLATION_TARGET_LANGUAGES
         .iter()
-        .filter(|l| l.id != "auto")
-        .map(|l| json!({"value": l.id, "title": format!("{} ({})", l.name, l.native_name)}))
+        .map(|l| json!({"value": l.id, "title": format!("{} ({})", i18n::text(l.name), l.native_name)}))
         .collect();
+    let (desc_title, desc_text) = translator_result_description(
+        source_lang,
+        target_lang,
+        input_text,
+        result_text,
+        pending_choice,
+    );
+    let actions = translator_actions(source_lang, target_lang, input_text, pending_choice);
     json!({
         "kind": "form",
         "xcastLocalSettings": true,
+        "xcastTranslationManual": true,
         "fields": [
             {"id": "source", "kind": "dropdown", "title": i18n::text("Source Language"), "value": source_lang, "options": options},
             {"id": "target", "kind": "dropdown", "title": i18n::text("Target Language"), "value": target_lang, "options": target_options},
             {"id": "text", "kind": "textarea", "title": i18n::text("Text"), "value": input_text, "placeholder": i18n::text("Enter text to translate with your AI provider")},
-            {"kind": "description", "title": i18n::text("Translation"), "text": if result_text.is_empty() { i18n::text("Press Enter or choose Translate to run using your active local/BYOK AI profile") } else { result_text.to_owned() }}
+            {"kind": "description", "title": desc_title, "text": desc_text}
         ],
-        "actions": [
-            {"id": "translate", "title": i18n::text("Translate")},
-            {"id": "swap", "title": i18n::text("Swap Languages")},
-            {"id": "copy", "title": i18n::text("Copy Translation")},
-            {"id": "history", "title": i18n::text("Translation History")}
-        ]
+        "actions": actions
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TranslatorPageState {
+    Capturing,
+    AccessibilityRequired,
+    NoSelection,
+    NeedsChoice(ZhEnDetection),
+    Translating,
+    Done,
+    Error(String),
+}
+
+fn language_display_name(id: &str) -> String {
+    if id.trim().eq_ignore_ascii_case(BIDIRECTIONAL_ZH_EN_ID) {
+        return format!(
+            "{} ({})",
+            i18n::text(BIDIRECTIONAL_ZH_EN_LANGUAGE.name),
+            BIDIRECTIONAL_ZH_EN_LANGUAGE.native_name
+        );
+    }
+    if let Some(lang) = find_translation_language(id) {
+        let localized = i18n::text(lang.name);
+        if localized == lang.native_name {
+            return localized;
+        }
+        return format!("{localized} ({})", lang.native_name);
+    }
+    id.to_owned()
+}
+
+pub fn short_language_name(id: &str) -> String {
+    let trimmed = id.trim();
+    if trimmed.eq_ignore_ascii_case(BIDIRECTIONAL_ZH_EN_ID) {
+        return i18n::text("Chinese ↔ English");
+    }
+    if let Some(lang) = find_translation_language(trimmed) {
+        return lang.native_name.to_owned();
+    }
+    id.to_owned()
+}
+
+pub fn translator_result_view(
+    source_lang: &str,
+    target_lang: &str,
+    source_text: &str,
+    translated_text: &str,
+    provider_label: &str,
+    state: &TranslatorPageState,
+    segment_progress: Option<(usize, usize)>,
+) -> Value {
+    let original_section = if source_text.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\n\n---\n\n### {}\n\n{}",
+            i18n::text("Original"),
+            format_blockquote_markdown(source_text)
+        )
+    };
+    let active_segments = segment_progress.filter(|(_, total)| *total > 1);
+    let markdown = match state {
+        TranslatorPageState::Capturing => format!(
+            "## {}\n\n{}",
+            i18n::text("Reading Selected Text…"),
+            i18n::text("Capturing the current selection from your active window.")
+        ),
+        TranslatorPageState::AccessibilityRequired => format!(
+            "## {}\n\n{}\n\n> {}",
+            i18n::text("Accessibility Permission Required"),
+            i18n::text(
+                "XCast needs macOS Accessibility permission to read selected text from your active window. System Settings → Privacy & Security → Accessibility has been opened for you."
+            ),
+            i18n::text(
+                "Enable XCast in the Accessibility list (if XCast is already listed from an earlier build, remove it with \"−\" and re-add /Applications/XCast.app), then return and run Translator again."
+            )
+        ),
+        TranslatorPageState::NoSelection => format!(
+            "## {}\n\n{}\n\n> {}",
+            i18n::text("No Selected Text Found"),
+            i18n::text("Select text in your active window and run **Translator** again."),
+            i18n::text(
+                "If macOS Accessibility permission is disabled for XCast, enable it in System Settings → Privacy & Security → Accessibility."
+            )
+        ),
+        TranslatorPageState::NeedsChoice(detected) => {
+            let prompt = if *detected == ZhEnDetection::Mixed {
+                i18n::text(
+                    "Both Chinese and English were detected in the selected text. Choose Translate to English or Translate to Chinese.",
+                )
+            } else {
+                i18n::text(
+                    "Could not detect Chinese or English in the selected text. Choose Translate to English or Translate to Chinese.",
+                )
+            };
+            format!(
+                "## {}\n\n{}\n\n---\n\n### {}\n\n{}",
+                i18n::text("Choose Translation Direction"),
+                prompt,
+                i18n::text("Selected Text"),
+                format_blockquote_markdown(source_text)
+            )
+        }
+        TranslatorPageState::Translating => {
+            let body = if translated_text.trim().is_empty() {
+                format!("_{}_", i18n::text("Translating…"))
+            } else {
+                format_markdown_preserving_linebreaks(translated_text)
+            };
+            format!("## {}\n\n{}{}", language_display_name(target_lang), body, original_section)
+        }
+        TranslatorPageState::Done => format!(
+            "## {}\n\n{}{}",
+            language_display_name(target_lang),
+            format_markdown_preserving_linebreaks(translated_text),
+            original_section
+        ),
+        TranslatorPageState::Error(err) => {
+            let partial = if translated_text.trim().is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "\n\n---\n\n### {}\n\n{}",
+                    i18n::text("Partial Translation"),
+                    format_markdown_preserving_linebreaks(translated_text)
+                )
+            };
+            format!(
+                "## {}\n\n{}{}{}",
+                i18n::text("Translation Failed"),
+                err,
+                partial,
+                original_section
+            )
+        }
+    };
+
+    let direction = match state {
+        TranslatorPageState::Capturing
+        | TranslatorPageState::AccessibilityRequired
+        | TranslatorPageState::NoSelection
+        | TranslatorPageState::NeedsChoice(_) => short_language_name(BIDIRECTIONAL_ZH_EN_ID),
+        TranslatorPageState::Error(_)
+            if source_lang.trim().is_empty()
+                || target_lang.trim().is_empty()
+                || target_lang.trim().eq_ignore_ascii_case(BIDIRECTIONAL_ZH_EN_ID) =>
+        {
+            short_language_name(BIDIRECTIONAL_ZH_EN_ID)
+        }
+        _ => format!(
+            "{} → {}",
+            short_language_name(source_lang),
+            short_language_name(target_lang)
+        ),
+    };
+
+    let (status_label, status_color) = match state {
+        TranslatorPageState::Capturing => (i18n::text("Reading Selection…"), "#3B82F6"),
+        TranslatorPageState::AccessibilityRequired => (i18n::text("Permission Required"), "#F59E0B"),
+        TranslatorPageState::NoSelection => (i18n::text("No Selection"), "#94A3B8"),
+        TranslatorPageState::NeedsChoice(_) => (i18n::text("Choose Direction"), "#F59E0B"),
+        TranslatorPageState::Translating => {
+            let label = match active_segments {
+                Some((cur, total)) => format!("{} {cur}/{total}…", i18n::text("Segment")),
+                None => i18n::text("Translating…"),
+            };
+            (label, "#3B82F6")
+        }
+        TranslatorPageState::Done => (i18n::text("Completed"), "#22C55E"),
+        TranslatorPageState::Error(_) => (i18n::text("Failed"), "#EF4444"),
+    };
+
+    let mut metadata = vec![
+        json!({"title": i18n::text("Direction"), "text": direction}),
+        json!({
+            "kind": "tags",
+            "title": i18n::text("Status"),
+            "tags": [status_label],
+            "tag_items": [{"text": status_label, "color": status_color}]
+        }),
+    ];
+    match (state, active_segments) {
+        (TranslatorPageState::Translating, Some((cur, total))) => {
+            metadata.push(json!({"title": i18n::text("Segments"), "text": format!("{cur}/{total}")}));
+        }
+        (TranslatorPageState::Done, Some((_, total))) => {
+            metadata.push(json!({"title": i18n::text("Segments"), "text": format!("{total}")}));
+        }
+        _ => {}
+    }
+    if !provider_label.trim().is_empty() {
+        metadata.push(json!({"title": i18n::text("Provider"), "text": provider_label}));
+    }
+    if !source_text.trim().is_empty() {
+        metadata.push(json!({
+            "title": i18n::text("Source"),
+            "text": format!("{} {}", source_text.chars().count(), i18n::text("chars"))
+        }));
+    }
+    if !translated_text.trim().is_empty() {
+        metadata.push(json!({
+            "title": i18n::text("Translation"),
+            "text": format!("{} {}", translated_text.chars().count(), i18n::text("chars"))
+        }));
+    }
+
+    let actions = match state {
+        TranslatorPageState::NeedsChoice(_) => vec![
+            json!({"id": "translate-to-en", "title": i18n::text("Translate to English")}),
+            json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")}),
+            json!({"id": "open-reply", "title": i18n::text("Reply")}),
+            json!({"id": "refresh-selection", "title": i18n::text("Refresh Selected Text")}),
+            json!({"id": "history", "title": i18n::text("Translation History")}),
+            json!({"id": "open-manual-translator", "title": i18n::text("Open Manual Translator")}),
+        ],
+        TranslatorPageState::Done | TranslatorPageState::Translating => {
+            let opposite = if target_lang == "en" {
+                json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")})
+            } else {
+                json!({"id": "translate-to-en", "title": i18n::text("Translate to English")})
+            };
+            vec![
+                json!({"id": "copy-translation", "title": i18n::text("Copy Translation")}),
+                json!({"id": "paste-translation", "title": i18n::text("Paste to Active App")}),
+                json!({"id": "open-reply", "title": i18n::text("Reply")}),
+                opposite,
+                json!({"id": "retranslate", "title": i18n::text("Retranslate")}),
+                json!({"id": "refresh-selection", "title": i18n::text("Refresh Selected Text")}),
+                json!({"id": "history", "title": i18n::text("Translation History")}),
+                json!({"id": "open-manual-translator", "title": i18n::text("Open Manual Translator")}),
+            ]
+        }
+        TranslatorPageState::Error(_) => {
+            let mut list = Vec::new();
+            if !translated_text.trim().is_empty() {
+                list.push(json!({"id": "copy-translation", "title": i18n::text("Copy Translation")}));
+            }
+            list.extend([
+                json!({"id": "retranslate", "title": i18n::text("Retry Translation")}),
+                json!({"id": "translate-to-en", "title": i18n::text("Translate to English")}),
+                json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")}),
+                json!({"id": "refresh-selection", "title": i18n::text("Refresh Selected Text")}),
+                json!({"id": "open-reply", "title": i18n::text("Reply")}),
+                json!({"id": "open-manual-translator", "title": i18n::text("Open Manual Translator")}),
+                json!({"id": "history", "title": i18n::text("Translation History")}),
+            ]);
+            list
+        }
+        TranslatorPageState::AccessibilityRequired => vec![
+            json!({"id": "open-accessibility-settings", "title": i18n::text("Open Accessibility Settings")}),
+            json!({"id": "refresh-selection", "title": i18n::text("Refresh Selected Text")}),
+            json!({"id": "open-reply", "title": i18n::text("Reply")}),
+            json!({"id": "open-manual-translator", "title": i18n::text("Open Manual Translator")}),
+            json!({"id": "history", "title": i18n::text("Translation History")}),
+        ],
+        TranslatorPageState::NoSelection => vec![
+            json!({"id": "refresh-selection", "title": i18n::text("Refresh Selected Text")}),
+            json!({"id": "open-accessibility-settings", "title": i18n::text("Open Accessibility Settings")}),
+            json!({"id": "open-reply", "title": i18n::text("Reply")}),
+            json!({"id": "open-manual-translator", "title": i18n::text("Open Manual Translator")}),
+            json!({"id": "history", "title": i18n::text("Translation History")}),
+        ],
+        TranslatorPageState::Capturing => vec![
+            json!({"id": "refresh-selection", "title": i18n::text("Refresh Selected Text")}),
+            json!({"id": "open-manual-translator", "title": i18n::text("Open Manual Translator")}),
+            json!({"id": "history", "title": i18n::text("Translation History")}),
+        ],
+    };
+
+    json!({
+        "kind": "detail",
+        "xcastTranslationResult": true,
+        "isLoading": matches!(state, TranslatorPageState::Capturing | TranslatorPageState::Translating),
+        "markdown": markdown,
+        "metadata": metadata,
+        "actions": actions,
+    })
+}
+
+pub fn translator_reply_actions(
+    input_text: &str,
+    result_text: &str,
+    resolved_target: &str,
+    translating: bool,
+    pending_choice: Option<ZhEnDetection>,
+) -> Vec<Value> {
+    if pending_choice.is_some() {
+        return vec![
+            json!({"id": "translate-to-en", "title": i18n::text("Translate to English")}),
+            json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")}),
+            json!({"id": "open-translation", "title": i18n::text("Back to Translation")}),
+        ];
+    }
+    if !translating && !result_text.trim().is_empty() {
+        let opposite = if resolved_target == "en" {
+            json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")})
+        } else {
+            json!({"id": "translate-to-en", "title": i18n::text("Translate to English")})
+        };
+        return vec![
+            json!({"id": "copy-reply", "title": i18n::text("Copy Translation")}),
+            json!({"id": "paste-reply", "title": i18n::text("Paste to Active App")}),
+            opposite,
+            json!({"id": "translate-reply", "title": i18n::text("Retranslate")}),
+            json!({"id": "clear-reply", "title": i18n::text("Clear Reply")}),
+            json!({"id": "open-translation", "title": i18n::text("Back to Translation")}),
+        ];
+    }
+    if !input_text.trim().is_empty()
+        && matches!(
+            detect_zh_en(input_text),
+            ZhEnDetection::Mixed | ZhEnDetection::Unknown
+        )
+    {
+        return vec![
+            json!({"id": "translate-to-en", "title": i18n::text("Translate to English")}),
+            json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")}),
+            json!({"id": "translate-reply", "title": i18n::text("Translate Reply")}),
+            json!({"id": "open-translation", "title": i18n::text("Back to Translation")}),
+        ];
+    }
+    vec![
+        json!({"id": "translate-reply", "title": i18n::text("Translate Reply")}),
+        json!({"id": "translate-to-en", "title": i18n::text("Translate to English")}),
+        json!({"id": "translate-to-zh", "title": i18n::text("Translate to Chinese")}),
+        json!({"id": "open-translation", "title": i18n::text("Back to Translation")}),
+    ]
+}
+
+pub fn translator_reply_view(
+    input_text: &str,
+    result_text: &str,
+    resolved_target: &str,
+    translating: bool,
+    pending_choice: Option<ZhEnDetection>,
+) -> Value {
+    json!({
+        "kind": "form",
+        "xcastLocalSettings": true,
+        "xcastTranslationReply": true,
+        "isLoading": translating,
+        "fields": [
+            {
+                "id": "reply",
+                "kind": "textarea",
+                "title": i18n::text("Your Reply"),
+                "value": input_text,
+                "placeholder": i18n::text("Type Chinese → English or English → Chinese…")
+            }
+        ],
+        "actions": translator_reply_actions(
+            input_text,
+            result_text,
+            resolved_target,
+            translating,
+            pending_choice,
+        ),
     })
 }
 
@@ -1545,6 +1998,205 @@ mod tests {
         }]);
         assert_eq!(tv["xcastBrowserTabs"], true);
         assert_eq!(tv["items"][0]["tab"]["browser"], "Google Chrome");
+    }
+
+    #[test]
+    fn translator_accessibility_required_state_exposes_settings_action_and_status() {
+        let view = translator_result_view(
+            "auto",
+            BIDIRECTIONAL_ZH_EN_ID,
+            "",
+            "",
+            "",
+            &TranslatorPageState::AccessibilityRequired,
+            None,
+        );
+        assert_eq!(view["kind"], "detail");
+        assert_eq!(view["xcastTranslationResult"], true);
+        assert_eq!(view["isLoading"], false);
+        assert_eq!(
+            view["metadata"][1]["tag_items"][0]["text"],
+            i18n::text("Permission Required")
+        );
+        assert_eq!(view["metadata"][1]["tag_items"][0]["color"], "#F59E0B");
+        let action_ids: Vec<&str> = view["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(
+            action_ids,
+            vec![
+                "open-accessibility-settings",
+                "refresh-selection",
+                "open-reply",
+                "open-manual-translator",
+                "history",
+            ]
+        );
+
+        let no_sel = translator_result_view(
+            "auto",
+            BIDIRECTIONAL_ZH_EN_ID,
+            "",
+            "",
+            "",
+            &TranslatorPageState::NoSelection,
+            None,
+        );
+        let no_sel_actions: Vec<&str> = no_sel["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(no_sel_actions.contains(&"open-accessibility-settings"));
+        assert!(no_sel_actions.contains(&"open-reply"));
+
+        let done = translator_result_view(
+            "zh-CN",
+            "en",
+            "你好",
+            "Hello",
+            "OpenAI",
+            &TranslatorPageState::Done,
+            None,
+        );
+        let done_actions: Vec<&str> = done["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(done_actions.contains(&"open-reply"));
+    }
+
+    #[test]
+    fn translator_result_view_shows_segment_progress_and_preserves_partial_on_error() {
+        let streaming = translator_result_view(
+            "zh-CN",
+            "en",
+            "Paragraph 1\n\nParagraph 2",
+            "Translated segment 1",
+            "OpenAI",
+            &TranslatorPageState::Translating,
+            Some((2, 5)),
+        );
+        assert_eq!(
+            streaming["metadata"][1]["tag_items"][0]["text"],
+            format!("{} 2/5…", i18n::text("Segment"))
+        );
+        assert_eq!(streaming["metadata"][2]["title"], i18n::text("Segments"));
+        assert_eq!(streaming["metadata"][2]["text"], "2/5");
+
+        let done = translator_result_view(
+            "zh-CN",
+            "en",
+            "Paragraph 1\n\nParagraph 2",
+            "All translated",
+            "OpenAI",
+            &TranslatorPageState::Done,
+            Some((5, 5)),
+        );
+        assert_eq!(done["metadata"][2]["title"], i18n::text("Segments"));
+        assert_eq!(done["metadata"][2]["text"], "5");
+
+        let err = translator_result_view(
+            "zh-CN",
+            "en",
+            "Paragraph 1\n\nParagraph 2",
+            "Translated segment 1",
+            "OpenAI",
+            &TranslatorPageState::Error("AI connection closed".into()),
+            Some((2, 5)),
+        );
+        let md = err["markdown"].as_str().unwrap();
+        assert!(md.contains(&i18n::text("Partial Translation")));
+        assert!(md.contains("Translated segment 1"));
+        let err_actions: Vec<&str> = err["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(err_actions[0], "copy-translation");
+    }
+
+    #[test]
+    fn translator_reply_view_emits_expected_fields_and_actions() {
+        let draft = translator_reply_view("你好，请查收", "", "", false, None);
+        assert_eq!(draft["kind"], "form");
+        assert_eq!(draft["xcastLocalSettings"], true);
+        assert_eq!(draft["xcastTranslationReply"], true);
+        assert_eq!(draft["fields"][0]["id"], "reply");
+        assert_eq!(draft["fields"][0]["kind"], "textarea");
+        let draft_ids: Vec<&str> = draft["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(draft_ids[0], "translate-reply");
+
+        let done_en = translator_reply_view(
+            "好的，谢谢",
+            "Sounds good, thank you.",
+            "en",
+            false,
+            None,
+        );
+        let done_en_ids: Vec<&str> = done_en["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(
+            done_en_ids,
+            vec![
+                "copy-reply",
+                "paste-reply",
+                "translate-to-zh",
+                "translate-reply",
+                "clear-reply",
+                "open-translation",
+            ]
+        );
+
+        let done_zh = translator_reply_view(
+            "Thanks for the update",
+            "谢谢你的更新",
+            "zh-CN",
+            false,
+            None,
+        );
+        let done_zh_ids: Vec<&str> = done_zh["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(done_zh_ids[0], "copy-reply");
+        assert_eq!(done_zh_ids[2], "translate-to-en");
+
+        let mixed = translator_reply_view(
+            "hello 你好",
+            "",
+            "",
+            false,
+            Some(ZhEnDetection::Mixed),
+        );
+        let mixed_ids: Vec<&str> = mixed["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert_eq!(
+            mixed_ids,
+            vec!["translate-to-en", "translate-to-zh", "open-translation"]
+        );
     }
 
     #[test]
