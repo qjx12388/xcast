@@ -119,10 +119,21 @@ enum Action {
     BackupScheduleCycle,
     CycleSnippetFormat,
     TranslateRun,
+    TranslateRunToEn,
+    TranslateRunToZh,
+    TranslateBackToInput,
     TranslateSwap,
     TranslateCopy,
     TranslateCycleSource,
     TranslateCycleTarget,
+    TranslateTabTranslation,
+    TranslateTabReply,
+    TranslateReplyRun,
+    TranslateReplyRunToEn,
+    TranslateReplyRunToZh,
+    TranslateReplyCopy,
+    TranslateReplySetTone(xcast_core::translator::ReplyTone),
+    TranslateReplyToggleContext,
     DictateStyleCycle,
     DictateAiCleanupToggle,
     DictateFormat,
@@ -401,13 +412,170 @@ struct ScriptDialog {
         Entity<TextInput>,
     )>,
 }
+enum TranslatorStreamMsg {
+    Progress(usize, usize),
+    Chunk(String),
+    Done(Result<()>),
+}
+
+struct TranslatorStreamRequest {
+    settings: xcast_core::ai::Settings,
+    source_lang: String,
+    target_lang: String,
+    text: String,
+    tone: xcast_core::translator::ReplyTone,
+    reference_context: Option<String>,
+}
+
+fn spawn_translator_stream(
+    req: TranslatorStreamRequest,
+    guard: Arc<AtomicU64>,
+    generation: u64,
+    tx: std::sync::mpsc::SyncSender<TranslatorStreamMsg>,
+) {
+    std::thread::spawn(move || {
+        let options = xcast_core::translator::TranslationOptions {
+            tone: req.tone,
+            reference_context: req.reference_context.as_deref(),
+        };
+        let active = || guard.load(Ordering::Relaxed) == generation;
+        let res = xcast_core::translator::translate_with_options_streaming_with_progress(
+            &req.settings,
+            &req.source_lang,
+            &req.target_lang,
+            &req.text,
+            options,
+            active,
+            |cur, tot| {
+                let _ = tx.send(TranslatorStreamMsg::Progress(cur, tot));
+            },
+            |chunk| {
+                let _ = tx.send(TranslatorStreamMsg::Chunk(chunk.to_owned()));
+            },
+        );
+        let _ = tx.send(TranslatorStreamMsg::Done(res.map(|_| ())));
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drain_translator_stream(
+    rx_slot: &mut Option<std::sync::mpsc::Receiver<TranslatorStreamMsg>>,
+    running: &mut bool,
+    result: &mut String,
+    error: &mut Option<String>,
+    segment_progress: &mut Option<(usize, usize)>,
+    source_lang: &str,
+    target_lang: &str,
+    source_text: &str,
+    status: &mut String,
+) -> bool {
+    let Some(rx) = rx_slot.as_ref() else {
+        return false;
+    };
+    let mut changed = false;
+    let mut finished = false;
+    let mut disconnected = false;
+    loop {
+        match rx.try_recv() {
+            Ok(TranslatorStreamMsg::Progress(cur, tot)) => {
+                *segment_progress = (tot > 1).then_some((cur.max(1), tot));
+                *status = if tot > 1 && cur > 0 {
+                    format!("{} {cur}/{tot}…", i18n::text("Translating segment"))
+                } else {
+                    i18n::text("Translating…")
+                };
+                changed = true;
+            }
+            Ok(TranslatorStreamMsg::Chunk(chunk)) => {
+                if !chunk.is_empty() {
+                    if result.len() + chunk.len() > xcast_core::translator::MAX_TRANSLATE_OUTPUT_BYTES {
+                        *running = false;
+                        let msg = "Translation response exceeds 256 KiB limit".to_owned();
+                        *error = Some(msg.clone());
+                        *status = msg;
+                        finished = true;
+                        changed = true;
+                        break;
+                    }
+                    result.push_str(&chunk);
+                    changed = true;
+                }
+            }
+            Ok(TranslatorStreamMsg::Done(Ok(()))) => {
+                *running = false;
+                if let Some((_, tot)) = *segment_progress {
+                    *segment_progress = Some((tot, tot));
+                }
+                let trimmed = result.trim().to_owned();
+                *result = trimmed.clone();
+                *error = None;
+                let hist_path = xcast_core::translator::TranslationHistory::default_path();
+                let mut history =
+                    xcast_core::translator::TranslationHistory::load_from(&hist_path).unwrap_or_default();
+                history.add(source_lang, target_lang, source_text, &trimmed, "AI");
+                let _ = history.save_to(&hist_path);
+                *status = i18n::text("Translation complete");
+                finished = true;
+                changed = true;
+                break;
+            }
+            Ok(TranslatorStreamMsg::Done(Err(err))) => {
+                *running = false;
+                let msg = format!("{}: {err}", i18n::text("Translation failed"));
+                *error = Some(msg.clone());
+                *status = msg;
+                finished = true;
+                changed = true;
+                break;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                disconnected = true;
+                break;
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => break,
+        }
+    }
+    if disconnected && !finished {
+        *running = false;
+        let msg = "AI connection closed".to_owned();
+        *error = Some(msg.clone());
+        *status = msg;
+        finished = true;
+        changed = true;
+    }
+    if finished {
+        *rx_slot = None;
+    }
+    changed
+}
+
 struct TranslatorDialog {
     source_idx: usize,
     target_idx: usize,
     input: Entity<TextInput>,
     result: String,
     running: bool,
-    receiver: Option<std::sync::mpsc::Receiver<Result<String>>>,
+    showing_result: bool,
+    result_source_text: String,
+    error: Option<String>,
+    pending_choice: Option<xcast_core::translator::ZhEnDetection>,
+    last_pair: (String, String),
+    generation: Arc<AtomicU64>,
+    segment_progress: Option<(usize, usize)>,
+    receiver: Option<std::sync::mpsc::Receiver<TranslatorStreamMsg>>,
+    reply_mode: bool,
+    reply_input: Entity<TextInput>,
+    reply_result: String,
+    reply_running: bool,
+    reply_source_text: String,
+    reply_error: Option<String>,
+    reply_pending_choice: Option<xcast_core::translator::ZhEnDetection>,
+    reply_last_pair: (String, String),
+    reply_tone: xcast_core::translator::ReplyTone,
+    reply_use_context: bool,
+    reply_generation: Arc<AtomicU64>,
+    reply_segment_progress: Option<(usize, usize)>,
+    reply_receiver: Option<std::sync::mpsc::Receiver<TranslatorStreamMsg>>,
 }
 struct RunCommandDialog {
     input: Entity<TextInput>,
@@ -4069,14 +4237,53 @@ impl Launcher {
                 input.set_multiline(true, cx);
                 input.set_placeholder(&i18n::text("Enter text to translate with your AI provider"), cx);
             });
+            cx.observe(&input, |this, _, cx| {
+                if let Some(dlg) = &mut this.translator_dialog {
+                    dlg.pending_choice = None;
+                    cx.notify();
+                }
+            })
+            .detach();
+            let reply_input = cx.new(TextInput::new);
+            reply_input.update(cx, |input, cx| {
+                input.set_multiline(true, cx);
+                input.set_placeholder(&i18n::text("Type Chinese → English or English → Chinese…"), cx);
+            });
+            cx.observe(&reply_input, |this, _, cx| {
+                if let Some(dlg) = &mut this.translator_dialog {
+                    dlg.reply_pending_choice = None;
+                    cx.notify();
+                }
+            })
+            .detach();
             window.focus(&input.focus_handle(cx));
             self.translator_dialog = Some(TranslatorDialog {
                 source_idx: 0,
-                target_idx: 1,
+                target_idx: 0,
                 input,
                 result: String::new(),
                 running: false,
+                showing_result: false,
+                result_source_text: String::new(),
+                error: None,
+                pending_choice: None,
+                last_pair: ("auto".to_owned(), "zh-en".to_owned()),
+                generation: Arc::new(AtomicU64::new(0)),
+                segment_progress: None,
                 receiver: None,
+                reply_mode: false,
+                reply_input,
+                reply_result: String::new(),
+                reply_running: false,
+                reply_source_text: String::new(),
+                reply_error: None,
+                reply_pending_choice: None,
+                reply_last_pair: ("auto".to_owned(), "zh-en".to_owned()),
+                reply_tone: xcast_core::translator::ReplyTone::Natural,
+                reply_use_context: true,
+                reply_generation: Arc::new(AtomicU64::new(0)),
+                reply_segment_progress: None,
+                reply_receiver: None,
             });
             cx.notify();
             return;
@@ -5229,6 +5436,103 @@ impl Launcher {
         window.focus(&self.input.focus_handle(cx));
     }
 
+    fn run_reply_translation(
+        &mut self,
+        forced_target: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let fallback_context = if let Some(dlg) = &self.translator_dialog {
+            if dlg.reply_use_context {
+                let src = if !dlg.result_source_text.trim().is_empty() {
+                    dlg.result_source_text.clone()
+                } else {
+                    dlg.input.read(cx).text().to_owned()
+                };
+                (!src.trim().is_empty()).then_some(src)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let Some(dlg) = &mut self.translator_dialog else {
+            return Ok(());
+        };
+        anyhow::ensure!(!dlg.reply_running, "Translation already running");
+        let text = dlg.reply_input.read(cx).text().to_owned();
+        let chinese_target = if i18n::emoji_locale()
+            == xcast_core::emoji_symbols::EmojiLocale::TraditionalChinese
+        {
+            "zh-TW"
+        } else {
+            "zh-CN"
+        };
+        let (src, tgt) = if let Some(forced) = forced_target {
+            xcast_core::translator::validate_translation_request("auto", forced, &text)?;
+            ("auto".to_owned(), forced.to_owned())
+        } else {
+            match xcast_core::translator::resolve_translation_pair(
+                "auto",
+                xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID,
+                &text,
+                chinese_target,
+            )? {
+                xcast_core::translator::BidirectionalResolution::NeedsChoice { detected } => {
+                    dlg.reply_pending_choice = Some(detected);
+                    dlg.reply_result.clear();
+                    dlg.reply_error = None;
+                    self.status = i18n::text(
+                        if detected == xcast_core::translator::ZhEnDetection::Mixed {
+                            "Both Chinese and English detected — choose target language"
+                        } else {
+                            "Could not detect Chinese or English — choose target language"
+                        },
+                    );
+                    cx.notify();
+                    return Ok(());
+                }
+                xcast_core::translator::BidirectionalResolution::Resolved {
+                    source_lang,
+                    target_lang,
+                    ..
+                } => (source_lang, target_lang),
+            }
+        };
+        dlg.reply_pending_choice = None;
+        dlg.reply_last_pair = (src.clone(), tgt.clone());
+        dlg.reply_source_text = text.clone();
+        dlg.reply_result.clear();
+        dlg.reply_error = None;
+        let tone = dlg.reply_tone;
+        let (settings, _, _) = ai::resolve_launcher_settings()?;
+        let planned_total = xcast_core::translator::plan_translation_segments(&text).len();
+        let gen = dlg.reply_generation.fetch_add(1, Ordering::Relaxed) + 1;
+        let guard = dlg.reply_generation.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<TranslatorStreamMsg>(64);
+        dlg.reply_running = true;
+        dlg.reply_segment_progress = (planned_total > 1).then_some((1, planned_total));
+        dlg.reply_receiver = Some(rx);
+        self.status = if planned_total > 1 {
+            format!("{} 1/{planned_total}…", i18n::text("Translating segment"))
+        } else {
+            i18n::text("Translating…")
+        };
+        spawn_translator_stream(
+            TranslatorStreamRequest {
+                settings,
+                source_lang: src,
+                target_lang: tgt,
+                text,
+                tone,
+                reference_context: fallback_context,
+            },
+            guard,
+            gen,
+            tx,
+        );
+        Ok(())
+    }
+
     fn action(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
         if self.launching && self.snippet_arguments.is_some() { return; }
         let snippet_selection = if matches!(action, Action::Cancel) { self.snippet_arguments.as_ref().map(|form| form.entry.id.clone()) } else { None };
@@ -5508,7 +5812,10 @@ impl Launcher {
                     self.pending_force_kill_pid = None;
                     self.run_command_dialog = None;
                     self.backup_transfer = None;
-                    self.translator_dialog = None;
+                    if let Some(dlg) = self.translator_dialog.take() {
+                        dlg.generation.fetch_add(1, Ordering::Relaxed);
+                        dlg.reply_generation.fetch_add(1, Ordering::Relaxed);
+                    }
                     self.script_dialog = None;
                     self.script_output = None;
                     if let Some(dlg) = self.cloud_dialog.take() {
@@ -6204,49 +6511,155 @@ impl Launcher {
                     if let Some(dlg) = &mut self.translator_dialog {
                         let len = xcast_core::translator::TRANSLATION_LANGUAGES.len();
                         dlg.source_idx = (dlg.source_idx + 1) % len;
+                        dlg.pending_choice = None;
                     }
                 }
                 Action::TranslateCycleTarget => {
                     if let Some(dlg) = &mut self.translator_dialog {
-                        let len = xcast_core::translator::TRANSLATION_LANGUAGES.len();
+                        let len = xcast_core::translator::TRANSLATION_TARGET_LANGUAGES.len();
                         dlg.target_idx = (dlg.target_idx + 1) % len;
-                        if xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx].id == "auto" {
-                            dlg.target_idx = (dlg.target_idx + 1) % len;
-                        }
+                        dlg.pending_choice = None;
                     }
                 }
                 Action::TranslateSwap => {
                     if let Some(dlg) = &mut self.translator_dialog {
                         let src_id = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx].id;
-                        if src_id != "auto" {
-                            std::mem::swap(&mut dlg.source_idx, &mut dlg.target_idx);
+                        let tgt_id =
+                            xcast_core::translator::TRANSLATION_TARGET_LANGUAGES[dlg.target_idx].id;
+                        if tgt_id == xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID {
+                            self.status = i18n::text(
+                                "Chinese ↔ English mode detects direction automatically",
+                            );
+                        } else if src_id != "auto" {
+                            if let (Some(new_src), Some(new_tgt)) = (
+                                xcast_core::translator::TRANSLATION_LANGUAGES
+                                    .iter()
+                                    .position(|l| l.id == tgt_id),
+                                xcast_core::translator::TRANSLATION_TARGET_LANGUAGES
+                                    .iter()
+                                    .position(|l| l.id == src_id),
+                            ) {
+                                dlg.source_idx = new_src;
+                                dlg.target_idx = new_tgt;
+                                dlg.pending_choice = None;
+                            }
                         }
                     }
                 }
-                Action::TranslateRun => {
+                Action::TranslateRun | Action::TranslateRunToEn | Action::TranslateRunToZh => {
+                    let forced_target = match action {
+                        Action::TranslateRunToEn => Some("en"),
+                        Action::TranslateRunToZh => Some(if i18n::emoji_locale()
+                            == xcast_core::emoji_symbols::EmojiLocale::TraditionalChinese
+                        {
+                            "zh-TW"
+                        } else {
+                            "zh-CN"
+                        }),
+                        _ => None,
+                    };
                     if let Some(dlg) = &mut self.translator_dialog {
                         anyhow::ensure!(!dlg.running, "Translation already running");
-                        let text = dlg.input.read(cx).text().to_owned();
-                        let src = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx]
+                        let typed = dlg.input.read(cx).text().to_owned();
+                        let text = if typed.trim().is_empty() && !dlg.result_source_text.trim().is_empty() {
+                            dlg.result_source_text.clone()
+                        } else {
+                            typed
+                        };
+                        let raw_src = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx]
                             .id
                             .to_owned();
-                        let tgt = xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx]
-                            .id
-                            .to_owned();
-                        xcast_core::translator::build_translation_prompt(&src, &tgt, &text)?;
+                        let raw_tgt =
+                            xcast_core::translator::TRANSLATION_TARGET_LANGUAGES[dlg.target_idx]
+                                .id
+                                .to_owned();
+                        let chinese_target = if i18n::emoji_locale()
+                            == xcast_core::emoji_symbols::EmojiLocale::TraditionalChinese
+                        {
+                            "zh-TW"
+                        } else {
+                            "zh-CN"
+                        };
+                        let (src, tgt) = if let Some(forced) = forced_target {
+                            let eff_src = if raw_src == forced
+                                || (forced.starts_with("zh") && raw_src.starts_with("zh"))
+                            {
+                                "auto".to_owned()
+                            } else {
+                                raw_src
+                            };
+                            xcast_core::translator::validate_translation_request(&eff_src, forced, &text)?;
+                            (eff_src, forced.to_owned())
+                        } else {
+                            match xcast_core::translator::resolve_translation_pair(
+                                &raw_src,
+                                &raw_tgt,
+                                &text,
+                                chinese_target,
+                            )? {
+                                xcast_core::translator::BidirectionalResolution::NeedsChoice {
+                                    detected,
+                                } => {
+                                    dlg.pending_choice = Some(detected);
+                                    dlg.showing_result = false;
+                                    self.status = i18n::text(
+                                        if detected == xcast_core::translator::ZhEnDetection::Mixed
+                                        {
+                                            "Both Chinese and English detected — choose target language"
+                                        } else {
+                                            "Could not detect Chinese or English — choose target language"
+                                        },
+                                    );
+                                    cx.notify();
+                                    return Ok(());
+                                }
+                                xcast_core::translator::BidirectionalResolution::Resolved {
+                                    source_lang,
+                                    target_lang,
+                                    ..
+                                } => (source_lang, target_lang),
+                            }
+                        };
+                        dlg.pending_choice = None;
+                        dlg.last_pair = (src.clone(), tgt.clone());
+                        dlg.showing_result = true;
+                        dlg.result_source_text = text.clone();
+                        dlg.result.clear();
+                        dlg.error = None;
                         let (settings, _, _) = ai::resolve_launcher_settings()?;
-                        let (tx, rx) = std::sync::mpsc::channel();
+                        let planned_total =
+                            xcast_core::translator::plan_translation_segments(&text).len();
+                        let gen = dlg.generation.fetch_add(1, Ordering::Relaxed) + 1;
+                        let guard = dlg.generation.clone();
+                        let (tx, rx) = std::sync::mpsc::sync_channel::<TranslatorStreamMsg>(64);
                         dlg.running = true;
+                        dlg.segment_progress = (planned_total > 1).then_some((1, planned_total));
                         dlg.receiver = Some(rx);
-                        self.status = i18n::text("Translating…");
-                        cx.background_executor()
-                            .spawn(async move {
-                                let res = xcast_core::translator::translate_with_settings(
-                                    &settings, &src, &tgt, &text,
-                                );
-                                let _ = tx.send(res);
-                            })
-                            .detach();
+                        self.status = if planned_total > 1 {
+                            format!("{} 1/{planned_total}…", i18n::text("Translating segment"))
+                        } else {
+                            i18n::text("Translating…")
+                        };
+                        spawn_translator_stream(
+                            TranslatorStreamRequest {
+                                settings,
+                                source_lang: src,
+                                target_lang: tgt,
+                                text,
+                                tone: xcast_core::translator::ReplyTone::Natural,
+                                reference_context: None,
+                            },
+                            guard,
+                            gen,
+                            tx,
+                        );
+                    }
+                }
+                Action::TranslateBackToInput => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        dlg.showing_result = false;
+                        dlg.error = None;
+                        window.focus(&dlg.input.focus_handle(cx));
                     }
                 }
                 Action::TranslateCopy => {
@@ -6256,6 +6669,83 @@ impl Launcher {
                             self.status = i18n::text("Copied");
                         }
                     }
+                }
+                Action::TranslateTabTranslation => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        dlg.reply_mode = false;
+                        if !dlg.showing_result {
+                            window.focus(&dlg.input.focus_handle(cx));
+                        }
+                    }
+                }
+                Action::TranslateTabReply => {
+                    if let Some(dlg) = &mut self.translator_dialog {
+                        dlg.reply_mode = true;
+                        window.focus(&dlg.reply_input.focus_handle(cx));
+                    }
+                }
+                Action::TranslateReplyRun
+                | Action::TranslateReplyRunToEn
+                | Action::TranslateReplyRunToZh => {
+                    let forced_target = match action {
+                        Action::TranslateReplyRunToEn => Some("en"),
+                        Action::TranslateReplyRunToZh => Some(if i18n::emoji_locale()
+                            == xcast_core::emoji_symbols::EmojiLocale::TraditionalChinese
+                        {
+                            "zh-TW"
+                        } else {
+                            "zh-CN"
+                        }),
+                        _ => None,
+                    };
+                    self.run_reply_translation(forced_target, cx)?;
+                    cx.notify();
+                }
+                Action::TranslateReplyCopy => {
+                    if let Some(dlg) = &self.translator_dialog {
+                        if !dlg.reply_result.is_empty() {
+                            cx.write_to_clipboard(ClipboardItem::new_string(dlg.reply_result.clone()));
+                            self.status = i18n::text("Copied translation");
+                        }
+                    }
+                }
+                Action::TranslateReplySetTone(tone) => {
+                    let retranslate = if let Some(dlg) = &mut self.translator_dialog {
+                        dlg.reply_tone = tone;
+                        self.status = format!("{}: {}", i18n::text("Tone"), i18n::text(tone.label()));
+                        (!dlg.reply_running && !dlg.reply_result.trim().is_empty())
+                            .then(|| dlg.reply_last_pair.1.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(target) = retranslate {
+                        self.run_reply_translation(
+                            (!target.is_empty()).then_some(target.as_str()),
+                            cx,
+                        )?;
+                    }
+                    cx.notify();
+                }
+                Action::TranslateReplyToggleContext => {
+                    let retranslate = if let Some(dlg) = &mut self.translator_dialog {
+                        dlg.reply_use_context = !dlg.reply_use_context;
+                        self.status = i18n::text(if dlg.reply_use_context {
+                            "With Context"
+                        } else {
+                            "No Context"
+                        });
+                        (!dlg.reply_running && !dlg.reply_result.trim().is_empty())
+                            .then(|| dlg.reply_last_pair.1.clone())
+                    } else {
+                        None
+                    };
+                    if let Some(target) = retranslate {
+                        self.run_reply_translation(
+                            (!target.is_empty()).then_some(target.as_str()),
+                            cx,
+                        )?;
+                    }
+                    cx.notify();
                 }
                 Action::DictateStyleCycle => {
                     let mut cfg = xcast_core::dictation::load_dictation_settings().unwrap_or_default();
@@ -7810,9 +8300,16 @@ impl Launcher {
             return;
         }
         if let Some(dlg) = &self.translator_dialog {
-            if dlg.input.read(cx).is_composing() {
+            let composing = if dlg.reply_mode {
+                dlg.reply_input.read(cx).is_composing()
+            } else {
+                dlg.input.read(cx).is_composing()
+            };
+            if composing {
                 return;
             }
+            let showing_result = dlg.showing_result;
+            let reply_mode = dlg.reply_mode;
             if (key.modifiers.control || key.modifiers.platform)
                 && !key.modifiers.alt
                 && !key.modifiers.shift
@@ -7821,10 +8318,38 @@ impl Launcher {
                 self.action(Action::ToggleActionPanel, window, cx);
                 cx.stop_propagation();
             } else if key.key == "escape" {
-                self.action(Action::Cancel, window, cx);
+                if reply_mode {
+                    self.action(Action::TranslateTabTranslation, window, cx);
+                } else if showing_result {
+                    self.action(Action::TranslateBackToInput, window, cx);
+                } else {
+                    self.action(Action::Cancel, window, cx);
+                }
+                cx.stop_propagation();
+            } else if (key.modifiers.control || key.modifiers.platform)
+                && !key.modifiers.alt
+                && !key.modifiers.shift
+                && key.key == "1"
+            {
+                self.action(Action::TranslateTabTranslation, window, cx);
+                cx.stop_propagation();
+            } else if (key.modifiers.control || key.modifiers.platform)
+                && !key.modifiers.alt
+                && !key.modifiers.shift
+                && key.key == "2"
+            {
+                self.action(Action::TranslateTabReply, window, cx);
                 cx.stop_propagation();
             } else if key.key == "enter" && (key.modifiers.control || key.modifiers.platform) {
-                self.action(Action::TranslateRun, window, cx);
+                self.action(
+                    if reply_mode {
+                        Action::TranslateReplyRun
+                    } else {
+                        Action::TranslateRun
+                    },
+                    window,
+                    cx,
+                );
                 cx.stop_propagation();
             }
             return;
@@ -8236,6 +8761,125 @@ impl Launcher {
             .on_click(cx.listener(move |this, _, window, cx| this.action(action, window, cx)))
     }
 
+    fn render_translator_markdown_blocks(
+        source: &str,
+        colors: theme::Palette,
+    ) -> Vec<gpui::Div> {
+        let normalized = xcast_core::translator::format_markdown_preserving_linebreaks(source);
+        let mut out = Vec::new();
+        let mut in_code = false;
+        let mut code_lines: Vec<&str> = Vec::new();
+        let mut para_lines: Vec<&str> = Vec::new();
+
+        let flush_para = |para: &mut Vec<&str>, out: &mut Vec<gpui::Div>| {
+            if para.is_empty() {
+                return;
+            }
+            let text = para
+                .iter()
+                .map(|line| line.trim_end_matches("  "))
+                .collect::<Vec<_>>()
+                .join("\n");
+            para.clear();
+            out.push(div().text_sm().text_color(colors.text).child(text));
+        };
+
+        for line in normalized.split('\n') {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+                flush_para(&mut para_lines, &mut out);
+                if in_code {
+                    let body = code_lines.join("\n");
+                    code_lines.clear();
+                    in_code = false;
+                    out.push(
+                        div()
+                            .p_2()
+                            .rounded_md()
+                            .bg(colors.code)
+                            .border_1()
+                            .border_color(colors.border)
+                            .font_family("Menlo")
+                            .text_xs()
+                            .text_color(colors.text)
+                            .child(body),
+                    );
+                } else {
+                    in_code = true;
+                }
+                continue;
+            }
+            if in_code {
+                code_lines.push(line);
+                continue;
+            }
+            if trimmed.is_empty() {
+                flush_para(&mut para_lines, &mut out);
+                continue;
+            }
+            if trimmed.starts_with('#') {
+                flush_para(&mut para_lines, &mut out);
+                let heading = trimmed.trim_start_matches('#').trim();
+                if !heading.is_empty() {
+                    out.push(
+                        div()
+                            .text_base()
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_color(colors.text)
+                            .child(heading.to_owned()),
+                    );
+                }
+            } else if let Some(rest) = trimmed
+                .strip_prefix("- ")
+                .or_else(|| trimmed.strip_prefix("* "))
+                .or_else(|| trimmed.strip_prefix("+ "))
+            {
+                flush_para(&mut para_lines, &mut out);
+                out.push(
+                    div()
+                        .pl_2()
+                        .text_sm()
+                        .text_color(colors.text)
+                        .child(format!("• {rest}")),
+                );
+            } else if trimmed.starts_with('>') {
+                flush_para(&mut para_lines, &mut out);
+                let quote = trimmed.trim_start_matches('>').trim_start();
+                out.push(
+                    div()
+                        .pl_3()
+                        .py_1()
+                        .border_l_1()
+                        .border_color(colors.divider)
+                        .text_sm()
+                        .text_color(colors.secondary)
+                        .child(quote.to_owned()),
+                );
+            } else if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+                flush_para(&mut para_lines, &mut out);
+                out.push(div().my_1().h(px(1.)).bg(colors.divider));
+            } else {
+                para_lines.push(line);
+            }
+        }
+        if in_code && !code_lines.is_empty() {
+            out.push(
+                div()
+                    .p_2()
+                    .rounded_md()
+                    .bg(colors.code)
+                    .border_1()
+                    .border_color(colors.border)
+                    .font_family("Menlo")
+                    .text_xs()
+                    .text_color(colors.text)
+                    .child(code_lines.join("\n")),
+            );
+        }
+        flush_para(&mut para_lines, &mut out);
+        out
+    }
+
     fn render_subview_preview_pane(&self, colors: theme::Palette) -> Option<gpui::AnyElement> {
         let shell = || {
             div()
@@ -8606,8 +9250,361 @@ impl Render for Launcher {
             }
             content = content.child(panel);
         } else if let Some(dlg) = &self.translator_dialog {
+            let (tab_key_1, tab_key_2) = if cfg!(target_os = "macos") {
+                ("⌘1", "⌘2")
+            } else {
+                ("Ctrl+1", "Ctrl+2")
+            };
+            let tab_bar = div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(self.dynamic_button(
+                    "translate-tab-translation",
+                    if !dlg.reply_mode {
+                        format!("• {} ({tab_key_1})", i18n::text("Translation"))
+                    } else {
+                        format!("{} ({tab_key_1})", i18n::text("Translation"))
+                    },
+                    Action::TranslateTabTranslation,
+                    cx,
+                ))
+                .child(self.dynamic_button(
+                    "translate-tab-reply",
+                    if dlg.reply_mode {
+                        format!("• {} ({tab_key_2})", i18n::text("Reply"))
+                    } else {
+                        format!("{} ({tab_key_2})", i18n::text("Reply"))
+                    },
+                    Action::TranslateTabReply,
+                    cx,
+                ));
+            if dlg.reply_mode {
+                let draft_text = dlg.reply_input.read(cx).text().to_owned();
+                let source_context_available = !dlg.result_source_text.trim().is_empty()
+                    || !dlg.input.read(cx).text().trim().is_empty();
+                let reply_hint = if dlg.reply_pending_choice.is_none() && !draft_text.trim().is_empty() {
+                    match xcast_core::translator::detect_zh_en(&draft_text) {
+                        xcast_core::translator::ZhEnDetection::Chinese => Some(i18n::text(
+                            "Detected Chinese → English. Press ⌘↵ or click Translate Reply.",
+                        )),
+                        xcast_core::translator::ZhEnDetection::English => Some(i18n::text(
+                            "Detected English → Chinese. Press ⌘↵ or click Translate Reply.",
+                        )),
+                        xcast_core::translator::ZhEnDetection::Mixed => Some(i18n::text(
+                            "Both Chinese and English detected. Press ⌘↵ to choose English or Chinese.",
+                        )),
+                        xcast_core::translator::ZhEnDetection::Unknown => Some(i18n::text(
+                            "Could not detect Chinese or English. Press ⌘↵ to choose target language.",
+                        )),
+                    }
+                } else {
+                    Some(i18n::text(
+                        "Enter Chinese to translate into English, or English to translate into Chinese.",
+                    ))
+                };
+                let mut options_row = div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .child(div().text_xs().text_color(colors.muted).child(i18n::text("Tone")));
+                for tone in xcast_core::translator::ReplyTone::ALL {
+                    let pill_id = match tone {
+                        xcast_core::translator::ReplyTone::Natural => "reply-tone-natural",
+                        xcast_core::translator::ReplyTone::Formal => "reply-tone-formal",
+                        xcast_core::translator::ReplyTone::Concise => "reply-tone-concise",
+                    };
+                    let label = if dlg.reply_tone == tone {
+                        format!("• {}", i18n::text(tone.label()))
+                    } else {
+                        i18n::text(tone.label())
+                    };
+                    options_row = options_row.child(self.dynamic_button(
+                        pill_id,
+                        label,
+                        Action::TranslateReplySetTone(tone),
+                        cx,
+                    ));
+                }
+                if source_context_available {
+                    let ctx_label = if dlg.reply_use_context {
+                        format!("• {}", i18n::text("With Context"))
+                    } else {
+                        i18n::text("No Context")
+                    };
+                    options_row = options_row.child(self.dynamic_button(
+                        "reply-context-toggle",
+                        ctx_label,
+                        Action::TranslateReplyToggleContext,
+                        cx,
+                    ));
+                }
+                let mut panel = div()
+                    .id("translator-dialog")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(tab_bar)
+                    .child(div().text_sm().font_weight(gpui::FontWeight::BOLD).child(i18n::text("Your Reply")))
+                    .child(dlg.reply_input.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(self.dynamic_button(
+                                "translate-reply-run",
+                                if dlg.reply_running {
+                                    match dlg.reply_segment_progress.filter(|(_, tot)| *tot > 1) {
+                                        Some((cur, tot)) => {
+                                            format!("{} {cur}/{tot}…", i18n::text("Segment"))
+                                        }
+                                        None => i18n::text("Translating…"),
+                                    }
+                                } else {
+                                    i18n::text("Translate Reply")
+                                },
+                                Action::TranslateReplyRun,
+                                cx,
+                            ))
+                            .child(self.button("Copy Translation", Action::TranslateReplyCopy, cx))
+                            .child(self.button("Cancel", Action::Cancel, cx)),
+                    )
+                    .child(options_row);
+                if let Some(err) = &dlg.reply_error {
+                    panel = panel.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(colors.danger)
+                                    .child(i18n::text("Translation Failed")),
+                            )
+                            .child(div().text_sm().text_color(colors.text).child(err.clone())),
+                    );
+                } else if let Some(detected) = dlg.reply_pending_choice {
+                    let prompt = i18n::text(
+                        if detected == xcast_core::translator::ZhEnDetection::Mixed {
+                            "Both Chinese and English were detected. Choose Translate to English or Translate to Chinese."
+                        } else {
+                            "Could not detect Chinese or English. Choose Translate to English or Translate to Chinese."
+                        },
+                    );
+                    panel = panel.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(prompt)
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_2()
+                                    .child(self.button(
+                                        "Translate to English",
+                                        Action::TranslateReplyRunToEn,
+                                        cx,
+                                    ))
+                                    .child(self.button(
+                                        "Translate to Chinese",
+                                        Action::TranslateReplyRunToZh,
+                                        cx,
+                                    )),
+                            ),
+                    );
+                } else if let Some(hint) = reply_hint {
+                    panel = panel.child(div().text_xs().text_color(colors.muted).child(hint));
+                }
+                if !dlg.reply_result.is_empty() {
+                    panel = panel.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .children(Self::render_translator_markdown_blocks(
+                                &dlg.reply_result,
+                                colors,
+                            )),
+                    );
+                }
+                content = content.child(panel);
+            } else if dlg.showing_result {
+                let (resolved_src, resolved_tgt) = &dlg.last_pair;
+                let lang_label = |id: &str| {
+                    xcast_core::translator::find_translation_language(id)
+                        .map(|l| format!("{} ({})", i18n::text(l.name), l.native_name))
+                        .unwrap_or_else(|| id.to_owned())
+                };
+                let status_text = if dlg.error.is_some() {
+                    i18n::text("Failed")
+                } else if dlg.running {
+                    match dlg.segment_progress.filter(|(_, tot)| *tot > 1) {
+                        Some((cur, tot)) => format!("{} {cur}/{tot}…", i18n::text("Segment")),
+                        None => i18n::text("Translating…"),
+                    }
+                } else if let Some((_, tot)) = dlg.segment_progress.filter(|(_, tot)| *tot > 1) {
+                    format!("{} · {tot} {}", i18n::text("Completed"), i18n::text("segments"))
+                } else {
+                    i18n::text("Completed")
+                };
+                let (alt_label, alt_action) = if resolved_tgt == "en" {
+                    ("Translate to Chinese", Action::TranslateRunToZh)
+                } else {
+                    ("Translate to English", Action::TranslateRunToEn)
+                };
+                let mut panel = div()
+                    .id("translator-dialog")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(tab_bar)
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_base()
+                                    .child(i18n::text("Translator")),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .child(format!(
+                                        "{} → {} · {}",
+                                        lang_label(resolved_src),
+                                        lang_label(resolved_tgt),
+                                        status_text
+                                    )),
+                            ),
+                    );
+                if let Some(err) = &dlg.error {
+                    panel = panel.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(colors.danger)
+                                    .child(i18n::text("Translation Failed")),
+                            )
+                            .child(div().text_sm().text_color(colors.text).child(err.clone())),
+                    );
+                } else if dlg.running && dlg.result.is_empty() {
+                    panel = panel.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .text_sm()
+                            .text_color(colors.muted)
+                            .child(i18n::text("Translating…")),
+                    );
+                }
+                if !dlg.result.is_empty() {
+                    panel = panel.child(
+                        div()
+                            .p_3()
+                            .rounded_md()
+                            .bg(colors.card)
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .children(Self::render_translator_markdown_blocks(&dlg.result, colors)),
+                    );
+                }
+                if !dlg.result_source_text.trim().is_empty() {
+                    panel = panel.child(
+                        div()
+                            .pl_3()
+                            .py_1()
+                            .border_l_1()
+                            .border_color(colors.divider)
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(colors.secondary)
+                                    .child(i18n::text("Original")),
+                            )
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(colors.secondary)
+                                    .child(dlg.result_source_text.clone()),
+                            ),
+                    );
+                }
+                panel = panel.child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(self.button("Copy Translation", Action::TranslateCopy, cx))
+                        .child(self.button(alt_label, alt_action, cx))
+                        .child(self.button("Edit Input", Action::TranslateBackToInput, cx))
+                        .child(self.button("Close", Action::Cancel, cx)),
+                );
+                content = content.child(panel);
+            } else {
             let src = &xcast_core::translator::TRANSLATION_LANGUAGES[dlg.source_idx];
-            let tgt = &xcast_core::translator::TRANSLATION_LANGUAGES[dlg.target_idx];
+            let tgt = &xcast_core::translator::TRANSLATION_TARGET_LANGUAGES[dlg.target_idx];
+            let draft_text = dlg.input.read(cx).text().to_owned();
+            let auto_hint = if dlg.pending_choice.is_none()
+                && tgt.id == xcast_core::translator::BIDIRECTIONAL_ZH_EN_ID
+                && src.id == "auto"
+                && !draft_text.trim().is_empty()
+            {
+                match xcast_core::translator::detect_zh_en(&draft_text) {
+                    xcast_core::translator::ZhEnDetection::Chinese => {
+                        Some(i18n::text("Detected Chinese → English. Press ⌘↵ or choose Translate."))
+                    }
+                    xcast_core::translator::ZhEnDetection::English => {
+                        Some(i18n::text("Detected English → Chinese. Press ⌘↵ or choose Translate."))
+                    }
+                    xcast_core::translator::ZhEnDetection::Mixed => Some(i18n::text(
+                        "Both Chinese and English detected. Press ⌘↵ to choose English or Chinese.",
+                    )),
+                    xcast_core::translator::ZhEnDetection::Unknown => Some(i18n::text(
+                        "Could not detect Chinese or English. Press ⌘↵ to choose target language.",
+                    )),
+                }
+            } else {
+                None
+            };
             let mut panel = div()
                 .id("translator-dialog")
                 .flex_1()
@@ -8617,6 +9614,7 @@ impl Render for Launcher {
                 .flex()
                 .flex_col()
                 .gap_3()
+                .child(tab_bar)
                 .child(i18n::text("Translate"))
                 .child(
                     div()
@@ -8626,14 +9624,14 @@ impl Render for Launcher {
                         .gap_2()
                         .child(self.dynamic_button(
                             "translate-source",
-                            format!("{}: {} ({})", i18n::text("Source Language"), src.name, src.native_name),
+                            format!("{}: {} ({})", i18n::text("Source Language"), i18n::text(src.name), src.native_name),
                             Action::TranslateCycleSource,
                             cx,
                         ))
                         .child(self.button("Swap Languages", Action::TranslateSwap, cx))
                         .child(self.dynamic_button(
                             "translate-target",
-                            format!("{}: {} ({})", i18n::text("Target Language"), tgt.name, tgt.native_name),
+                            format!("{}: {} ({})", i18n::text("Target Language"), i18n::text(tgt.name), tgt.native_name),
                             Action::TranslateCycleTarget,
                             cx,
                         )),
@@ -8651,6 +9649,42 @@ impl Render for Launcher {
                         .child(self.button("Copy Translation", Action::TranslateCopy, cx))
                         .child(self.button("Cancel", Action::Cancel, cx)),
                 );
+            if let Some(detected) = dlg.pending_choice {
+                let prompt = i18n::text(
+                    if detected == xcast_core::translator::ZhEnDetection::Mixed {
+                        "Both Chinese and English were detected. Choose Translate to English or Translate to Chinese."
+                    } else {
+                        "Could not detect Chinese or English. Choose Translate to English or Translate to Chinese."
+                    },
+                );
+                panel = panel.child(
+                    div()
+                        .p_3()
+                        .rounded_md()
+                        .bg(colors.card)
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .child(prompt)
+                        .child(
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(self.button(
+                                    "Translate to English",
+                                    Action::TranslateRunToEn,
+                                    cx,
+                                ))
+                                .child(self.button(
+                                    "Translate to Chinese",
+                                    Action::TranslateRunToZh,
+                                    cx,
+                                )),
+                        ),
+                );
+            } else if let Some(hint) = auto_hint {
+                panel = panel.child(div().text_xs().text_color(colors.muted).child(hint));
+            }
             if !dlg.result.is_empty() {
                 panel = panel.child(
                     div()
@@ -8661,6 +9695,7 @@ impl Render for Launcher {
                 );
             }
             content = content.child(panel);
+            }
         } else if let Some(dialog) = &self.run_command_dialog {
             let mut panel = div()
                 .id("run-command-dialog")
@@ -11370,34 +12405,38 @@ fn main() -> Result<()> {
                             }
                         }
                         if let Some(dlg) = &mut this.translator_dialog {
-                            if let Some(rx) = &dlg.receiver {
-                                if let Ok(res) = rx.try_recv() {
-                                    dlg.receiver = None;
-                                    dlg.running = false;
-                                    match res {
-                                        Ok(translated) => {
-                                            let src = xcast_core::translator::TRANSLATION_LANGUAGES
-                                                [dlg.source_idx]
-                                                .id
-                                                .to_owned();
-                                            let tgt = xcast_core::translator::TRANSLATION_LANGUAGES
-                                                [dlg.target_idx]
-                                                .id
-                                                .to_owned();
-                                            let source_text = dlg.input.read(cx).text().to_owned();
-                                            dlg.result = translated.clone();
-                                            let hist_path = xcast_core::translator::TranslationHistory::default_path();
-                                            let mut history = xcast_core::translator::TranslationHistory::load_from(&hist_path).unwrap_or_default();
-                                            history.add(&src, &tgt, &source_text, &translated, "AI");
-                                            let _ = history.save_to(&hist_path);
-                                            this.status = i18n::text("Translation ready");
-                                        }
-                                        Err(err) => {
-                                            this.status = err.to_string();
-                                        }
-                                    }
-                                    cx.notify();
-                                }
+                            let (r_src, r_tgt) = dlg.reply_last_pair.clone();
+                            let reply_source = dlg.reply_source_text.clone();
+                            let mut changed = drain_translator_stream(
+                                &mut dlg.reply_receiver,
+                                &mut dlg.reply_running,
+                                &mut dlg.reply_result,
+                                &mut dlg.reply_error,
+                                &mut dlg.reply_segment_progress,
+                                &r_src,
+                                &r_tgt,
+                                &reply_source,
+                                &mut this.status,
+                            );
+                            let (src, tgt) = dlg.last_pair.clone();
+                            let source_text = if dlg.result_source_text.trim().is_empty() {
+                                dlg.input.read(cx).text().to_owned()
+                            } else {
+                                dlg.result_source_text.clone()
+                            };
+                            changed |= drain_translator_stream(
+                                &mut dlg.receiver,
+                                &mut dlg.running,
+                                &mut dlg.result,
+                                &mut dlg.error,
+                                &mut dlg.segment_progress,
+                                &src,
+                                &tgt,
+                                &source_text,
+                                &mut this.status,
+                            );
+                            if changed {
+                                cx.notify();
                             }
                         }
                         if let Some(rx) = &this.dictation_rx {
