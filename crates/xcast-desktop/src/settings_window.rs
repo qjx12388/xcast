@@ -15,8 +15,8 @@ use xcast_core::{
 };
 
 use crate::{
-    cloud, file_search, i18n, input::TextInput, launcher_hotkey, saas, session, theme, updater,
-    Launcher, PopToRootPolicy,
+    cloud, file_search, i18n, input::TextInput, launcher_hotkey, native_apple, saas, session,
+    system_settings, theme, updater, Launcher, PopToRootPolicy,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -474,6 +474,8 @@ pub struct SettingsWindow {
     file_search_roots: Vec<PathBuf>,
     file_search_scope: file_search::SearchScope,
     auto_quit_rules_count: usize,
+    macos_permissions: Option<native_apple::MacOsPermissionsStatus>,
+    macos_permissions_loading: bool,
     sign_out_pending: bool,
     confirm_uninstall_ext: Option<(String, PathBuf)>,
     ext_uninstall_pending: bool,
@@ -649,6 +651,8 @@ impl SettingsWindow {
             file_search_roots: Vec::new(),
             file_search_scope: init.file_search_scope,
             auto_quit_rules_count: 0,
+            macos_permissions: None,
+            macos_permissions_loading: false,
             sign_out_pending: false,
             confirm_uninstall_ext: None,
             ext_uninstall_pending: false,
@@ -658,6 +662,8 @@ impl SettingsWindow {
         this.sync_selected_alias(cx);
         if tab == SettingsTab::Ai {
             this.start_cli_scan(cx);
+        } else if tab == SettingsTab::Advanced {
+            this.refresh_macos_permissions(cx);
         }
         window.focus(&focus);
         cx.notify();
@@ -723,6 +729,8 @@ impl SettingsWindow {
             if self.ai_cli_statuses.is_none() && !self.ai_cli_scanning {
                 self.start_cli_scan(cx);
             }
+        } else if tab == SettingsTab::Advanced {
+            self.refresh_macos_permissions(cx);
         }
     }
 
@@ -1249,6 +1257,25 @@ impl SettingsWindow {
             |win, statuses, _| {
                 win.ai_cli_scanning = false;
                 win.ai_cli_statuses = Some(statuses);
+            },
+        );
+        cx.notify();
+    }
+
+    fn refresh_macos_permissions(&mut self, cx: &mut Context<Self>) {
+        if self.macos_permissions_loading {
+            return;
+        }
+        self.macos_permissions_loading = true;
+        self.spawn_settings_task(
+            cx,
+            native_apple::permissions_status,
+            |win, res, _| {
+                win.macos_permissions_loading = false;
+                match res {
+                    Ok(status) => win.macos_permissions = Some(status),
+                    Err(err) => win.set_err(err),
+                }
             },
         );
         cx.notify();
@@ -3043,6 +3070,83 @@ impl SettingsWindow {
     }
 
     fn render_advanced_tab(&mut self, colors: theme::Palette, cx: &mut Context<Self>) -> gpui::Div {
+        let mut perm_rows = vec![setting_row(
+            &i18n::text("Permission Status"),
+            action_button(
+                "adv-perm-refresh",
+                &i18n::text(if self.macos_permissions_loading {
+                    "Checking…"
+                } else {
+                    "Refresh Status"
+                }),
+                colors,
+                cx.listener(|this, _, _, cx| this.refresh_macos_permissions(cx)),
+            ),
+            Some(i18n::text(
+                "Grant macOS Privacy & Security permissions for native XCast features",
+            )),
+            colors,
+        )];
+        for (idx, &perm) in system_settings::PrivacyPermission::ALL.iter().enumerate() {
+            let raw_status = self
+                .macos_permissions
+                .as_ref()
+                .map(|s| s.status_for(perm));
+            let (badge_text, badge_color, badge_bg) = match raw_status {
+                None => (i18n::text("Checking…"), colors.muted, colors.badge),
+                Some("granted") => (i18n::text("Granted"), rgb(0x22c55e), gpui::rgba(0x22c55e28)),
+                Some("denied") => (i18n::text("Not Granted"), rgb(0xf59e0b), gpui::rgba(0xf59e0b28)),
+                Some(_) => (i18n::text("Not Requested"), colors.muted, colors.badge),
+            };
+            perm_rows.push(setting_row(
+                &i18n::text(perm.label()),
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .px_2()
+                            .h(px(22.))
+                            .rounded(px(5.))
+                            .flex()
+                            .items_center()
+                            .text_size(px(11.))
+                            .text_color(badge_color)
+                            .bg(badge_bg)
+                            .child(badge_text),
+                    )
+                    .child(action_button(
+                        ("adv-perm-open", idx),
+                        &i18n::text("Open Settings"),
+                        colors,
+                        cx.listener(move |this, _, _, cx| {
+                            let perm_label = i18n::text(perm.label());
+                            this.spawn_settings_task(
+                                cx,
+                                move || system_settings::open_privacy_settings(perm),
+                                move |win, res, _| match res {
+                                    Ok(()) => {
+                                        win.status = Some((
+                                            format!(
+                                                "{} ({perm_label})",
+                                                i18n::text("Opened macOS System Settings — enable XCast, then retry")
+                                            ),
+                                            false,
+                                        ));
+                                    }
+                                    Err(err) => win.set_err(err),
+                                },
+                            );
+                        }),
+                    )),
+                Some(i18n::text(perm.description())),
+                colors,
+            ));
+        }
+        let permissions_card = section_card(&i18n::text("macOS Permissions"), perm_rows, colors);
+
         let auto_quit_count = self.auto_quit_rules_count;
         let retention_seg = segmented_control(
             "clipboard-retention",
@@ -3391,6 +3495,7 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .gap_4()
+            .child(permissions_card)
             .child(features_card)
             .child(window_card)
             .child(file_card)

@@ -4,6 +4,7 @@ import AppKit
 @preconcurrency import Contacts
 @preconcurrency import CoreAudio
 @preconcurrency import CoreServices
+import Darwin
 @preconcurrency import EventKit
 import Foundation
 @preconcurrency import PDFKit
@@ -1476,6 +1477,109 @@ case "dictate-stream":
     termSource.cancel()
     intSource.cancel()
     exit(0)
+
+case "permissions-status":
+    let contactsStatus: String
+    switch CNContactStore.authorizationStatus(for: .contacts) {
+    case .authorized:
+        contactsStatus = "granted"
+    case .notDetermined:
+        contactsStatus = "not_determined"
+    default:
+        contactsStatus = "denied"
+    }
+
+    let calStatus: String
+    let rawCal = EKEventStore.authorizationStatus(for: .event)
+    if #available(macOS 14.0, *) {
+        switch rawCal {
+        case .fullAccess, .writeOnly, .authorized:
+            calStatus = "granted"
+        case .notDetermined:
+            calStatus = "not_determined"
+        default:
+            calStatus = "denied"
+        }
+    } else {
+        switch rawCal {
+        case .authorized:
+            calStatus = "granted"
+        case .notDetermined:
+            calStatus = "not_determined"
+        default:
+            calStatus = "denied"
+        }
+    }
+
+    let remStatus: String
+    let rawRem = EKEventStore.authorizationStatus(for: .reminder)
+    if #available(macOS 14.0, *) {
+        switch rawRem {
+        case .fullAccess, .writeOnly, .authorized:
+            remStatus = "granted"
+        case .notDetermined:
+            remStatus = "not_determined"
+        default:
+            remStatus = "denied"
+        }
+    } else {
+        switch rawRem {
+        case .authorized:
+            remStatus = "granted"
+        case .notDetermined:
+            remStatus = "not_determined"
+        default:
+            remStatus = "denied"
+        }
+    }
+
+    let micStatus: String
+    switch AVCaptureDevice.authorizationStatus(for: .audio) {
+    case .authorized:
+        micStatus = "granted"
+    case .notDetermined:
+        micStatus = "not_determined"
+    default:
+        micStatus = "denied"
+    }
+
+    let speechStatus: String
+    switch SFSpeechRecognizer.authorizationStatus() {
+    case .authorized:
+        speechStatus = "granted"
+    case .notDetermined:
+        speechStatus = "not_determined"
+    default:
+        speechStatus = "denied"
+    }
+
+    let bookmarksPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Safari/Bookmarks.plist")
+    let fdaStatus: String
+    if !FileManager.default.fileExists(atPath: bookmarksPath) {
+        fdaStatus = "not_determined"
+    } else {
+        let fd = Darwin.open(bookmarksPath, O_RDONLY)
+        if fd >= 0 {
+            Darwin.close(fd)
+            fdaStatus = "granted"
+        } else if errno == EPERM || errno == EACCES {
+            fdaStatus = "denied"
+        } else {
+            fdaStatus = "not_determined"
+        }
+    }
+
+    emitSuccess([
+        "accessibility": AXIsProcessTrusted() ? "granted" : "denied",
+        "inputMonitoring": CGPreflightListenEventAccess() ? "granted" : "denied",
+        "fullDiskAccess": fdaStatus,
+        "contacts": contactsStatus,
+        "calendars": calStatus,
+        "reminders": remStatus,
+        "microphone": micStatus,
+        "speechRecognition": speechStatus,
+        "screenRecording": CGPreflightScreenCaptureAccess() ? "granted" : "denied",
+    ])
 
 default:
     emitFailure("Unknown native_apple subcommand: \(args[1])")

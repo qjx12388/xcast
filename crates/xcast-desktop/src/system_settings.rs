@@ -78,6 +78,34 @@ const CATALOG: &[SystemSettingsPane] = &[
         keywords: &["privacy", "security", "permissions", "full disk access", "tcc", "filevault"],
     },
     SystemSettingsPane {
+        id: "xcast:settings-privacy-accessibility",
+        title: "Privacy: Accessibility Permissions",
+        subtitle: "Privacy & Security · Allow apps to control your Mac (Translator, Window Management, Text Expansion)",
+        url: PrivacyPermission::Accessibility.url(),
+        keywords: &["privacy", "accessibility", "permissions", "tcc", "device control", "xcast", "control"],
+    },
+    SystemSettingsPane {
+        id: "xcast:settings-privacy-full-disk-access",
+        title: "Privacy: Full Disk Access",
+        subtitle: "Privacy & Security · Allow apps to read protected files and Safari bookmarks",
+        url: PrivacyPermission::FullDiskAccess.url(),
+        keywords: &["privacy", "full disk access", "permissions", "tcc", "safari", "bookmarks", "disk"],
+    },
+    SystemSettingsPane {
+        id: "xcast:settings-privacy-screen-recording",
+        title: "Privacy: Screen Recording",
+        subtitle: "Privacy & Security · Allow apps to capture screen content and OCR",
+        url: PrivacyPermission::ScreenRecording.url(),
+        keywords: &["privacy", "screen recording", "screen capture", "permissions", "tcc", "ocr", "screenshot"],
+    },
+    SystemSettingsPane {
+        id: "xcast:settings-privacy-input-monitoring",
+        title: "Privacy: Input Monitoring",
+        subtitle: "Privacy & Security · Allow apps to listen for global keyboard snippets",
+        url: PrivacyPermission::InputMonitoring.url(),
+        keywords: &["privacy", "input monitoring", "keyboard", "permissions", "tcc", "text expansion", "snippets"],
+    },
+    SystemSettingsPane {
         id: "xcast:settings-battery",
         title: "Battery Settings",
         subtitle: "System Settings · Low Power Mode, battery health, and energy usage",
@@ -233,6 +261,10 @@ pub fn icon_for(id: &str) -> &'static str {
         "xcast:settings-appearance" => "contrast-16",
         "xcast:settings-accessibility" => "person-circle-16",
         "xcast:settings-privacy" => "shield-01-16",
+        "xcast:settings-privacy-accessibility" => "key-16",
+        "xcast:settings-privacy-full-disk-access" => "hard-drive-16",
+        "xcast:settings-privacy-screen-recording" => "eye-16",
+        "xcast:settings-privacy-input-monitoring" => "keyboard-16",
         "xcast:settings-battery" => "battery-16",
         "xcast:settings-keyboard" => "keyboard-16",
         "xcast:settings-trackpad" => "devices-16",
@@ -287,6 +319,96 @@ pub fn validate_preferences_url(url: &str) -> Result<&str> {
     Ok(trimmed)
 }
 
+pub const PRIVACY_ACCESSIBILITY_URL: &str =
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrivacyPermission {
+    Accessibility,
+    InputMonitoring,
+    FullDiskAccess,
+    Contacts,
+    Calendars,
+    Reminders,
+    Microphone,
+    SpeechRecognition,
+    ScreenRecording,
+}
+
+impl PrivacyPermission {
+    pub const ALL: &'static [PrivacyPermission] = &[
+        PrivacyPermission::Accessibility,
+        PrivacyPermission::InputMonitoring,
+        PrivacyPermission::FullDiskAccess,
+        PrivacyPermission::Contacts,
+        PrivacyPermission::Calendars,
+        PrivacyPermission::Reminders,
+        PrivacyPermission::Microphone,
+        PrivacyPermission::SpeechRecognition,
+        PrivacyPermission::ScreenRecording,
+    ];
+
+    pub const fn url(self) -> &'static str {
+        match self {
+            Self::Accessibility => PRIVACY_ACCESSIBILITY_URL,
+            Self::InputMonitoring => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+            }
+            Self::FullDiskAccess => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+            }
+            Self::Contacts => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts"
+            }
+            Self::Calendars => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"
+            }
+            Self::Reminders => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Reminders"
+            }
+            Self::Microphone => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+            }
+            Self::SpeechRecognition => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition"
+            }
+            Self::ScreenRecording => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+            }
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Accessibility => "Accessibility",
+            Self::InputMonitoring => "Input Monitoring",
+            Self::FullDiskAccess => "Full Disk Access",
+            Self::Contacts => "Contacts",
+            Self::Calendars => "Calendars",
+            Self::Reminders => "Reminders",
+            Self::Microphone => "Microphone",
+            Self::SpeechRecognition => "Speech Recognition",
+            Self::ScreenRecording => "Screen Recording",
+        }
+    }
+
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::Accessibility => {
+                "Translator selection capture, Window Management, Menu Items, and Text Expansion"
+            }
+            Self::InputMonitoring => "Global snippet trigger listener for Text Expansion",
+            Self::FullDiskAccess => "Safari bookmarks and protected local macOS databases",
+            Self::Contacts => "Search Contacts and Create Contact commands",
+            Self::Calendars => "My Schedule upcoming events and meeting countdown",
+            Self::Reminders => "View, complete, and create macOS Reminders",
+            Self::Microphone => "Dictate voice capture",
+            Self::SpeechRecognition => "On-device speech-to-text transcription",
+            Self::ScreenRecording => "AI screenshot capture and OCR",
+        }
+    }
+}
+
 pub fn open_url(url: &str) -> Result<()> {
     let valid = validate_preferences_url(url)?;
     let output = Command::new("/usr/bin/open").arg(valid).output()?;
@@ -301,6 +423,76 @@ pub fn open_url(url: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn open_privacy_settings(permission: PrivacyPermission) -> Result<()> {
+    open_url(permission.url())
+}
+
+pub fn detect_permission_from_error(msg: &str) -> Option<PrivacyPermission> {
+    let lower = msg.to_ascii_lowercase();
+    let is_osascript_accessibility_denial = lower.contains("not allowed to send keystrokes")
+        || lower.contains("not allowed assistive access")
+        || ((lower.contains("system events") || lower.contains("keystroke") || lower.contains("paste"))
+            && (lower.contains("(1002)")
+                || lower.contains("(-1719)")
+                || lower.contains("(-25211)")));
+    let has_denial_signal = is_osascript_accessibility_denial
+        || lower.contains("permission")
+        || lower.contains("denied")
+        || lower.contains("not granted")
+        || lower.contains("full disk access")
+        || lower.contains("input monitoring")
+        || lower.contains("listen event")
+        || lower.contains("screen recording")
+        || lower.contains("enable xcast")
+        || lower.contains("system settings")
+        || (lower.contains("accessibility")
+            && (lower.contains("required") || lower.contains("disabled")));
+    if !has_denial_signal {
+        return None;
+    }
+    if lower.contains("full disk access") {
+        Some(PrivacyPermission::FullDiskAccess)
+    } else if lower.contains("input monitoring") || lower.contains("listen event") {
+        Some(PrivacyPermission::InputMonitoring)
+    } else if lower.contains("screen recording")
+        || (lower.contains("screen capture")
+            && (lower.contains("permission") || lower.contains("denied") || lower.contains("access")))
+    {
+        Some(PrivacyPermission::ScreenRecording)
+    } else if is_osascript_accessibility_denial
+        || (lower.contains("accessibility")
+            && (lower.contains("permission")
+                || lower.contains("denied")
+                || lower.contains("required")
+                || lower.contains("disabled")
+                || lower.contains("enable xcast")))
+    {
+        Some(PrivacyPermission::Accessibility)
+    } else if lower.contains("contacts")
+        && (lower.contains("permission") || lower.contains("denied") || lower.contains("not granted"))
+    {
+        Some(PrivacyPermission::Contacts)
+    } else if lower.contains("calendar")
+        && (lower.contains("permission") || lower.contains("denied") || lower.contains("not granted"))
+    {
+        Some(PrivacyPermission::Calendars)
+    } else if lower.contains("reminder")
+        && (lower.contains("permission") || lower.contains("denied") || lower.contains("not granted"))
+    {
+        Some(PrivacyPermission::Reminders)
+    } else if lower.contains("microphone")
+        && (lower.contains("permission") || lower.contains("denied") || lower.contains("not granted"))
+    {
+        Some(PrivacyPermission::Microphone)
+    } else if lower.contains("speech")
+        && (lower.contains("permission") || lower.contains("denied") || lower.contains("not granted"))
+    {
+        Some(PrivacyPermission::SpeechRecognition)
+    } else {
+        None
+    }
+}
+
 pub fn execute(id: &str) -> Result<String> {
     let pane = find(id).context("Unknown System Settings pane")?;
     open_url(pane.url)?;
@@ -313,9 +505,9 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
-    fn catalog_contains_28_unique_validated_panes() {
-        assert_eq!(catalog().len(), 28);
-        assert_eq!(entries().len(), 28);
+    fn catalog_contains_32_unique_validated_panes() {
+        assert_eq!(catalog().len(), 32);
+        assert_eq!(entries().len(), 32);
         let mut ids = HashSet::new();
         let mut urls = HashSet::new();
         for pane in catalog() {
@@ -330,6 +522,22 @@ mod tests {
             );
         }
         assert!(find("xcast:settings-wifi").is_some());
+        assert_eq!(
+            find("xcast:settings-privacy-accessibility").map(|p| p.url),
+            Some(PrivacyPermission::Accessibility.url())
+        );
+        assert_eq!(
+            find("xcast:settings-privacy-full-disk-access").map(|p| p.url),
+            Some(PrivacyPermission::FullDiskAccess.url())
+        );
+        assert_eq!(
+            find("xcast:settings-privacy-screen-recording").map(|p| p.url),
+            Some(PrivacyPermission::ScreenRecording.url())
+        );
+        assert_eq!(
+            find("xcast:settings-privacy-input-monitoring").map(|p| p.url),
+            Some(PrivacyPermission::InputMonitoring.url())
+        );
         assert!(find("xcast:settings-printers-scanners").is_some());
         assert!(find("xcast:settings-nonexistent").is_none());
     }
@@ -338,6 +546,17 @@ mod tests {
     fn preferences_url_validator_rejects_non_preferences_or_unsafe_urls() {
         assert!(validate_preferences_url("x-apple.systempreferences:com.apple.BluetoothSettings").is_ok());
         assert!(validate_preferences_url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles").is_ok());
+        assert!(validate_preferences_url(PRIVACY_ACCESSIBILITY_URL).is_ok());
+        for perm in PrivacyPermission::ALL {
+            assert!(
+                validate_preferences_url(perm.url()).is_ok(),
+                "invalid privacy url for {:?}: {}",
+                perm,
+                perm.url()
+            );
+            assert!(!perm.label().is_empty());
+            assert!(!perm.description().is_empty());
+        }
         for bad in [
             "",
             "x-apple.systempreferences:",
@@ -349,6 +568,70 @@ mod tests {
         ] {
             assert!(validate_preferences_url(bad).is_err(), "should reject {bad:?}");
         }
+    }
+
+    #[test]
+    fn detects_privacy_permission_from_error_messages() {
+        assert_eq!(
+            detect_permission_from_error(
+                "Accessibility permission required · enable XCast in System Settings > Privacy & Security > Accessibility"
+            ),
+            Some(PrivacyPermission::Accessibility)
+        );
+        assert_eq!(
+            detect_permission_from_error(
+                "clipboard paste failed: System Events got an error: osascript is not allowed to send keystrokes. (1002)"
+            ),
+            Some(PrivacyPermission::Accessibility)
+        );
+        assert_eq!(
+            detect_permission_from_error(
+                "System Events got an error: XCast is not allowed assistive access. (-1719)"
+            ),
+            Some(PrivacyPermission::Accessibility)
+        );
+        assert_eq!(
+            detect_permission_from_error(
+                "Accessibility permission required to paste — enable XCast in System Settings > Privacy & Security > Accessibility (if already listed, remove and re-add XCast)"
+            ),
+            Some(PrivacyPermission::Accessibility)
+        );
+        assert_eq!(
+            detect_permission_from_error("Input Monitoring permission is disabled"),
+            Some(PrivacyPermission::InputMonitoring)
+        );
+        assert_eq!(
+            detect_permission_from_error(
+                "Safari bookmarks require Full Disk Access (System Settings > Privacy & Security > Full Disk Access)"
+            ),
+            Some(PrivacyPermission::FullDiskAccess)
+        );
+        assert_eq!(
+            detect_permission_from_error("Contacts permission not granted"),
+            Some(PrivacyPermission::Contacts)
+        );
+        assert_eq!(
+            detect_permission_from_error("Calendar permission denied"),
+            Some(PrivacyPermission::Calendars)
+        );
+        assert_eq!(
+            detect_permission_from_error("Reminders permission denied"),
+            Some(PrivacyPermission::Reminders)
+        );
+        assert_eq!(
+            detect_permission_from_error("Microphone permission denied"),
+            Some(PrivacyPermission::Microphone)
+        );
+        assert_eq!(
+            detect_permission_from_error("Speech recognition permission not granted"),
+            Some(PrivacyPermission::SpeechRecognition)
+        );
+        assert_eq!(
+            detect_permission_from_error("Screen Recording permission required for capture"),
+            Some(PrivacyPermission::ScreenRecording)
+        );
+        assert_eq!(detect_permission_from_error("Calendar event title is required"), None);
+        assert_eq!(detect_permission_from_error("No speech detected during dictation window"), None);
     }
 
     #[test]

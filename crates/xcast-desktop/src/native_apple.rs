@@ -200,8 +200,62 @@ fn invoke(subcommand: &str, args: &[&str], stdin_json: Option<&Value>) -> Result
         let msg = parsed["error"]
             .as_str()
             .unwrap_or("Native Apple operation failed");
+        if parsed["permissionDenied"] == true {
+            return Err(anyhow::Error::new(PermissionDeniedError(msg.to_owned())));
+        }
         bail!("{msg}");
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct PermissionDeniedError(pub String);
+
+impl std::fmt::Display for PermissionDeniedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PermissionDeniedError {}
+
+pub fn is_permission_denied(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<PermissionDeniedError>().is_some()
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MacOsPermissionsStatus {
+    pub accessibility: String,
+    pub input_monitoring: String,
+    pub full_disk_access: String,
+    pub contacts: String,
+    pub calendars: String,
+    pub reminders: String,
+    pub microphone: String,
+    pub speech_recognition: String,
+    pub screen_recording: String,
+}
+
+impl MacOsPermissionsStatus {
+    pub fn status_for(&self, perm: crate::system_settings::PrivacyPermission) -> &str {
+        use crate::system_settings::PrivacyPermission as P;
+        match perm {
+            P::Accessibility => &self.accessibility,
+            P::InputMonitoring => &self.input_monitoring,
+            P::FullDiskAccess => &self.full_disk_access,
+            P::Contacts => &self.contacts,
+            P::Calendars => &self.calendars,
+            P::Reminders => &self.reminders,
+            P::Microphone => &self.microphone,
+            P::SpeechRecognition => &self.speech_recognition,
+            P::ScreenRecording => &self.screen_recording,
+        }
+    }
+}
+
+pub fn permissions_status() -> Result<MacOsPermissionsStatus> {
+    let val = invoke("permissions-status", &[], None)?;
+    Ok(serde_json::from_value(val)?)
 }
 
 pub fn contacts_search(query: &str) -> Result<Vec<ContactRecord>> {
@@ -947,6 +1001,29 @@ mod tests {
         assert!(validate_nonempty_bounded("Reminder ID", "bad\nid", 256).is_err());
         assert_eq!(validate_locale_arg("en-US")?, "en-US");
         assert!(validate_locale_arg("en-US; rm -rf /").is_err());
+
+        let err = anyhow::Error::new(PermissionDeniedError("Contacts permission denied".into()));
+        assert!(is_permission_denied(&err));
+        assert!(!is_permission_denied(&anyhow::anyhow!("Plain error")));
+
+        let status = MacOsPermissionsStatus {
+            accessibility: "granted".into(),
+            input_monitoring: "denied".into(),
+            full_disk_access: "not_determined".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            status.status_for(crate::system_settings::PrivacyPermission::Accessibility),
+            "granted"
+        );
+        assert_eq!(
+            status.status_for(crate::system_settings::PrivacyPermission::InputMonitoring),
+            "denied"
+        );
+        assert_eq!(
+            status.status_for(crate::system_settings::PrivacyPermission::FullDiskAccess),
+            "not_determined"
+        );
         Ok(())
     }
 }

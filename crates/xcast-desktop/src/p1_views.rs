@@ -646,15 +646,22 @@ pub fn menu_items_view(app_name: &str, pid: u32, items: &[MenuItemRecord]) -> Va
             })
         })
         .collect();
+    let mut root_actions = vec![
+        json!({"id": "refresh-menu-items", "title": i18n::text("Refresh Menu Items")}),
+    ];
+    if rows.is_empty() {
+        root_actions.push(json!({
+            "id": "open-accessibility-settings",
+            "title": i18n::text("Open Accessibility Settings"),
+        }));
+    }
     json!({
         "kind": "list",
         "xcastMenuItems": true,
         "targetPid": pid,
         "items": rows,
         "empty": i18n::text("No enabled menu items found for target application"),
-        "actions": [
-            {"id": "refresh-menu-items", "title": i18n::text("Refresh Menu Items")}
-        ]
+        "actions": root_actions,
     })
 }
 
@@ -1304,6 +1311,23 @@ pub fn apple_notes_view(notes: &[AppleNoteRecord]) -> Value {
 }
 
 pub fn browser_bookmarks_view(bookmarks: &[BrowserBookmark], warnings: &[String]) -> Value {
+    let needs_fda = warnings.iter().any(|w| w.contains("Full Disk Access"));
+    let mut base_actions = vec![
+        json!({"id": "open-bookmark", "title": i18n::text("Open Bookmark")}),
+        json!({"id": "copy-bookmark-url", "title": i18n::text("Copy URL")}),
+        json!({"id": "refresh-bookmarks", "title": i18n::text("Refresh Bookmarks")}),
+    ];
+    let mut root_actions = vec![
+        json!({"id": "refresh-bookmarks", "title": i18n::text("Refresh Bookmarks")}),
+    ];
+    if needs_fda {
+        let fda_action = json!({
+            "id": "open-full-disk-access",
+            "title": i18n::text("Open Full Disk Access Settings"),
+        });
+        base_actions.push(fda_action.clone());
+        root_actions.push(fda_action);
+    }
     let rows: Vec<Value> = bookmarks
         .iter()
         .map(|b| {
@@ -1321,11 +1345,7 @@ pub fn browser_bookmarks_view(bookmarks: &[BrowserBookmark], warnings: &[String]
                 "folder": b.folder,
                 "accessories": [{"text": b.browser}],
                 "keywords": [b.title, b.url, b.browser, b.folder],
-                "actions": [
-                    {"id": "open-bookmark", "title": i18n::text("Open Bookmark")},
-                    {"id": "copy-bookmark-url", "title": i18n::text("Copy URL")},
-                    {"id": "refresh-bookmarks", "title": i18n::text("Refresh Bookmarks")}
-                ]
+                "actions": base_actions.clone()
             })
         })
         .collect();
@@ -1335,9 +1355,7 @@ pub fn browser_bookmarks_view(bookmarks: &[BrowserBookmark], warnings: &[String]
         "warnings": warnings,
         "items": rows,
         "empty": i18n::text("No matching browser bookmarks found"),
-        "actions": [
-            {"id": "refresh-bookmarks", "title": i18n::text("Refresh Bookmarks")}
-        ]
+        "actions": root_actions
     })
 }
 
@@ -1527,5 +1545,69 @@ mod tests {
         }]);
         assert_eq!(tv["xcastBrowserTabs"], true);
         assert_eq!(tv["items"][0]["tab"]["browser"], "Google Chrome");
+    }
+
+    #[test]
+    fn permission_recovery_actions_appear_when_needed() {
+        let with_warning = browser_bookmarks_view(
+            &[BrowserBookmark {
+                id: "bm-1".into(),
+                title: "Docs".into(),
+                url: "https://example.com".into(),
+                browser: "Chrome".into(),
+                folder: "Bar".into(),
+            }],
+            &["Safari bookmarks require Full Disk Access".into()],
+        );
+        let root_ids: Vec<&str> = with_warning["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(root_ids.contains(&"open-full-disk-access"));
+        let item_ids: Vec<&str> = with_warning["items"][0]["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(item_ids.contains(&"open-full-disk-access"));
+
+        let without_warning = browser_bookmarks_view(&[], &[]);
+        let no_fda: Vec<&str> = without_warning["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!no_fda.contains(&"open-full-disk-access"));
+
+        let empty_menu = menu_items_view("Finder", 100, &[]);
+        let empty_menu_ids: Vec<&str> = empty_menu["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(empty_menu_ids.contains(&"open-accessibility-settings"));
+
+        let populated_menu = menu_items_view(
+            "Finder",
+            100,
+            &[MenuItemRecord {
+                id: "1.0".into(),
+                title: "New Window".into(),
+                path: "File → New Window".into(),
+                shortcut: "⌘N".into(),
+            }],
+        );
+        let populated_ids: Vec<&str> = populated_menu["actions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["id"].as_str())
+            .collect();
+        assert!(!populated_ids.contains(&"open-accessibility-settings"));
     }
 }

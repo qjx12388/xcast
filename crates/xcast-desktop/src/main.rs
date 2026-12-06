@@ -7982,6 +7982,7 @@ impl Launcher {
                     bail!("Assign a snippet keyword (⌘⇧K) first");
                 }
                 text_expansion::request_permissions(&Self::expansion_data())?;
+                self.open_privacy_settings(system_settings::PrivacyPermission::Accessibility, cx);
                 self.status = Some(crate::i18n::text("Grant Accessibility and Input Monitoring in System Settings, then click Enable / retry."));
                 return Ok(());
             }
@@ -9452,7 +9453,11 @@ impl Launcher {
                             launcher.request_files(q, cx);
                         }
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -9486,7 +9491,11 @@ impl Launcher {
                             launcher.request_files(q, cx);
                         }
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -9547,7 +9556,11 @@ impl Launcher {
                             launcher.request_files(q, cx);
                         }
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -12874,7 +12887,7 @@ impl Launcher {
                         };
                     }
                     Err(error) => {
-                        launcher.status = Some(i18n::text(&window_workflows::format_window_error(error)));
+                        launcher.handle_window_error(error, cx);
                         if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
                             view["empty"] = i18n::text("Unable to inspect open windows").into();
                         }
@@ -12950,7 +12963,7 @@ impl Launcher {
                 );
             }
             Err(error) => {
-                self.status = Some(i18n::text(&window_workflows::format_window_error(error)));
+                self.handle_window_error(error, cx);
             }
         }
     }
@@ -12995,7 +13008,7 @@ impl Launcher {
                         launcher.show_notification(serde_json::json!({"type":"hud", "title":translated}), cx);
                     }
                     Err(error) => {
-                        launcher.status = Some(i18n::text(&window_workflows::format_window_error(error)));
+                        launcher.handle_window_error(error, cx);
                     }
                 }
                 cx.notify();
@@ -13436,6 +13449,64 @@ impl Launcher {
         self.show_selected_form_field(cx);
     }
 
+    fn open_privacy_settings(
+        &mut self,
+        permission: system_settings::PrivacyPermission,
+        cx: &mut Context<Self>,
+    ) {
+        self.status = Some(
+            if permission == system_settings::PrivacyPermission::Accessibility {
+                i18n::text("Opened macOS Accessibility Settings — enable XCast, then retry")
+            } else {
+                format!(
+                    "{} ({})",
+                    i18n::text("Opened macOS System Settings — enable XCast, then retry"),
+                    i18n::text(permission.label())
+                )
+            },
+        );
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async move { system_settings::open_privacy_settings(permission) })
+                .await;
+            if let Err(err) = res {
+                let _ = this.update(cx, |launcher, cx| {
+                    launcher.status = Some(err.to_string());
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn handle_permission_error(&mut self, err: &anyhow::Error, cx: &mut Context<Self>) -> bool {
+        let perm = system_settings::detect_permission_from_error(&err.to_string()).or_else(|| {
+            native_apple::is_permission_denied(err)
+                .then_some(system_settings::PrivacyPermission::Accessibility)
+        });
+        if let Some(perm) = perm {
+            self.open_privacy_settings(perm, cx);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn handle_window_error(&mut self, error: anyhow::Error, cx: &mut Context<Self>) {
+        let formatted = window_workflows::format_window_error(error);
+        if let Some(perm) = system_settings::detect_permission_from_error(&formatted) {
+            self.open_privacy_settings(perm, cx);
+        }
+        self.status = Some(i18n::text(&formatted));
+    }
+
+    fn open_accessibility_settings(&mut self, cx: &mut Context<Self>) {
+        self.open_privacy_settings(system_settings::PrivacyPermission::Accessibility, cx);
+    }
+
+
     fn open_contacts_view(&mut self, query: &str, cx: &mut Context<Self>) {
         let q = query.trim().to_owned();
         self.status = Some(i18n::text("Loading macOS Contacts…"));
@@ -13470,7 +13541,9 @@ impl Launcher {
                         launcher.status = None;
                     }
                     Err(err) => {
-                        launcher.status = Some(err.to_string());
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
                     }
                 }
                 cx.notify();
@@ -13511,7 +13584,9 @@ impl Launcher {
                         launcher.status = None;
                     }
                     Err(err) => {
-                        launcher.status = Some(err.to_string());
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
                     }
                 }
                 cx.notify();
@@ -13552,7 +13627,11 @@ impl Launcher {
                         }
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13594,7 +13673,9 @@ impl Launcher {
                         launcher.status = Some(i18n::text("Color picker cancelled"));
                     }
                     Err(err) => {
-                        launcher.status = Some(err.to_string());
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
                     }
                 }
                 cx.notify();
@@ -13653,7 +13734,11 @@ impl Launcher {
                         }
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13694,7 +13779,11 @@ impl Launcher {
                         }
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13731,11 +13820,19 @@ impl Launcher {
                 if let Mode::ExtensionView { view, .. } = &mut launcher.mode {
                     *view = v;
                 }
-                launcher.status = if !res.warnings.is_empty() {
-                    Some(res.warnings.join(" · "))
+                if !res.warnings.is_empty() {
+                    if res.bookmarks.is_empty()
+                        && res.warnings.iter().any(|w| w.contains("Full Disk Access"))
+                    {
+                        launcher.open_privacy_settings(
+                            system_settings::PrivacyPermission::FullDiskAccess,
+                            cx,
+                        );
+                    }
+                    launcher.status = Some(res.warnings.join(" · "));
                 } else {
-                    None
-                };
+                    launcher.status = None;
+                }
                 cx.notify();
             });
         })
@@ -13775,7 +13872,11 @@ impl Launcher {
                         }
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13823,7 +13924,11 @@ impl Launcher {
                         launcher.status = Some(msg.clone());
                         launcher.show_notification(serde_json::json!({"type": "hud", "title": msg}), cx);
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13863,7 +13968,11 @@ impl Launcher {
                         }
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13917,7 +14026,11 @@ impl Launcher {
                         launcher.selected = 0;
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -13992,7 +14105,9 @@ impl Launcher {
                         );
                     }
                     Err(err) => {
-                        launcher.status = Some(err.to_string());
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
                     }
                 }
                 cx.notify();
@@ -14241,7 +14356,11 @@ impl Launcher {
                         launcher.selected = 0;
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -14278,7 +14397,11 @@ impl Launcher {
                         launcher.selected = 0;
                         launcher.status = None;
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -14520,7 +14643,11 @@ impl Launcher {
                         })
                         .detach();
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -14729,7 +14856,11 @@ impl Launcher {
                             "Untrusted third-party GitHub extension — review before installing",
                         ));
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -14772,7 +14903,11 @@ impl Launcher {
                             cx,
                         );
                     }
-                    Err(err) => launcher.status = Some(err.to_string()),
+                    Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                 }
                 cx.notify();
             });
@@ -16496,9 +16631,7 @@ impl Launcher {
                                     )));
                                 }
                                 Err(error) => {
-                                    launcher.status = Some(i18n::text(
-                                        &window_workflows::format_window_error(error),
-                                    ));
+                                    launcher.handle_window_error(error, cx);
                                 }
                             }
                             cx.notify();
@@ -17116,7 +17249,11 @@ impl Launcher {
                                     launcher.status = Some(format!("{}: {}", i18n::text("Saved contact"), rec.name));
                                     launcher.open_contacts_view("", cx);
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -17212,7 +17349,11 @@ impl Launcher {
                                     launcher.status = Some(i18n::text("Calendar event created"));
                                     launcher.open_calendar_view(cx);
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -17273,7 +17414,11 @@ impl Launcher {
                                     ));
                                     launcher.open_reminders_view(cx);
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -17325,7 +17470,11 @@ impl Launcher {
                                     );
                                     launcher.open_shortcuts_view(cx);
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -17426,7 +17575,11 @@ impl Launcher {
                                                 cx,
                                             );
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -17645,10 +17798,18 @@ impl Launcher {
                             } else {
                                 self.dictation_target_pid = clipboard::last_target_pid();
                                 self.dictation_preview.clear();
-                                let handle = native_apple::start_dictate_stream()?;
-                                self.dictation_stream = Some(handle);
-                                self.status = Some(i18n::text("Streaming dictation active"));
-                                self.open_dictation_view(cx);
+                                match native_apple::start_dictate_stream() {
+                                    Ok(handle) => {
+                                        self.dictation_stream = Some(handle);
+                                        self.status = Some(i18n::text("Streaming dictation active"));
+                                        self.open_dictation_view(cx);
+                                    }
+                                    Err(err) => {
+                                        if !self.handle_permission_error(&err, cx) {
+                                            return Err(err);
+                                        }
+                                    }
+                                }
                             }
                         }
                         "dictate-stream-cancel" => {
@@ -17742,7 +17903,11 @@ impl Launcher {
                                                 launcher.open_dictation_view(cx);
                                             }
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -17799,7 +17964,11 @@ impl Launcher {
                                         launcher.open_image_generation_view(cx);
                                     }
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -18375,9 +18544,7 @@ impl Launcher {
                                         launcher.show_notification(serde_json::json!({"type":"hud", "title":msg}), cx);
                                     }
                                     Err(error) => {
-                                        launcher.status = Some(i18n::text(
-                                            &window_workflows::format_window_error(error),
-                                        ));
+                                        launcher.handle_window_error(error, cx);
                                     }
                                 }
                                 cx.notify();
@@ -19158,7 +19325,11 @@ impl Launcher {
                                                 i18n::text("project files attached")
                                             ));
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -19678,7 +19849,11 @@ impl Launcher {
                                                 cx,
                                             );
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -19833,7 +20008,11 @@ impl Launcher {
                                                 cx,
                                             );
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -19882,7 +20061,11 @@ impl Launcher {
                                         Ok(()) => {
                                             launcher.status = Some(i18n::text("Opened Apple Note"));
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -19903,6 +20086,12 @@ impl Launcher {
                         "refresh-bookmarks" => {
                             let q = self.input.read(cx).text().to_owned();
                             self.open_browser_bookmarks_view(&q, cx);
+                        }
+                        "open-full-disk-access" => {
+                            self.open_privacy_settings(
+                                system_settings::PrivacyPermission::FullDiskAccess,
+                                cx,
+                            );
                         }
                         "copy-bookmark-url" => {
                             let url = selected_item
@@ -19959,7 +20148,11 @@ impl Launcher {
                                         Ok(()) => {
                                             launcher.status = Some(i18n::text("Focused browser tab"));
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -20172,6 +20365,10 @@ impl Launcher {
                         self.open_menu_items_view(cx);
                         return Ok(());
                     }
+                    if action == "open-accessibility-settings" {
+                        self.open_accessibility_settings(cx);
+                        return Ok(());
+                    }
                     let selected_item = view["items"]
                         .as_array()
                         .and_then(|items| items.get(self.selected))
@@ -20215,7 +20412,11 @@ impl Launcher {
                                     );
                                     cx.hide();
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -20413,7 +20614,11 @@ impl Launcher {
                                             );
                                             launcher.open_processes_view(cx);
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -20447,7 +20652,11 @@ impl Launcher {
                                             );
                                             launcher.open_processes_view(cx);
                                         }
-                                        Err(err) => launcher.status = Some(err.to_string()),
+                                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                                     }
                                     cx.notify();
                                 });
@@ -20505,7 +20714,11 @@ impl Launcher {
                                     );
                                     launcher.open_audio_devices_view(cx);
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -20544,7 +20757,11 @@ impl Launcher {
                                         cx,
                                     );
                                 }
-                                Err(err) => launcher.status = Some(err.to_string()),
+                                Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                             }
                             cx.notify();
                         });
@@ -24477,7 +24694,11 @@ impl Launcher {
                                 cx,
                             );
                         }
-                        Err(err) => launcher.status = Some(err.to_string()),
+                        Err(err) => {
+                        if !launcher.handle_permission_error(&err, cx) {
+                            launcher.status = Some(err.to_string());
+                        }
+                    }
                     }
                     cx.notify();
                 });
