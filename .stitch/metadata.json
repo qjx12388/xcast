@@ -31,6 +31,18 @@
       "title": "XCast Floating AI Chat",
       "deviceType": "DESKTOP",
       "slug": "floating-ai-chat"
+    },
+    {
+      "screenId": "f387fd3c35874460bae25144054e5e43",
+      "title": "XCast Settings - AI",
+      "deviceType": "DESKTOP",
+      "slug": "settings-ai"
+    },
+    {
+      "screenId": "fa7b94d515284a9d933babd0a6e5b4ca",
+      "title": "XCast Settings - Advanced",
+      "deviceType": "DESKTOP",
+      "slug": "settings-advanced"
     }
   ],
   "designSystem": {

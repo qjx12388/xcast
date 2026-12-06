@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast Settings — AI</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "secondary-fixed-dim": "#9fd0c6",
+            "tertiary": "#ffefd7",
+            "secondary-fixed": "#bbede1",
+            "on-background": "#e1e2eb",
+            "outline-variant": "#3c4946",
+            "on-tertiary-fixed": "#261900",
+            "surface-container-high": "#272a30",
+            "error": "#ffb4ab",
+            "secondary": "#9fd0c6",
+            "surface-variant": "#32353b",
+            "error-container": "#93000a",
+            "inverse-on-surface": "#2d3037",
+            "on-error": "#690005",
+            "tertiary-container": "#ffcd6c",
+            "on-surface-variant": "#bbcac5",
+            "outline": "#859490",
+            "surface-container": "#1d2026",
+            "surface-container-highest": "#32353b",
+            "surface-bright": "#363940",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "primary-fixed": "#6ef9e2",
+            "on-surface": "#e1e2eb",
+            "background": "#101319",
+            "primary-fixed-dim": "#4ddcc6",
+            "surface-tint": "#4ddcc6",
+            "on-primary": "#003730",
+            "on-tertiary-container": "#775600",
+            "on-primary-fixed-variant": "#005047",
+            "primary-container": "#5eead4",
+            "on-tertiary": "#412d00",
+            "surface": "#101319",
+            "on-error-container": "#ffdad6",
+            "on-primary-fixed": "#00201b",
+            "tertiary-fixed": "#ffdea5",
+            "on-secondary-container": "#91c2b8",
+            "inverse-surface": "#e1e2eb",
+            "primary": "#b5fff0",
+            "tertiary-fixed-dim": "#f0bf60",
+            "surface-container-low": "#191c22",
+            "surface-dim": "#101319",
+            "on-primary-container": "#00675b",
+            "on-secondary": "#003730",
+            "inverse-primary": "#006b5e",
+            "surface-container-lowest": "#0b0e14",
+            "secondary-container": "#215149",
+            "on-secondary-fixed": "#00201b",
+            "on-tertiary-fixed-variant": "#5d4200"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Inter"
+            ],
+            "display": [
+              "Inter"
+            ],
+            "body": [
+              "Inter"
+            ],
+            "label": [
+              "Inter"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(133, 148, 144, 0.25);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(133, 148, 144, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-background text-on-surface min-h-screen flex items-center justify-center p-4 md:p-8 antialiased selection:bg-primary-container/30 selection:text-primary">
+<div class="w-full max-w-[920px] h-[820px] max-h-[942px] bg-surface/95 backdrop-blur-xl border border-outline-variant rounded-xl shadow-2xl flex flex-col overflow-hidden">
+<header class="shrink-0 bg-surface-container-low/80 backdrop-blur-md border-b border-outline-variant select-none">
+<div class="h-10 px-4 flex items-center justify-between relative">
+<div class="flex items-center gap-2 z-10">
+<span class="w-3 h-3 rounded-full bg-error/90 border border-outline-variant/40 inline-block"></span>
+<span class="w-3 h-3 rounded-full bg-tertiary-container/90 border border-outline-variant/40 inline-block"></span>
+<span class="w-3 h-3 rounded-full bg-primary-container/90 border border-outline-variant/40 inline-block"></span>
+</div>
+<div class="absolute inset-0 flex items-center justify-center pointer-events-none">
+<h1 class="text-[13px] font-semibold tracking-tight text-on-surface">XCast Settings</h1>
+</div>
+<div class="w-12"></div>
+</div>
+<nav aria-label="Settings sections" class="h-[68px] px-4 flex items-center justify-center gap-1 sm:gap-2">
+<button class="tab-btn group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="general" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1">tune</span>
+<span class="text-[11px] font-medium leading-none">General</span>
+</button>
+<button class="tab-btn group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="extensions" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1">extension</span>
+<span class="text-[11px] font-medium leading-none">Extensions</span>
+</button>
+<button class="tab-btn active group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg bg-secondary-container/60 text-primary-container border border-primary-container/30 transition-colors duration-150" data-tab="ai" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1" style="font-variation-settings: 'FILL' 1;">auto_awesome</span>
+<span class="text-[11px] font-semibold leading-none">AI</span>
+</button>
+<button class="tab-btn group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="cloud" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1">cloud_sync</span>
+<span class="text-[11px] font-medium leading-none">Cloud Sync</span>
+</button>
+<button class="tab-btn group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="account" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1">account_circle</span>
+<span class="text-[11px] font-medium leading-none">Account</span>
+</button>
+<button class="tab-btn group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="advanced" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1">terminal</span>
+<span class="text-[11px] font-medium leading-none">Advanced</span>
+</button>
+<button class="tab-btn group flex flex-col items-center justify-center w-[74px] h-[54px] rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" data-tab="about" type="button">
+<span class="material-symbols-outlined text-[20px] mb-1">info</span>
+<span class="text-[11px] font-medium leading-none">About</span>
+</button>
+</nav>
+</header>
+<main class="flex-1 overflow-y-auto custom-scrollbar px-6 py-6 bg-surface">
+<div class="max-w-[760px] mx-auto space-y-6 pb-4">
+<section>
+<div class="flex items-center justify-between px-1 mb-2">
+<h2 class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">Local AI Provider</h2>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-xl divide-y divide-outline-variant overflow-hidden">
+<div class="px-4 py-3.5 flex items-center justify-between gap-4">
+<div>
+<div class="text-[13px] font-medium text-on-surface">Active Configuration</div>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="w-2 h-2 rounded-full bg-primary-container inline-block"></span>
+<span class="text-[12px] text-on-surface-variant font-mono">Ollama (Local) · llama3.2</span>
+</div>
+</div>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">folder_open</span>
+                Reveal Config File
+              </button>
+</div>
+<div class="px-4 py-3.5 flex items-center justify-between gap-4">
+<div>
+<div class="text-[13px] font-medium text-on-surface">AI Usage Menu Bar</div>
+<div class="text-[12px] text-on-surface-variant">Show token throughput and active model status in macOS menu bar</div>
+</div>
+<button aria-checked="true" class="relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-200 ease-in-out focus:outline-none" id="usage-toggle" role="switch" type="button">
+<span class="pointer-events-none inline-block h-[18px] w-[18px] translate-x-[17px] translate-y-[1px] transform rounded-full bg-on-primary shadow transition duration-200 ease-in-out"></span>
+</button>
+</div>
+<div class="px-4 py-3.5">
+<div class="text-[12px] font-medium text-on-surface-variant mb-2.5">Quick Presets</div>
+<div class="flex flex-wrap gap-2" id="preset-pills">
+<button class="preset-pill active px-3 py-1.5 rounded-lg text-[12px] font-medium bg-secondary-container text-primary-container border border-primary-container/40 transition-colors" data-preset="Ollama (Local)" data-protocol="OpenAI" data-url="http://localhost:11434/v1" type="button">
+                  Ollama (Local)
+                </button>
+<button class="preset-pill px-3 py-1.5 rounded-lg text-[12px] font-medium bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-outline-variant transition-colors" data-preset="LM Studio (Local)" data-protocol="OpenAI" data-url="http://localhost:1234/v1" type="button">
+                  LM Studio (Local)
+                </button>
+<button class="preset-pill px-3 py-1.5 rounded-lg text-[12px] font-medium bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-outline-variant transition-colors" data-preset="OpenAI" data-protocol="OpenAI" data-url="https://api.openai.com/v1" type="button">
+                  OpenAI
+                </button>
+<button class="preset-pill px-3 py-1.5 rounded-lg text-[12px] font-medium bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-outline-variant transition-colors" data-preset="Anthropic" data-protocol="Anthropic" data-url="https://api.anthropic.com/v1" type="button">
+                  Anthropic
+                </button>
+<button class="preset-pill px-3 py-1.5 rounded-lg text-[12px] font-medium bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-outline-variant transition-colors" data-preset="Claude Code CLI" data-protocol="Claude CLI" data-url="cli://claude" type="button">
+                  Claude Code CLI
+                </button>
+<button class="preset-pill px-3 py-1.5 rounded-lg text-[12px] font-medium bg-surface-container-high hover:bg-surface-bright text-on-surface-variant hover:text-on-surface border border-outline-variant transition-colors" data-preset="Codex CLI" data-protocol="Codex CLI" data-url="cli://codex" type="button">
+                  Codex CLI
+                </button>
+</div>
+</div>
+</div>
+</section>
+<section>
+<div class="flex items-center justify-between px-1 mb-2">
+<h2 class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">Configure Provider Profile (Editing)</h2>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-xl p-4 space-y-4">
+<div class="grid grid-cols-1 sm:grid-cols-4 items-center gap-2 sm:gap-4">
+<label class="text-[13px] font-medium text-on-surface">Protocol</label>
+<div class="sm:col-span-3 bg-surface-container-low p-1 rounded-lg border border-outline-variant inline-grid grid-cols-4 gap-1" id="protocol-control">
+<button class="seg-btn active px-2.5 py-1 rounded-md text-[12px] font-medium bg-surface-container-high text-primary-container border border-outline-variant/80 shadow-sm transition-all" data-protocol="OpenAI" type="button">OpenAI</button>
+<button class="seg-btn px-2.5 py-1 rounded-md text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" data-protocol="Anthropic" type="button">Anthropic</button>
+<button class="seg-btn px-2.5 py-1 rounded-md text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" data-protocol="Claude CLI" type="button">Claude CLI</button>
+<button class="seg-btn px-2.5 py-1 rounded-md text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" data-protocol="Codex CLI" type="button">Codex CLI</button>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-4 items-center gap-2 sm:gap-4">
+<label class="text-[13px] font-medium text-on-surface" for="profile-name">Profile Name</label>
+<div class="sm:col-span-3">
+<input class="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-[13px] text-on-surface placeholder-on-surface-variant/50 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container" id="profile-name" type="text" value="Ollama (Local)"/>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-4 items-center gap-2 sm:gap-4">
+<label class="text-[13px] font-medium text-on-surface" for="base-url">Base URL</label>
+<div class="sm:col-span-3">
+<input class="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-[13px] font-mono text-on-surface placeholder-on-surface-variant/50 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container" id="base-url" type="text" value="http://localhost:11434/v1"/>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-4 items-start gap-2 sm:gap-4">
+<label class="text-[13px] font-medium text-on-surface sm:pt-1.5" for="model-input">Model</label>
+<div class="sm:col-span-3 space-y-2">
+<input class="w-full px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-[13px] font-mono text-on-surface placeholder-on-surface-variant/50 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container" id="model-input" type="text" value="llama3.2"/>
+<div class="flex items-center gap-1.5 flex-wrap">
+<span class="text-[11px] text-on-surface-variant mr-1">Suggestions:</span>
+<button class="model-chip px-2 py-0.5 rounded bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[11px] font-mono text-on-surface-variant hover:text-primary-container transition-colors" data-model="llama3.2" type="button">llama3.2</button>
+<button class="model-chip px-2 py-0.5 rounded bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[11px] font-mono text-on-surface-variant hover:text-primary-container transition-colors" data-model="qwen3:8b" type="button">qwen3:8b</button>
+<button class="model-chip px-2 py-0.5 rounded bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[11px] font-mono text-on-surface-variant hover:text-primary-container transition-colors" data-model="gpt-4o" type="button">gpt-4o</button>
+</div>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-4 items-center gap-2 sm:gap-4">
+<label class="text-[13px] font-medium text-on-surface" for="api-key">API Key</label>
+<div class="sm:col-span-3 flex items-center gap-2">
+<input class="flex-1 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-[13px] font-mono text-on-surface placeholder-on-surface-variant/50 focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container" id="api-key" type="password" value="sk-local-ollama-placeholder"/>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface-variant hover:text-error transition-colors shrink-0" id="clear-key-btn" type="button">
+                  Clear Saved Key
+                </button>
+</div>
+</div>
+<div class="grid grid-cols-1 sm:grid-cols-4 items-center gap-2 sm:gap-4">
+<label class="text-[13px] font-medium text-on-surface">Default Reasoning</label>
+<div class="sm:col-span-3 bg-surface-container-low p-1 rounded-lg border border-outline-variant inline-grid grid-cols-4 gap-1" id="reasoning-control">
+<button class="reasoning-btn px-2.5 py-1 rounded-md text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Off</button>
+<button class="reasoning-btn px-2.5 py-1 rounded-md text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">Low</button>
+<button class="reasoning-btn active px-2.5 py-1 rounded-md text-[12px] font-medium bg-surface-container-high text-primary-container border border-outline-variant/80 shadow-sm transition-all" type="button">Medium</button>
+<button class="reasoning-btn px-2.5 py-1 rounded-md text-[12px] font-medium text-on-surface-variant hover:text-on-surface transition-all" type="button">High</button>
+</div>
+</div>
+<div class="pt-3 border-t border-outline-variant flex flex-wrap items-center justify-between gap-3">
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[15px] text-on-surface-variant">add</span>
+                New Profile
+              </button>
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[15px] text-primary-container">sync</span>
+                  Test &amp; Fetch Models
+                </button>
+<button class="px-4 py-1.5 rounded-lg bg-primary-container hover:bg-primary-fixed text-on-primary text-[12px] font-semibold transition-colors shadow-sm" type="button">
+                  Save &amp; Activate
+                </button>
+</div>
+</div>
+</div>
+</section>
+<section>
+<div class="flex items-center justify-between px-1 mb-2">
+<h2 class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">Saved Provider Profiles</h2>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-xl divide-y divide-outline-variant overflow-hidden">
+<div class="px-4 py-3 flex items-center justify-between gap-4 hover:bg-surface-container-high/40 transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-7 h-7 rounded-lg bg-secondary-container/70 border border-primary-container/30 flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-primary-container">memory</span>
+</div>
+<div class="min-w-0">
+<div class="flex items-center gap-2">
+<span class="text-[13px] font-medium text-on-surface truncate">Ollama (Local)</span>
+<span class="px-2 py-0.5 rounded-full bg-secondary-container text-primary-container text-[10px] font-semibold border border-primary-container/30">Active</span>
+</div>
+<div class="text-[11px] text-on-surface-variant font-mono truncate">http://localhost:11434/v1 · llama3.2</div>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors" type="button">Edit</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-error-container/40 border border-outline-variant text-[12px] font-medium text-on-surface-variant hover:text-error transition-colors" type="button">Delete</button>
+</div>
+</div>
+<div class="px-4 py-3 flex items-center justify-between gap-4 hover:bg-surface-container-high/40 transition-colors">
+<div class="flex items-center gap-3 min-w-0">
+<div class="w-7 h-7 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">cloud</span>
+</div>
+<div class="min-w-0">
+<div class="text-[13px] font-medium text-on-surface truncate">Anthropic</div>
+<div class="text-[11px] text-on-surface-variant font-mono truncate">https://api.anthropic.com/v1 · claude-3-7-sonnet</div>
+</div>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-secondary-container border border-outline-variant text-[12px] font-medium text-on-surface hover:text-primary-container transition-colors" type="button">Use</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors" type="button">Edit</button>
+<button class="px-2.5 py-1 rounded-md bg-surface-container-high hover:bg-error-container/40 border border-outline-variant text-[12px] font-medium text-on-surface-variant hover:text-error transition-colors" type="button">Delete</button>
+</div>
+</div>
+</div>
+</section>
+<section>
+<div class="flex items-center justify-between px-1 mb-2">
+<h2 class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">CLI AI Providers</h2>
+<button class="text-[11px] font-medium text-primary-container hover:text-primary flex items-center gap-1 transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px]">refresh</span>
+              Re-scan CLIs
+            </button>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-xl divide-y divide-outline-variant overflow-hidden">
+<div class="px-4 py-3 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<div class="w-7 h-7 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">terminal</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-[13px] font-medium text-on-surface">Claude Code CLI</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container-high text-secondary text-[10px] font-medium border border-outline-variant">Installed</span>
+</div>
+<div class="text-[11px] text-on-surface-variant font-mono">/usr/local/bin/claude</div>
+</div>
+</div>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-secondary-container border border-outline-variant text-[12px] font-medium text-on-surface hover:text-primary-container transition-colors" type="button">
+                Enable &amp; Activate
+              </button>
+</div>
+<div class="px-4 py-3 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<div class="w-7 h-7 rounded-lg bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">code</span>
+</div>
+<div>
+<div class="flex items-center gap-2">
+<span class="text-[13px] font-medium text-on-surface">Codex CLI</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container-high text-secondary text-[10px] font-medium border border-outline-variant">Installed</span>
+</div>
+<div class="text-[11px] text-on-surface-variant font-mono">/opt/homebrew/bin/codex</div>
+</div>
+</div>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container-high hover:bg-secondary-container border border-outline-variant text-[12px] font-medium text-on-surface hover:text-primary-container transition-colors" type="button">
+                Enable &amp; Activate
+              </button>
+</div>
+</div>
+</section>
+<section>
+<div class="flex items-center justify-between px-1 mb-2">
+<h2 class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">AI Tools</h2>
+</div>
+<div class="bg-surface-container border border-outline-variant rounded-xl divide-y divide-outline-variant overflow-hidden">
+<div class="px-4 py-3 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-[18px] text-primary-container">chat</span>
+<div>
+<div class="text-[13px] font-medium text-on-surface">AI Chat</div>
+<div class="text-[11px] text-on-surface-variant">Floating conversation window and thread history</div>
+</div>
+</div>
+<button class="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors" type="button">Open…</button>
+</div>
+<div class="px-4 py-3 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-[18px] text-primary-container">bolt</span>
+<div>
+<div class="text-[13px] font-medium text-on-surface">Saved AI Commands</div>
+<div class="text-[11px] text-on-surface-variant">Custom prompt templates bound to launcher hotkeys</div>
+</div>
+</div>
+<button class="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors" type="button">Open…</button>
+</div>
+<div class="px-4 py-3 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-[18px] text-primary-container">smart_toy</span>
+<div>
+<div class="text-[13px] font-medium text-on-surface">AI Agents</div>
+<div class="text-[11px] text-on-surface-variant">Autonomous multi-step workflows and system personas</div>
+</div>
+</div>
+<button class="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors" type="button">Open…</button>
+</div>
+<div class="px-4 py-3 flex items-center justify-between gap-4">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-[18px] text-primary-container">hub</span>
+<div>
+<div class="text-[13px] font-medium text-on-surface">MCP Servers</div>
+<div class="text-[11px] text-on-surface-variant">Model Context Protocol integrations and local tool bridges</div>
+</div>
+</div>
+<button class="px-3 py-1 rounded-lg bg-surface-container-high hover:bg-surface-bright border border-outline-variant text-[12px] font-medium text-on-surface transition-colors" type="button">Open…</button>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+<script>
+    const toggleBtn = document.getElementById('usage-toggle');
+    toggleBtn.addEventListener('click', () => {
+      const checked = toggleBtn.getAttribute('aria-checked') === 'true';
+      toggleBtn.setAttribute('aria-checked', String(!checked));
+      const thumb = toggleBtn.querySelector('span');
+      if (!checked) {
+        toggleBtn.classList.remove('bg-surface-container-high', 'border-outline-variant');
+        toggleBtn.classList.add('bg-primary-container', 'border-transparent');
+        thumb.classList.remove('translate-x-[2px]', 'bg-on-surface-variant');
+        thumb.classList.add('translate-x-[17px]', 'bg-on-primary');
+      } else {
+        toggleBtn.classList.remove('bg-primary-container', 'border-transparent');
+        toggleBtn.classList.add('bg-surface-container-high', 'border-outline-variant');
+        thumb.classList.remove('translate-x-[17px]', 'bg-on-primary');
+        thumb.classList.add('translate-x-[2px]', 'bg-on-surface-variant');
+      }
+    });
+
+    const profileNameInput = document.getElementById('profile-name');
+    const baseUrlInput = document.getElementById('base-url');
+    const modelInput = document.getElementById('model-input');
+    const apiKeyInput = document.getElementById('api-key');
+
+    document.querySelectorAll('.preset-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.preset-pill').forEach(p => {
+          p.classList.remove('bg-secondary-container', 'text-primary-container', 'border-primary-container/40');
+          p.classList.add('bg-surface-container-high', 'text-on-surface-variant', 'border-outline-variant');
+        });
+        pill.classList.remove('bg-surface-container-high', 'text-on-surface-variant', 'border-outline-variant');
+        pill.classList.add('bg-secondary-container', 'text-primary-container', 'border-primary-container/40');
+
+        profileNameInput.value = pill.dataset.preset;
+        baseUrlInput.value = pill.dataset.url;
+
+        const targetProto = pill.dataset.protocol;
+        document.querySelectorAll('.seg-btn').forEach(btn => {
+          if (btn.dataset.protocol === targetProto) {
+            btn.classList.add('bg-surface-container-high', 'text-primary-container', 'border', 'border-outline-variant/80', 'shadow-sm');
+            btn.classList.remove('text-on-surface-variant');
+          } else {
+            btn.classList.remove('bg-surface-container-high', 'text-primary-container', 'border', 'border-outline-variant/80', 'shadow-sm');
+            btn.classList.add('text-on-surface-variant');
+          }
+        });
+      });
+    });
+
+    document.querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.seg-btn').forEach(b => {
+          b.classList.remove('bg-surface-container-high', 'text-primary-container', 'border', 'border-outline-variant/80', 'shadow-sm');
+          b.classList.add('text-on-surface-variant');
+        });
+        btn.classList.add('bg-surface-container-high', 'text-primary-container', 'border', 'border-outline-variant/80', 'shadow-sm');
+        btn.classList.remove('text-on-surface-variant');
+      });
+    });
+
+    document.querySelectorAll('.reasoning-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.reasoning-btn').forEach(b => {
+          b.classList.remove('bg-surface-container-high', 'text-primary-container', 'border', 'border-outline-variant/80', 'shadow-sm');
+          b.classList.add('text-on-surface-variant');
+        });
+        btn.classList.add('bg-surface-container-high', 'text-primary-container', 'border', 'border-outline-variant/80', 'shadow-sm');
+        btn.classList.remove('text-on-surface-variant');
+      });
+    });
+
+    document.querySelectorAll('.model-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        modelInput.value = chip.dataset.model;
+      });
+    });
+
+    document.getElementById('clear-key-btn').addEventListener('click', () => {
+      apiKeyInput.value = '';
+      apiKeyInput.focus();
+    });
+  </script>
+</body></html>

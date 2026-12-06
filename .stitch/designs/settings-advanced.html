@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>XCast Settings — Advanced</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "primary": "#b5fff0",
+            "on-primary": "#003730",
+            "on-surface-variant": "#bbcac5",
+            "on-secondary-fixed": "#00201b",
+            "on-primary-container": "#00675b",
+            "on-tertiary": "#412d00",
+            "background": "#101319",
+            "error-container": "#93000a",
+            "on-primary-fixed-variant": "#005047",
+            "primary-container": "#5eead4",
+            "inverse-primary": "#006b5e",
+            "on-tertiary-fixed-variant": "#5d4200",
+            "tertiary": "#ffefd7",
+            "outline-variant": "#3c4946",
+            "inverse-surface": "#e1e2eb",
+            "primary-fixed": "#6ef9e2",
+            "secondary-container": "#215149",
+            "on-surface": "#e1e2eb",
+            "surface-bright": "#363940",
+            "tertiary-container": "#ffcd6c",
+            "secondary-fixed": "#bbede1",
+            "error": "#ffb4ab",
+            "on-secondary-fixed-variant": "#1e4e47",
+            "surface-variant": "#32353b",
+            "on-tertiary-container": "#775600",
+            "tertiary-fixed-dim": "#f0bf60",
+            "secondary": "#9fd0c6",
+            "on-error-container": "#ffdad6",
+            "on-secondary": "#003730",
+            "surface-dim": "#101319",
+            "surface-container-lowest": "#0b0e14",
+            "surface-container-highest": "#32353b",
+            "surface-container-low": "#191c22",
+            "surface-container": "#1d2026",
+            "on-background": "#e1e2eb",
+            "outline": "#859490",
+            "on-primary-fixed": "#00201b",
+            "on-secondary-container": "#91c2b8",
+            "on-error": "#690005",
+            "surface-tint": "#4ddcc6",
+            "surface-container-high": "#272a30",
+            "inverse-on-surface": "#2d3037",
+            "primary-fixed-dim": "#4ddcc6",
+            "surface": "#101319",
+            "secondary-fixed-dim": "#9fd0c6",
+            "tertiary-fixed": "#ffdea5",
+            "on-tertiary-fixed": "#261900"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {
+            "gutter": "0.75rem",
+            "space-md": "0.75rem",
+            "space-lg": "1rem",
+            "space-xs": "0.25rem",
+            "space-sm": "0.5rem",
+            "space-xl": "1.5rem",
+            "margin": "1rem"
+          },
+          "fontFamily": {
+            "code-keycap": [
+              "JetBrains Mono"
+            ],
+            "label-caption": [
+              "Inter"
+            ],
+            "display-calc": [
+              "Inter"
+            ],
+            "body-sm": [
+              "Inter"
+            ],
+            "body-md": [
+              "Inter"
+            ],
+            "label-section": [
+              "Inter"
+            ]
+          },
+          "fontSize": {
+            "code-keycap": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "fontWeight": "500"
+              }
+            ],
+            "label-caption": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "fontWeight": "400"
+              }
+            ],
+            "display-calc": [
+              "24px",
+              {
+                "lineHeight": "32px",
+                "fontWeight": "700"
+              }
+            ],
+            "body-sm": [
+              "12px",
+              {
+                "lineHeight": "16px",
+                "fontWeight": "400"
+              }
+            ],
+            "body-md": [
+              "13px",
+              {
+                "lineHeight": "18px",
+                "fontWeight": "500"
+              }
+            ],
+            "label-section": [
+              "11px",
+              {
+                "lineHeight": "14px",
+                "letterSpacing": "0.04em",
+                "fontWeight": "600"
+              }
+            ]
+          }
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: rgba(133, 148, 144, 0.25);
+      border-radius: 9999px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+      background: rgba(133, 148, 144, 0.45);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen flex items-center justify-center p-6 antialiased selection:bg-primary-container selection:text-on-primary-container">
+<!-- macOS Preferences Window Shell (920x640) -->
+<div class="w-[920px] h-[640px] bg-surface/90 backdrop-blur-xl border border-outline-variant rounded-xl shadow-2xl flex flex-col overflow-hidden">
+<!-- Top macOS Titlebar -->
+<header class="h-10 px-4 flex items-center justify-between bg-surface-container-low/80 border-b border-outline-variant/60 shrink-0 select-none">
+<!-- Traffic Lights -->
+<div class="flex items-center gap-2 w-20">
+<span class="w-3 h-3 rounded-full bg-error/80 border border-outline-variant/40 inline-block"></span>
+<span class="w-3 h-3 rounded-full bg-tertiary-container/80 border border-outline-variant/40 inline-block"></span>
+<span class="w-3 h-3 rounded-full bg-primary-container/80 border border-outline-variant/40 inline-block"></span>
+</div>
+<!-- Centered Title -->
+<div class="font-body-md text-body-md text-on-surface font-semibold tracking-tight">
+        XCast Settings
+      </div>
+<div class="w-20"></div>
+</header>
+<!-- Centered 7-Tab Icon Navigation Toolbar (70px) -->
+<nav class="h-[70px] px-6 flex items-center justify-center gap-2 bg-surface-container-low/60 border-b border-outline-variant/60 shrink-0 select-none">
+<!-- General -->
+<button class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">tune</span>
+<span class="font-label-caption text-label-caption">General</span>
+</button>
+<!-- Extensions -->
+<button class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">extension</span>
+<span class="font-label-caption text-label-caption">Extensions</span>
+</button>
+<!-- AI -->
+<button class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">auto_awesome</span>
+<span class="font-label-caption text-label-caption">AI</span>
+</button>
+<!-- Cloud Sync -->
+<button class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">cloud_sync</span>
+<span class="font-label-caption text-label-caption">Cloud Sync</span>
+</button>
+<!-- Account -->
+<button class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">person</span>
+<span class="font-label-caption text-label-caption">Account</span>
+</button>
+<!-- Advanced (Active with mint highlight) -->
+<button aria-current="page" class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg bg-secondary-container/60 text-primary-container border border-primary-container/30 transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">settings_applications</span>
+<span class="font-label-caption text-label-caption font-medium">Advanced</span>
+</button>
+<!-- About -->
+<button class="flex flex-col items-center justify-center gap-1 px-3.5 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">info</span>
+<span class="font-label-caption text-label-caption">About</span>
+</button>
+</nav>
+<!-- Scrollable Centered Preference Column -->
+<main class="flex-1 overflow-y-auto custom-scrollbar px-6 py-6 bg-surface/50">
+<div class="max-w-[760px] mx-auto space-y-6">
+<!-- 1) Clipboard & Local Features -->
+<section>
+<h2 class="font-label-section text-label-section text-on-surface-variant uppercase mb-2 px-1">
+            Clipboard &amp; Local Features
+          </h2>
+<div class="bg-surface-container border border-outline-variant/70 rounded-xl divide-y divide-outline-variant/50 overflow-hidden shadow-sm">
+<!-- Clipboard History Capture -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Clipboard History Capture</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Store copied text, links, and images locally</div>
+</div>
+<button aria-checked="true" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" data-toggle="true" role="switch" type="button">
+<span class="translate-x-4 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-primary shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Clipboard Retention -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Clipboard Retention</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Maximum age and item count before auto-pruning</div>
+</div>
+<div class="inline-flex items-center p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/60" data-segmented-group="">
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">1d / 100</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">7d / 250</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm bg-surface-container-highest text-primary-container font-medium shadow-sm transition-colors" data-active="true" type="button">30d / 500</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">90d / 1000</button>
+</div>
+</div>
+<!-- Text Expansion -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Text Expansion</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Expand dynamic snippets as you type across apps</div>
+</div>
+<div class="flex items-center gap-3">
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                  Exclusions &amp; Permissions…
+                </button>
+<button aria-checked="true" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" data-toggle="true" role="switch" type="button">
+<span class="translate-x-4 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-primary shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+</div>
+<!-- Online Calculator Queries -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Online Calculator Queries</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Fetch live currency exchange rates and crypto conversions</div>
+</div>
+<button aria-checked="true" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" data-toggle="true" role="switch" type="button">
+<span class="translate-x-4 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-primary shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+</div>
+</section>
+<!-- 2) Window Management -->
+<section>
+<h2 class="font-label-section text-label-section text-on-surface-variant uppercase mb-2 px-1">
+            Window Management
+          </h2>
+<div class="bg-surface-container border border-outline-variant/70 rounded-xl divide-y divide-outline-variant/50 overflow-hidden shadow-sm">
+<!-- Outer Gap -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Outer Gap</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Padding between tiled windows and screen edges</div>
+</div>
+<div class="inline-flex items-center p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/60" data-segmented-group="">
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">0 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">4 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm bg-surface-container-highest text-primary-container font-medium shadow-sm transition-colors" data-active="true" type="button">8 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">12 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">16 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">24 px</button>
+</div>
+</div>
+<!-- Inner Gap -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Inner Gap</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Spacing between adjacent tiled windows</div>
+</div>
+<div class="inline-flex items-center p-0.5 rounded-lg bg-surface-container-lowest border border-outline-variant/60" data-segmented-group="">
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">0 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">4 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm bg-surface-container-highest text-primary-container font-medium shadow-sm transition-colors" data-active="true" type="button">8 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">12 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">16 px</button>
+<button class="seg-btn px-2.5 py-1 rounded-[6px] font-body-sm text-body-sm text-on-surface-variant hover:text-on-surface transition-colors" type="button">24 px</button>
+</div>
+</div>
+<!-- Window Layouts -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Window Layouts</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Custom multi-monitor grid presets and hotkeys</div>
+</div>
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                Configure…
+              </button>
+</div>
+</div>
+</section>
+<!-- 3) File Search -->
+<section>
+<h2 class="font-label-section text-label-section text-on-surface-variant uppercase mb-2 px-1">
+            File Search
+          </h2>
+<div class="bg-surface-container border border-outline-variant/70 rounded-xl divide-y divide-outline-variant/50 overflow-hidden shadow-sm">
+<div class="px-4 py-3.5 space-y-3">
+<div class="flex items-center justify-between">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Indexed Directories</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Folders scanned for instant file and folder search</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                    Add Folder…
+                  </button>
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                    Reset to Home
+                  </button>
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                    Diagnostics…
+                  </button>
+</div>
+</div>
+<!-- Removable Path Badge Chips -->
+<div class="flex flex-wrap items-center gap-2 pt-0.5" id="indexed-dirs">
+<span class="dir-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high border border-outline-variant/70 font-code-keycap text-code-keycap text-on-surface">
+<span class="material-symbols-outlined text-[14px] text-primary-container">folder</span>
+<span>/Users/corrin</span>
+<button aria-label="Remove /Users/corrin" class="remove-chip ml-0.5 text-on-surface-variant hover:text-error transition-colors leading-none" type="button">×</button>
+</span>
+<span class="dir-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high border border-outline-variant/70 font-code-keycap text-code-keycap text-on-surface">
+<span class="material-symbols-outlined text-[14px] text-primary-container">folder</span>
+<span>/Users/corrin/Projects</span>
+<button aria-label="Remove /Users/corrin/Projects" class="remove-chip ml-0.5 text-on-surface-variant hover:text-error transition-colors leading-none" type="button">×</button>
+</span>
+<span class="dir-chip inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-surface-container-high border border-outline-variant/70 font-code-keycap text-code-keycap text-on-surface">
+<span class="material-symbols-outlined text-[14px] text-primary-container">folder</span>
+<span>/Users/corrin/Documents</span>
+<button aria-label="Remove /Users/corrin/Documents" class="remove-chip ml-0.5 text-on-surface-variant hover:text-error transition-colors leading-none" type="button">×</button>
+</span>
+</div>
+</div>
+</div>
+</section>
+<!-- 4) Additional Modules & Config -->
+<section>
+<h2 class="font-label-section text-label-section text-on-surface-variant uppercase mb-2 px-1">
+            Additional Modules &amp; Config
+          </h2>
+<div class="bg-surface-container border border-outline-variant/70 rounded-xl divide-y divide-outline-variant/50 overflow-hidden shadow-sm">
+<!-- Hyper Key -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Hyper Key</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Map Caps Lock to ⌘⌥⌃⇧ for global shortcuts</div>
+</div>
+<button aria-checked="false" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-outline-variant bg-surface-container-highest transition-colors duration-150 focus:outline-none" data-toggle="false" role="switch" type="button">
+<span class="translate-x-0 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-surface-variant shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Auto Quit Applications -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Auto Quit Applications</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Automatically quit idle background apps after 15 minutes</div>
+</div>
+<button aria-checked="false" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-outline-variant bg-surface-container-highest transition-colors duration-150 focus:outline-none" data-toggle="false" role="switch" type="button">
+<span class="translate-x-0 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-surface-variant shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Docker Extensions -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Docker Extensions</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Manage local containers, images, and compose stacks</div>
+</div>
+<button aria-checked="true" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" data-toggle="true" role="switch" type="button">
+<span class="translate-x-4 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-primary shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Scheduled Backups -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Scheduled Backups</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Daily encrypted snapshots of XCast preferences and snippets</div>
+</div>
+<button aria-checked="true" class="toggle-btn relative inline-flex h-[22px] w-[38px] shrink-0 cursor-pointer rounded-full border border-transparent bg-primary-container transition-colors duration-150 focus:outline-none" data-toggle="true" role="switch" type="button">
+<span class="translate-x-4 pointer-events-none inline-block h-[18px] w-[18px] transform rounded-full bg-on-primary shadow transition duration-150 mt-[1px] ml-[1px]"></span>
+</button>
+</div>
+<!-- Import / Export .rayconfig -->
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Import / Export .rayconfig</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Portable JSON configuration archive for backup or migration</div>
+</div>
+<div class="flex items-center gap-2">
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                  Export .rayconfig…
+                </button>
+<button class="px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+                  Import .rayconfig…
+                </button>
+</div>
+</div>
+</div>
+</section>
+<!-- 5) Storage & Diagnostics -->
+<section class="pb-2">
+<h2 class="font-label-section text-label-section text-on-surface-variant uppercase mb-2 px-1">
+            Storage &amp; Diagnostics
+          </h2>
+<div class="bg-surface-container border border-outline-variant/70 rounded-xl divide-y divide-outline-variant/50 overflow-hidden shadow-sm">
+<div class="flex items-center justify-between px-4 py-3">
+<div>
+<div class="font-body-md text-body-md text-on-surface">Application Support Directory</div>
+<div class="font-body-sm text-body-sm text-on-surface-variant">Inspect local databases, logs, and extension caches</div>
+</div>
+<button class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-surface-container-high hover:bg-surface-bright border border-outline-variant/70 font-body-sm text-body-sm text-on-surface transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary-container">folder_open</span>
+<span>Reveal Data Folder in Finder</span>
+</button>
+</div>
+</div>
+</section>
+</div>
+</main>
+</div>
+<script>
+    // Toggle switches
+    document.querySelectorAll('.toggle-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const isOn = btn.getAttribute('aria-checked') === 'true';
+        const next = !isOn;
+        btn.setAttribute('aria-checked', String(next));
+        const thumb = btn.querySelector('span');
+        if (next) {
+          btn.classList.remove('bg-surface-container-highest', 'border-outline-variant');
+          btn.classList.add('bg-primary-container', 'border-transparent');
+          thumb.classList.remove('translate-x-0', 'bg-on-surface-variant');
+          thumb.classList.add('translate-x-4', 'bg-on-primary');
+        } else {
+          btn.classList.remove('bg-primary-container', 'border-transparent');
+          btn.classList.add('bg-surface-container-highest', 'border-outline-variant');
+          thumb.classList.remove('translate-x-4', 'bg-on-primary');
+          thumb.classList.add('translate-x-0', 'bg-on-surface-variant');
+        }
+      });
+    });
+
+    // Segmented controls
+    document.querySelectorAll('[data-segmented-group]').forEach(group => {
+      const buttons = group.querySelectorAll('.seg-btn');
+      buttons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          buttons.forEach(b => {
+            b.classList.remove('bg-surface-container-highest', 'text-primary-container', 'font-medium', 'shadow-sm');
+            b.classList.add('text-on-surface-variant');
+          });
+          btn.classList.remove('text-on-surface-variant');
+          btn.classList.add('bg-surface-container-highest', 'text-primary-container', 'font-medium', 'shadow-sm');
+        });
+      });
+    });
+
+    // Removable directory chips
+    document.querySelectorAll('.remove-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const chip = btn.closest('.dir-chip');
+        if (chip) chip.remove();
+      });
+    });
+  </script>
+</body></html>
