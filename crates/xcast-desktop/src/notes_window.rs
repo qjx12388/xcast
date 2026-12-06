@@ -829,7 +829,7 @@ impl Render for NotesWindow {
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(colors.text)
                                 .overflow_hidden()
-                                .text_ellipsis()
+                                .whitespace_nowrap()
                                 .child(if note.pinned {
                                     format!("★ {}", note.entry.title)
                                 } else {
@@ -895,8 +895,9 @@ impl Render for NotesWindow {
                         div()
                             .text_xs()
                             .text_color(colors.muted)
+                            .min_w_0()
                             .overflow_hidden()
-                            .text_ellipsis()
+                            .whitespace_nowrap()
                             .child(note.entry.subtitle.clone()),
                     )
                 });

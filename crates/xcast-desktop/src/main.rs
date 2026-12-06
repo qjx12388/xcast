@@ -4190,6 +4190,36 @@ mod action_tests {
     }
 
     #[test]
+    fn desktop_ui_avoids_gpui_text_ellipsis_utf8_crash() {
+        let forbidden = [concat!(".text_", "ellipsis("), concat!(".text_", "overflow(")];
+        let mut dirs = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut checked_files = 0usize;
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                    checked_files += 1;
+                    let src = std::fs::read_to_string(&path).unwrap();
+                    for (idx, line) in src.lines().enumerate() {
+                        let code = line.split("//").next().unwrap_or("");
+                        for pattern in forbidden {
+                            assert!(
+                                !code.contains(pattern),
+                                "{}:{} uses `{pattern}` which triggers gpui 0.2.2 UTF-8 slice panics during multi-pass flexbox layout",
+                                path.display(),
+                                idx + 1
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked_files > 0);
+    }
+
+    #[test]
     fn snippet_arguments_keep_whitespace_and_placeholder_text_literal() {
         let entry = xcast_core::Entry {
             id: "snippet:test".into(),
@@ -4944,9 +4974,8 @@ fn extension_detail_rows(
                         .id(("metadata-value", row_index))
                         .flex_1()
                         .min_w_0()
-                        .line_clamp(1)
-                        .whitespace_normal()
-                        .text_ellipsis()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
                         .text_right()
                         .child(text.clone())
                         .tooltip(move |_, cx| cx.new(|_| ExtensionTooltip(text.clone())).into()),
@@ -26251,7 +26280,7 @@ impl Render for Launcher {
                                                 div()
                                                     .max_w_full()
                                                     .overflow_hidden()
-                                                    .text_ellipsis()
+                                                    .whitespace_nowrap()
                                                     .text_size(px(17.))
                                                     .font_weight(gpui::FontWeight::MEDIUM)
                                                     .text_color(colors.text)
@@ -26295,7 +26324,7 @@ impl Render for Launcher {
                                                 div()
                                                     .max_w_full()
                                                     .overflow_hidden()
-                                                    .text_ellipsis()
+                                                    .whitespace_nowrap()
                                                     .text_size(px(24.))
                                                     .font_weight(gpui::FontWeight::BOLD)
                                                     .text_color(colors.text)
@@ -26305,7 +26334,7 @@ impl Render for Launcher {
                                                 div()
                                                     .max_w_full()
                                                     .overflow_hidden()
-                                                    .text_ellipsis()
+                                                    .whitespace_nowrap()
                                                     .px_2()
                                                     .py_0p5()
                                                     .rounded_full()
@@ -26376,21 +26405,21 @@ impl Render for Launcher {
                                     )
                                 },
                             )
-                            .child(div().min_w_0().overflow_hidden().text_ellipsis()
+                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap()
                                 .font_weight(gpui::FontWeight::MEDIUM).child(i18n::entry_title(entry)))
                             .when(!entry.subtitle.is_empty() && entry.subtitle != kind, |row| row.child(
-                                div().min_w_0().overflow_hidden().text_ellipsis().text_color(colors.muted)
+                                div().min_w_0().overflow_hidden().whitespace_nowrap().text_color(colors.muted)
                                     .child(i18n::entry_subtitle(entry)))))
                         .when_some(self.content_tags.get(&entry.id).filter(|tags| !tags.is_empty()), |row, tags| {
                             let summary = tags.iter().take(3).map(|tag| format!("#{tag}")).collect::<Vec<_>>().join(" ");
                             let extra = tags.len().saturating_sub(3);
                             let label = if extra > 0 { format!("{summary} +{extra}") } else { summary };
-                            row.child(div().max_w(px(140.)).overflow_hidden().text_ellipsis().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
+                            row.child(div().max_w(px(140.)).overflow_hidden().whitespace_nowrap().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.muted).child(label))
                         })
                         .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.alias.is_empty()), |row, pref| row.child(
-                            div().max_w(px(88.)).overflow_hidden().text_ellipsis().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.secondary).child(pref.alias.clone())))
+                            div().max_w(px(88.)).overflow_hidden().whitespace_nowrap().px_1p5().py_0p5().rounded(px(4.)).bg(colors.badge).text_size(px(11.)).text_color(colors.secondary).child(pref.alias.clone())))
                         .when_some(self.launcher_preferences.get(&entry.id).filter(|pref| !pref.hotkey.is_empty()), |row, pref| row.child(
-                            div().max_w(px(150.)).overflow_hidden().text_ellipsis().px_1p5().py_0p5().rounded(px(5.)).bg(colors.badge).border_1().border_color(colors.keycap).text_size(px(11.)).text_color(colors.secondary).child(settings_window::format_hotkey_display(&pref.hotkey))))
+                            div().max_w(px(150.)).overflow_hidden().whitespace_nowrap().px_1p5().py_0p5().rounded(px(5.)).bg(colors.badge).border_1().border_color(colors.keycap).text_size(px(11.)).text_color(colors.secondary).child(settings_window::format_hotkey_display(&pref.hotkey))))
                         .when(self.launcher_usage.get(&entry.id).is_some_and(|usage| usage.favorite), |row| row.child(
                             div().text_color(colors.focus).text_size(px(12.)).child("★")))
                         .child(div().flex_shrink_0().text_size(px(12.)).text_color(colors.muted).child(i18n::text(kind))))
@@ -26443,7 +26472,7 @@ impl Render for Launcher {
                     .child(div().id("emoji-columns").ml_3().flex_shrink_0().relative().child(accessibility::frame("emoji-columns"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| this.emoji_open_menu(EmojiMenu::Columns, cx)))
                         .child(format!("{}: {} ▾", i18n::text("Grid Columns"), self.emoji_preferences.grid_columns)))
-                    .when_some(self.entries.get(self.selected), |row, entry| row.child(div().ml_auto().min_w_0().overflow_hidden().text_ellipsis().child(format!("{} · {}{}", entry.title, entry.subtitle, if self.emoji_preferences.favorites.contains(&entry.target) { " · ★" } else { "" })))))
+                    .when_some(self.entries.get(self.selected), |row, entry| row.child(div().ml_auto().min_w_0().overflow_hidden().whitespace_nowrap().child(format!("{} · {}{}", entry.title, entry.subtitle, if self.emoji_preferences.favorites.contains(&entry.target) { " · ★" } else { "" })))))
                 .child(div().flex().items_center().gap_3().pt_1()
                     .child(div().id("emoji-ai-toggle").relative().child(accessibility::frame("emoji-ai-toggle"))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
@@ -26864,12 +26893,13 @@ impl Render for Launcher {
                                         .border_color(colors.border),
                                 )
                             })
+                            // shortcut: gpui 0.2.2 text_ellipsis() mutates TextRun lengths across Taffy passes and panics on multi-byte UTF-8; re-enable after upgrading gpui
                             .child(
                                 div()
                                     .flex_1()
                                     .min_w_0()
                                     .overflow_hidden()
-                                    .text_ellipsis()
+                                    .whitespace_nowrap()
                                     .text_size(px(13.))
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(colors.text)
@@ -26880,7 +26910,7 @@ impl Render for Launcher {
                         div()
                             .min_w_0()
                             .overflow_hidden()
-                            .text_ellipsis()
+                            .whitespace_nowrap()
                             .text_size(px(11.))
                             .text_color(colors.muted)
                             .child(subtitle),
@@ -27034,7 +27064,7 @@ impl Render for Launcher {
                                                     div()
                                                         .max_w_full()
                                                         .overflow_hidden()
-                                                        .text_ellipsis()
+                                                        .whitespace_nowrap()
                                                         .px_2()
                                                         .py_0p5()
                                                         .rounded(px(6.))
@@ -27559,7 +27589,6 @@ impl Render for Launcher {
                                                                 .when(!is_textarea, |text| {
                                                                     text.px(px(4.))
                                                                         .whitespace_nowrap()
-                                                                        .text_ellipsis()
                                                                 })
                                                                 .child(display),
                                                         )
@@ -27946,9 +27975,8 @@ impl Render for Launcher {
                                                                 label
                                                                     .flex_1()
                                                                     .min_w_0()
-                                                                    .line_clamp(1)
-                                                                    .whitespace_normal()
-                                                                    .text_ellipsis()
+                                                                    .overflow_hidden()
+                                                                    .whitespace_nowrap()
                                                             },
                                                         )
                                                         .when_some(
@@ -27990,14 +28018,14 @@ impl Render for Launcher {
                                                         .flex_1()
                                                         .min_w_0()
                                                         .overflow_hidden()
-                                                        .text_ellipsis()
+                                                        .whitespace_nowrap()
                                                 })
                                                 .when(is_grid, |label| {
                                                     label
                                                         .w_full()
-                                                        .line_clamp(1)
-                                                        .whitespace_normal()
-                                                        .text_ellipsis()
+                                                        .min_w_0()
+                                                        .overflow_hidden()
+                                                        .whitespace_nowrap()
                                                 })
                                                 .when_some(
                                                     item["subtitleTooltip"].as_str(),
@@ -28542,7 +28570,7 @@ impl Render for Launcher {
                                             .flex_1()
                                             .min_w_0()
                                             .overflow_hidden()
-                                            .text_ellipsis()
+                                            .whitespace_nowrap()
                                             .child(item_title),
                                     )
                                     .when_some(shortcut, |row, shortcut| {
@@ -28615,7 +28643,7 @@ impl Render for Launcher {
                                         .text_color(colors.muted)
                                         .min_w_0()
                                         .overflow_hidden()
-                                        .text_ellipsis()
+                                        .whitespace_nowrap()
                                         .child(
                                             if view["submenuOpen"] == true
                                                 && !title.ends_with("...")
@@ -28890,7 +28918,7 @@ impl Render for Launcher {
                                             .text_color(colors.text)
                                             .min_w_0()
                                             .overflow_hidden()
-                                            .text_ellipsis()
+                                            .whitespace_nowrap()
                                             .child(cand.title),
                                     ),
                             )
@@ -29087,7 +29115,7 @@ impl Render for Launcher {
                             div().max_w(px(300.)).h(px(28.)).flex().items_center().gap_2().px_2().rounded(px(6.))
                                 .bg(colors.badge).text_color(colors.secondary)
                                 .when_some(self.extension_icon.clone(), |pill, path| pill.child(themed_icon(path, colors).size(px(18.)).flex_shrink_0()))
-                                .child(div().min_w_0().overflow_hidden().text_ellipsis().child(match &self.mode {
+                                .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(match &self.mode {
                                     Mode::ExtensionView { title, .. } => title.clone(),
                                     _ => mode_label.clone(),
                                 }))
@@ -29161,7 +29189,7 @@ impl Render for Launcher {
                                 .when(mask == "circle", |image| image.rounded_full())
                                 .when(mask == "roundedRectangle", |image| image.rounded_md()))
                         })
-                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().text_ellipsis().font_weight(gpui::FontWeight::SEMIBOLD).text_color(colors.text).child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
+                        .child(div().min_w_0().max_w(px(240.)).overflow_hidden().whitespace_nowrap().font_weight(gpui::FontWeight::SEMIBOLD).text_color(colors.text).child(action_hint.rsplit_once(" · ").map(|(title, _)| title).unwrap_or(&action_hint).to_owned()))
                         .child(shortcut_badges(action_hint.rsplit_once(" · ").map(|(_, keys)| keys).unwrap_or(""), colors))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| {
                             this.status = None;

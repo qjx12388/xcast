@@ -2081,7 +2081,7 @@ impl SettingsWindow {
                                     div()
                                         .min_w_0()
                                         .overflow_hidden()
-                                        .text_ellipsis()
+                                        .whitespace_nowrap()
                                         .font_weight(if selected && !disabled { gpui::FontWeight::MEDIUM } else { gpui::FontWeight::NORMAL })
                                         .text_color(if disabled { colors.muted } else { colors.text })
                                         .child(i18n::entry_title(entry)),
@@ -2115,7 +2115,7 @@ impl SettingsWindow {
                                     div()
                                         .max_w_full()
                                         .overflow_hidden()
-                                        .text_ellipsis()
+                                        .whitespace_nowrap()
                                         .when(has_alias, |el| {
                                             el.px_1p5()
                                                 .py_0p5()
@@ -2136,7 +2136,7 @@ impl SettingsWindow {
                                     div()
                                         .max_w_full()
                                         .overflow_hidden()
-                                        .text_ellipsis()
+                                        .whitespace_nowrap()
                                         .when(has_hotkey, |el| {
                                             el.px_1p5()
                                                 .py_0p5()

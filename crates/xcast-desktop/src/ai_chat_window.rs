@@ -2193,7 +2193,7 @@ impl Render for AiChatWindow {
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(colors.text)
                                     .overflow_hidden()
-                                    .text_ellipsis()
+                                    .whitespace_nowrap()
                                     .child(if chat.pinned {
                                         format!("★ {}", chat.display_title())
                                     } else {
@@ -3027,7 +3027,7 @@ impl Render for AiChatWindow {
                                                 .text_xs()
                                                 .text_color(colors.muted)
                                                 .overflow_hidden()
-                                                .text_ellipsis()
+                                                .whitespace_nowrap()
                                                 .child(
                                                     self.last_route_note
                                                         .clone()
@@ -3292,8 +3292,9 @@ impl Render for AiChatWindow {
                                                                 div()
                                                                     .text_xs()
                                                                     .text_color(colors.secondary)
+                                                                    .min_w_0()
                                                                     .overflow_hidden()
-                                                                    .text_ellipsis()
+                                                                    .whitespace_nowrap()
                                                                     .child(cand.title),
                                                             ),
                                                     )
@@ -3301,8 +3302,9 @@ impl Render for AiChatWindow {
                                                         div()
                                                             .text_xs()
                                                             .text_color(colors.muted)
+                                                            .min_w_0()
                                                             .overflow_hidden()
-                                                            .text_ellipsis()
+                                                            .whitespace_nowrap()
                                                             .child(cand.subtitle),
                                                     ),
                                             );
