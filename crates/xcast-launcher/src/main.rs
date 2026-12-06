@@ -3581,14 +3581,17 @@ impl Launcher {
             self.index.update(entries);
             self.usage = self.store.launcher_usage()?;
             let query = self.input.read(cx).text().to_owned();
+            let preferences = self.store.launcher_preferences()?;
             self.results = self.index.search(
                 &query,
                 usize::MAX,
                 &self.usage,
-                &self.store.launcher_preferences()?,
+                &preferences,
             );
             for entry in i18n::search_entries(self.index.entries(), &query) {
-                if !self.results.iter().any(|item| item.id == entry.id) {
+                if !preferences.get(&entry.id).is_some_and(|p| p.disabled)
+                    && !self.results.iter().any(|item| item.id == entry.id)
+                {
                     self.results.push(entry);
                 }
             }
@@ -12327,7 +12330,7 @@ mod ai_cli_tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("store.sqlite")).unwrap();
         store.set_launcher_preference("one", &xcast_core::LauncherPreference {
-            alias: String::new(), hotkey: "alt+KeyC".into(),
+            alias: String::new(), hotkey: "alt+KeyC".into(), ..Default::default()
         }).unwrap();
         save_alias(&store, "one", "chat").unwrap();
         assert!(save_alias(&store, "two", "CHAT").is_err());

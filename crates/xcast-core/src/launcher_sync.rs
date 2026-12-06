@@ -76,7 +76,7 @@ mod tests {
         let b=Store::open(std::path::Path::new(":memory:")).unwrap();
         b.set_launcher_preference("shortcut-only",&LauncherPreference{hotkey:"alt+KeyB".into(),..Default::default()}).unwrap();
         assert!(b.pending_launcher_settings().unwrap().is_empty(),"shortcuts alone never upload");
-        a.set_launcher_preference("one",&LauncherPreference{alias:"launch".into(),hotkey:"alt+KeyL".into()}).unwrap();
+        a.set_launcher_preference("one",&LauncherPreference{alias:"launch".into(),hotkey:"alt+KeyL".into(),..Default::default()}).unwrap();
         a.set_launcher_favorite("one",true).unwrap();
         a.record_launcher_use("one").unwrap();
         let initial=a.pending_launcher_settings().unwrap().remove(0);
@@ -85,7 +85,7 @@ mod tests {
         assert_eq!(b.launcher_preferences().unwrap()["one"].hotkey,"");
         assert_eq!(b.launcher_usage().unwrap()["one"].launches,0);
         b.set_launcher_favorite("one",false).unwrap();
-        a.set_launcher_preference("one",&LauncherPreference{alias:"updated".into(),hotkey:"alt+KeyL".into()}).unwrap();
+        a.set_launcher_preference("one",&LauncherPreference{alias:"updated".into(),hotkey:"alt+KeyL".into(),..Default::default()}).unwrap();
         let from_b=b.pending_launcher_settings().unwrap().remove(0);
         a.merge_launcher_settings("one",&from_b.settings,2).unwrap();
         assert!(!a.launcher_usage().unwrap()["one"].favorite);

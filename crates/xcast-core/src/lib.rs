@@ -45,7 +45,9 @@ pub use arguments::{
 mod conversion;
 pub use conversion::{convert_units, format_conversion};
 mod clipboard;
-pub use clipboard::{ClipboardFilter, ClipboardItem, ClipboardSettings};
+pub use clipboard::{
+    transform_clipboard_text, ClipboardFilter, ClipboardItem, ClipboardSettings, TextTransform,
+};
 mod text_expansion;
 pub use text_expansion::{SnippetExpansion, TextExpansionSettings};
 mod launcher;
@@ -92,6 +94,7 @@ pub mod mobile;
 pub mod script_commands;
 pub mod sync_config;
 pub mod window_layouts;
+pub mod colors;
 pub use sync_config::{SyncCategory, SyncCategorySettings, SYNC_COLLECTIONS};
 pub use content::{
     decode_content_document, encode_content_document, parse_tags_csv, render_snippet_html,
@@ -205,7 +208,8 @@ impl Store {
                launches INTEGER NOT NULL DEFAULT 0, last_used INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE IF NOT EXISTS launcher_preferences (
-               id TEXT PRIMARY KEY, alias TEXT NOT NULL DEFAULT '', hotkey TEXT NOT NULL DEFAULT ''
+               id TEXT PRIMARY KEY, alias TEXT NOT NULL DEFAULT '', hotkey TEXT NOT NULL DEFAULT '',
+               disabled INTEGER NOT NULL DEFAULT 0
              );
              CREATE TABLE IF NOT EXISTS script_folders (
                path TEXT PRIMARY KEY
@@ -246,6 +250,16 @@ impl Store {
         if !has_version {
             db.execute(
                 "ALTER TABLE sync_items ADD COLUMN local_version INTEGER NOT NULL DEFAULT 1",
+                [],
+            )?;
+        }
+        let has_disabled = db
+            .prepare("PRAGMA table_info(launcher_preferences)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .any(|column| column.as_deref() == Ok("disabled"));
+        if !has_disabled {
+            db.execute(
+                "ALTER TABLE launcher_preferences ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0",
                 [],
             )?;
         }
@@ -894,7 +908,7 @@ mod tests {
         entry.kind = EntryKind::Quicklink;
         store.apply_remote(&entry.id, entry.kind, Some(&entry), 1).unwrap();
         store.set_quicklink_metadata(&entry.id, Some("icon"), Some("app")).unwrap();
-        store.set_launcher_preference(&entry.id, &LauncherPreference { alias: "local-alias".into(), hotkey: "Ctrl+Alt+K".into() }).unwrap();
+        store.set_launcher_preference(&entry.id, &LauncherPreference { alias: "local-alias".into(), hotkey: "Ctrl+Alt+K".into(), ..Default::default() }).unwrap();
         entry.title = "local edit".into();
         store.upsert(&entry).unwrap();
         let pending_alias = store.pending_launcher_settings().unwrap().remove(0);
@@ -917,7 +931,7 @@ mod tests {
         let store = Store::open(Path::new(":memory:")).unwrap();
         let entry = sync_entry("delete-preferences");
         store.upsert(&entry).unwrap();
-        store.set_launcher_preference(&entry.id, &LauncherPreference { alias: "alias".into(), hotkey: "Ctrl+Alt+K".into() }).unwrap();
+        store.set_launcher_preference(&entry.id, &LauncherPreference { alias: "alias".into(), hotkey: "Ctrl+Alt+K".into(), ..Default::default() }).unwrap();
         let before = store.pending_launcher_settings().unwrap().remove(0);
         store.mark_launcher_settings_uploaded(&entry.id, 1, before.local_version).unwrap();
         store.db.execute_batch("CREATE TRIGGER fail_delete BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'blocked'); END;").unwrap();
@@ -932,7 +946,7 @@ mod tests {
         let cleared = store.pending_launcher_settings().unwrap().remove(0);
         assert_eq!(cleared.settings.alias, "");
         assert!(cleared.local_version > before.local_version);
-        store.set_launcher_preference("unavailable-app", &LauncherPreference { alias: "app".into(), hotkey: "Ctrl+Alt+J".into() }).unwrap();
+        store.set_launcher_preference("unavailable-app", &LauncherPreference { alias: "app".into(), hotkey: "Ctrl+Alt+J".into(), ..Default::default() }).unwrap();
         store.delete("unavailable-app").unwrap();
         assert_eq!(store.launcher_preferences().unwrap()["unavailable-app"].alias, "app");
     }

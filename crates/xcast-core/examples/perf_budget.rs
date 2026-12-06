@@ -74,6 +74,7 @@ fn build_fixture(count: usize) -> (Vec<Entry>, HashMap<String, LauncherUsage>, H
                 LauncherPreference {
                     alias: format!("a{i}"),
                     hotkey: String::new(),
+                    ..Default::default()
                 },
             );
         }

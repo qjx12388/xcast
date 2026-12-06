@@ -3,6 +3,7 @@ use anyhow::{bail, Result};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -46,6 +47,54 @@ impl ClipboardFilter {
     ];
 }
 
+#[allow(dead_code)] // Re-exported from xcast-core in Phase 3 integration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextTransform {
+    Uppercase,
+    Lowercase,
+    TitleCase,
+    Trim,
+    PrettyJson,
+}
+
+#[allow(dead_code)] // Re-exported from xcast-core in Phase 3 integration.
+pub fn transform_clipboard_text(text: &str, kind: TextTransform) -> Result<String> {
+    match kind {
+        TextTransform::Uppercase => Ok(text.to_uppercase()),
+        TextTransform::Lowercase => Ok(text.to_lowercase()),
+        TextTransform::TitleCase => {
+            let mut out = String::with_capacity(text.len());
+            let mut new_word = true;
+            for ch in text.chars() {
+                if ch.is_alphanumeric() {
+                    if new_word {
+                        for upper in ch.to_uppercase() {
+                            out.push(upper);
+                        }
+                        new_word = false;
+                    } else {
+                        for lower in ch.to_lowercase() {
+                            out.push(lower);
+                        }
+                    }
+                } else {
+                    out.push(ch);
+                    if !matches!(ch, '\'' | '\u{2019}') || new_word {
+                        new_word = true;
+                    }
+                }
+            }
+            Ok(out)
+        }
+        TextTransform::Trim => Ok(text.trim().to_owned()),
+        TextTransform::PrettyJson => {
+            let value: serde_json::Value = serde_json::from_str(text.trim())
+                .map_err(|err| anyhow::anyhow!("clipboard text is not valid JSON: {err}"))?;
+            Ok(serde_json::to_string_pretty(&value)?)
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ClipboardItem {
     #[serde(default)]
@@ -64,11 +113,16 @@ pub struct ClipboardItem {
     pub pinned: bool,
     #[serde(default)]
     pub title: Option<String>,
+    #[serde(default)]
+    pub ocr_text: Option<String>,
+    #[serde(default)]
+    pub image_path: Option<String>,
 }
 
 impl ClipboardItem {
     pub fn is_image(&self) -> bool {
         self.png_base64.as_deref().is_some_and(|s| !s.is_empty())
+            || self.image_path.as_deref().is_some_and(|s| !s.is_empty())
     }
 
     pub fn is_file(&self) -> bool {
@@ -113,9 +167,21 @@ impl ClipboardItem {
 
 impl ClipboardItem {
     pub fn content_hash(&self) -> String {
-        // Length-delimited JSON distinguishes text, HTML and file representations.
-        let payload = if self.file_paths.is_empty() && self.png_base64.is_none() {
+        // Length-delimited JSON distinguishes text, HTML, file, and image representations.
+        let payload = if self.file_paths.is_empty()
+            && self.png_base64.is_none()
+            && self.image_path.is_none()
+        {
             serde_json::to_vec(&(&self.text, &self.html, &self.file_path)).unwrap()
+        } else if self.image_path.is_none() {
+            serde_json::to_vec(&(
+                &self.text,
+                &self.html,
+                &self.file_path,
+                &self.file_paths,
+                &self.png_base64,
+            ))
+            .unwrap()
         } else {
             serde_json::to_vec(&(
                 &self.text,
@@ -123,6 +189,7 @@ impl ClipboardItem {
                 &self.file_path,
                 &self.file_paths,
                 &self.png_base64,
+                &self.image_path,
             ))
             .unwrap()
         };
@@ -148,6 +215,27 @@ impl ClipboardItem {
 }
 
 impl Store {
+    fn ensure_clipboard_column(&self, column: &str, alter_sql: &str) -> Result<()> {
+        let has_column = self
+            .db
+            .prepare("PRAGMA table_info(clipboard_history)")?
+            .query_map([], |row| row.get::<_, String>(1))?
+            .any(|name| name.as_deref() == Ok(column));
+        if !has_column {
+            if let Err(error) = self.db.execute(alter_sql, []) {
+                let migrated = self
+                    .db
+                    .prepare("PRAGMA table_info(clipboard_history)")?
+                    .query_map([], |row| row.get::<_, String>(1))?
+                    .any(|name| name.as_deref() == Ok(column));
+                if !migrated {
+                    return Err(error.into());
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn init_clipboard(&self) -> Result<()> {
         self.db.execute_batch(
             "CREATE TABLE IF NOT EXISTS clipboard_settings (
@@ -159,48 +247,22 @@ impl Store {
                 pinned INTEGER NOT NULL DEFAULT 0, content_hash TEXT NOT NULL UNIQUE
              );",
         )?;
-        let has_payload = self
-            .db
-            .prepare("PRAGMA table_info(clipboard_history)")?
-            .query_map([], |row| row.get::<_, String>(1))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .iter()
-            .any(|name| name == "payload");
-        if !has_payload {
-            if let Err(error) = self
-                .db
-                .execute("ALTER TABLE clipboard_history ADD COLUMN payload TEXT", [])
-            {
-                let migrated = self
-                    .db
-                    .prepare("PRAGMA table_info(clipboard_history)")?
-                    .query_map([], |row| row.get::<_, String>(1))?
-                    .any(|name| name.as_deref() == Ok("payload"));
-                if !migrated {
-                    return Err(error.into());
-                }
-            }
-        }
-        let has_title = self
-            .db
-            .prepare("PRAGMA table_info(clipboard_history)")?
-            .query_map([], |row| row.get::<_, String>(1))?
-            .any(|name| name.as_deref() == Ok("title"));
-        if !has_title {
-            if let Err(error) = self
-                .db
-                .execute("ALTER TABLE clipboard_history ADD COLUMN title TEXT", [])
-            {
-                let migrated = self
-                    .db
-                    .prepare("PRAGMA table_info(clipboard_history)")?
-                    .query_map([], |row| row.get::<_, String>(1))?
-                    .any(|name| name.as_deref() == Ok("title"));
-                if !migrated {
-                    return Err(error.into());
-                }
-            }
-        }
+        self.ensure_clipboard_column(
+            "payload",
+            "ALTER TABLE clipboard_history ADD COLUMN payload TEXT",
+        )?;
+        self.ensure_clipboard_column(
+            "title",
+            "ALTER TABLE clipboard_history ADD COLUMN title TEXT",
+        )?;
+        self.ensure_clipboard_column(
+            "ocr_text",
+            "ALTER TABLE clipboard_history ADD COLUMN ocr_text TEXT",
+        )?;
+        self.ensure_clipboard_column(
+            "image_path",
+            "ALTER TABLE clipboard_history ADD COLUMN image_path TEXT",
+        )?;
         Ok(())
     }
 
@@ -256,7 +318,8 @@ impl Store {
             + item.html.as_ref().map_or(0, String::len)
             + item.file_path.as_ref().map_or(0, String::len)
             + item.file_paths.iter().map(String::len).sum::<usize>()
-            + item.png_base64.as_ref().map_or(0, String::len);
+            + item.png_base64.as_ref().map_or(0, String::len)
+            + item.image_path.as_ref().map_or(0, String::len);
         if length == 0 {
             return Ok(false);
         }
@@ -276,15 +339,50 @@ impl Store {
         }
         let hash = item.content_hash();
         tx.execute(
-            "INSERT INTO clipboard_history(id,captured_at,text,html,file_path,source_app,content_hash,payload)
-             VALUES(?1,?2,?3,?4,?5,?6,?1,?7)
+            "INSERT INTO clipboard_history(id,captured_at,text,html,file_path,source_app,content_hash,payload,ocr_text,image_path)
+             VALUES(?1,?2,?3,?4,?5,?6,?1,?7,?8,?9)
              ON CONFLICT(content_hash) DO UPDATE SET captured_at=excluded.captured_at,source_app=excluded.source_app,
+                 image_path=COALESCE(excluded.image_path, clipboard_history.image_path),
+                 ocr_text=COALESCE(excluded.ocr_text, clipboard_history.ocr_text),
                  rowid=(SELECT coalesce(max(rowid),0)+1 FROM clipboard_history)",
-            params![hash, now, item.text, item.html, item.file_path, item.source_app, serde_json::to_string(&(item.file_paths.clone(), &item.png_base64))?]
+            params![
+                hash,
+                now,
+                item.text,
+                item.html,
+                item.file_path,
+                item.source_app,
+                serde_json::to_string(&(item.file_paths.clone(), &item.png_base64))?,
+                item.ocr_text,
+                item.image_path
+            ],
         )?;
         self.prune_clipboard(now)?;
         tx.commit()?;
         Ok(true)
+    }
+
+    pub fn set_clipboard_ocr_text(&self, id: &str, ocr_text: &str) -> Result<()> {
+        if ocr_text.len() > 1_048_576 {
+            bail!("clipboard OCR text exceeds 1 MiB");
+        }
+        let normalized = ocr_text.trim();
+        let value = (!normalized.is_empty()).then_some(normalized);
+        self.db.execute(
+            "UPDATE clipboard_history SET ocr_text = ?2 WHERE id = ?1",
+            params![id, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn referenced_clipboard_image_paths(&self) -> Result<HashSet<String>> {
+        let mut stmt = self.db.prepare(
+            "SELECT image_path FROM clipboard_history WHERE image_path IS NOT NULL AND image_path != ''",
+        )?;
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<HashSet<_>>>()?;
+        Ok(paths)
     }
 
     pub fn prune_clipboard(&self, now: i64) -> Result<()> {
@@ -321,13 +419,17 @@ impl Store {
         } else {
             -1
         };
+        let like_pattern = escape_like_pattern(&query.to_lowercase());
         let mut stmt = self.db.prepare(
-            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title FROM clipboard_history
-             WHERE instr(lower(coalesce(title,'') || ' ' || coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'') || ' ' || coalesce(json_extract(payload,'$[0]'),'')),lower(?1))>0
-             ORDER BY pinned DESC,captured_at DESC,rowid DESC LIMIT ?2"
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path FROM clipboard_history
+             WHERE (
+                 instr(lower(coalesce(title,'') || ' ' || coalesce(text,'') || ' ' || coalesce(file_path,'') || ' ' || coalesce(source_app,'') || ' ' || coalesce(json_extract(payload,'$[0]'),'')),lower(?1))>0
+                 OR LOWER(COALESCE(ocr_text, '')) LIKE ?2 ESCAPE '\\'
+             )
+             ORDER BY pinned DESC,captured_at DESC,rowid DESC LIMIT ?3"
         )?;
         let mut out = Vec::new();
-        for row in stmt.query_map(params![query, sql_limit], clipboard_row)? {
+        for row in stmt.query_map(params![query, like_pattern, sql_limit], clipboard_row)? {
             let item = row?;
             if item.matches_filter(filter) {
                 out.push(item);
@@ -346,7 +448,7 @@ impl Store {
         text: Option<&str>,
     ) -> Result<Option<ClipboardItem>> {
         let mut stmt = self.db.prepare(
-            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title
+            "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path
              FROM clipboard_history WHERE id = ?1",
         )?;
         let Some(mut item) = stmt
@@ -427,7 +529,7 @@ impl Store {
         Ok(self
             .db
             .query_row(
-                "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title FROM clipboard_history
+                "SELECT id,captured_at,text,html,file_path,source_app,pinned,payload,title,ocr_text,image_path FROM clipboard_history
              WHERE content_hash != ?1 ORDER BY captured_at DESC,rowid DESC LIMIT 1 OFFSET ?2",
                 params![current.content_hash(), (offset - 1) as i64],
                 clipboard_row,
@@ -455,6 +557,22 @@ impl Store {
     }
 }
 
+fn escape_like_pattern(query: &str) -> String {
+    let mut out = String::with_capacity(query.len() + 2);
+    out.push('%');
+    for ch in query.chars() {
+        match ch {
+            '\\' | '%' | '_' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out.push('%');
+    out
+}
+
 fn clipboard_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClipboardItem> {
     let payload: Option<String> = r.get(7)?;
     let (file_paths, png_base64) = payload
@@ -480,6 +598,8 @@ fn clipboard_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ClipboardItem> {
         source_app: r.get(5)?,
         pinned: r.get(6)?,
         title: r.get(8)?,
+        ocr_text: r.get(9)?,
+        image_path: r.get(10)?,
     })
 }
 
@@ -718,6 +838,143 @@ mod tests {
         let history = store.clipboard_history("", 10)?;
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].text.as_deref(), Some("manual capture"));
+        Ok(())
+    }
+
+    #[test]
+    fn migration_adds_ocr_and_image_path_idempotently() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("legacy.sqlite");
+        let db = rusqlite::Connection::open(&path)?;
+        db.execute_batch(
+            "CREATE TABLE clipboard_history (
+                id TEXT PRIMARY KEY,
+                captured_at INTEGER NOT NULL,
+                text TEXT,
+                html TEXT,
+                file_path TEXT,
+                source_app TEXT,
+                pinned INTEGER NOT NULL DEFAULT 0,
+                content_hash TEXT NOT NULL UNIQUE
+            );",
+        )?;
+        db.execute(
+            "INSERT INTO clipboard_history VALUES (?1,?2,?3,NULL,NULL,NULL,1,?1)",
+            params![item("legacy-pin").content_hash(), current_time(), "legacy-pin"],
+        )?;
+        drop(db);
+
+        // Open twice to verify migrations are idempotent.
+        let store1 = Store::open(&path)?;
+        let rows = store1.clipboard_history("legacy-pin", 10)?;
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].pinned);
+        assert!(rows[0].ocr_text.is_none());
+        assert!(rows[0].image_path.is_none());
+        drop(store1);
+
+        let store2 = Store::open(&path)?;
+        store2.set_clipboard_ocr_text(&rows[0].id, "Migrated OCR Text")?;
+        let found = store2.clipboard_history_filtered("migrated ocr", ClipboardFilter::All, 10)?;
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].id, rows[0].id);
+        assert_eq!(found[0].ocr_text.as_deref(), Some("Migrated OCR Text"));
+        Ok(())
+    }
+
+    #[test]
+    fn ocr_search_and_referenced_image_paths_track_disk_backed_images() -> Result<()> {
+        let store = Store::open(Path::new(":memory:"))?;
+        store.set_clipboard_settings(&ClipboardSettings {
+            enabled: true,
+            ..Default::default()
+        })?;
+        let now = current_time();
+        let img1 = ClipboardItem {
+            image_path: Some("/tmp/xcast/clipboard-images/aaa.png".into()),
+            ..Default::default()
+        };
+        let img2 = ClipboardItem {
+            image_path: Some("/tmp/xcast/clipboard-images/bbb.png".into()),
+            ..Default::default()
+        };
+        assert!(img1.is_image());
+        assert!(!img1.is_text());
+        assert_ne!(img1.content_hash(), img2.content_hash());
+
+        assert!(store.capture_clipboard(&img1, now)?);
+        assert!(store.capture_clipboard(&img2, now + 1)?);
+
+        let img1_id = img1.content_hash();
+        let img2_id = img2.content_hash();
+        store.set_clipboard_ocr_text(&img1_id, "Quarterly Invoice 100% Paid_Done")?;
+        store.set_clipboard_ocr_text(&img2_id, "Quarterly Invoice 1000 PaidXDone")?;
+
+        let images = store.clipboard_history_filtered("", ClipboardFilter::Images, 10)?;
+        assert_eq!(images.len(), 2);
+
+        let invoice = store.clipboard_history_filtered("quarterly invoice", ClipboardFilter::Images, 10)?;
+        assert_eq!(invoice.len(), 2);
+
+        // Literal LIKE characters must not act as SQL wildcards.
+        let exact_pct = store.clipboard_history_filtered("100%", ClipboardFilter::All, 10)?;
+        assert_eq!(exact_pct.len(), 1);
+        assert_eq!(exact_pct[0].id, img1_id);
+
+        let exact_underscore = store.clipboard_history_filtered("paid_done", ClipboardFilter::All, 10)?;
+        assert_eq!(exact_underscore.len(), 1);
+        assert_eq!(exact_underscore[0].id, img1_id);
+
+        // Re-capturing the same image preserves existing OCR text.
+        assert!(store.capture_clipboard(&img1, now + 2)?);
+        let recopied = store.clipboard_history_filtered("100%", ClipboardFilter::All, 10)?;
+        assert_eq!(recopied.len(), 1);
+        assert_eq!(
+            recopied[0].ocr_text.as_deref(),
+            Some("Quarterly Invoice 100% Paid_Done")
+        );
+
+        let referenced = store.referenced_clipboard_image_paths()?;
+        assert_eq!(referenced.len(), 2);
+        assert!(referenced.contains("/tmp/xcast/clipboard-images/aaa.png"));
+        assert!(referenced.contains("/tmp/xcast/clipboard-images/bbb.png"));
+
+        store.delete_clipboard(&img1_id)?;
+        let after_delete = store.referenced_clipboard_image_paths()?;
+        assert_eq!(after_delete.len(), 1);
+        assert!(!after_delete.contains("/tmp/xcast/clipboard-images/aaa.png"));
+        assert!(after_delete.contains("/tmp/xcast/clipboard-images/bbb.png"));
+
+        store.clear_clipboard_history()?;
+        assert!(store.referenced_clipboard_image_paths()?.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn transform_clipboard_text_handles_all_variants() -> Result<()> {
+        assert_eq!(
+            transform_clipboard_text("hello World", TextTransform::Uppercase)?,
+            "HELLO WORLD"
+        );
+        assert_eq!(
+            transform_clipboard_text("HELLO World", TextTransform::Lowercase)?,
+            "hello world"
+        );
+        assert_eq!(
+            transform_clipboard_text("hello WORLD, don't 'stop'-now", TextTransform::TitleCase)?,
+            "Hello World, Don't 'Stop'-Now"
+        );
+        assert_eq!(
+            transform_clipboard_text("  \t hello \n ", TextTransform::Trim)?,
+            "hello"
+        );
+        let pretty = transform_clipboard_text("{\"a\":[true,2],\"b\":1}", TextTransform::PrettyJson)?;
+        assert_eq!(pretty, "{\n  \"a\": [\n    true,\n    2\n  ],\n  \"b\": 1\n}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&pretty)?,
+            serde_json::json!({"a": [true, 2], "b": 1})
+        );
+        assert!(transform_clipboard_text("not json", TextTransform::PrettyJson).is_err());
         Ok(())
     }
     use std::path::Path;

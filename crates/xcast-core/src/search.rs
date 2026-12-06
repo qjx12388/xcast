@@ -55,7 +55,11 @@ impl SearchIndex {
         let tokens: Vec<_> = query.split_whitespace().collect();
         let compact: String = query.chars().filter(|ch| !ch.is_whitespace()).collect();
         let mut matches = self.entries.iter().zip(&self.terms).filter_map(|(entry, terms)| {
-            let alias = preferences.get(&entry.id).map(|p| normalized(&p.alias)).unwrap_or_default();
+            let pref = preferences.get(&entry.id);
+            if pref.is_some_and(|p| p.disabled) {
+                return None;
+            }
+            let alias = pref.map(|p| normalized(&p.alias)).unwrap_or_default();
             let score = if query.is_empty() { 0 }
                 else if alias == query { 1100 }
                 else if terms.title == query { 1000 }
@@ -326,7 +330,7 @@ mod tests {
         index.update(vec![entry("wechat", "微信"), entry("code", "Visual Studio Code"),
             entry("b", "Tool Beta"), entry("a", "Tool Alpha"), entry("exact", "Tool")]);
         let usage = HashMap::from([("b".into(), LauncherUsage { launches: 30, ..Default::default() })]);
-        let prefs = HashMap::from([("wechat".into(), LauncherPreference { alias: "chat".into(), hotkey: String::new() })]);
+        let prefs = HashMap::from([("wechat".into(), LauncherPreference { alias: "chat".into(), hotkey: String::new(), ..Default::default() })]);
         for query in ["weixin", "wei xin", "wx", "chat"] {
             assert_eq!(index.search(query, 1, &usage, &prefs)[0].id, "wechat", "{query}");
         }
@@ -658,5 +662,39 @@ mod tests {
         }
         assert_eq!(index.search("calndr", 10, &usage, &prefs)[0].id, "calendar");
         assert_eq!(index.search("safr", 10, &usage, &prefs)[0].id, "safari");
+    }
+
+    #[test]
+    fn disabled_entries_are_hidden_from_root_search_and_restored_when_enabled() {
+        let mut index = SearchIndex::default();
+        index.update(vec![entry("safari", "Safari"), entry("notes", "Notes")]);
+        let usage = HashMap::new();
+        let disabled_prefs = HashMap::from([(
+            "safari".into(),
+            LauncherPreference {
+                alias: "web".into(),
+                hotkey: String::new(),
+                disabled: true,
+            },
+        )]);
+
+        let empty_results: Vec<_> = index
+            .search("", 10, &usage, &disabled_prefs)
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(empty_results, vec!["notes"]);
+        assert!(index.search("safari", 10, &usage, &disabled_prefs).is_empty());
+        assert!(index.search("web", 10, &usage, &disabled_prefs).is_empty());
+
+        let enabled_prefs = HashMap::from([(
+            "safari".into(),
+            LauncherPreference {
+                alias: "web".into(),
+                hotkey: String::new(),
+                disabled: false,
+            },
+        )]);
+        assert_eq!(index.search("web", 10, &usage, &enabled_prefs)[0].id, "safari");
     }
 }

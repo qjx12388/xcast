@@ -14,13 +14,14 @@ pub struct LauncherUsage {
 pub struct LauncherPreference {
     pub alias: String,
     pub hotkey: String,
+    pub disabled: bool,
 }
 
 impl Store {
     pub fn launcher_preferences(&self) -> Result<HashMap<String, LauncherPreference>> {
-        let mut statement = self.db.prepare("SELECT id, alias, hotkey FROM launcher_preferences")?;
+        let mut statement = self.db.prepare("SELECT id, alias, hotkey, disabled FROM launcher_preferences")?;
         let rows = statement.query_map([], |row| Ok((row.get(0)?, LauncherPreference {
-            alias: row.get(1)?, hotkey: row.get(2)?,
+            alias: row.get(1)?, hotkey: row.get(2)?, disabled: row.get(3)?,
         })))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -35,9 +36,9 @@ impl Store {
             anyhow::ensure!(!conflict, "Alias is already assigned to another command");
         }
         let changed = self.launcher_preferences()?.get(id).map_or("", |previous|previous.alias.as_str()) != alias;
-        tx.execute("INSERT INTO launcher_preferences(id, alias, hotkey) VALUES (?1, ?2, ?3)
-            ON CONFLICT(id) DO UPDATE SET alias=excluded.alias, hotkey=excluded.hotkey",
-            params![id, alias, preference.hotkey])?;
+        tx.execute("INSERT INTO launcher_preferences(id, alias, hotkey, disabled) VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(id) DO UPDATE SET alias=excluded.alias, hotkey=excluded.hotkey, disabled=excluded.disabled",
+            params![id, alias, preference.hotkey, preference.disabled])?;
         if changed {
             tx.execute("INSERT INTO launcher_sync(id,dirty_alias) VALUES(?1,1)
                 ON CONFLICT(id) DO UPDATE SET dirty_alias=1,local_version=local_version+1",[id])?;
@@ -95,7 +96,7 @@ mod tests {
     fn aliases_are_local_persisted_and_unique_with_safe_updates() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("store.sqlite");
-        let pref = LauncherPreference { alias: "chat".into(), hotkey: "alt+KeyC".into() };
+        let pref = LauncherPreference { alias: "chat".into(), hotkey: "alt+KeyC".into(), disabled: false };
         let store = Store::open(&path).unwrap();
         store.set_launcher_preference("one", &pref).unwrap();
         assert!(store.set_launcher_preference("two", &LauncherPreference { alias: "CHAT".into(), ..Default::default() }).is_err());
@@ -130,15 +131,43 @@ mod tests {
         assert!(!usage.favorite);
         assert_eq!(usage.launches, 2);
         assert!(usage.last_used > 0);
-        assert_eq!(
-            store
-                .db
-                .query_row("SELECT count(*) FROM sync_items", [], |row| row
-                    .get::<_, i64>(0))
-                .unwrap(),
-            0
-        );
+        assert!(store
+            .db
+            .query_row("SELECT count(*) FROM sync_items", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap() == 0);
         drop(store);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn disabled_preference_persists_with_alias_and_hotkey_and_migrates_legacy_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("legacy.sqlite");
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute_batch(
+                "CREATE TABLE entries (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, subtitle TEXT NOT NULL DEFAULT '', target TEXT NOT NULL, updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+                 CREATE TABLE launcher_preferences (id TEXT PRIMARY KEY, alias TEXT NOT NULL DEFAULT '', hotkey TEXT NOT NULL DEFAULT '');
+                 INSERT INTO launcher_preferences(id, alias, hotkey) VALUES ('cmd:legacy', 'leg', 'Alt+L');",
+            )
+            .unwrap();
+        }
+        let store = Store::open(&path).unwrap();
+        let migrated = &store.launcher_preferences().unwrap()["cmd:legacy"];
+        assert!(!migrated.disabled);
+        assert_eq!(migrated.alias, "leg");
+        assert_eq!(migrated.hotkey, "Alt+L");
+
+        let toggled = LauncherPreference {
+            alias: "leg".into(),
+            hotkey: "Alt+L".into(),
+            disabled: true,
+        };
+        store.set_launcher_preference("cmd:legacy", &toggled).unwrap();
+        drop(store);
+
+        let reopened = Store::open(&path).unwrap();
+        assert_eq!(reopened.launcher_preferences().unwrap()["cmd:legacy"], toggled);
     }
 }

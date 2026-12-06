@@ -55,6 +55,8 @@ impl BackupSelection {
 pub struct BackupLauncherPreference {
     pub alias: String,
     pub hotkey: String,
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +383,7 @@ impl Store {
                         BackupLauncherPreference {
                             alias: pref.alias,
                             hotkey: pref.hotkey,
+                            disabled: pref.disabled,
                         },
                     )
                 })
@@ -484,9 +487,9 @@ impl Store {
                     .optional()?;
                 let changed = previous.as_deref().unwrap_or("") != effective_alias;
                 tx.execute(
-                    "INSERT INTO launcher_preferences(id, alias, hotkey) VALUES (?1, ?2, ?3)
-                     ON CONFLICT(id) DO UPDATE SET alias=excluded.alias, hotkey=excluded.hotkey",
-                    params![id, effective_alias, pref.hotkey],
+                    "INSERT INTO launcher_preferences(id, alias, hotkey, disabled) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(id) DO UPDATE SET alias=excluded.alias, hotkey=excluded.hotkey, disabled=excluded.disabled",
+                    params![id, effective_alias, pref.hotkey, pref.disabled],
                 )?;
                 if changed {
                     tx.execute(
@@ -589,6 +592,7 @@ mod tests {
             &LauncherPreference {
                 alias: "doc".into(),
                 hotkey: "cmd+shift+d".into(),
+                ..Default::default()
             },
         )?;
         source.set_launcher_favorite("s1", true)?;

@@ -224,7 +224,7 @@ impl Registry {
     pub fn reconcile_cleared_commands(&mut self, store: &xcast_core::Store) -> Result<Vec<String>> {
         let preferences = store.launcher_preferences()?;
         let cleared = self.commands.iter().filter_map(|(id, key)| {
-            if preferences.get(id).is_none_or(|preference| preference.hotkey.trim().is_empty()) {
+            if preferences.get(id).is_none_or(|preference| preference.disabled || preference.hotkey.trim().is_empty()) {
                 Some((id.clone(), *key))
             } else {
                 None
@@ -253,7 +253,7 @@ impl Registry {
     }
 
     pub fn set_command(&mut self, store: &xcast_core::Store, id: &str, preference: &xcast_core::LauncherPreference) -> Result<()> {
-        let new = if preference.hotkey.trim().is_empty() { None } else { Some(parse(&preference.hotkey)?) };
+        let new = if preference.disabled || preference.hotkey.trim().is_empty() { None } else { Some(parse(&preference.hotkey)?) };
         if let Some(key) = new {
             if Some(key) == self.launcher || self.orphaned.contains(&key) || self.commands.iter().any(|(other, assigned)| other != id && *assigned == key) {
                 bail!("Shortcut is already assigned in XCast");
@@ -278,7 +278,7 @@ impl Registry {
             let mut preferences = preferences.into_iter().collect::<Vec<_>>();
             preferences.sort_by(|a, b| a.0.cmp(&b.0));
             for (id, preference) in preferences {
-                if preference.hotkey.is_empty() { continue; }
+                if preference.disabled || preference.hotkey.is_empty() { continue; }
                 if let Err(error) = self.set_command(store, &id, &preference) { errors.push(format!("{id}: {error}")); }
             }
         }

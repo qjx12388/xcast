@@ -58,7 +58,8 @@ impl<B: Backend> Registry<B> {
     pub fn set(&mut self, store: &Store, id: &str, value: &str) -> Result<()> {
         let mut pref = store.launcher_preferences()?.remove(id).unwrap_or_default();
         pref.hotkey = value.trim().into();
-        self.change(id, value, || store.set_launcher_preference(id, &pref))
+        let active_value = if pref.disabled { "" } else { value };
+        self.change(id, active_value, || store.set_launcher_preference(id, &pref))
     }
     pub fn delete(&mut self, store: &Store, id: &str) -> Result<()> {
         self.change(id, "", || store.delete(id))
@@ -141,7 +142,7 @@ impl<B: Backend> Registry<B> {
                 let mut entries: Vec<_> = preferences.into_iter().collect();
                 entries.sort_by(|a, b| a.0.cmp(&b.0));
                 for (id, preference) in entries {
-                    if !preference.hotkey.is_empty() {
+                    if !preference.disabled && !preference.hotkey.is_empty() {
                         if let Err(error) = self.change(&id, &preference.hotkey, || Ok(())) {
                             errors.push(format!("{id}: {error}"));
                         }
@@ -242,6 +243,7 @@ mod tests {
                 &xcast_core::LauncherPreference {
                     alias: "find".into(),
                     hotkey: String::new(),
+                    ..Default::default()
                 },
             )
             .unwrap();
