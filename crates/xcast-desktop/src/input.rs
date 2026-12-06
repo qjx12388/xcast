@@ -1,10 +1,11 @@
 // Adapted from the GPUI 0.2.2 text input example (Apache-2.0).
 // GPUI's EntityInputHandler is required for macOS marked-text/IME events.
 use gpui::{
-    actions, anchored, deferred, div, fill, point, prelude::*, px, relative, rgba, size, App, Bounds, ClipboardItem,
-    Context, CursorStyle, ElementId, ElementInputHandler, Entity, EntityInputHandler, FocusHandle,
-    Focusable, GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, PaintQuad, Pixels, Point, ScrollHandle, ShapedLine, SharedString, Style, TextRun,
+    actions, anchored, deferred, div, fill, point, prelude::*, px, relative, rgba, size, App,
+    AvailableSpace, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler,
+    Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId,
+    LineFragment, LineWrapper, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PaintQuad, Pixels, Point, ScrollHandle, ShapedLine, SharedString, Style, TextRun,
     UTF16Selection, UnderlineStyle, Window,
 };
 use std::ops::Range;
@@ -113,6 +114,12 @@ actions!(
         Quit,
     ]
 );
+
+pub const FORM_TEXTAREA_VISIBLE_ROWS: usize = 4;
+pub const FORM_TEXTAREA_LINE_HEIGHT: f32 = 22.;
+pub const FORM_TEXTAREA_INNER_HEIGHT: f32 =
+    FORM_TEXTAREA_LINE_HEIGHT * FORM_TEXTAREA_VISIBLE_ROWS as f32 + 4. * 2.;
+pub const FORM_TEXTAREA_BOX_HEIGHT: f32 = FORM_TEXTAREA_INNER_HEIGHT + 2.;
 
 pub struct TextInput {
     focus_handle: FocusHandle,
@@ -276,6 +283,47 @@ fn line_ranges(content: &str) -> Vec<Range<usize>> {
     lines
 }
 
+fn slice_line_with_wrap_indices(
+    line_range: Range<usize>,
+    text: &str,
+    boundaries: impl IntoIterator<Item = usize>,
+) -> Vec<Range<usize>> {
+    let base = line_range.start;
+    let slice = &text[line_range];
+    let mut start = 0;
+    let mut ranges = Vec::new();
+    for boundary in boundaries {
+        if boundary > start && boundary < slice.len() && slice.is_char_boundary(boundary) {
+            ranges.push((base + start)..(base + boundary));
+            start = boundary;
+        }
+    }
+    ranges.push((base + start)..(base + slice.len()));
+    ranges
+}
+
+fn wrapped_line_ranges(
+    text: &str,
+    wrap_width: Pixels,
+    wrapper: &mut LineWrapper,
+) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    for line_range in line_ranges(text) {
+        let slice = &text[line_range.clone()];
+        if slice.is_empty() || wrap_width <= px(1.) {
+            ranges.push(line_range);
+            continue;
+        }
+        let fragments = [LineFragment::text(slice)];
+        let boundaries: Vec<usize> = wrapper
+            .wrap_line(&fragments, wrap_width)
+            .map(|boundary| boundary.ix)
+            .collect();
+        ranges.extend(slice_line_with_wrap_indices(line_range, text, boundaries));
+    }
+    ranges
+}
+
 fn line_for_offset(lines: &[VisualLine], offset: usize) -> usize {
     lines
         .iter()
@@ -413,7 +461,10 @@ impl TextInput {
     }
 
     pub fn set_compact(&mut self, value: bool) {
-        self.compact = value;
+        if self.compact != value {
+            self.compact = value;
+            self.last_line_height = px(0.);
+        }
     }
 
     pub fn accessible_value(&self) -> String {
@@ -495,6 +546,9 @@ impl TextInput {
         self.content = value.to_owned().into();
         self.selected_range = value.len()..value.len();
         self.marked_range = None;
+        self.last_layout.clear();
+        self.last_bounds = None;
+        self.scroll_handle.set_offset(point(px(0.), px(0.)));
         self.reveal_cursor();
         cx.notify();
     }
@@ -540,25 +594,55 @@ impl TextInput {
         cx.notify();
     }
 
+    fn line_height_px(&self) -> f32 {
+        if self.compact || !self.multiline {
+            FORM_TEXTAREA_LINE_HEIGHT
+        } else {
+            30.
+        }
+    }
+
+    fn multiline_visible_rows(&self) -> usize {
+        if self.compact {
+            FORM_TEXTAREA_VISIBLE_ROWS
+        } else {
+            5
+        }
+    }
+
+    fn multiline_box_height_px(&self) -> f32 {
+        self.line_height_px() * self.multiline_visible_rows() as f32 + 4. * 2.
+    }
+
     fn reveal_cursor(&self) {
         if !self.multiline {
+            self.scroll_handle.set_offset(point(px(0.), px(0.)));
             return;
         }
-        let row = line_ranges(&self.content)
-            .iter()
-            .rposition(|line| line.start <= self.cursor_offset())
-            .unwrap_or(0);
+        let row = if !self.last_layout.is_empty() {
+            line_for_offset(&self.last_layout, self.cursor_offset())
+        } else {
+            line_ranges(&self.content)
+                .iter()
+                .rposition(|line| line.start <= self.cursor_offset())
+                .unwrap_or(0)
+        };
+        let line_height = if self.last_line_height > px(0.) {
+            self.last_line_height
+        } else {
+            px(self.line_height_px())
+        };
         let offset = self.scroll_handle.offset();
-        let top = self.last_line_height * row as f32 + offset.y;
-        let viewport = self.last_line_height * 5.;
+        let top = line_height * row as f32 + offset.y;
+        let viewport = line_height * self.multiline_visible_rows() as f32;
         let y = if top < px(0.) {
             offset.y - top
-        } else if top + self.last_line_height > viewport {
-            offset.y + viewport - top - self.last_line_height
+        } else if top + line_height > viewport {
+            offset.y + viewport - top - line_height
         } else {
             offset.y
         };
-        self.scroll_handle.set_offset(point(offset.x, y));
+        self.scroll_handle.set_offset(point(px(0.), y));
     }
 
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
@@ -1158,14 +1242,40 @@ impl Element for TextElement {
     ) -> (LayoutId, Self::RequestLayoutState) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
+        let line_height = window.line_height();
+        let text_style = window.text_style();
+        let font = text_style.font();
+        let font_size = text_style.font_size.to_pixels(window.rem_size());
         let input = self.input.read(cx);
-        let rows = if input.multiline {
-            line_ranges(&input.content).len().max(5)
+        if !input.multiline {
+            style.size.height = line_height.into();
+            return (window.request_layout(style, [], cx), ());
+        }
+        let visible_rows = input.multiline_visible_rows();
+        let display_text: SharedString = if input.content.is_empty() {
+            input.placeholder.clone()
+        } else if input.masked {
+            "*".repeat(input.content.graphemes(true).count()).into()
         } else {
-            1
+            input.content.clone()
         };
-        style.size.height = (window.line_height() * rows as f32).into();
-        (window.request_layout(style, [], cx), ())
+        let layout_id = window.request_measured_layout(style, move |known, available, window, _cx| {
+            let width = known.width.or(match available.width {
+                AvailableSpace::Definite(w) => Some(w),
+                _ => None,
+            });
+            let rows = if let Some(w) = width {
+                let wrap_width = (w - px(4.)).max(px(0.));
+                let mut wrapper = window.text_system().line_wrapper(font.clone(), font_size);
+                wrapped_line_ranges(&display_text, wrap_width, &mut wrapper)
+                    .len()
+                    .max(visible_rows)
+            } else {
+                line_ranges(&display_text).len().max(visible_rows)
+            };
+            size(width.unwrap_or(px(0.)), line_height * rows as f32)
+        });
+        (layout_id, ())
     }
 
     fn prepaint(
@@ -1206,8 +1316,10 @@ impl Element for TextElement {
             strikethrough: None,
         };
         let font_size = style.font_size.to_pixels(window.rem_size());
-        let ranges = if input.multiline && !input.content.is_empty() {
-            line_ranges(&display_text)
+        let ranges = if input.multiline {
+            let wrap_width = (bounds.size.width - px(4.)).max(px(0.));
+            let mut wrapper = window.text_system().line_wrapper(style.font(), font_size);
+            wrapped_line_ranges(&display_text, wrap_width, &mut wrapper)
         } else {
             std::iter::once(0..display_text.len()).collect()
         };
@@ -1429,17 +1541,13 @@ impl Render for TextInput {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .children(popup)
             .text_color(super::theme::palette(cx).text)
-            .line_height(px(if self.compact || !self.multiline {
-                22.
-            } else {
-                30.
-            }))
+            .line_height(px(self.line_height_px()))
             .text_size(px(if self.compact { 13. } else { 18. }))
             .child(
                 div()
                     .id("text-input-scroll")
                     .h(if self.multiline {
-                        px(30. * 5. + 4. * 2.)
+                        px(self.multiline_box_height_px())
                     } else {
                         px(30.)
                     })
@@ -1595,5 +1703,32 @@ mod tests {
             assert_eq!(content_index(password, display), byte);
         }
         assert_eq!(content_index(password, 99), password.len());
+    }
+
+    #[test]
+    fn compact_textarea_dimensions_align_with_visible_rows() {
+        assert_eq!(super::FORM_TEXTAREA_VISIBLE_ROWS, 4);
+        assert_eq!(super::FORM_TEXTAREA_LINE_HEIGHT, 22.);
+        assert_eq!(super::FORM_TEXTAREA_INNER_HEIGHT, 96.);
+        assert_eq!(super::FORM_TEXTAREA_BOX_HEIGHT, 98.);
+    }
+
+    #[test]
+    fn slice_line_with_wrap_indices_handles_ascii_utf8_and_invalid_boundaries() {
+        let text = "first\nhello world middle\n\n你好世界";
+        let ranges = super::line_ranges(text);
+        assert_eq!(
+            super::slice_line_with_wrap_indices(ranges[1].clone(), text, [6, 6, 12, 99, 1]),
+            vec![6..12, 12..18, 18..24]
+        );
+        assert_eq!(
+            super::slice_line_with_wrap_indices(ranges[2].clone(), text, [0, 1]),
+            vec![25..25]
+        );
+        // Offset 2 falls inside multi-byte UTF-8 char '你' and must be ignored safely.
+        assert_eq!(
+            super::slice_line_with_wrap_indices(ranges[3].clone(), text, [2, 6, 12]),
+            vec![26..32, 32..38]
+        );
     }
 }

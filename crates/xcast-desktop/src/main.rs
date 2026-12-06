@@ -7537,9 +7537,9 @@ impl Launcher {
                 }
                 self.action_selection = 0;
                 self.tag_option_selection = 0;
-                self.show_selected_form_field(cx);
-                self.notify_form_focus();
                 if self.selected != previous_selection {
+                    self.show_selected_form_field(cx);
+                    self.notify_form_focus();
                     if matches!(self.mode, Mode::Search) {
                         self.sync_inline_args(cx);
                     }
@@ -10257,13 +10257,20 @@ impl Launcher {
     }
 
     fn show_selected_form_field(&mut self, cx: &mut Context<Self>) {
-        self.input.update(cx, |input, cx| input.reset_inline_emoji(cx));
+        self.sync_selected_form_field(true, cx);
+    }
+
+    fn sync_selected_form_field(&mut self, scroll_into_view: bool, cx: &mut Context<Self>) {
         if let Mode::ExtensionView { view, .. } = &self.mode {
             if view["kind"] == "form" {
-                self.results_scroll.scroll_to_item(self.selected);
+                if scroll_into_view {
+                    self.results_scroll
+                        .scroll_to_item(self.selected + usize::from(view["isLoading"] == true));
+                }
                 let field = &view["fields"][self.selected];
                 if !editable_form_row(field) {
                     self.input.update(cx, |input, cx| {
+                        input.set_compact(true);
                         input.set_masked(false, cx);
                         input.set_multiline(false, cx);
                         input.set_editable(false, cx);
@@ -10295,6 +10302,7 @@ impl Launcher {
                     field["placeholder"].as_str().unwrap_or("Enter value")
                 };
                 self.input.update(cx, |input, cx| {
+                    input.set_compact(true);
                     input.set_masked(field["kind"] == "password", cx);
                     input.set_multiline(field["kind"] == "textarea", cx);
                     input.set_editable(!choice, cx);
@@ -26376,6 +26384,7 @@ impl Render for Launcher {
                 };
                 let preview: String = value.chars().take(120).collect();
                 div()
+                    .flex_shrink_0()
                     .relative()
                     .child(accessibility::frame(if row_field == NoteField::Title {
                         "note:title"
@@ -26427,6 +26436,7 @@ impl Render for Launcher {
                         preview
                     };
                     div()
+                        .flex_shrink_0()
                         .relative()
                         .child(accessibility::frame(format!("argument:{index}")))
                         .px_4()
@@ -26451,7 +26461,7 @@ impl Render for Launcher {
             fields[*selected].options.iter().enumerate().map(|(index, option)| {
                 let selected = value == option;
                 let choice = option.clone();
-                div().relative().child(accessibility::frame(format!("argument-option:{index}")))
+                div().flex_shrink_0().relative().child(accessibility::frame(format!("argument-option:{index}")))
                     .px_4().py_2().bg(if selected { colors.selected } else { colors.background })
                     .child(option.clone())
                     .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
@@ -26841,11 +26851,11 @@ impl Render for Launcher {
                             .enumerate()
                             .map(|(index, field)| {
                                 if field["kind"] == "separator" {
-                                    return div().relative().child(accessibility::frame(format!("field:{index}")))
+                                    return div().flex_shrink_0().relative().child(accessibility::frame(format!("field:{index}")))
                                         .mx_4().my_2().h(px(1.)).bg(colors.divider);
                                 }
                                 if field["kind"] == "description" {
-                                    return div().relative().child(accessibility::frame(format!("field:{index}")))
+                                    return div().flex_shrink_0().relative().child(accessibility::frame(format!("field:{index}")))
                                         .flex()
                                         .flex_col()
                                         .pl(px(194.))
@@ -26940,7 +26950,8 @@ impl Render for Launcher {
                                     self.invalid_date_drafts.get(field["id"].as_str().unwrap_or(""))
                                         .cloned().unwrap_or_else(|| field["value"].as_str().unwrap_or("").to_owned())
                                 };
-                                div().relative().child(accessibility::frame(format!("field:{index}")))
+                                let is_textarea = field["kind"] == "textarea";
+                                div().flex_shrink_0().relative().child(accessibility::frame(format!("field:{index}")))
                                     .flex()
                                     .flex_col()
                                     .mx_4()
@@ -26951,47 +26962,104 @@ impl Render for Launcher {
                                     .text_size(px(13.))
                                     .on_mouse_down(
                                         gpui::MouseButton::Left,
-                                        cx.listener(move |this, _, _, cx| {
-                                            this.selected = index;
-                                            this.show_selected_form_field(cx);
-                                            this.notify_form_focus();
+                                        cx.listener(move |this, _, window, cx| {
+                                            if this.selected != index {
+                                                this.selected = index;
+                                                this.sync_selected_form_field(false, cx);
+                                                this.notify_form_focus();
+                                            }
+                                            window.focus(&this.input.focus_handle(cx));
                                             cx.notify();
                                         }),
                                     )
-                                    .child(div().flex().items_center().gap_6().child(div().w(px(142.)).flex_shrink_0().text_right().text_color(colors.muted).child(field["title"].as_str().unwrap_or_default().to_owned()))
                                     .child(
                                         div()
                                             .flex()
-                                            .flex_1()
-                                            .items_center()
-                                            .gap_2()
-                                            .min_w_0()
-                                            .px_2()
-                                            .py_1()
-                                            .when(field["kind"] != "textarea", |control| control.h(px(34.)).py_0())
-                                            .rounded(px(6.))
-                                            .when(field["kind"] == "date", |control| control.rounded(px(12.)))
-                                            .border_1()
-                                            .border_color(if index == self.selected { colors.focus } else { colors.border })
-                                            .bg(colors.input)
-                                            .text_color(colors.text)
-                                            .text_sm()
-                                            .when_some(selected_icon_path, |row, path| {
-                                                row.child(themed_icon(path, colors).size(px(16.)))
-                                            })
-                                            .when(index == self.selected && host_text_editable_form_row(field), |row| row.child(div().flex_1().min_w_0().child(self.input.clone())))
-                                            .when(index != self.selected || !host_text_editable_form_row(field), |row| row.child(div().flex_1().min_w_0().child(value)))
-                                            .when(field["kind"] == "date", |row| row.child(
-                                                div().id(("form-calendar", index)).relative().child(accessibility::frame(format!("date:{index}"))).px_2().py_1().rounded_md().cursor_pointer()
-                                                    .text_size(px(12.)).text_color(colors.muted).hover(|button| button.bg(colors.surface))
-                                                    .child(crate::i18n::text("Calendar"))
-                                                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                                                        this.selected = index;
-                                                        this.show_selected_form_field(cx);
-                                                        this.open_form_date_picker(cx);
-                                                    }))
-                                            )),
-                                    ))
+                                            .gap_6()
+                                            .when(is_textarea, |row| row.items_start())
+                                            .when(!is_textarea, |row| row.items_center())
+                                            .child(
+                                                div()
+                                                    .w(px(142.))
+                                                    .flex_shrink_0()
+                                                    .text_right()
+                                                    .text_color(colors.muted)
+                                                    .when(is_textarea, |label| label.pt(px(7.)))
+                                                    .child(field["title"].as_str().unwrap_or_default().to_owned()),
+                                            )
+                                            .child(
+                                                div()
+                                                    .flex()
+                                                    .flex_1()
+                                                    .gap_2()
+                                                    .min_w_0()
+                                                    .px_2()
+                                                    .py_0()
+                                                    .overflow_hidden()
+                                                    .when(is_textarea, |control| {
+                                                        control
+                                                            .h(px(input::FORM_TEXTAREA_BOX_HEIGHT))
+                                                            .items_start()
+                                                    })
+                                                    .when(!is_textarea, |control| {
+                                                        control.h(px(34.)).items_center()
+                                                    })
+                                                    .rounded(px(6.))
+                                                    .when(field["kind"] == "date", |control| control.rounded(px(12.)))
+                                                    .border_1()
+                                                    .border_color(if index == self.selected { colors.focus } else { colors.border })
+                                                    .bg(colors.input)
+                                                    .text_color(colors.text)
+                                                    .text_size(px(13.))
+                                                    .when_some(selected_icon_path, |row, path| {
+                                                        row.child(themed_icon(path, colors).size(px(16.)))
+                                                    })
+                                                    .when(index == self.selected && host_text_editable_form_row(field), |row| row.child(div().flex_1().min_w_0().child(self.input.clone())))
+                                                    .when(index != self.selected || !host_text_editable_form_row(field), |row| {
+                                                        let show_placeholder = value.is_empty() && host_text_editable_form_row(field);
+                                                        let display = if show_placeholder {
+                                                            let raw = field["placeholder"].as_str().unwrap_or_default();
+                                                            if self.extension_control.is_none() {
+                                                                crate::i18n::text(raw)
+                                                            } else {
+                                                                raw.to_owned()
+                                                            }
+                                                        } else {
+                                                            value
+                                                        };
+                                                        row.child(
+                                                            div()
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .overflow_hidden()
+                                                                .text_size(px(13.))
+                                                                .line_height(px(input::FORM_TEXTAREA_LINE_HEIGHT))
+                                                                .when(show_placeholder, |text| text.text_color(colors.muted))
+                                                                .when(is_textarea, |text| text.h_full().p(px(4.)))
+                                                                .when(!is_textarea, |text| {
+                                                                    text.px(px(4.))
+                                                                        .whitespace_nowrap()
+                                                                        .text_ellipsis()
+                                                                })
+                                                                .child(display),
+                                                        )
+                                                    })
+                                                    .when(field["kind"] == "date", |row| row.child(
+                                                        div().id(("form-calendar", index)).relative().child(accessibility::frame(format!("date:{index}"))).px_2().py_1().rounded_md().cursor_pointer()
+                                                            .text_size(px(12.)).text_color(colors.muted).hover(|button| button.bg(colors.surface))
+                                                            .child(crate::i18n::text("Calendar"))
+                                                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, _, _, cx| {
+                                                                cx.stop_propagation();
+                                                                if this.selected != index {
+                                                                    this.selected = index;
+                                                                    this.sync_selected_form_field(false, cx);
+                                                                    this.notify_form_focus();
+                                                                }
+                                                                this.open_form_date_picker(cx);
+                                                            }))
+                                                    )),
+                                            ),
+                                    )
                                     .when_some(markdown_preview, |row, preview| {
                                         row.children(preview)
                                     })
@@ -27608,6 +27676,7 @@ impl Render for Launcher {
                         if view["pagination"]["hasMore"] == true {
                             groups.push(
                                 div()
+                                    .flex_shrink_0()
                                     .relative()
                                     .child(accessibility::frame("load-more"))
                                     .px_4()
@@ -27625,6 +27694,7 @@ impl Render for Launcher {
                     if view["pagination"]["hasMore"] == true {
                         rows.push(
                             div()
+                                .flex_shrink_0()
                                 .relative()
                                 .child(accessibility::frame("load-more"))
                                 .px_4()
@@ -27646,6 +27716,7 @@ impl Render for Launcher {
             extension_rows.insert(
                 0,
                 div()
+                    .flex_shrink_0()
                     .relative()
                     .child(accessibility::frame("loading"))
                     .px_4()
@@ -29715,8 +29786,9 @@ fn main() -> Result<()> {
                         } else if view["kind"] == "form" {
                             let field = &view["fields"][launcher.selected];
                             if !host_text_editable_form_row(field) { return; }
+                            if !user_edited { return; }
                             if field["kind"] == "date" {
-                                if composing || !user_edited { return; }
+                                if composing { return; }
                                 if let Some(id) = field["id"].as_str() {
                                     if !date_text_edit_ready(field, &query, user_edited) {
                                         launcher.invalid_date_drafts.insert(id.to_owned(), query);
