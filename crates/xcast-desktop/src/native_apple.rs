@@ -3,10 +3,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
     env, fs,
-    io::Write,
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::OnceLock,
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{mpsc, Arc, Mutex, OnceLock},
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -427,6 +429,408 @@ pub fn share_file(path: &Path, service: &str) -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedColor {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+    pub hex: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderRecord {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub list: String,
+    #[serde(default)]
+    pub completed: bool,
+    #[serde(default)]
+    pub priority: i32,
+    #[serde(default)]
+    pub due_unix: Option<i64>,
+    #[serde(default)]
+    pub due_iso: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateReminderInput {
+    pub title: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub list: Option<String>,
+    #[serde(default)]
+    pub due_unix: Option<i64>,
+    #[serde(default)]
+    pub priority: Option<i32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToggleReminderResult {
+    pub id: String,
+    pub title: String,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppleNoteRecord {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub folder: String,
+    #[serde(default)]
+    pub snippet: String,
+    #[serde(default)]
+    pub modified: String,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum DictationStreamEvent {
+    Ready {
+        #[serde(default, rename = "onDevice")]
+        on_device: bool,
+    },
+    Partial {
+        text: String,
+    },
+    Final {
+        text: String,
+        #[serde(default, rename = "onDevice")]
+        on_device: bool,
+    },
+    Error {
+        error: String,
+        #[serde(default, rename = "permissionDenied")]
+        permission_denied: bool,
+    },
+}
+
+fn validate_nonempty_bounded(label: &str, raw: &str, max_chars: usize) -> Result<String> {
+    let trimmed = raw.trim();
+    anyhow::ensure!(!trimmed.is_empty(), "{label} is required");
+    anyhow::ensure!(
+        trimmed.chars().count() <= max_chars && !trimmed.chars().any(char::is_control),
+        "{label} must be 1..={max_chars} printable characters"
+    );
+    Ok(trimmed.to_owned())
+}
+
+fn validate_locale_arg(raw: &str) -> Result<String> {
+    let trimmed = raw.trim();
+    anyhow::ensure!(
+        !trimmed.is_empty()
+            && trimmed.len() <= 32
+            && trimmed
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+        "Invalid speech recognition locale"
+    );
+    Ok(trimmed.to_owned())
+}
+
+#[allow(dead_code)]
+pub fn pick_color() -> Result<Option<PickedColor>> {
+    let val = invoke("pick-color", &[], None)?;
+    if val["cancelled"].as_bool() == Some(true) {
+        return Ok(None);
+    }
+    Ok(Some(serde_json::from_value(val)?))
+}
+
+#[allow(dead_code)]
+pub fn trigger_confetti() -> Result<()> {
+    let bin = helper_binary()?;
+    let mut child = Command::new(bin)
+        .arg("confetti")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Failed to launch confetti overlay")?;
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub fn reminders_list(include_completed: bool) -> Result<Vec<ReminderRecord>> {
+    let mode = if include_completed { "all" } else { "incomplete" };
+    let val = invoke("reminders-list", &[mode], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+#[allow(dead_code)]
+pub fn reminders_create(input: &CreateReminderInput) -> Result<ReminderRecord> {
+    let title = validate_nonempty_bounded("Reminder title", &input.title, 500)?;
+    let mut normalized = input.clone();
+    normalized.title = title;
+    if let Some(p) = normalized.priority {
+        normalized.priority = Some(p.clamp(0, 9));
+    }
+    let payload = serde_json::to_value(&normalized)?;
+    let val = invoke("reminders-create", &[], Some(&payload))?;
+    Ok(serde_json::from_value(val)?)
+}
+
+#[allow(dead_code)]
+pub fn reminders_toggle(id: &str, completed: Option<bool>) -> Result<ToggleReminderResult> {
+    let clean_id = validate_nonempty_bounded("Reminder ID", id, 256)?;
+    let val = match completed {
+        Some(flag) => invoke(
+            "reminders-toggle",
+            &[&clean_id, if flag { "true" } else { "false" }],
+            None,
+        )?,
+        None => invoke("reminders-toggle", &[&clean_id], None)?,
+    };
+    Ok(serde_json::from_value(val)?)
+}
+
+#[allow(dead_code)]
+pub fn notes_search(query: &str) -> Result<Vec<AppleNoteRecord>> {
+    let trimmed = query.trim();
+    anyhow::ensure!(
+        trimmed.chars().count() <= 256 && !trimmed.chars().any(char::is_control),
+        "Notes query must be at most 256 printable characters"
+    );
+    let val = invoke("notes-search", &[trimmed], None)?;
+    Ok(serde_json::from_value(val)?)
+}
+
+#[allow(dead_code)]
+pub fn notes_open(id: &str) -> Result<()> {
+    let clean_id = validate_nonempty_bounded("Apple Note ID", id, 256)?;
+    let _ = invoke("notes-open", &[&clean_id], None)?;
+    Ok(())
+}
+
+#[allow(dead_code)]
+pub fn parse_dictation_stream_line(line: &str) -> Result<DictationStreamEvent> {
+    serde_json::from_str(line.trim()).context("Invalid dictation stream NDJSON line")
+}
+
+#[allow(dead_code)]
+pub struct StreamingDictationHandle {
+    child: Arc<Mutex<Option<Child>>>,
+    stdin: Mutex<Option<ChildStdin>>,
+    events: mpsc::Receiver<DictationStreamEvent>,
+    reader_thread: Option<JoinHandle<()>>,
+}
+
+#[allow(dead_code)]
+impl StreamingDictationHandle {
+    pub fn try_recv(&self) -> std::result::Result<DictationStreamEvent, mpsc::TryRecvError> {
+        self.events.try_recv()
+    }
+
+    pub fn recv_timeout(
+        &self,
+        timeout: Duration,
+    ) -> std::result::Result<DictationStreamEvent, mpsc::RecvTimeoutError> {
+        self.events.recv_timeout(timeout)
+    }
+
+    pub fn drain_events(&self) -> Vec<DictationStreamEvent> {
+        let mut out = Vec::new();
+        while let Ok(ev) = self.events.try_recv() {
+            out.push(ev);
+        }
+        out
+    }
+
+    /// Signals the streaming dictation helper to finalize by closing its stdin.
+    pub fn request_stop(&self) {
+        if let Ok(mut guard) = self.stdin.lock() {
+            let _ = guard.take();
+        }
+    }
+
+    /// Gracefully stops streaming dictation and returns the finalized transcript.
+    pub fn stop_and_finish(mut self, timeout: Duration) -> Result<String> {
+        self.request_stop();
+        let deadline = Instant::now() + timeout;
+        let mut latest_text = String::new();
+        let mut stream_err: Option<String> = None;
+
+        while Instant::now() < deadline {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match self.events.recv_timeout(remaining.min(Duration::from_millis(100))) {
+                Ok(DictationStreamEvent::Ready { .. }) => {}
+                Ok(DictationStreamEvent::Partial { text }) => {
+                    if !text.trim().is_empty() {
+                        latest_text = text;
+                    }
+                }
+                Ok(DictationStreamEvent::Final { text, .. }) => {
+                    if !text.trim().is_empty() {
+                        latest_text = text;
+                    }
+                    break;
+                }
+                Ok(DictationStreamEvent::Error { error, .. }) => {
+                    stream_err = Some(error);
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+
+        self.cleanup_process(false);
+        if let Some(handle) = self.reader_thread.take() {
+            let _ = handle.join();
+        }
+        let cleaned = latest_text.trim().to_owned();
+        if !cleaned.is_empty() {
+            return Ok(cleaned);
+        }
+        if let Some(err) = stream_err {
+            bail!("{err}");
+        }
+        bail!("No speech detected during streaming dictation")
+    }
+
+    /// Immediately cancels streaming dictation and terminates the helper process.
+    pub fn cancel(mut self) {
+        self.request_stop();
+        self.cleanup_process(true);
+        if let Some(handle) = self.reader_thread.take() {
+            let _ = handle.join();
+        }
+    }
+
+    fn cleanup_process(&self, force_kill: bool) {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                if force_kill || child.try_wait().ok().flatten().is_none() {
+                    let _ = child.kill();
+                }
+                let _ = child.wait();
+            }
+        }
+    }
+}
+
+impl Drop for StreamingDictationHandle {
+    fn drop(&mut self) {
+        self.request_stop();
+        self.cleanup_process(true);
+        if let Some(handle) = self.reader_thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[allow(dead_code)]
+pub fn start_dictate_stream() -> Result<StreamingDictationHandle> {
+    start_dictate_stream_with_locale(None)
+}
+
+#[allow(dead_code)]
+pub fn start_dictate_stream_with_locale(locale: Option<&str>) -> Result<StreamingDictationHandle> {
+    let bin = helper_binary()?;
+    let mut cmd = Command::new(bin);
+    cmd.arg("dictate-stream");
+    if let Some(loc) = locale.map(str::trim).filter(|s| !s.is_empty()) {
+        let valid = validate_locale_arg(loc)?;
+        cmd.arg(valid);
+    }
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .context("Failed to launch streaming dictation helper")?;
+    let stdin = child.stdin.take();
+    let stdout = child
+        .stdout
+        .take()
+        .context("Streaming dictation stdout unavailable")?;
+    let stderr = child.stderr.take();
+
+    let (tx, rx) = mpsc::channel();
+    let child_arc = Arc::new(Mutex::new(Some(child)));
+    let reader_thread = thread::spawn(move || {
+        let mut reader = BufReader::new(stdout);
+        let mut saw_terminal = false;
+        loop {
+            let mut buf = Vec::new();
+            let read_res = reader.by_ref().take(262_145).read_until(b'\n', &mut buf);
+            match read_res {
+                Ok(0) => break,
+                Ok(_) => {
+                    if buf.len() > 262_144 {
+                        let _ = tx.send(DictationStreamEvent::Error {
+                            error: "Streaming dictation line exceeded 256 KiB limit".into(),
+                            permission_denied: false,
+                        });
+                        saw_terminal = true;
+                        break;
+                    }
+                    let line = String::from_utf8_lossy(&buf);
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    if let Ok(event) = parse_dictation_stream_line(trimmed) {
+                        if matches!(
+                            event,
+                            DictationStreamEvent::Final { .. } | DictationStreamEvent::Error { .. }
+                        ) {
+                            saw_terminal = true;
+                        }
+                        if tx.send(event).is_err() {
+                            break;
+                        }
+                    }
+                }
+                Err(err) => {
+                    if !saw_terminal {
+                        let _ = tx.send(DictationStreamEvent::Error {
+                            error: format!("Failed reading dictation stream: {err}"),
+                            permission_denied: false,
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+        if !saw_terminal {
+            if let Some(err_pipe) = stderr {
+                let mut err_buf = String::new();
+                let _ = err_pipe.take(4096).read_to_string(&mut err_buf);
+                let msg = err_buf.trim();
+                if !msg.is_empty() {
+                    let _ = tx.send(DictationStreamEvent::Error {
+                        error: msg.to_owned(),
+                        permission_denied: false,
+                    });
+                }
+            }
+        }
+    });
+
+    Ok(StreamingDictationHandle {
+        child: child_arc,
+        stdin: Mutex::new(stdin),
+        events: rx,
+        reader_thread: Some(reader_thread),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -489,5 +893,60 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         assert!(share_file(&dir.path().join("missing.txt"), "airdrop").is_err());
+    }
+
+    #[test]
+    fn parses_dictation_stream_ndjson_events_and_records() -> Result<()> {
+        assert_eq!(
+            parse_dictation_stream_line(r#"{"type":"ready","onDevice":true}"#)?,
+            DictationStreamEvent::Ready { on_device: true }
+        );
+        assert_eq!(
+            parse_dictation_stream_line(r#"{"type":"ready"}"#)?,
+            DictationStreamEvent::Ready { on_device: false }
+        );
+        assert_eq!(
+            parse_dictation_stream_line(r#"{"type":"partial","text":"hello wor"}"#)?,
+            DictationStreamEvent::Partial {
+                text: "hello wor".into(),
+            }
+        );
+        assert_eq!(
+            parse_dictation_stream_line(r#"{"type":"final","text":"hello world","onDevice":true}"#)?,
+            DictationStreamEvent::Final {
+                text: "hello world".into(),
+                on_device: true,
+            }
+        );
+        assert_eq!(
+            parse_dictation_stream_line(
+                r#"{"type":"error","error":"Microphone permission denied","permissionDenied":true}"#
+            )?,
+            DictationStreamEvent::Error {
+                error: "Microphone permission denied".into(),
+                permission_denied: true,
+            }
+        );
+        assert!(parse_dictation_stream_line(r#"{"type":"unknown"}"#).is_err());
+
+        let picked: PickedColor =
+            serde_json::from_str(r##"{"r":255,"g":87,"b":51,"a":255,"hex":"#FF5733"}"##)?;
+        assert_eq!(picked.hex, "#FF5733");
+
+        let rem: ReminderRecord = serde_json::from_str(
+            r#"{"id":"rem-1","title":"Ship Phase 1","notes":"Test","list":"Work","completed":false,"priority":1,"dueUnix":1700000000,"dueIso":"2023-11-14T22:13:20Z"}"#,
+        )?;
+        assert_eq!(rem.due_unix, Some(1700000000));
+
+        let note: AppleNoteRecord = serde_json::from_str(
+            r#"{"id":"x-coredata://123","name":"Meeting Notes","folder":"Notes","snippet":"Agenda","modified":"2026-01-01T00:00:00Z"}"#,
+        )?;
+        assert_eq!(note.name, "Meeting Notes");
+
+        assert!(validate_nonempty_bounded("Reminder ID", "", 256).is_err());
+        assert!(validate_nonempty_bounded("Reminder ID", "bad\nid", 256).is_err());
+        assert_eq!(validate_locale_arg("en-US")?, "en-US");
+        assert!(validate_locale_arg("en-US; rm -rf /").is_err());
+        Ok(())
     }
 }

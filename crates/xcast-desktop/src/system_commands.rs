@@ -1,5 +1,9 @@
 use anyhow::{bail, Context, Result};
-use std::process::Command;
+use std::{
+    fs,
+    path::PathBuf,
+    process::Command,
+};
 use xcast_core::{Entry, EntryKind};
 
 #[derive(Clone, Copy)]
@@ -29,6 +33,13 @@ enum CommandPlan {
     ToggleDnd,
     QuitAllApps,
     ToggleBluetooth,
+    ToggleDesktopIcons,
+    ToggleDockAutohide,
+    ToggleStageManager,
+    OpenTrash,
+    LowPowerMode,
+    Confetti,
+    OcrScreen,
 }
 
 const CATALOG: &[SystemCommandSpec] = &[
@@ -266,6 +277,123 @@ const CATALOG: &[SystemCommandSpec] = &[
         confirm_message: None,
         confirm_button: None,
     },
+    SystemCommandSpec {
+        id: "xcast:sys-toggle-desktop-icons",
+        title: "Toggle Desktop Icons",
+        subtitle: "Show or hide icons on the macOS Desktop",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-toggle-dock-autohide",
+        title: "Toggle Dock Auto-Hide",
+        subtitle: "Automatically hide and show the macOS Dock",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-toggle-stage-manager",
+        title: "Toggle Stage Manager",
+        subtitle: "Enable or disable macOS Stage Manager",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-open-trash",
+        title: "Open Trash",
+        subtitle: "Open the Trash folder in Finder",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-brightness-up",
+        title: "Brightness Up",
+        subtitle: "Increase display brightness (requires Accessibility)",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-brightness-down",
+        title: "Brightness Down",
+        subtitle: "Decrease display brightness (requires Accessibility)",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-night-shift",
+        title: "Night Shift Settings",
+        subtitle: "Open Displays Settings to configure Night Shift",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-low-power-mode",
+        title: "Low Power Mode",
+        subtitle: "Check Low Power Mode status and open Battery Settings",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:sys-confetti",
+        title: "Confetti",
+        subtitle: "Celebrate with a fullscreen confetti burst",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:capture-area",
+        title: "Capture Area",
+        subtitle: "Interactively capture a screen region to the clipboard",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:capture-window",
+        title: "Capture Window",
+        subtitle: "Interactively capture a window to the clipboard",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:capture-screen",
+        title: "Capture Screen",
+        subtitle: "Capture the full screen to the clipboard",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
+    SystemCommandSpec {
+        id: "xcast:ocr-screen",
+        title: "Recognize Text from Screen (OCR)",
+        subtitle: "Capture a screen region and copy recognized text to clipboard",
+        destructive: false,
+        confirm_title: None,
+        confirm_message: None,
+        confirm_button: None,
+    },
 ];
 
 #[cfg(test)]
@@ -369,6 +497,43 @@ fn plan_for(id: &str) -> Option<CommandPlan> {
         "xcast:sys-toggle-dnd" => Some(CommandPlan::ToggleDnd),
         "xcast:sys-quit-all-apps" => Some(CommandPlan::QuitAllApps),
         "xcast:sys-toggle-bluetooth" => Some(CommandPlan::ToggleBluetooth),
+        "xcast:sys-toggle-desktop-icons" => Some(CommandPlan::ToggleDesktopIcons),
+        "xcast:sys-toggle-dock-autohide" => Some(CommandPlan::ToggleDockAutohide),
+        "xcast:sys-toggle-stage-manager" => Some(CommandPlan::ToggleStageManager),
+        "xcast:sys-open-trash" => Some(CommandPlan::OpenTrash),
+        "xcast:sys-brightness-up" => Some(CommandPlan::Single {
+            program: "/usr/bin/osascript",
+            args: &["-e", r#"tell application "System Events" to key code 144"#],
+            message: "Brightness increased",
+        }),
+        "xcast:sys-brightness-down" => Some(CommandPlan::Single {
+            program: "/usr/bin/osascript",
+            args: &["-e", r#"tell application "System Events" to key code 145"#],
+            message: "Brightness decreased",
+        }),
+        "xcast:sys-night-shift" => Some(CommandPlan::Single {
+            program: "/usr/bin/open",
+            args: &["x-apple.systempreferences:com.apple.Displays-Settings.extension"],
+            message: "Opened Displays Settings for Night Shift",
+        }),
+        "xcast:sys-low-power-mode" => Some(CommandPlan::LowPowerMode),
+        "xcast:sys-confetti" => Some(CommandPlan::Confetti),
+        "xcast:capture-area" => Some(CommandPlan::Single {
+            program: "/usr/sbin/screencapture",
+            args: &["-i", "-c"],
+            message: "Captured area to clipboard",
+        }),
+        "xcast:capture-window" => Some(CommandPlan::Single {
+            program: "/usr/sbin/screencapture",
+            args: &["-i", "-W", "-c"],
+            message: "Captured window to clipboard",
+        }),
+        "xcast:capture-screen" => Some(CommandPlan::Single {
+            program: "/usr/sbin/screencapture",
+            args: &["-x", "-c"],
+            message: "Captured screen to clipboard",
+        }),
+        "xcast:ocr-screen" => Some(CommandPlan::OcrScreen),
         _ => None,
     }
 }
@@ -535,7 +700,183 @@ pub fn execute(id: &str) -> Result<String> {
                 Ok("Opened Bluetooth Settings (install blueutil for 1-click toggle)".into())
             }
         }
+        CommandPlan::ToggleDesktopIcons => {
+            let current = Command::new("/usr/bin/defaults")
+                .args(["read", "com.apple.finder", "CreateDesktop"])
+                .output()?;
+            let shown = if current.status.success() {
+                parse_defaults_bool(&String::from_utf8_lossy(&current.stdout))
+            } else {
+                // macOS shows Desktop icons by default when CreateDesktop is unset.
+                true
+            };
+            let next = !shown;
+            run_checked(
+                "/usr/bin/defaults",
+                &[
+                    "write",
+                    "com.apple.finder",
+                    "CreateDesktop",
+                    "-bool",
+                    if next { "true" } else { "false" },
+                ],
+            )?;
+            let _ = Command::new("/usr/bin/killall").arg("Finder").output();
+            Ok(if next {
+                "Desktop icons shown".into()
+            } else {
+                "Desktop icons hidden".into()
+            })
+        }
+        CommandPlan::ToggleDockAutohide => {
+            let current = Command::new("/usr/bin/defaults")
+                .args(["read", "com.apple.dock", "autohide"])
+                .output()?;
+            let enabled = if current.status.success() {
+                parse_defaults_bool(&String::from_utf8_lossy(&current.stdout))
+            } else {
+                false
+            };
+            let next = !enabled;
+            run_checked(
+                "/usr/bin/defaults",
+                &[
+                    "write",
+                    "com.apple.dock",
+                    "autohide",
+                    "-bool",
+                    if next { "true" } else { "false" },
+                ],
+            )?;
+            let _ = Command::new("/usr/bin/killall").arg("Dock").output();
+            Ok(if next {
+                "Dock auto-hide enabled".into()
+            } else {
+                "Dock auto-hide disabled".into()
+            })
+        }
+        CommandPlan::ToggleStageManager => {
+            let current = Command::new("/usr/bin/defaults")
+                .args(["read", "com.apple.WindowManager", "GloballyEnabled"])
+                .output()?;
+            let enabled = if current.status.success() {
+                parse_defaults_bool(&String::from_utf8_lossy(&current.stdout))
+            } else {
+                false
+            };
+            let next = !enabled;
+            run_checked(
+                "/usr/bin/defaults",
+                &[
+                    "write",
+                    "com.apple.WindowManager",
+                    "GloballyEnabled",
+                    "-bool",
+                    if next { "true" } else { "false" },
+                ],
+            )?;
+            Ok(if next {
+                "Stage Manager enabled".into()
+            } else {
+                "Stage Manager disabled".into()
+            })
+        }
+        CommandPlan::OpenTrash => {
+            let home = std::env::var_os("HOME").context("HOME is unset")?;
+            let trash = PathBuf::from(home).join(".Trash");
+            let trash_str = trash.to_string_lossy().into_owned();
+            run_checked("/usr/bin/open", &[&trash_str])?;
+            Ok("Opened Trash".into())
+        }
+        CommandPlan::LowPowerMode => {
+            let state = Command::new("/usr/bin/pmset")
+                .arg("-g")
+                .output()
+                .ok()
+                .filter(|out| out.status.success())
+                .and_then(|out| parse_pmset_low_power_mode(&String::from_utf8_lossy(&out.stdout)));
+            run_checked(
+                "/usr/bin/open",
+                &["x-apple.systempreferences:com.apple.Battery-Settings.extension"],
+            )?;
+            Ok(match state {
+                Some(true) => "Low Power Mode is On · opened Battery Settings".into(),
+                Some(false) => "Low Power Mode is Off · opened Battery Settings".into(),
+                None => "Opened Battery Settings".into(),
+            })
+        }
+        CommandPlan::Confetti => {
+            crate::native_apple::trigger_confetti()?;
+            Ok("Confetti!".into())
+        }
+        CommandPlan::OcrScreen => execute_ocr_screen(),
     }
+}
+
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn execute_ocr_screen() -> Result<String> {
+    let dir = std::env::temp_dir().join(format!("xcast-ocr-screen-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+    }
+    let _guard = TempDirGuard(dir.clone());
+    let img_path = dir.join("capture.png");
+    let img_str = img_path.to_string_lossy().into_owned();
+
+    let output = Command::new("/usr/sbin/screencapture")
+        .args(["-i", "-x", &img_str])
+        .output()
+        .context("Failed to start macOS screencapture")?;
+    if !output.status.success() || !img_path.is_file() {
+        bail!("Screen OCR cancelled");
+    }
+    let meta = fs::metadata(&img_path)?;
+    if meta.len() == 0 {
+        bail!("Screen OCR cancelled");
+    }
+
+    let ocr = crate::native_apple::ocr_image(&img_path)?;
+    let text = ocr.text.trim();
+    let extracted = if !text.is_empty() {
+        text.to_owned()
+    } else if !ocr.barcodes.is_empty() {
+        ocr.barcodes.join("\n")
+    } else {
+        bail!("No text detected in captured screen region");
+    };
+
+    crate::clipboard::request(&serde_json::json!({
+        "method": "write",
+        "text": extracted,
+    }))?;
+    Ok(format!(
+        "Copied {} characters from screen OCR",
+        extracted.chars().count()
+    ))
+}
+
+fn parse_pmset_low_power_mode(pmset_output: &str) -> Option<bool> {
+    for line in pmset_output.lines() {
+        let mut parts = line.split_whitespace();
+        if parts.next().is_some_and(|k| k.eq_ignore_ascii_case("lowpowermode")) {
+            return match parts.next() {
+                Some("1") => Some(true),
+                Some("0") => Some(false),
+                _ => None,
+            };
+        }
+    }
+    None
 }
 
 fn detect_wifi_interface(ports_output: &str) -> Option<&str> {
@@ -637,5 +978,34 @@ mod tests {
             detect_wifi_interface("Hardware Port: Ethernet\nDevice: en1\n"),
             None
         );
+
+        assert_eq!(
+            parse_pmset_low_power_mode("Currently in use:\n lowpowermode         1\n womp 1\n"),
+            Some(true)
+        );
+        assert_eq!(
+            parse_pmset_low_power_mode("Currently in use:\n lowpowermode         0\n"),
+            Some(false)
+        );
+        assert_eq!(parse_pmset_low_power_mode("sleep 10\n"), None);
+
+        for new_id in [
+            "xcast:sys-toggle-desktop-icons",
+            "xcast:sys-toggle-dock-autohide",
+            "xcast:sys-toggle-stage-manager",
+            "xcast:sys-open-trash",
+            "xcast:sys-brightness-up",
+            "xcast:sys-brightness-down",
+            "xcast:sys-night-shift",
+            "xcast:sys-low-power-mode",
+            "xcast:sys-confetti",
+            "xcast:capture-area",
+            "xcast:capture-window",
+            "xcast:capture-screen",
+            "xcast:ocr-screen",
+        ] {
+            assert!(find(new_id).is_some(), "missing command spec: {new_id}");
+            assert!(plan_for(new_id).is_some(), "missing command plan: {new_id}");
+        }
     }
 }

@@ -14,6 +14,13 @@
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSRemindersUsageDescription</key><string>XCast uses Reminders access so you can view, complete, and create Apple Reminders directly from the launcher.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>XCast uses full Reminders access so you can view, complete, and create Apple Reminders directly from the launcher.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>XCast uses full Calendar access to show upcoming meetings in My Schedule and create new calendar events.</string>
+  <key>NSContactsUsageDescription</key><string>XCast uses Contacts access so you can search and create contacts from the launcher.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>XCast uses Apple Speech Recognition for local and streaming voice dictation.</string>
+  <key>NSMicrophoneUsageDescription</key><string>XCast uses the microphone when you start voice dictation.</string>
+  <key>NSAppleEventsUsageDescription</key><string>XCast uses Automation to interact with macOS apps such as Finder, System Events, Apple Notes, Music, and web browsers when you invoke those commands.</string>
   <key>CFBundleURLTypes</key>
   <array><dict>
     <key>CFBundleURLName</key><string>dev.xcast.XCast.oauth</string>
